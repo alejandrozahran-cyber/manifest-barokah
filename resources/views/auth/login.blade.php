@@ -4,7 +4,7 @@
 <style>
   /* ============================================================
      Login Barokah Manifest — sinematik premium.
-     Bumi hologram PERAK (canvas 60fps): benua titik cahaya, rim
+     Bumi hologram PERAK ringan (~30fps, hemat RAM 4GB): benua titik cahaya, rim
      fresnel, cincin orbit 3D, grillz berkilau, angka melayang,
      menyatu latar (screen blend). Maskot berfisika pegas mengikuti
      kursor. Berhasil: bumi menyebar + Berangkat. Salah: Terkunci
@@ -32,18 +32,18 @@
       radial-gradient(38% 30% at 22% 18%,rgba(94,234,212,.35),transparent 70%),
       radial-gradient(34% 28% at 82% 30%,rgba(167,139,250,.30),transparent 70%),
       radial-gradient(40% 32% at 60% 88%,rgba(255,188,17,.20),transparent 70%);
-    animation:auroraDrift 16s ease-in-out infinite alternate}
+    }
   @keyframes auroraDrift{from{transform:translate3d(-2%,-1%,0) rotate(-2deg)}
     to{transform:translate3d(2%,2%,0) rotate(2deg)}}
   .login-hero .cloud{position:absolute;z-index:1;background:rgba(255,255,255,.30);
-    border-radius:999px;filter:blur(2px);animation:cloudDrift 11s ease-in-out infinite alternate}
+    border-radius:999px}
   .login-hero .cloud::before,.login-hero .cloud::after{content:"";position:absolute;
     background:inherit;border-radius:50%}
   .login-hero .c1{width:200px;height:56px;top:52px;left:-56px}
   .login-hero .c1::before{width:88px;height:88px;top:-42px;left:32px}
   .login-hero .c1::after{width:60px;height:60px;top:-26px;right:20px}
   .login-hero .c2{width:240px;height:64px;top:110px;right:-84px;background:rgba(255,255,255,.22);
-    animation-duration:14s;animation-direction:alternate-reverse}
+}
   .login-hero .c2::before{width:100px;height:100px;top:-48px;left:42px}
   .login-hero .c2::after{width:66px;height:66px;top:-28px;right:28px}
   @keyframes cloudDrift{from{transform:translateX(-10px)}to{transform:translateX(16px)}}
@@ -62,7 +62,7 @@
     background-size:29px 29px,53px 53px;background-position:4px 8px,17px 3px;opacity:.35;
     -webkit-mask-image:radial-gradient(circle,#000 58%,transparent 70%);
     mask-image:radial-gradient(circle,#000 58%,transparent 70%);
-    animation:blingPop 3.4s ease-in-out infinite}
+    opacity:.28}
   @keyframes blingPop{0%,100%{opacity:.22}50%{opacity:.42}}
 
   .login-hero .landscape{position:absolute;left:0;right:0;bottom:0;z-index:1;pointer-events:none}
@@ -70,7 +70,7 @@
 
   .mascot-stage{position:relative;z-index:2;display:grid;place-items:center;margin-top:2px}
   #login-maskot{height:308px;width:auto;will-change:transform;transform-origin:50% 88%;
-    filter:drop-shadow(0 26px 28px rgba(0,28,60,.42))}
+    }
   .mascot-shadow{width:190px;height:24px;margin-top:-6px;border-radius:50%;will-change:transform,opacity;
     background:radial-gradient(ellipse,rgba(0,32,68,.5),transparent 68%)}
   .login-hero h2{position:relative;z-index:2;margin:18px 0 7px;color:#fff;font-size:32px;
@@ -99,7 +99,7 @@
   .login-form .btn:active{transform:translateY(0) scale(.985)}
   .login-form .btn::after{content:"";position:absolute;top:0;bottom:0;width:55%;left:-70%;
     background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);
-    transform:skewX(-18deg);animation:btnShine 3.6s ease-in-out infinite}
+    transform:skewX(-18deg)}
   @keyframes btnShine{0%,55%{left:-70%}85%,100%{left:130%}}
   .login-form .btn:disabled{opacity:.75;transform:none}
   .login-error{display:none;margin-top:16px;padding:12px 15px;border-radius:14px;font-weight:600;
@@ -135,7 +135,7 @@
   .login-overlay.journey .sea{animation:seaMove 1.1s linear infinite}
   @keyframes seaMove{from{background-position:0 0,0 0}to{background-position:0 16px,0 0}}
   .login-overlay .traveler{position:absolute;bottom:46px;left:-18%;height:205px;width:auto;z-index:3;
-    filter:drop-shadow(0 20px 24px rgba(0,40,80,.42))}
+    }
   .login-overlay.journey .traveler{animation:berangkat 2.05s cubic-bezier(.45,.05,.25,1) forwards}
   @keyframes berangkat{
     0%{left:-18%;transform:translateY(26px) rotate(-7deg) scale(.94)}
@@ -144,7 +144,7 @@
     82%{transform:translateY(-52px) rotate(2deg) scale(1.08)}
     100%{left:72%;transform:translateY(-14px) rotate(0) scale(1.1)}}
   .login-overlay .trail{position:absolute;z-index:2;color:#fff;pointer-events:none;
-    text-shadow:0 0 10px #fff,0 0 22px rgba(255,243,196,.95);opacity:0}
+    opacity:0}
   .login-overlay.journey .trail{animation:trailPop 1.15s ease-out forwards}
   @keyframes trailPop{0%{opacity:0;transform:scale(.4) rotate(0)}
     30%{opacity:1}100%{opacity:0;transform:scale(1.5) translateY(-34px) rotate(50deg)}}
@@ -153,8 +153,7 @@
   .login-overlay.journey h2{animation:titleReveal 1s cubic-bezier(.22,1,.36,1) .25s both}
   .login-overlay p{position:relative;z-index:4;margin:8px 0 0;font-weight:600;color:rgba(255,255,255,.95)}
   .login-overlay.journey p{animation:titleReveal 1s cubic-bezier(.22,1,.36,1) .45s both}
-  @keyframes titleReveal{from{opacity:0;transform:translateY(22px);filter:blur(8px)}
-    to{opacity:1;transform:none;filter:blur(0)}}
+  @keyframes titleReveal{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
 
   .login-overlay.locked{background:
     radial-gradient(70% 60% at 50% 42%,rgba(230,70,100,.22),transparent 65%),
@@ -176,7 +175,7 @@
   @keyframes lockGlow{0%,100%{box-shadow:0 0 34px rgba(205,220,238,.35),inset 0 1px 0 rgba(255,255,255,.65)}
     50%{box-shadow:0 0 74px rgba(255,140,160,.55),inset 0 1px 0 rgba(255,255,255,.65)}}
   .lock-badge svg{width:66px;height:66px;fill:none;stroke:#EAF2FA;stroke-width:2.4;
-    stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 12px rgba(215,228,242,.95))}
+    stroke-linecap:round;stroke-linejoin:round;}
   .login-overlay.locked h2{animation:glitchIn .55s steps(2,end) both}
   @keyframes glitchIn{0%{opacity:0;transform:translate(-6px,4px);text-shadow:3px 0 #FF5C7A,-3px 0 #4DD8FF}
     40%{opacity:1;transform:translate(5px,-3px);text-shadow:-3px 0 #FF5C7A,3px 0 #4DD8FF}
@@ -305,21 +304,24 @@
   }
 
   /* ================================================================
-     bumiPerak — mesin canvas 60fps.
+     bumiPerak — mesin canvas ringan ~30fps (hemat: RAM 4GB).
      Benua titik cahaya perak (proyeksi bola sungguhan), rim fresnel,
      garis lintang/bujur, 2 cincin orbit 3D + satelit berekor cahaya,
      grillz berkilau (bintik + bintang berlian), angka melayang,
-     bintang jatuh sesekali. Login berhasil: semua titik meledak
-     menyebar sinematik dengan jejak cahaya + gelombang kejut.
+     Login berhasil: titik menyebar dengan jejak cahaya.
      ================================================================ */
   (function bumiPerak() {
     var cv = document.getElementById('hologram-canvas');
     if (!cv || !cv.getContext) return;
     var ctx = cv.getContext('2d');
-    var S = 920, C = S / 2, R = 318;                 // ruang gambar internal
-    var dpr = Math.min(2, window.devicePixelRatio || 1);
-    cv.width = S * dpr / 2; cv.height = S * dpr / 2; // canvas tampil 460px
-    ctx.scale(cv.width / S, cv.height / S);
+    // Mode hemat (target lancar HP RAM 4GB / laptop RAM penuh):
+    // canvas resolusi rendah, tanpa shadowBlur, partikel sedikit,
+    // frame dibatasi ~30fps. Perangkat lemah -> lebih hemat lagi.
+    var hemat = (navigator.hardwareConcurrency || 8) <= 4 ||
+      (navigator.deviceMemory || 8) <= 4 ||
+      Math.min(window.innerWidth, window.innerHeight) < 500;
+    var S = hemat ? 340 : 460, C = S / 2, R = S * 0.345;
+    cv.width = S; cv.height = S;
 
     var benua = [
       [[-168,66],[-140,70],[-125,72],[-110,68],[-95,70],[-85,66],[-80,62],[-65,50],[-70,42],[-75,35],[-80,26],[-90,20],[-97,16],[-105,20],[-114,29],[-122,37],[-124,46],[-132,56],[-152,60]],
@@ -343,12 +345,12 @@
 
     // Titik benua: padat, tiap titik punya fase kedip + kecepatan ledak.
     var titik = [];
-    for (var lat = -58; lat <= 78; lat += 2.55) {
-      for (var lon = -180; lon < 180; lon += 2.55) {
+    for (var lat = -58; lat <= 78; lat += (hemat ? 5.2 : 4.2)) {
+      for (var lon = -180; lon < 180; lon += (hemat ? 5.2 : 4.2)) {
         var jLon = lon + (acak() - .5) * 1.7, jLat = lat + (acak() - .5) * 1.7;
         for (var b = 0; b < benua.length; b++) {
           if (diDalam(jLon, jLat, benua[b])) {
-            titik.push({ lon: jLon, lat: jLat, s: 1.7 + acak() * 2.6,
+            titik.push({ lon: jLon, lat: jLat, s: (1.7 + acak() * 2.6) * S / 920,
               f: acak() * 6.283, v: .55 + acak() * 1.05,
               emas: acak() < .045, px: 0, py: 0 });
             break;
@@ -358,16 +360,15 @@
     }
     // Grillz: bintik + bintang berlian di sekeliling globe.
     var grillz = [];
-    for (var i = 0; i < 210; i++) {
+    for (var i = 0; i < (hemat ? 28 : 48); i++) {
       var ga = acak() * 6.283, gd = .52 + Math.pow(acak(), .7) * .85;
       grillz.push({ a: ga, d: gd, s: .8 + acak() * 2.3, f: acak() * 6.283,
         bintang: acak() < .16, putar: acak() * 3.14 });
     }
-    var angkaTeks = ['2026','17','31','05.00','345','50','3','100','24','07','12','88','360','9','45','2027','H-5','DP'];
+    var angkaTeks = hemat ? ['2026','17','31'] : ['2026','17','31','05.00','345','H-5'];
     var label = angkaTeks.map(function (t) {
-      return { t: t, a: acak() * 6.283, d: .8 + acak() * .5, f: acak() * 6.283, s: 15 + acak() * 13 };
+      return { t: t, a: acak() * 6.283, d: .8 + acak() * .5, f: acak() * 6.283, s: (15 + acak() * 13) * S / 920 };
     });
-    var meteor = null, meteorBerikut = 2600;
 
     var TILT = -0.21; // kemiringan sumbu bumi (rad)
     function proyek(lon, lat, putar) {
@@ -384,13 +385,16 @@
       ctx.quadraticCurveTo(0, 0, 0, s); ctx.quadraticCurveTo(0, 0, -s, 0);
       ctx.quadraticCurveTo(0, 0, 0, -s);
       ctx.fillStyle = 'rgba(255,255,255,' + alfa + ')';
-      ctx.shadowColor = 'rgba(235,244,252,.98)'; ctx.shadowBlur = 14;
       ctx.fill(); ctx.restore();
     }
 
-    var mulai = performance.now(), frameTerakhir = mulai;
+    var mulai = performance.now(), frameTerakhir = mulai, gambarTerakhir = 0;
     function gambar(now) {
-      var dt = Math.min(50, now - frameTerakhir); frameTerakhir = now;
+      if (!sebarMulai && now - gambarTerakhir < (hemat ? 42 : 33)) {
+        requestAnimationFrame(gambar); return;
+      }
+      gambarTerakhir = now;
+      var dt = Math.min(66, now - frameTerakhir); frameTerakhir = now;
       var t = (now - mulai) / 1000;
       // Fisika pegas kursor: kaku cukup, redaman lembut -> natural.
       var k = 0.011 * dt, redam = Math.pow(0.86, dt / 16.7);
@@ -433,7 +437,7 @@
       g.addColorStop(0, 'rgba(238,245,252,' + (.24 * pudar) + ')');
       g.addColorStop(.55, 'rgba(208,224,240,' + (.12 * pudar) + ')');
       g.addColorStop(1, 'rgba(208,224,240,0)');
-      ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(C, C, aura, 0, 6.283); ctx.fill();
 
       // Badan bola: gradasi kaca + rim fresnel terang di tepi
       var bola = ctx.createRadialGradient(C - R * .38, C - R * .42, R * .1, C, C, R);
@@ -444,32 +448,24 @@
       ctx.beginPath(); ctx.arc(C, C, R, 0, 6.283); ctx.fillStyle = bola; ctx.fill();
       ctx.beginPath(); ctx.arc(C, C, R, 0, 6.283);
       ctx.strokeStyle = 'rgba(236,244,252,' + (.75 * pudar) + ')';
-      ctx.lineWidth = 2; ctx.shadowColor = 'rgba(220,234,248,.9)'; ctx.shadowBlur = 22;
-      ctx.stroke(); ctx.shadowBlur = 0;
-      // Sapuan specular bergerak
-      var sapu = (t * .07) % 1.6 - .3;
-      var sg = ctx.createLinearGradient(C - R + sapu * 2 * R, C - R, C - R + (sapu + .34) * 2 * R, C + R);
-      sg.addColorStop(0, 'rgba(255,255,255,0)');
-      sg.addColorStop(.5, 'rgba(255,255,255,' + (.10 * pudar) + ')');
-      sg.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.save(); ctx.beginPath(); ctx.arc(C, C, R, 0, 6.283); ctx.clip();
-      ctx.fillStyle = sg; ctx.fillRect(C - R, C - R, 2 * R, 2 * R); ctx.restore();
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
       // Garis lintang/bujur
       ctx.lineWidth = 1.15;
-      [-60,-40,-20,0,20,40,60].forEach(function (la) {
+      [-40,-20,0,20,40].forEach(function (la) {
         ctx.beginPath(); var jalan = false;
-        for (var lo = -180; lo <= 180; lo += 3) {
+        for (var lo = -180; lo <= 180; lo += 9) {
           var p = proyek(lo, la, putar);
           if (p.z > -0.06) { jalan ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); jalan = true; }
           else jalan = false;
         }
         ctx.strokeStyle = 'rgba(224,235,247,' + ((la === 0 ? .42 : .26) * pudar) + ')'; ctx.stroke();
       });
-      for (var bj = 0; bj < 12; bj++) {
+      for (var bj = 0; bj < 6; bj++) {
         ctx.beginPath(); var jalan2 = false;
-        for (var la2 = -84; la2 <= 84; la2 += 3) {
-          var p2 = proyek(bj * 30, la2, putar);
+        for (var la2 = -84; la2 <= 84; la2 += 9) {
+          var p2 = proyek(bj * 60, la2, putar);
           if (p2.z > -0.06) { jalan2 ? ctx.lineTo(p2.x, p2.y) : ctx.moveTo(p2.x, p2.y); jalan2 = true; }
           else jalan2 = false;
         }
@@ -500,27 +496,26 @@
         ctx.fillStyle = d.emas
           ? 'rgba(255,224,150,' + alfa + ')'
           : 'rgba(240,247,253,' + alfa + ')';
-        ctx.shadowColor = d.emas ? 'rgba(255,210,110,.95)' : 'rgba(222,235,248,.95)';
-        ctx.shadowBlur = 10; ctx.fill(); ctx.shadowBlur = 0;
+        ctx.fill();
       }
       // Gelombang kejut saat menyebar
       if (sebar && sebar < 1) {
-        [0, .18, .36].forEach(function (geser) {
+        [0].forEach(function (geser) {
           var w = Math.max(0, sebar - geser) / (1 - geser);
           if (w <= 0) return;
           ctx.beginPath(); ctx.arc(C, C, R * (0.55 + w * 1.15), 0, 6.283);
           ctx.strokeStyle = 'rgba(240,247,253,' + (.5 * (1 - w)) + ')';
-          ctx.lineWidth = 3 - w * 2; ctx.shadowColor = 'rgba(230,240,250,.9)';
-          ctx.shadowBlur = 18; ctx.stroke(); ctx.shadowBlur = 0;
+          ctx.lineWidth = 3 - w * 2;
+          ctx.stroke();
         });
       }
 
       // Dua cincin orbit 3D + satelit berekor
-      [[1.24, .34, -0.32, .085, 1], [1.38, .26, 0.24, -.055, -1]].forEach(function (o) {
+      [[1.24, .34, -0.32, .085, 1]].forEach(function (o) {
         var rr = R * o[0], miringO = o[2];
         ctx.beginPath();
-        for (var s2 = 0; s2 <= 72; s2++) {
-          var a2 = s2 / 72 * 6.283;
+        for (var s2 = 0; s2 <= 36; s2++) {
+          var a2 = s2 / 36 * 6.283;
           var ox = Math.cos(a2) * rr, oy = Math.sin(a2) * rr * o[1];
           var rx = C + ox * Math.cos(miringO) - oy * Math.sin(miringO);
           var ry = C + ox * Math.sin(miringO) + oy * Math.cos(miringO);
@@ -529,16 +524,15 @@
         ctx.strokeStyle = 'rgba(228,238,249,' + (.4 * pudar) + ')';
         ctx.lineWidth = 1.4; ctx.stroke();
         var sa = t * o[3] * 6.283 * o[4] + o[2] * 4;
-        for (var ekor = 14; ekor >= 0; ekor--) {
+        for (var ekor = 4; ekor >= 0; ekor--) {
           var ea = sa - ekor * .035 * o[4];
           var ex = Math.cos(ea) * rr, ey = Math.sin(ea) * rr * o[1];
           var px = C + ex * Math.cos(miringO) - ey * Math.sin(miringO);
           var py = C + ex * Math.sin(miringO) + ey * Math.cos(miringO);
           ctx.beginPath();
-          ctx.arc(px, py, ekor === 0 ? 6 : 3.6 * (1 - ekor / 16), 0, 6.283);
-          ctx.fillStyle = 'rgba(245,250,254,' + ((1 - ekor / 15) * .9 * pudar) + ')';
-          ctx.shadowColor = 'rgba(230,240,250,.98)'; ctx.shadowBlur = ekor === 0 ? 24 : 10;
-          ctx.fill(); ctx.shadowBlur = 0;
+          ctx.arc(px, py, (ekor === 0 ? 6 : 3.6 * (1 - ekor / 6)) * S / 920, 0, 6.283);
+          ctx.fillStyle = 'rgba(245,250,254,' + ((1 - ekor / 5) * .9 * pudar) + ')';
+          ctx.fill();
         }
       });
 
@@ -550,12 +544,11 @@
         var gx = C + Math.cos(ga2) * jarak, gy = C + Math.sin(ga2) * jarak * .94;
         var kilau = Math.pow(.5 + .5 * Math.sin(t * 2.6 + gd2.f), 3);
         var galfa = (.18 + .82 * kilau) * (1 - sebarE * .75);
-        if (gd2.bintang) bintangBerlian(gx, gy, 5 + gd2.s * 4.2 * (.6 + kilau), galfa, gd2.putar + t * .5);
+        if (gd2.bintang) bintangBerlian(gx, gy, (5 + gd2.s * 4.2 * (.6 + kilau)) * S / 920, galfa, gd2.putar + t * .5);
         else {
-          ctx.beginPath(); ctx.arc(gx, gy, gd2.s * (.7 + kilau * .7), 0, 6.283);
+          ctx.beginPath(); ctx.arc(gx, gy, gd2.s * (.7 + kilau * .7) * S / 920, 0, 6.283);
           ctx.fillStyle = 'rgba(255,255,255,' + galfa + ')';
-          ctx.shadowColor = 'rgba(235,244,252,.98)'; ctx.shadowBlur = 11;
-          ctx.fill(); ctx.shadowBlur = 0;
+          ctx.fill();
         }
       }
       // Angka/data kecil melayang, memudar di belakang globe
@@ -568,27 +561,6 @@
         ctx.fillStyle = 'rgba(232,241,250,' + (.52 * pudar) + ')';
         ctx.fillText(d.t, x3, y3);
       });
-      // Bintang jatuh sesekali
-      if (!reduced && !sebar) {
-        if (!meteor && now > meteorBerikut) {
-          meteor = { x: C + (acak() - .2) * R * 1.5, y: C - R * (0.7 + acak() * .5), lahir: now };
-          meteorBerikut = now + 3400 + acak() * 4200;
-        }
-        if (meteor) {
-          var umur = (now - meteor.lahir) / 850;
-          if (umur >= 1) meteor = null;
-          else {
-            var mx = meteor.x - umur * 330, my = meteor.y + umur * 190;
-            var mg = ctx.createLinearGradient(mx, my, mx + 120, my - 68);
-            mg.addColorStop(0, 'rgba(255,255,255,' + (.95 * (1 - umur)) + ')');
-            mg.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + 120, my - 68);
-            ctx.strokeStyle = mg; ctx.lineWidth = 3; ctx.lineCap = 'round';
-            ctx.shadowColor = 'rgba(240,248,255,.95)'; ctx.shadowBlur = 16;
-            ctx.stroke(); ctx.shadowBlur = 0;
-          }
-        }
-      }
       ctx.globalCompositeOperation = 'source-over';
       if (reduced) { if (sebar && sebar < 1) requestAnimationFrame(gambar); return; }
       if (document.hidden) { setTimeout(function () { requestAnimationFrame(gambar); }, 350); return; }
@@ -689,13 +661,13 @@
   function taburJejak() {
     var scene = document.getElementById('overlay-scene');
     if (!scene || reduced) return;
-    for (var i = 0; i < 26; i++) {
+    for (var i = 0; i < 8; i++) {
       var s = document.createElement('span');
       s.className = 'trail'; s.textContent = '✦';
-      s.style.left = (6 + i * 3.1) + '%';
-      s.style.bottom = (90 + Math.sin(i / 25 * Math.PI) * 130 + (i % 3) * 16) + 'px';
+      s.style.left = (8 + i * 10) + '%';
+      s.style.bottom = (90 + Math.sin(i / 7 * Math.PI) * 130 + (i % 3) * 16) + 'px';
       s.style.fontSize = (13 + (i % 4) * 6) + 'px';
-      s.style.animationDelay = (i * .062) + 's';
+      s.style.animationDelay = (i * .16) + 's';
       scene.appendChild(s);
     }
   }
