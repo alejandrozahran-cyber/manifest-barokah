@@ -22,6 +22,7 @@
 
 <div class="row" style="margin:14px 0">
     <a class="btn small" href="{{ route('trips.report', $trip) }}">Laporan</a>
+    <a class="btn yellow small" href="{{ route('seat-maps.show', $trip) }}">Denah Duduk</a>
     <a class="btn ghost small" href="{{ route('trips.csv', $trip) }}">Export CSV</a>
     <a class="btn ghost small" href="{{ route('trips.edit', $trip) }}">Edit Trip</a>
     <a class="btn ghost small" href="{{ route('reminders.index') }}">Reminder Belum Lunas</a>
@@ -39,7 +40,7 @@
                 <div>
                     <strong>{{ $p->name }}</strong>
                     <span class="badge {{ $badge[$p->status()] }}">{{ $p->status() }}</span>
-                    <div class="muted">{{ $p->whatsapp }} • {{ $p->pax }} orang{{ $p->meeting_point ? ' • '.$p->meeting_point : '' }} • Sumber: {{ $p->lead_source }}{{ $p->checked_in_at ? ' • ✓ Check-in '.$p->checked_in_at->format('H:i') : '' }}</div>
+                    <div class="muted">{{ $p->whatsapp }} • {{ $p->pax }} orang{{ $p->meeting_point ? ' • '.$p->meeting_point : '' }} • Sumber: {{ $p->lead_source }}{{ $p->seatNumbers() ? ' • Kursi '.$p->seatNumbers() : '' }}{{ $p->checked_in_at ? ' • ✓ Check-in '.$p->checked_in_at->format('H:i') : '' }}</div>
                 </div>
                 <div class="row">
                 @if (! $p->isRefunded())

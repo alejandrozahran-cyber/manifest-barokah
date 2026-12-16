@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\InvoiceSettingController;
 use App\Http\Controllers\Api\ParticipantController;
 use App\Http\Controllers\Api\ReminderController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\SeatMapController;
 use App\Http\Controllers\Api\TripController;
 use Illuminate\Support\Facades\Route;
 
@@ -46,6 +47,13 @@ Route::middleware('api.token')->group(function () {
     Route::post('/invoice-signers', [InvoiceSettingController::class, 'storeSigner'])->name('api.invoice-signers.store');
     Route::post('/participants/{participant}/check-in', [ParticipantController::class, 'checkIn'])
         ->name('api.participants.checkIn');
+
+    Route::get('/trips/{trip}/seat-map', [SeatMapController::class, 'show'])->name('api.seat-maps.show');
+    Route::put('/trips/{trip}/seat-map', [SeatMapController::class, 'update'])->name('api.seat-maps.update');
+    Route::put('/trips/{trip}/seat-map/seats/{seat}', [SeatMapController::class, 'assign'])->whereNumber('seat')->name('api.seat-maps.assign');
+    Route::delete('/trips/{trip}/seat-map/seats/{seat}', [SeatMapController::class, 'clear'])->whereNumber('seat')->name('api.seat-maps.clear');
+    Route::post('/trips/{trip}/seat-map/swap', [SeatMapController::class, 'swap'])->name('api.seat-maps.swap');
+    Route::post('/trips/{trip}/seat-map/auto-fill', [SeatMapController::class, 'autoFill'])->name('api.seat-maps.autoFill');
 
     Route::get('/reminders', [ReminderController::class, 'index'])->name('api.reminders.index');
     Route::get('/reports/lead-sources', [ReportController::class, 'leadSources'])

@@ -1,0 +1,348 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
+
+/**
+ * Denah duduk satu trip, full custom seperti contoh denah Barokah:
+ * DASHBOARD + CO DRIVER | TL | DRIVER di depan, grid kursi bernomor
+ * berwarna per rombongan, tabel NO | NAMA, fasilitas bus.
+ *
+ * Penomoran mengikuti contoh: tiap baris nomor berjalan dari kanan ke
+ * kiri (baris pertama bus 50 = [4,3 | 2,1]), baris belakang menyambung
+ * penuh (45-50 tampil [50,49,48,47,46,45]).
+ */
+class SeatMap extends Model
+{
+    protected $fillable = [
+        'trip_id', 'preset', 'total_seats', 'seats_left', 'seats_right',
+        'back_row_seats', 'custom_title', 'table_position', 'show_facilities', 'facilities',
+        'dashboard_label', 'co_driver_label', 'tl_label', 'driver_label', 'share_token',
+    ];
+
+    protected $casts = [
+            'show_facilities' => 'boolean',
+        'total_seats' => 'integer',
+        'seats_left' => 'integer',
+        'seats_right' => 'integer',
+        'back_row_seats' => 'integer',
+    ];
+
+    public const MIN_SEATS = 1;
+
+    public const MAX_SEATS = 100;
+
+    public const DEFAULT_FACILITIES = "AC\nTV LCD\nKaraoke\nReclining Seat\nCharger HP";
+
+    /** Palet warna rombongan pastel seperti contoh denah. */
+    public const PALETTE = [
+        '#FFE699', '#C6EFCE', '#F8BBD0', '#D1C4E9', '#BBDEFB',
+        '#FFCC80', '#B2DFDB', '#F0F4C3', '#FFCDD2', '#D7CCC8',
+        '#C5CAE9', '#DCEDC8',
+    ];
+
+    /**
+     * Preset kendaraan. Semua tetap bisa diubah bebas sesudahnya
+     * (jumlah 1-100, kiri/kanan lorong, baris belakang).
+     */
+    public static function presets(): array
+    {
+        return [
+            'bus_besar' => [
+                'label' => 'Bus Besar 50 seat (seperti contoh)',
+                'total_seats' => 50, 'seats_left' => 2, 'seats_right' => 2, 'back_row_seats' => 6,
+            ],
+            'bus_medium' => [
+                'label' => 'Bus Medium 33 seat',
+                'total_seats' => 33, 'seats_left' => 2, 'seats_right' => 2, 'back_row_seats' => 5,
+            ],
+            'hiace' => [
+                'label' => 'Hiace 15 seat',
+                'total_seats' => 15, 'seats_left' => 2, 'seats_right' => 1, 'back_row_seats' => 3,
+            ],
+            'elf' => [
+                'label' => 'Elf / Minibus 19 seat',
+                'total_seats' => 19, 'seats_left' => 2, 'seats_right' => 1, 'back_row_seats' => 4,
+            ],
+            'custom' => [
+                'label' => 'Custom bebas (1-100 seat)',
+                'total_seats' => 50, 'seats_left' => 2, 'seats_right' => 2, 'back_row_seats' => 6,
+            ],
+        ];
+    }
+
+    public function trip(): BelongsTo
+    {
+        return $this->belongsTo(Trip::class);
+    }
+
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(SeatAssignment::class)->orderBy('seat_number');
+    }
+
+    /** Denah trip ini, dibuat otomatis (preset bus besar 50) bila belum ada. */
+    public static function forTrip(Trip $trip): self
+    {
+        return static::firstOrCreate(
+            ['trip_id' => $trip->id],
+            [
+                'preset' => 'bus_besar',
+                'total_seats' => 50,
+                'seats_left' => 2,
+                'seats_right' => 2,
+                'back_row_seats' => 6,
+                'facilities' => self::DEFAULT_FACILITIES,
+                'co_driver_label' => 'CO DRIVER',
+                'tl_label' => 'TL',
+                'driver_label' => 'DRIVER',
+                'share_token' => Str::random(40),
+            ]
+        );
+    }
+
+    public function ensureShareToken(): string
+    {
+        if (! $this->share_token) {
+            $this->update(['share_token' => Str::random(40)]);
+        }
+
+        return $this->share_token;
+    }
+
+    public function shareUrl(): string
+    {
+        return route('seat-maps.public', $this->ensureShareToken());
+    }
+
+    /**
+     * Susunan baris kursi untuk ditampilkan, kiri ke kanan.
+     * Tiap baris: ['back' => bool, 'left' => [nomor...], 'right' => [nomor...]]
+     * Baris belakang menyambung: semua nomor di 'left', 'right' kosong.
+     */
+    public function rows(): array
+    {
+        $total = max(self::MIN_SEATS, min(self::MAX_SEATS, (int) $this->total_seats));
+        $left = max(0, (int) $this->seats_left);
+        $right = max(0, (int) $this->seats_right);
+        $perRow = max(1, $left + $right);
+        $back = max(0, min((int) $this->back_row_seats, $total));
+        $regular = $total - $back;
+
+        $rows = [];
+        for ($start = 1; $start <= $regular; $start += $perRow) {
+            $numbers = range($start, min($start + $perRow - 1, $regular));
+            // Nomor berjalan kanan ke kiri: tampil kiri-ke-kanan = menurun.
+            $visual = array_reverse($numbers);
+            $rows[] = [
+                'back' => false,
+                'left' => array_slice($visual, 0, $left),
+                'right' => array_slice($visual, $left),
+            ];
+        }
+        if ($back > 0) {
+            $rows[] = [
+                'back' => true,
+                'left' => array_reverse(range($regular + 1, $total)),
+                'right' => [],
+            ];
+        }
+
+        return $rows;
+    }
+
+    /** Peta nomor kursi => SeatAssignment (hanya yang pernah diatur). */
+    public function assignmentMap(): array
+    {
+        return $this->assignments->keyBy('seat_number')->all();
+    }
+
+    public function assignmentFor(int $seatNumber): ?SeatAssignment
+    {
+        return $this->assignments->firstWhere('seat_number', $seatNumber);
+    }
+
+    /**
+     * Atur satu kursi: peserta manifest dan/atau nama manual, label nomor
+     * custom, warna rombongan. Warna kosong + peserta terpilih = warna
+     * palet otomatis per peserta (rombongan satu warna).
+     */
+    public function assignSeat(int $seatNumber, array $data): SeatAssignment
+    {
+        $participantId = $data['participant_id'] ?? null;
+        $color = $data['color'] ?? null;
+        if (($color === null || $color === '') && $participantId) {
+            $color = self::colorForParticipant((int) $participantId);
+        }
+
+        $assignment = $this->assignments()->updateOrCreate(
+            ['seat_number' => $seatNumber],
+            [
+                'label' => self::clean($data['label'] ?? null),
+                'participant_id' => $participantId ?: null,
+                'occupant_name' => self::clean($data['occupant_name'] ?? null),
+                'color' => $color ?: null,
+            ]
+        );
+
+        if (! empty($data['apply_color_to_group']) && $participantId && $color) {
+            $this->assignments()
+                ->where('participant_id', $participantId)
+                ->update(['color' => $color]);
+        }
+
+        return $assignment->fresh('participant');
+    }
+
+    /** Kosongkan penghuni kursi (label nomor custom tetap dipertahankan bila ada). */
+    public function clearSeat(int $seatNumber): void
+    {
+        $assignment = $this->assignments()->where('seat_number', $seatNumber)->first();
+        if (! $assignment) {
+            return;
+        }
+        if ($assignment->label) {
+            $assignment->update(['participant_id' => null, 'occupant_name' => null, 'color' => null]);
+        } else {
+            $assignment->delete();
+        }
+    }
+
+    /** Tukar penghuni dua kursi (pindah ke kursi kosong = tukar dengan kosong). */
+    public function swapSeats(int $a, int $b): void
+    {
+        if ($a === $b) {
+            return;
+        }
+        $first = $this->assignments()->firstOrNew(['seat_number' => $a]);
+        $second = $this->assignments()->firstOrNew(['seat_number' => $b]);
+        $fields = ['participant_id', 'occupant_name', 'color'];
+        $temp = $first->only($fields);
+        foreach ($fields as $field) {
+            $first->{$field} = $second->{$field};
+            $second->{$field} = $temp[$field];
+        }
+        foreach ([$first, $second] as $assignment) {
+            if ($assignment->participant_id || $assignment->occupant_name || $assignment->color || $assignment->label) {
+                $assignment->save();
+            } elseif ($assignment->exists) {
+                $assignment->delete();
+            }
+        }
+    }
+
+    /**
+     * Isi kursi kosong otomatis dari manifest: peserta urut pendaftaran,
+     * tiap peserta menempati sejumlah pax kursi, satu warna per rombongan.
+     * Kursi yang sudah terisi dan peserta yang sudah dapat kursi dilewati.
+     * Mengembalikan jumlah kursi yang baru terisi.
+     */
+    public function autoFill(): int
+    {
+        $this->loadMissing('trip.participants', 'assignments');
+        $occupied = $this->assignments
+            ->filter(fn (SeatAssignment $a) => $a->isOccupied())
+            ->pluck('seat_number')->all();
+        $seatedCount = $this->assignments
+            ->whereNotNull('participant_id')
+            ->groupBy('participant_id')
+            ->map->count();
+        $empty = array_values(array_diff(range(1, (int) $this->total_seats), $occupied));
+
+        $filled = 0;
+        foreach ($this->trip->participants->where('booking_status', '!=', 'refund') as $participant) {
+            $need = (int) $participant->pax - (int) ($seatedCount[$participant->id] ?? 0);
+            for ($i = 0; $i < $need && $empty !== []; $i++) {
+                $seat = array_shift($empty);
+                $already = (int) ($seatedCount[$participant->id] ?? 0) + $i;
+                $this->assignSeat($seat, [
+                    'participant_id' => $participant->id,
+                    'occupant_name' => $already > 0 ? $participant->name.' ('.($already + 1).')' : null,
+                    'color' => self::colorForParticipant($participant->id),
+                ]);
+                $filled++;
+            }
+        }
+        $this->load('assignments.participant');
+
+        return $filled;
+    }
+
+    /** Peserta manifest yang belum kebagian kursi penuh (untuk panel editor). */
+    public function unseatedParticipants()
+    {
+        $this->loadMissing('trip.participants', 'assignments');
+        $seatedCount = $this->assignments
+            ->whereNotNull('participant_id')
+            ->groupBy('participant_id')
+            ->map->count();
+
+        return $this->trip->participants
+            ->where('booking_status', '!=', 'refund')
+            ->filter(fn (Participant $p) => (int) ($seatedCount[$p->id] ?? 0) < (int) $p->pax)
+            ->values();
+    }
+
+    public function occupiedCount(): int
+    {
+        return $this->assignments->filter(fn (SeatAssignment $a) => $a->isOccupied())->count();
+    }
+
+    /** Daftar fasilitas sebagai array baris. */
+    public function facilityList(): array
+    {
+        return array_values(array_filter(array_map(
+            'trim',
+            explode("\n", (string) $this->facilities)
+        )));
+    }
+
+    /** Teks bagikan denah via WhatsApp (link publik + ringkasan kursi). */
+    public function shareText(): string
+    {
+        $this->loadMissing('trip', 'assignments.participant');
+        $lines = [
+            '*DENAH DUDUK*',
+            $this->trip->name,
+            $this->trip->departure_date->translatedFormat('l, d F Y'),
+        ];
+        $lines[] = '';
+        $lines[] = 'Lihat denah duduknya di sini:';
+        $lines[] = $this->shareUrl();
+        $seated = $this->assignments
+            ->filter(fn (SeatAssignment $a) => $a->isOccupied())
+            ->sortBy('seat_number');
+        if ($seated->isNotEmpty()) {
+            $lines[] = '';
+            foreach ($seated as $assignment) {
+                $lines[] = 'Kursi '.$assignment->displayLabel().': '.$assignment->displayName();
+            }
+        }
+        $lines[] = '';
+        $lines[] = '— Barokah Tour Indonesia';
+        $lines[] = 'Ingat Liburan, Ingat Barokah Tour Indonesia! Barokah Tour? Barokallah!';
+
+        return implode("\n", $lines);
+    }
+
+    public function shareWaLink(): string
+    {
+        return 'https://wa.me/?text='.urlencode($this->shareText());
+    }
+
+    public static function colorForParticipant(int $participantId): string
+    {
+        return self::PALETTE[($participantId - 1) % count(self::PALETTE)];
+    }
+
+    private static function clean(?string $value): ?string
+    {
+        $value = $value !== null ? trim($value) : null;
+
+        return $value === '' ? null : $value;
+    }
+}

@@ -1,0 +1,177 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Participant;
+use App\Models\SeatMap;
+use App\Models\Trip;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+/**
+ * Denah duduk per trip: editor admin (klik kursi -> pilih peserta/nama
+ * manual/warna), layout full custom 1-100 + preset kendaraan, halaman
+ * cetak/PDF seperti contoh, dan link publik untuk dibagikan ke peserta.
+ */
+class SeatMapController extends Controller
+{
+    /** Editor + lembar denah (tombol cetak menyembunyikan panel editor). */
+    public function show(Trip $trip): View
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        $seatMap->load('assignments.participant');
+        $trip->load('participants.seatAssignments');
+
+        return view('seat-maps.show', [
+            'trip' => $trip,
+            'seatMap' => $seatMap,
+            'presets' => SeatMap::presets(),
+            'palette' => SeatMap::PALETTE,
+            'participants' => $trip->participants->where('booking_status', '!=', 'refund')->values(),
+            'unseated' => $seatMap->unseatedParticipants(),
+            'public' => false,
+        ]);
+    }
+
+    /** Lembar denah publik read-only dari link bagikan (tanpa login). */
+    public function publicShow(string $token): View
+    {
+        $seatMap = SeatMap::where('share_token', $token)->firstOrFail();
+        $seatMap->load('assignments.participant', 'trip');
+
+        return view('seat-maps.show', [
+            'trip' => $seatMap->trip,
+            'seatMap' => $seatMap,
+            'presets' => SeatMap::presets(),
+            'palette' => SeatMap::PALETTE,
+            'participants' => collect(),
+            'unseated' => collect(),
+            'public' => true,
+        ]);
+    }
+
+    /** Simpan layout/fasilitas. Preset mengisi susunan, custom bebas. */
+    public function update(Request $request, Trip $trip): RedirectResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        $data = $request->validate([
+            'preset' => ['required', Rule::in(array_keys(SeatMap::presets()))],
+            'total_seats' => ['nullable', 'integer', 'min:'.SeatMap::MIN_SEATS, 'max:'.SeatMap::MAX_SEATS],
+            'seats_left' => ['nullable', 'integer', 'min:0', 'max:6'],
+            'seats_right' => ['nullable', 'integer', 'min:0', 'max:6'],
+            'back_row_seats' => ['nullable', 'integer', 'min:0', 'max:12'],
+            'custom_title' => ['nullable', 'string', 'max:60'],
+            'table_position' => ['nullable', Rule::in(['right', 'below'])],
+            'show_facilities' => ['nullable', 'boolean'],
+            'facilities' => ['nullable', 'string', 'max:1000'],
+            'dashboard_label' => ['nullable', 'string', 'max:30'],
+            'co_driver_label' => ['nullable', 'string', 'max:30'],
+            'tl_label' => ['nullable', 'string', 'max:30'],
+            'driver_label' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        if ($data['preset'] !== 'custom') {
+            $preset = SeatMap::presets()[$data['preset']];
+            $data = array_merge($data, [
+                'total_seats' => $preset['total_seats'],
+                'seats_left' => $preset['seats_left'],
+                'seats_right' => $preset['seats_right'],
+                'back_row_seats' => $preset['back_row_seats'],
+            ]);
+        } else {
+            $data['total_seats'] = $data['total_seats'] ?? $seatMap->total_seats;
+            $data['seats_left'] = $data['seats_left'] ?? $seatMap->seats_left;
+            $data['seats_right'] = $data['seats_right'] ?? $seatMap->seats_right;
+            $data['back_row_seats'] = $data['back_row_seats'] ?? $seatMap->back_row_seats;
+            if ($data['seats_left'] + $data['seats_right'] < 1) {
+                return back()->withErrors(['seats_left' => 'Kursi kiri + kanan lorong minimal 1.'])->withInput();
+            }
+            $data['back_row_seats'] = min($data['back_row_seats'], $data['total_seats']);
+        }
+
+        $labelDefaults = ['dashboard_label' => 'DASHBOARD', 'co_driver_label' => 'CO DRIVER', 'tl_label' => 'TL', 'driver_label' => 'DRIVER'];
+        foreach ($labelDefaults as $label => $default) {
+            $data[$label] = trim((string) ($data[$label] ?? '')) ?: ($seatMap->{$label} ?: $default);
+        }
+
+        $seatMap->update($data);
+        // Kursi di luar jumlah baru dibersihkan supaya denah konsisten.
+        $seatMap->assignments()->where('seat_number', '>', $seatMap->total_seats)->delete();
+
+        return back()->with('success', 'Denah duduk tersimpan: '.$seatMap->total_seats.' kursi.');
+    }
+
+    /** Atur penghuni satu kursi (klik kursi di editor). */
+    public function assign(Request $request, Trip $trip, int $seat): RedirectResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        abort_if($seat < 1 || $seat > $seatMap->total_seats, 404);
+        $data = $request->validate([
+            'participant_id' => ['nullable', 'integer'],
+            'occupant_name' => ['nullable', 'string', 'max:100'],
+            'label' => ['nullable', 'string', 'max:20'],
+            'color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'apply_color_to_group' => ['nullable', 'boolean'],
+        ]);
+        if (! empty($data['participant_id'])) {
+            $belongs = Participant::where('id', $data['participant_id'])
+                ->where('trip_id', $trip->id)->exists();
+            abort_unless($belongs, 422, 'Peserta bukan dari trip ini.');
+        }
+        $seatMap->assignSeat($seat, $data);
+
+        return back()->with('success', 'Kursi '.$seat.' tersimpan.');
+    }
+
+    public function clear(Trip $trip, int $seat): RedirectResponse
+    {
+        SeatMap::forTrip($trip)->clearSeat($seat);
+
+        return back()->with('success', 'Kursi '.$seat.' dikosongkan.');
+    }
+
+    /** Tukar/pindah penghuni antar kursi. */
+    public function swap(Request $request, Trip $trip): RedirectResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        $data = $request->validate([
+            'seat_a' => ['required', 'integer', 'min:1', 'max:'.$seatMap->total_seats],
+            'seat_b' => ['required', 'integer', 'min:1', 'max:'.$seatMap->total_seats],
+        ]);
+        $seatMap->swapSeats($data['seat_a'], $data['seat_b']);
+
+        return back()->with('success', 'Kursi '.$data['seat_a'].' dan '.$data['seat_b'].' ditukar.');
+    }
+
+    /** Isi kursi kosong otomatis dari manifest. */
+    public function autoFill(Trip $trip): RedirectResponse
+    {
+        $filled = SeatMap::forTrip($trip)->autoFill();
+
+        return back()->with('success', $filled > 0
+            ? $filled.' kursi terisi otomatis dari manifest.'
+            : 'Tidak ada kursi kosong / peserta belum ditempatkan.');
+    }
+
+    /** Kosongkan semua penempatan (layout & label nomor tetap). */
+    public function clearAll(Trip $trip): RedirectResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        $seatMap->assignments()->update([
+            'participant_id' => null, 'occupant_name' => null, 'color' => null,
+        ]);
+        $seatMap->assignments()->whereNull('label')->delete();
+
+        return back()->with('success', 'Semua penempatan kursi dikosongkan.');
+    }
+
+    /** Ganti token link publik (link lama tidak berlaku lagi). */
+    public function resetShare(Trip $trip): RedirectResponse
+    {
+        SeatMap::forTrip($trip)->update(['share_token' => \Illuminate\Support\Str::random(40)]);
+
+        return back()->with('success', 'Link bagikan denah diganti yang baru.');
+    }
+}

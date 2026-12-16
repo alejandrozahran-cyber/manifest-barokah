@@ -23,6 +23,20 @@ class Participant extends Model
         return $this->belongsTo(InvoiceSigner::class, 'invoice_signer_id');
     }
 
+    /** Kursi-kursi peserta ini di denah duduk trip-nya. */
+    public function seatAssignments(): HasMany
+    {
+        return $this->hasMany(SeatAssignment::class)->orderBy('seat_number');
+    }
+
+    /** Nomor kursi peserta ini, mis. "3, 4" (kosong bila belum ditempatkan). */
+    public function seatNumbers(): string
+    {
+        return $this->seatAssignments
+            ->map(fn (SeatAssignment $a) => $a->displayLabel())
+            ->implode(', ');
+    }
+
     protected $casts = ['checked_in_at' => 'datetime', 'refunded_at' => 'datetime', 'invoice_issued_at' => 'date'];
     public const LEAD_SOURCES = ['Instagram','TikTok','Facebook','WhatsApp','Lainnya'];
     public function histories(): HasMany { return $this->hasMany(ParticipantHistory::class)->latest(); }

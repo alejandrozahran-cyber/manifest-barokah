@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api;
 
 use App\Models\Participant;
 use App\Models\Payment;
+use App\Models\SeatAssignment;
+use App\Models\SeatMap;
 use App\Models\Trip;
 
 /**
@@ -52,6 +54,7 @@ trait PresentsManifest
             'refund_amount' => (int) $participant->refund_amount,
             'balance' => $participant->balance(),
             'checked_in_at' => $participant->checked_in_at?->toIso8601String(),
+            'seat_numbers' => $participant->seatNumbers(),
             'billing_link' => $participant->balance() > 0 ? $participant->billingLink() : null,
             'invoice_number' => $participant->invoiceNumber(),
             'invoice_issued_by' => $participant->invoice_issued_by,
@@ -64,6 +67,53 @@ trait PresentsManifest
                 ->map(fn (Payment $payment) => $this->paymentArray($payment))
                 ->values()
                 ->all(),
+        ];
+    }
+
+    /**
+     * Denah duduk trip: layout + baris kursi siap gambar + penempatan.
+     * rows[].left/right = nomor kursi kiri-ke-kanan (penomoran contoh
+     * Barokah berjalan kanan ke kiri, baris belakang menyambung).
+     */
+    protected function seatMapArray(SeatMap $seatMap): array
+    {
+        $seatMap->loadMissing('assignments.participant', 'trip');
+
+        return [
+            'id' => $seatMap->id,
+            'trip_id' => $seatMap->trip_id,
+            'trip_name' => $seatMap->trip->name,
+            'departure_date' => $seatMap->trip->departure_date->toDateString(),
+            'preset' => $seatMap->preset,
+            'presets' => SeatMap::presets(),
+            'total_seats' => (int) $seatMap->total_seats,
+            'seats_left' => (int) $seatMap->seats_left,
+            'seats_right' => (int) $seatMap->seats_right,
+            'back_row_seats' => (int) $seatMap->back_row_seats,
+            'custom_title' => $seatMap->custom_title,
+            'table_position' => $seatMap->table_position,
+            'show_facilities' => (bool) $seatMap->show_facilities,
+            'facilities' => $seatMap->facilityList(),
+            'dashboard_label' => $seatMap->dashboard_label,
+            'co_driver_label' => $seatMap->co_driver_label,
+            'tl_label' => $seatMap->tl_label,
+            'driver_label' => $seatMap->driver_label,
+            'occupied_count' => $seatMap->occupiedCount(),
+            'palette' => SeatMap::PALETTE,
+            'rows' => $seatMap->rows(),
+            'seats' => $seatMap->assignments
+                ->map(fn (SeatAssignment $a) => [
+                    'seat_number' => (int) $a->seat_number,
+                    'label' => $a->displayLabel(),
+                    'participant_id' => $a->participant_id,
+                    'occupant_name' => $a->displayName(),
+                    'color' => $a->color,
+                ])
+                ->values()
+                ->all(),
+            'share_url' => $seatMap->shareUrl(),
+            'share_text' => $seatMap->shareText(),
+            'share_wa_link' => $seatMap->shareWaLink(),
         ];
     }
 

@@ -45,6 +45,21 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
   `GET/POST /api/invoice-signers`,
   `PUT /api/participants/{id}/invoice` (`invoice_issued_by`,
   `invoice_signer_id`, `invoice_signer_name`).
+- **Denah duduk per trip** (tombol **Denah Duduk** di halaman trip),
+  tampilan sama seperti contoh denah Barokah: judul DENAH DUDUK + nama
+  trip, DASHBOARD, CO DRIVER | TL | DRIVER, grid kursi bernomor berwarna
+  per rombongan, tabel NO | NAMA, fasilitas bus, latar dekorasi biru. Full custom: preset Bus Besar
+  50 seat / Bus Medium 33 / Hiace 15 / Elf 19 / custom bebas 1–100 kursi
+  (jumlah, kursi kiri–kanan lorong, baris belakang menyambung), nama +
+  fasilitas bisa diganti. Admin klik kursi lalu pilih
+  peserta manifest atau isi nama manual, nomor tampil custom, warna
+  rombongan (bisa diterapkan ke semua kursi peserta), tukar/pindah/
+  kosongkan kursi, **Isi Otomatis dari Manifest**, cetak/simpan PDF,
+  bagikan link publik read-only + teks WA. API Flutter:
+  `GET/PUT /api/trips/{id}/seat-map`,
+  `PUT/DELETE /api/trips/{id}/seat-map/seats/{no}`,
+  `POST /api/trips/{id}/seat-map/swap`,
+  `POST /api/trips/{id}/seat-map/auto-fill`.
 - **Laporan per trip** yang bisa disalin atau dikirim via WhatsApp ke
   manajemen, plus **export CSV** manifest (siap dibuka di Excel).
 - **Import peserta CSV/Excel** (simpan Excel sebagai CSV): template kolom

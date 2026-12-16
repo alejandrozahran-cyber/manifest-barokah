@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pulihkan gambar invoice (logo + tanda tangan default Syifa Indah) dari base64.
+"""Pulihkan gambar invoice (logo, tanda tangan Syifa Indah) dari base64.
 Snapshot push GitHub hanya menerima UTF-8, jadi gambar disimpan sebagai teks.
 Jalankan sekali setelah clone: python3 tool/restore_invoice_images.py"""
 import base64, pathlib
@@ -12,4 +12,4 @@ for rel, b64 in FILES.items():
     p = root / rel
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(base64.b64decode(b64))
-print("gambar invoice dipulihkan:", len(FILES))
+print("gambar dipulihkan:", len(FILES))

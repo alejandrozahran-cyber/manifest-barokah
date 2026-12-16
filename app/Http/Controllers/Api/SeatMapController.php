@@ -1,0 +1,132 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Participant;
+use App\Models\SeatMap;
+use App\Models\Trip;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+/**
+ * API denah duduk untuk Flutter: ambil denah trip, simpan layout/preset,
+ * atur/kosongkan/tukar kursi, isi otomatis dari manifest.
+ */
+class SeatMapController extends Controller
+{
+    use PresentsManifest;
+
+    /** GET /api/trips/{trip}/seat-map */
+    public function show(Trip $trip): JsonResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        $seatMap->load('assignments.participant', 'trip');
+
+        return response()->json(['data' => $this->seatMapArray($seatMap)]);
+    }
+
+    /** PUT /api/trips/{trip}/seat-map — layout, preset, tata letak, fasilitas. */
+    public function update(Request $request, Trip $trip): JsonResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        $data = $request->validate([
+            'preset' => ['nullable', Rule::in(array_keys(SeatMap::presets()))],
+            'total_seats' => ['nullable', 'integer', 'min:'.SeatMap::MIN_SEATS, 'max:'.SeatMap::MAX_SEATS],
+            'seats_left' => ['nullable', 'integer', 'min:0', 'max:6'],
+            'seats_right' => ['nullable', 'integer', 'min:0', 'max:6'],
+            'back_row_seats' => ['nullable', 'integer', 'min:0', 'max:12'],
+            'custom_title' => ['nullable', 'string', 'max:60'],
+            'table_position' => ['nullable', Rule::in(['right', 'below'])],
+            'show_facilities' => ['nullable', 'boolean'],
+            'facilities' => ['nullable', 'string', 'max:1000'],
+            'dashboard_label' => ['nullable', 'string', 'max:30'],
+            'co_driver_label' => ['nullable', 'string', 'max:30'],
+            'tl_label' => ['nullable', 'string', 'max:30'],
+            'driver_label' => ['nullable', 'string', 'max:30'],
+        ]);
+
+        if (! empty($data['preset']) && $data['preset'] !== 'custom'
+            && ! $request->hasAny(['total_seats', 'seats_left', 'seats_right', 'back_row_seats'])) {
+            $preset = SeatMap::presets()[$data['preset']];
+            $data = array_merge($data, [
+                'total_seats' => $preset['total_seats'],
+                'seats_left' => $preset['seats_left'],
+                'seats_right' => $preset['seats_right'],
+                'back_row_seats' => $preset['back_row_seats'],
+            ]);
+        }
+        $data = array_filter($data, fn ($v) => $v !== null);
+        if (isset($data['back_row_seats'], $data['total_seats'])) {
+            $data['back_row_seats'] = min($data['back_row_seats'], $data['total_seats']);
+        }
+        $seatMap->update($data);
+        $seatMap->assignments()->where('seat_number', '>', $seatMap->total_seats)->delete();
+        $seatMap->load('assignments.participant', 'trip');
+
+        return response()->json(['data' => $this->seatMapArray($seatMap)]);
+    }
+
+    /** PUT /api/trips/{trip}/seat-map/seats/{seat} — atur penghuni kursi. */
+    public function assign(Request $request, Trip $trip, int $seat): JsonResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        abort_if($seat < 1 || $seat > $seatMap->total_seats, 404);
+        $data = $request->validate([
+            'participant_id' => ['nullable', 'integer'],
+            'occupant_name' => ['nullable', 'string', 'max:100'],
+            'label' => ['nullable', 'string', 'max:20'],
+            'color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'apply_color_to_group' => ['nullable', 'boolean'],
+        ]);
+        if (! empty($data['participant_id'])) {
+            abort_unless(
+                Participant::where('id', $data['participant_id'])->where('trip_id', $trip->id)->exists(),
+                422,
+                'Peserta bukan dari trip ini.'
+            );
+        }
+        $seatMap->assignSeat($seat, $data);
+        $seatMap->load('assignments.participant', 'trip');
+
+        return response()->json(['data' => $this->seatMapArray($seatMap)]);
+    }
+
+    /** DELETE /api/trips/{trip}/seat-map/seats/{seat} */
+    public function clear(Trip $trip, int $seat): JsonResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        $seatMap->clearSeat($seat);
+        $seatMap->load('assignments.participant', 'trip');
+
+        return response()->json(['data' => $this->seatMapArray($seatMap)]);
+    }
+
+    /** POST /api/trips/{trip}/seat-map/swap {seat_a, seat_b} */
+    public function swap(Request $request, Trip $trip): JsonResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        $data = $request->validate([
+            'seat_a' => ['required', 'integer', 'min:1', 'max:'.$seatMap->total_seats],
+            'seat_b' => ['required', 'integer', 'min:1', 'max:'.$seatMap->total_seats],
+        ]);
+        $seatMap->swapSeats($data['seat_a'], $data['seat_b']);
+        $seatMap->load('assignments.participant', 'trip');
+
+        return response()->json(['data' => $this->seatMapArray($seatMap)]);
+    }
+
+    /** POST /api/trips/{trip}/seat-map/auto-fill */
+    public function autoFill(Trip $trip): JsonResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        $filled = $seatMap->autoFill();
+        $seatMap->load('assignments.participant', 'trip');
+
+        return response()->json([
+            'filled' => $filled,
+            'data' => $this->seatMapArray($seatMap),
+        ]);
+    }
+}

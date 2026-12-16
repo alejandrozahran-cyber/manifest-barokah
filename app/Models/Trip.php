@@ -19,6 +19,11 @@ class Trip extends Model
         return $this->hasMany(Participant::class);
     }
 
+    public function seatMap(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(SeatMap::class);
+    }
+
     public function seatsTaken(): int
     {
         return (int) $this->participants->where('booking_status','!=','refund')->sum('pax');

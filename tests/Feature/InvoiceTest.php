@@ -44,7 +44,7 @@ class InvoiceTest extends TestCase
         foreach (['Zahran','Open Trip Dufan Ancol','17 Januari 2027','3 orang','Alun-alun Cisaat','Rp1.035.000','Rp500.000','Rp535.000','SUDAH DP'] as $needle) {
             $this->assertStringContainsString($needle, $text);
         }
-        $this->assertStringStartsWith('https://wa.me/6289519093458?text=', $p->invoiceLink());
+        $this->assertStringStartsWith('https://wa.me/6281200000000?text=', $p->invoiceLink());
         $this->assertStringContainsString(urlencode('Rp535.000'), $p->invoiceLink());
     }
 

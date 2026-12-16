@@ -43,7 +43,7 @@ class TripController extends Controller
 
     public function show(Trip $trip): View
     {
-        $trip->load('participants.payments','participants.histories.fromTrip','participants.histories.toTrip');
+        $trip->load('participants.payments','participants.histories.fromTrip','participants.histories.toTrip','participants.seatAssignments');
         return view('trips.show', ['trip' => $trip, 'otherTrips' => Trip::where('id','!=',$trip->id)->orderBy('departure_date')->get()]);
     }
 

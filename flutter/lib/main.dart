@@ -39,6 +39,8 @@ class BarokahManifestApp extends StatelessWidget {
 /// GET /api/trips,
 /// GET /api/trips/{id}/participants, POST /api/participants/{id}/payments,
 /// POST /api/participants/{id}/check-in, GET /api/participants/{id}/invoice,
+/// GET/PUT /api/trips/{id}/seat-map, PUT/DELETE /api/trips/{id}/seat-map/seats/{no},
+/// POST /api/trips/{id}/seat-map/swap, POST /api/trips/{id}/seat-map/auto-fill,
 /// GET /api/reminders,
 /// GET /api/reports/lead-sources, POST /api/import, POST /api/backup.
 class ApiClient {
@@ -53,6 +55,17 @@ class ApiClient {
       };
   static Future<dynamic> get(String path) async {
     final r = await http.get(Uri.parse('${await baseUrl()}$path'), headers: await _headers());
+    if (r.statusCode >= 400) throw Exception('Server ${r.statusCode}');
+    return jsonDecode(r.body);
+  }
+  static Future<dynamic> put(String path, Map<String, dynamic> body) async {
+    final r = await http.put(Uri.parse('${await baseUrl()}$path'),
+        headers: await _headers(), body: jsonEncode(body));
+    if (r.statusCode >= 400) throw Exception('Server ${r.statusCode}');
+    return jsonDecode(r.body);
+  }
+  static Future<dynamic> delete(String path) async {
+    final r = await http.delete(Uri.parse('${await baseUrl()}$path'), headers: await _headers());
     if (r.statusCode >= 400) throw Exception('Server ${r.statusCode}');
     return jsonDecode(r.body);
   }
@@ -338,6 +351,13 @@ class TripCard extends StatelessWidget {
             Text('Sisa ${t.sisa} kursi', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
             Text(rp(t.uangMasuk), style: const TextStyle(color: Color(0xFF2EE6A8), fontWeight: FontWeight.w700, fontSize: 13)),
           ]),
+          const SizedBox(height: 10),
+          SizedBox(width: double.infinity, child: CupertinoButton(
+            color: gold, borderRadius: BorderRadius.circular(14),
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            onPressed: () => Navigator.push(context,
+              CupertinoPageRoute(builder: (_) => DenahPage(trip: t))),
+            child: const Text('Denah Duduk', style: TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13)))),
         ]));
 }
 
@@ -503,6 +523,433 @@ class ReminderPage extends StatelessWidget {
   }
 }
 
+
+// ---------- Denah Duduk (sama seperti contoh denah Barokah) ----------
+// Preset bus besar 50 / medium 33 / Hiace 15 / Elf 19 / custom 1-100,
+// klik kursi untuk pilih peserta/nama manual/warna rombongan/label nomor,
+// tukar kursi, isi otomatis, bagikan teks WA. Tersambung ke API seat-map
+// setelah server diatur; di bawah ini demo UI dengan data contoh.
+class KursiIsi {
+  String nama; Color warna; String label;
+  KursiIsi(this.nama, this.warna, [this.label = '']);
+}
+const paletKursi = [
+  Color(0xFFFFE699), Color(0xFFC6EFCE), Color(0xFFF8BBD0), Color(0xFFD1C4E9),
+  Color(0xFFBBDEFB), Color(0xFFFFCC80), Color(0xFFB2DFDB), Color(0xFFF0F4C3),
+  Color(0xFFFFCDD2), Color(0xFFD7CCC8), Color(0xFFC5CAE9), Color(0xFFDCEDC8),
+];
+class DenahPage extends StatefulWidget {
+  final Trip trip;
+  const DenahPage({super.key, this.trip = const Trip('Open Trip Ancol – Dufan', '20 Des 2026', 'Ancol, Jakarta', 335000, 50, 48, 0)});
+  @override
+  State<DenahPage> createState() => _DenahPageState();
+}
+class _DenahPageState extends State<DenahPage> {
+  int total = 50, kiri = 2, kanan = 2, belakang = 6;
+  String preset = 'Bus Besar 50';
+  int? tukarDari;
+  bool tabelKanan = false, tampilFasilitas = true;
+  String judul = 'DENAH DUDUK', labelDashboard = 'DASHBOARD';
+  final isi = <int, KursiIsi>{};
+  static const presets = <String, (int, int, int, int)>{
+    'Bus Besar 50': (50, 2, 2, 6),
+    'Bus Medium 33': (33, 2, 2, 5),
+    'Hiace 15': (15, 2, 1, 3),
+    'Elf 19': (19, 2, 1, 4),
+    'Custom': (50, 2, 2, 6),
+  };
+  @override
+  void initState() {
+    super.initState();
+    const contoh = ['Contoh 1','Contoh 2','Contoh 3','Contoh 4','Contoh 5','Contoh 6','Contoh 7','Contoh 8','Contoh 9','Contoh 10','Contoh 11','Contoh 12'];
+    for (var i = 0; i < contoh.length; i++) {
+      isi[i + 1] = KursiIsi(contoh[i], paletKursi[(i ~/ 2) % paletKursi.length]);
+    }
+  }
+  // Baris kursi kiri-ke-kanan; penomoran kanan ke kiri seperti contoh,
+  // baris belakang menyambung penuh (45-50 tampil 50..45).
+  List<(bool, List<int>, List<int>)> baris() {
+    final perBaris = kiri + kanan < 1 ? 1 : kiri + kanan;
+    final reguler = total - belakang;
+    final hasil = <(bool, List<int>, List<int>)>[];
+    for (var mulai = 1; mulai <= reguler; mulai += perBaris) {
+      final akhir = mulai + perBaris - 1 > reguler ? reguler : mulai + perBaris - 1;
+      final visual = [for (var n = akhir; n >= mulai; n--) n];
+      hasil.add((false, visual.take(kiri).toList(), visual.skip(kiri).toList()));
+    }
+    if (belakang > 0) {
+      hasil.add((true, [for (var n = total; n > reguler; n--) n], const []));
+    }
+    return hasil;
+  }
+  void pakaiPreset(String nama) {
+    final p = presets[nama]!;
+    setState(() {
+      preset = nama;
+      if (nama != 'Custom') { total = p.$1; kiri = p.$2; kanan = p.$3; belakang = p.$4; }
+      isi.removeWhere((no, _) => no > total);
+    });
+  }
+  void isiOtomatis() {
+    final kosong = [for (var n = 1; n <= total; n++) if (!isi.containsKey(n)) n];
+    var terisi = 0;
+    for (var i = 0; i < demoPeserta.length && kosong.isNotEmpty; i++) {
+      final p = demoPeserta[i];
+      for (var j = 0; j < p.jumlah && kosong.isNotEmpty; j++) {
+        isi[kosong.removeAt(0)] = KursiIsi(j == 0 ? p.nama : '${p.nama} (${j + 1})',
+            paletKursi[i % paletKursi.length]);
+        terisi++;
+      }
+    }
+    setState(() {});
+    _info(context, terisi > 0 ? '$terisi kursi terisi otomatis dari manifest contoh.' : 'Tidak ada kursi kosong.');
+  }
+  Widget _chipLayout(String label, VoidCallback onTap) => GestureDetector(onTap: onTap,
+    child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+      decoration: BoxDecoration(color: Colors.white.withOpacity(0.14),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: Colors.white.withOpacity(0.3))),
+      child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))));
+  Future<void> _editJudul() async {
+    final cJudul = TextEditingController(text: judul);
+    final cDash = TextEditingController(text: labelDashboard);
+    await showCupertinoDialog<void>(context: context, builder: (ctx) => CupertinoAlertDialog(
+      title: const Text('Judul & Label Denah'),
+      content: Column(children: [
+        const SizedBox(height: 10),
+        CupertinoTextField(controller: cJudul, placeholder: 'Judul denah'),
+        const SizedBox(height: 8),
+        CupertinoTextField(controller: cDash, placeholder: 'Label dashboard'),
+      ]),
+      actions: [
+        CupertinoDialogAction(child: const Text('Batal'), onPressed: () => Navigator.pop(ctx)),
+        CupertinoDialogAction(isDefaultAction: true, child: const Text('Simpan'),
+          onPressed: () { setState(() {
+            judul = cJudul.text.trim().isEmpty ? 'DENAH DUDUK' : cJudul.text.trim();
+            labelDashboard = cDash.text.trim().isEmpty ? 'DASHBOARD' : cDash.text.trim();
+          }); Navigator.pop(ctx); }),
+      ]));
+  }
+  Future<void> bagikanWa() async {
+    final barisTeks = isi.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+    final teks = Uri.encodeComponent('*DENAH DUDUK*\n${widget.trip.nama}\n${widget.trip.tanggal}\n\n'
+        '${barisTeks.map((e) => 'Kursi ${e.value.label.isEmpty ? e.key : e.value.label}: ${e.value.nama}').join('\n')}'
+        '\n\n— Barokah Tour Indonesia');
+    await launchUrl(Uri.parse('https://wa.me/?text=$teks'), mode: LaunchMode.externalApplication);
+  }
+  void ketukKursi(int no) {
+    if (tukarDari != null && tukarDari != no) {
+      setState(() {
+        final a = isi.remove(tukarDari), b = isi.remove(no);
+        if (b != null) isi[tukarDari!] = b;
+        if (a != null) isi[no] = a;
+        tukarDari = null;
+      });
+      return;
+    }
+    final sekarang = isi[no];
+    final namaC = TextEditingController(text: sekarang?.nama ?? '');
+    final labelC = TextEditingController(text: sekarang?.label ?? '');
+    var warna = sekarang?.warna ?? paletKursi.first;
+    showModalBottomSheet<void>(
+      context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheet) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: Glass(radius: 28, child: Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Kursi $no${sekarang != null ? ' — ${sekarang.nama}' : ' (kosong)'}', style: cardTitle),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final p in demoPeserta)
+              GestureDetector(onTap: () => setSheet(() => namaC.text = p.nama),
+                child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(color: azure.withOpacity(0.85), borderRadius: BorderRadius.circular(99)),
+                  child: Text(p.nama, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)))),
+          ]),
+          const SizedBox(height: 12),
+          CupertinoTextField(controller: namaC, placeholder: 'Nama di denah (peserta / manual)',
+            style: const TextStyle(color: Colors.white),
+            placeholderStyle: TextStyle(color: Colors.white.withOpacity(0.55)),
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(color: Colors.white.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withOpacity(0.25)))),
+          const SizedBox(height: 10),
+          CupertinoTextField(controller: labelC, placeholder: 'Nomor tampil custom (kosong = $no)',
+            style: const TextStyle(color: Colors.white),
+            placeholderStyle: TextStyle(color: Colors.white.withOpacity(0.55)),
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(color: Colors.white.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withOpacity(0.25)))),
+          const SizedBox(height: 12),
+          Text('Warna rombongan', style: sub),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final c in paletKursi)
+              GestureDetector(onTap: () => setSheet(() => warna = c),
+                child: Container(width: 36, height: 36,
+                  decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: warna == c ? const Color(0xFFF28C13) : Colors.white38,
+                        width: warna == c ? 3 : 1.5)))),
+          ]),
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(child: CupertinoButton(color: azure, borderRadius: BorderRadius.circular(14),
+              onPressed: () {
+                setState(() {
+                  if (namaC.text.trim().isEmpty && labelC.text.trim().isEmpty) {
+                    isi.remove(no);
+                  } else {
+                    isi[no] = KursiIsi(namaC.text.trim(), warna, labelC.text.trim());
+                  }
+                });
+                Navigator.pop(ctx);
+              },
+              child: const Text('Simpan Kursi', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)))),
+            const SizedBox(width: 8),
+            Expanded(child: CupertinoButton(color: Colors.white.withOpacity(0.16),
+              borderRadius: BorderRadius.circular(14),
+              onPressed: () { setState(() => isi.remove(no)); Navigator.pop(ctx); },
+              child: const Text('Kosongkan', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)))),
+          ]),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: CupertinoButton(
+            color: gold, borderRadius: BorderRadius.circular(14),
+            onPressed: () { setState(() => tukarDari = no); Navigator.pop(ctx);
+              _info(context, 'Kursi $no dipilih. Ketuk kursi tujuan untuk menukar / memindah.'); },
+            child: const Text('Tukar / Pindah ke Kursi Lain',
+              style: TextStyle(color: navy, fontWeight: FontWeight.w700)))),
+        ])))));
+  }
+  Widget _stepper(String label, int nilai, ValueChanged<int> ubah, int min, int maks) => Expanded(
+    child: Column(children: [
+      Text(label, style: sub, textAlign: TextAlign.center),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        CupertinoButton(padding: EdgeInsets.zero, onPressed: nilai > min ? () => ubah(nilai - 1) : null,
+          child: const Icon(CupertinoIcons.minus_circle_fill, color: Colors.white, size: 22)),
+        Text('$nilai', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
+        CupertinoButton(padding: EdgeInsets.zero, onPressed: nilai < maks ? () => ubah(nilai + 1) : null,
+          child: const Icon(CupertinoIcons.plus_circle_fill, color: gold, size: 22)),
+      ]),
+    ]));
+  @override
+  Widget build(BuildContext context) {
+    final setengah = (total / 2).ceil();
+    return Scaffold(
+      body: GlassBg(child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
+        Padding(padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+          child: Row(children: [
+            CupertinoButton(padding: EdgeInsets.zero, onPressed: () => Navigator.pop(context),
+              child: const Icon(CupertinoIcons.chevron_left, color: Colors.white, size: 26)),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Denah Duduk', style: h1),
+              Text('${widget.trip.nama} • ketuk kursi untuk mengatur', style: sub),
+            ])),
+            demoBadge(),
+          ])),
+        Padding(padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+          child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final nama in presets.keys)
+                GestureDetector(onTap: () => pakaiPreset(nama),
+                  child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: preset == nama ? azure : Colors.white.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(color: Colors.white.withOpacity(0.3))),
+                    child: Text(nama, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)))),
+            ]),
+            if (preset == 'Custom') ...[
+              const SizedBox(height: 8),
+              Row(children: [
+                _stepper('Kursi 1-100', total, (v) => setState(() {
+                  total = v; if (belakang > total) belakang = total;
+                  isi.removeWhere((no, _) => no > total);
+                }), 1, 100),
+                _stepper('Kiri lorong', kiri, (v) => setState(() => kiri = v), 0, 6),
+                _stepper('Kanan lorong', kanan, (v) => setState(() => kanan = v), 0, 6),
+                _stepper('Belakang', belakang, (v) => setState(() => belakang = v), 0, 12),
+              ]),
+            ],
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              _chipLayout(tabelKanan ? 'Tabel: Kanan' : 'Tabel: Bawah', () => setState(() => tabelKanan = !tabelKanan)),
+              _chipLayout(tampilFasilitas ? 'Fasilitas: Tampil' : 'Fasilitas: Sembunyi', () => setState(() => tampilFasilitas = !tampilFasilitas)),
+              _chipLayout('Judul & Label', _editJudul),
+            ]),
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: CupertinoButton(color: gold, borderRadius: BorderRadius.circular(14),
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                onPressed: isiOtomatis,
+                child: const Text('Isi Otomatis dari Manifest',
+                  style: TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13)))),
+              const SizedBox(width: 8),
+              Expanded(child: CupertinoButton(color: const Color(0xFF25D366),
+                borderRadius: BorderRadius.circular(14),
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                onPressed: bagikanWa,
+                child: const Text('Bagikan via WA',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)))),
+            ]),
+            if (tukarDari != null) Padding(padding: const EdgeInsets.only(top: 10),
+              child: Text('Menukar kursi $tukarDari — ketuk kursi tujuan.',
+                style: const TextStyle(color: gold, fontWeight: FontWeight.w700, fontSize: 13))),
+          ]))),
+        // Lembar denah putih seperti foto contoh.
+        Padding(padding: const EdgeInsets.fromLTRB(14, 16, 14, 0),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8),
+              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.25), blurRadius: 18, offset: const Offset(0, 8))]),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Flexible(child: Text(judul, style: const TextStyle(color: Color(0xFF00A3E0),
+                  fontSize: 25, fontWeight: FontWeight.w800))),
+                const SizedBox(width: 10),
+                Container(width: 2, height: 44, color: const Color(0xFF9FD8F5)),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(widget.trip.nama.split(' ').take(2).join(' '),
+                    style: const TextStyle(color: Color(0xFFF28C13), fontWeight: FontWeight.w700, fontSize: 14)),
+                  Text(widget.trip.nama.split(' ').skip(2).join(' '),
+                    style: const TextStyle(color: Color(0xFF3D9B35), fontWeight: FontWeight.w700, fontSize: 14)),
+                  Text(widget.trip.tanggal, style: const TextStyle(color: Color(0xFF5B7A8A), fontSize: 11)),
+                ])),
+              ]),
+              const SizedBox(height: 14),
+              if (tabelKanan) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(flex: 5, child: Container(
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+                decoration: BoxDecoration(border: Border.all(color: const Color(0xFF7FB8D8), width: 1.5)),
+                child: Column(children: [
+                  Container(width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 3),
+                    decoration: BoxDecoration(border: Border.all(color: const Color(0xFF7FB8D8), width: 1.5)),
+                    child: Text(labelDashboard, textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 2, color: navy))),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    _kotakDepan('CO DRIVER', 5), const SizedBox(width: 8),
+                    _kotakDepan('TL', 3), const SizedBox(width: 8),
+                    _kotakDepan('DRIVER', 5),
+                  ]),
+                  const SizedBox(height: 12),
+                  for (final r in baris()) Padding(
+                    padding: EdgeInsets.only(bottom: 8, top: r.$1 ? 8 : 0),
+                    child: Row(children: [
+                      Expanded(flex: r.$1 ? 1 : kiri, child: Row(children: [
+                        for (final no in r.$2) _kursi(no),
+                      ])),
+                      if (!r.$1) ...[
+                        const Spacer(flex: 1),
+                        Expanded(flex: kanan, child: Row(children: [
+                          for (final no in r.$3) _kursi(no),
+                        ])),
+                      ],
+                    ])),
+                ]))),
+                const SizedBox(width: 12),
+                Expanded(flex: 6, child: Table(border: TableBorder.all(color: const Color(0xFF7FB8D8)),
+                columnWidths: const {0: FixedColumnWidth(40), 2: FixedColumnWidth(40)},
+                children: [
+                  TableRow(decoration: const BoxDecoration(color: Color(0xFF00A3E0)), children: [
+                    for (final h in ['NO', 'NAMA', 'NO', 'NAMA'])
+                      Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                        child: Text(h, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))),
+                  ]),
+                  for (var i = 1; i <= setengah; i++) TableRow(children: [
+                    _selNo(i), _selNama(i),
+                    if (i + setengah <= total) _selNo(i + setengah) else const SizedBox(height: 26),
+                    if (i + setengah <= total) _selNama(i + setengah) else const SizedBox(height: 26),
+                  ]),
+                ])),
+              ]) else ...[
+                Container(
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
+                decoration: BoxDecoration(border: Border.all(color: const Color(0xFF7FB8D8), width: 1.5)),
+                child: Column(children: [
+                  Container(width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 3),
+                    decoration: BoxDecoration(border: Border.all(color: const Color(0xFF7FB8D8), width: 1.5)),
+                    child: Text(labelDashboard, textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 2, color: navy))),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    _kotakDepan('CO DRIVER', 5), const SizedBox(width: 8),
+                    _kotakDepan('TL', 3), const SizedBox(width: 8),
+                    _kotakDepan('DRIVER', 5),
+                  ]),
+                  const SizedBox(height: 12),
+                  for (final r in baris()) Padding(
+                    padding: EdgeInsets.only(bottom: 8, top: r.$1 ? 8 : 0),
+                    child: Row(children: [
+                      Expanded(flex: r.$1 ? 1 : kiri, child: Row(children: [
+                        for (final no in r.$2) _kursi(no),
+                      ])),
+                      if (!r.$1) ...[
+                        const Spacer(flex: 1),
+                        Expanded(flex: kanan, child: Row(children: [
+                          for (final no in r.$3) _kursi(no),
+                        ])),
+                      ],
+                    ])),
+                ])),
+                const SizedBox(height: 16),
+                Table(border: TableBorder.all(color: const Color(0xFF7FB8D8)),
+                columnWidths: const {0: FixedColumnWidth(40), 2: FixedColumnWidth(40)},
+                children: [
+                  TableRow(decoration: const BoxDecoration(color: Color(0xFF00A3E0)), children: [
+                    for (final h in ['NO', 'NAMA', 'NO', 'NAMA'])
+                      Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                        child: Text(h, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))),
+                  ]),
+                  for (var i = 1; i <= setengah; i++) TableRow(children: [
+                    _selNo(i), _selNama(i),
+                    if (i + setengah <= total) _selNo(i + setengah) else const SizedBox(height: 26),
+                    if (i + setengah <= total) _selNama(i + setengah) else const SizedBox(height: 26),
+                  ]),
+                ]),
+              const SizedBox(height: 16),
+              ],
+              if (tampilFasilitas) ...[const SizedBox(height: 16), Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('FASILITAS BUS :', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: navy)),
+                  SizedBox(height: 4),
+                  Text('• AC\n• TV LCD\n• Karaoke\n• Reclining Seat\n• Charger HP',
+                    style: TextStyle(fontSize: 13, height: 1.45, color: navy)),
+                ])),
+              ])],
+            ]))),
+      ])),
+    );
+  }
+  Widget _kotakDepan(String label, int flex) => Expanded(flex: flex,
+    child: Container(padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(border: Border.all(color: const Color(0xFF7FB8D8), width: 1.5)),
+      child: Text(label, textAlign: TextAlign.center,
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: navy))));
+  Widget _kursi(int no) {
+    final k = isi[no];
+    return Expanded(child: GestureDetector(
+      onTap: () => ketukKursi(no),
+      child: Container(padding: const EdgeInsets.symmetric(vertical: 7),
+        decoration: BoxDecoration(
+          color: k?.warna ?? Colors.white,
+          border: Border.all(color: tukarDari == no ? const Color(0xFFF28C13) : const Color(0xFF5B7A8A),
+              width: tukarDari == no ? 2.5 : 1.2)),
+        child: Text(k != null && k.label.isNotEmpty ? k.label : '$no',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: navy)))));
+  }
+  Widget _selNo(int no) => Container(color: isi[no]?.warna,
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    child: Text(isi[no] != null && isi[no]!.label.isNotEmpty ? isi[no]!.label : '$no',
+      textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: navy)));
+  Widget _selNama(int no) => Container(color: isi[no]?.warna,
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    child: Text(isi[no]?.nama ?? '', style: const TextStyle(fontSize: 13, color: navy)));
+}
+
 // ---------- Lainnya: laporan, check-in, import, refund, backup, API ----------
 class LainnyaPage extends StatelessWidget {
   const LainnyaPage({super.key});
@@ -526,6 +973,9 @@ class LainnyaPage extends StatelessWidget {
           'Tercatat riwayatnya, kursi & laporan uang menyesuaikan'),
       _menu(context, CupertinoIcons.cloud_upload_fill, 'Backup Database',
           'Otomatis tiap Senin 02.00 + backup manual'),
+      _menu(context, CupertinoIcons.bus, 'Denah Duduk',
+          'Preset bus/Hiace/custom 1-100 kursi, klik kursi atur peserta & warna rombongan, bagikan WA',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const DenahPage()))),
       _menu(context, CupertinoIcons.doc_text_fill, 'Pengaturan Invoice',
           'Custom kop, alamat, bank, terms & profil penanda tangan (upload TTD) — tersambung ke API invoice-settings & invoice-signers'),
       _menu(context, CupertinoIcons.gear_solid, 'Pengaturan API Server',

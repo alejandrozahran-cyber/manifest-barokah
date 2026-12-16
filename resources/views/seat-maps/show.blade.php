@@ -1,0 +1,384 @@
+@php
+    $map = $seatMap->assignmentMap();
+    $rows = $seatMap->rows();
+    $half = (int) ceil($seatMap->total_seats / 2);
+    $words = preg_split('/\s+/', trim($trip->name));
+    if (count($words) > 2) {
+        $titleLine1 = implode(' ', array_slice($words, 0, 2));
+        $titleLine2 = implode(' ', array_slice($words, 2));
+    } else {
+        $titleLine1 = $trip->name;
+        $titleLine2 = $trip->departure_date->translatedFormat('d F Y');
+    }
+    $seatJson = [];
+    foreach (range(1, $seatMap->total_seats) as $n) {
+        $a = $map[$n] ?? null;
+        $seatJson[$n] = [
+            'participant_id' => $a?->participant_id,
+            'occupant_name' => $a?->occupant_name,
+            'label' => $a?->label,
+            'color' => $a?->color,
+            'display_name' => $a?->displayName(),
+        ];
+    }
+@endphp
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Denah Duduk {{ $trip->name }} — Barokah Tour Indonesia</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#dceef7;font-family:'Poppins',Arial,sans-serif;color:#12303f;font-size:15px}
+  .toolbar{max-width:980px;margin:14px auto 0;padding:0 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:10px 16px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
+  .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}
+  .btn.ghost{background:#fff;color:#0088CC;border:1.5px solid #00AAFF}
+  .btn.danger{background:#fff;color:#d64545;border:1.5px solid #f0c4c4}
+  .btn.small{padding:7px 12px;font-size:13px;border-radius:8px}
+  .flash{max-width:980px;margin:12px auto 0;padding:0 14px}
+  .flash div{background:#e2f6ec;border:1px solid #b6e6cc;color:#06663a;border-radius:10px;padding:10px 14px;font-weight:500}
+  .flash .err{background:#fde8e8;border-color:#f0c4c4;color:#8c2626}
+
+  /* ===== Lembar denah: disamakan dengan contoh foto Barokah ===== */
+  .sheet{position:relative;overflow:hidden;background:#fff;max-width:980px;margin:14px auto;padding:26px 34px 30px;box-shadow:0 2px 14px rgba(0,60,100,.18)}
+  .deco{position:absolute;pointer-events:none;z-index:0}
+  .deco.tr{top:-110px;right:-60px;width:380px;height:190px;opacity:.75;background:linear-gradient(135deg,#bfe6fa,#5db9ec);clip-path:polygon(38% 0,100% 0,100% 55%,72% 100%,45% 62%,20% 100%,0 45%)}
+  .deco.tr2{top:-120px;right:-20px;width:240px;height:170px;background:#0b4a7d;opacity:.55;clip-path:polygon(55% 0,100% 0,78% 100%,30% 70%,0 100%)}
+  .deco.bl{bottom:-60px;left:-50px;width:340px;height:210px;background:linear-gradient(45deg,#072f52,#0e6db3);clip-path:polygon(0 35%,45% 0,72% 55%,100% 100%,0 100%)}
+  .deco.bl2{bottom:-30px;left:90px;width:200px;height:150px;background:#7ec8ee;opacity:.85;clip-path:polygon(0 100%,55% 15%,100% 70%,70% 100%)}
+  .sheet-inner{position:relative;z-index:1}
+  .head{display:flex;align-items:flex-start;gap:18px}
+  .head .logo{width:170px;margin-top:2px}
+  .title{flex:1;display:flex;align-items:center;justify-content:center;gap:14px;margin-top:14px}
+  .title h1{margin:0;color:#00a3e0;font-size:40px;font-weight:800;letter-spacing:.5px;white-space:nowrap}
+  .title .divider{width:2px;align-self:stretch;background:#9fd8f5}
+  .title .trip{line-height:1.15;font-weight:700}
+  .title .trip .l1{color:#f28c13;font-size:19px}
+  .title .trip .l2{color:#3d9b35;font-size:19px}
+  .title .trip .date{color:#5b7a8a;font-size:12px;font-weight:500}
+  .main{display:flex;gap:26px;margin-top:22px;align-items:flex-start}
+  .main.below{flex-direction:column}
+  .main.below .bus{flex:none;width:56%;margin:0 auto}
+  .main.below .names{width:100%}
+  .bus{flex:0 0 42%;border:1.5px solid #7fb8d8;padding:10px 12px 14px;background:rgba(255,255,255,.92)}
+  .dashboard{border:1.5px solid #7fb8d8;text-align:center;font-weight:600;font-size:13px;letter-spacing:2px;padding:3px 0;margin-bottom:10px}
+  .crew{display:flex;gap:10px;margin-bottom:12px}
+  .crew div{border:1.5px solid #7fb8d8;text-align:center;font-weight:600;font-size:13px;padding:10px 2px}
+  .crew .co{flex:1.25}.crew .tl{flex:.8}.crew .drv{flex:1.25}
+  .srow{display:flex;align-items:stretch;margin-bottom:9px}
+  .srow .block{display:flex;flex:1}
+  .srow .aisle{flex:0 0 15%}
+  .seat{flex:1;border:1.5px solid #5b7a8a;background:#fff;text-align:center;font-weight:600;font-size:14px;padding:6px 0;font-family:inherit;color:#12303f}
+  button.seat{cursor:pointer}
+  button.seat:hover{outline:2.5px solid #00AAFF;outline-offset:-1px}
+  .seat.selected{outline:3px solid #f28c13;outline-offset:-1px}
+  .srow.back{margin-top:16px}
+  .names{flex:1;border-collapse:collapse;font-size:13.5px;background:rgba(255,255,255,.95)}
+  .names th{background:#00a3e0;color:#fff;padding:5px 8px;text-align:left;font-weight:700}
+  .names th.no,.names td.no{text-align:center;width:38px}
+  .names td{border:1px solid #7fb8d8;padding:2.5px 8px;height:23px}
+  .bottom{display:flex;align-items:flex-end;gap:20px;margin-top:8px}
+  .facilities{flex:0 0 42%;padding-left:22%}
+  .facilities b{font-size:14px;letter-spacing:.4px}
+  .facilities ul{margin:6px 0 0;padding-left:18px;line-height:1.45;font-size:14px}
+
+  /* ===== Panel editor admin ===== */
+  .panel{max-width:980px;margin:0 auto 16px;padding:0 14px}
+  .card{background:#fff;border:1px solid #d9edf7;border-radius:14px;padding:16px;margin:12px 0}
+  .card h2{margin:0 0 4px;font-size:17px}
+  .muted{color:#5b7a8a;font-size:13px}
+  label{display:block;font-weight:600;font-size:13px;margin:12px 0 4px}
+  input,select,textarea{width:100%;font-family:inherit;font-size:15px;padding:10px 12px;border:1.5px solid #d9edf7;border-radius:10px;background:#fff;color:#12303f}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  .swatches{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px}
+  .swatch{width:34px;height:34px;border-radius:9px;border:2px solid #c9dde8;cursor:pointer;padding:0}
+  .swatch.on{border-color:#f28c13;outline:2px solid #f28c13}
+  @media (max-width:760px){
+    .sheet{padding:18px 14px 22px}
+    .title h1{font-size:26px}.head .logo{width:110px}
+    .main{flex-direction:column}.bus{flex:none;width:100%}
+    .facilities{padding-left:0}
+  }
+  @media print{
+    body{background:#fff}
+    .no-print{display:none !important}
+    .sheet{box-shadow:none;margin:0;max-width:none;padding:18px 22px}
+    @page{size:A4 landscape;margin:8mm}
+  }
+</style>
+</head>
+<body>
+
+@if (! $public)
+<div class="toolbar no-print">
+  <a class="btn ghost small" href="{{ route('trips.show', $trip) }}">← Manifest {{ $trip->name }}</a>
+  <button class="btn small" onclick="window.print()">Cetak / Simpan PDF</button>
+  <a class="btn wa small" target="_blank" rel="noopener" href="{{ $seatMap->shareWaLink() }}">Bagikan via WA</a>
+  <span class="muted">{{ $seatMap->occupiedCount() }}/{{ $seatMap->total_seats }} kursi terisi • klik kursi untuk mengatur penghuninya</span>
+</div>
+@if (session('success') || $errors->any())
+<div class="flash no-print">
+  @if (session('success'))<div>{{ session('success') }}</div>@endif
+  @foreach ($errors->all() as $error)<div class="err">{{ $error }}</div>@endforeach
+</div>
+@endif
+@else
+<div class="toolbar no-print">
+  <button class="btn small" onclick="window.print()">Cetak / Simpan PDF</button>
+  <span class="muted">Denah duduk {{ $trip->name }} • {{ $trip->departure_date->translatedFormat('l, d F Y') }}</span>
+</div>
+@endif
+
+<div class="sheet">
+  <div class="deco tr"></div><div class="deco tr2"></div>
+  <div class="deco bl"></div><div class="deco bl2"></div>
+  <div class="sheet-inner">
+    <div class="head">
+      <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel">
+      <div class="title">
+        <h1>{{ $seatMap->custom_title ?: 'DENAH DUDUK' }}</h1>
+        <div class="divider"></div>
+        <div class="trip">
+          <div class="l1">{{ $titleLine1 }}</div>
+          <div class="l2">{{ $titleLine2 }}</div>
+          @if (count($words) > 2)<div class="date">{{ $trip->departure_date->translatedFormat('l, d F Y') }}</div>@endif
+        </div>
+      </div>
+    </div>
+
+    <div class="main{{ $seatMap->table_position === 'below' ? ' below' : '' }}">
+      <div class="bus">
+        <div class="dashboard">{{ $seatMap->dashboard_label ?: 'DASHBOARD' }}</div>
+        <div class="crew">
+          <div class="co">{{ $seatMap->co_driver_label }}</div>
+          <div class="tl">{{ $seatMap->tl_label }}</div>
+          <div class="drv">{{ $seatMap->driver_label }}</div>
+        </div>
+        @foreach ($rows as $row)
+          <div class="srow {{ $row['back'] ? 'back' : '' }}">
+            <div class="block">
+              @foreach ($row['left'] as $n)
+                @php $a = $map[$n] ?? null; @endphp
+                @if ($public)
+                  <div class="seat" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</div>
+                @else
+                  <button type="button" class="seat" data-seat="{{ $n }}" title="{{ $a?->displayName() ?? 'Kursi kosong' }}"
+                    @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</button>
+                @endif
+              @endforeach
+            </div>
+            @unless ($row['back'])
+              <div class="aisle"></div>
+              <div class="block">
+                @foreach ($row['right'] as $n)
+                  @php $a = $map[$n] ?? null; @endphp
+                  @if ($public)
+                    <div class="seat" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</div>
+                  @else
+                    <button type="button" class="seat" data-seat="{{ $n }}" title="{{ $a?->displayName() ?? 'Kursi kosong' }}"
+                      @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</button>
+                  @endif
+                @endforeach
+              </div>
+            @endunless
+          </div>
+        @endforeach
+      </div>
+
+      <table class="names">
+        <tr><th class="no">NO</th><th>NAMA</th><th class="no">NO</th><th>NAMA</th></tr>
+        @for ($i = 1; $i <= $half; $i++)
+          @php $a = $map[$i] ?? null; $j = $i + $half; $b = $j <= $seatMap->total_seats ? ($map[$j] ?? null) : null; @endphp
+          <tr>
+            <td class="no" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $i }}</td>
+            <td @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayName() }}</td>
+            <td class="no" @if ($b?->color) style="background:{{ $b->color }}" @endif>{{ $j <= $seatMap->total_seats ? ($b?->displayLabel() ?? $j) : '' }}</td>
+            <td @if ($b?->color) style="background:{{ $b->color }}" @endif>{{ $b?->displayName() }}</td>
+          </tr>
+        @endfor
+      </table>
+    </div>
+
+    <div class="bottom">
+      <div class="facilities">
+        @if ($seatMap->show_facilities && $seatMap->facilityList())
+          <b>FASILITAS BUS :</b>
+          <ul>
+            @foreach ($seatMap->facilityList() as $facility)<li>{{ $facility }}</li>@endforeach
+          </ul>
+        @endif
+      </div>
+    </div>
+  </div>
+</div>
+
+@if (! $public)
+<div class="panel no-print">
+  <div class="card" id="editor-kursi">
+    <h2>Atur Kursi <span id="seat-title">— klik kursi di denah</span></h2>
+    <p class="muted">Pilih peserta dari manifest trip ini, atau isi nama manual. Warna = warna rombongan, nomor tampil bisa di-custom.</p>
+    <form method="POST" id="seat-form" action="{{ route('seat-maps.assign', [$trip, 1]) }}">
+      @csrf @method('PUT')
+      <div class="grid">
+        <div>
+          <label>Peserta manifest</label>
+          <select name="participant_id" id="f-participant">
+            <option value="">— nama manual / kosong —</option>
+            @foreach ($participants as $p)
+              <option value="{{ $p->id }}">{{ $p->name }} ({{ $p->pax }} org{{ $p->seatNumbers() ? ', kursi '.$p->seatNumbers() : '' }})</option>
+            @endforeach
+          </select>
+        </div>
+        <div><label>Nama di denah (manual / anggota rombongan)</label><input name="occupant_name" id="f-name" placeholder="cth. Anggota rombongan"></div>
+        <div><label>Nomor tampil custom</label><input name="label" id="f-label" placeholder="kosong = nomor kursi"></div>
+        <div>
+          <label>Warna rombongan</label>
+          <input type="color" name="color" id="f-color" value="#FFE699" style="height:46px;padding:4px">
+          <div class="swatches" id="swatches">
+            @foreach ($palette as $color)
+              <button type="button" class="swatch" data-color="{{ $color }}" style="background:{{ $color }}" title="{{ $color }}"></button>
+            @endforeach
+          </div>
+          <label style="font-weight:500"><input type="checkbox" name="apply_color_to_group" value="1" style="width:auto"> Terapkan warna ini ke semua kursi peserta tersebut</label>
+        </div>
+      </div>
+      <div class="row">
+        <button class="btn" type="submit">Simpan Kursi</button>
+        <button class="btn danger" type="submit" form="clear-form">Kosongkan Kursi Ini</button>
+      </div>
+    </form>
+    <form method="POST" id="clear-form" action="{{ route('seat-maps.clear', [$trip, 1]) }}">
+      @csrf @method('DELETE')
+    </form>
+    <form method="POST" action="{{ route('seat-maps.swap', $trip) }}">
+      @csrf
+      <div class="grid" style="margin-top:14px">
+        <div><label>Tukar / pindah dari kursi</label>
+          <select name="seat_a">@for ($n = 1; $n <= $seatMap->total_seats; $n++)<option value="{{ $n }}">{{ $n }}{{ ($map[$n] ?? null)?->displayName() ? ' — '.$map[$n]->displayName() : '' }}</option>@endfor</select></div>
+        <div><label>Ke kursi</label>
+          <select name="seat_b">@for ($n = 1; $n <= $seatMap->total_seats; $n++)<option value="{{ $n }}">{{ $n }}{{ ($map[$n] ?? null)?->displayName() ? ' — '.$map[$n]->displayName() : '' }}</option>@endfor</select></div>
+      </div>
+      <div class="row"><button class="btn ghost" type="submit">Tukar Kursi</button></div>
+    </form>
+    @if ($unseated->isNotEmpty())
+      <p class="muted" style="margin-top:14px"><b>Belum kebagian kursi:</b>
+        {{ $unseated->map(fn ($p) => $p->name.' ('.$p->pax.' org)')->implode(', ') }}</p>
+    @endif
+    <div class="row">
+      <form method="POST" action="{{ route('seat-maps.autoFill', $trip) }}">@csrf
+        <button class="btn yellow" type="submit">Isi Otomatis dari Manifest</button></form>
+      <form method="POST" action="{{ route('seat-maps.clearAll', $trip) }}"
+        onsubmit="return confirm('Kosongkan semua penempatan kursi? Layout dan nomor custom tetap.')">@csrf
+        <button class="btn danger" type="submit">Kosongkan Semua Kursi</button></form>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Layout Kendaraan</h2>
+    <p class="muted">Preset bus besar / medium / Hiace / Elf, atau custom bebas 1–100 kursi: jumlah kursi, kiri–kanan lorong, baris belakang menyambung, judul, posisi tabel nama, fasilitas tampil/sembunyi, label dashboard dan kru.</p>
+    <form method="POST" action="{{ route('seat-maps.update', $trip) }}" >
+      @csrf @method('PUT')
+      <div class="grid">
+        <div><label>Preset kendaraan</label>
+          <select name="preset" id="preset">
+            @foreach ($presets as $key => $preset)
+              <option value="{{ $key }}" @selected($seatMap->preset === $key)
+                data-total="{{ $preset['total_seats'] }}" data-left="{{ $preset['seats_left'] }}"
+                data-right="{{ $preset['seats_right'] }}" data-back="{{ $preset['back_row_seats'] }}">{{ $preset['label'] }}</option>
+            @endforeach
+          </select></div>
+        <div><label>Jumlah kursi (1–100)</label><input type="number" name="total_seats" id="in-total" min="1" max="100" value="{{ $seatMap->total_seats }}"></div>
+        <div><label>Kursi kiri lorong</label><input type="number" name="seats_left" id="in-left" min="0" max="6" value="{{ $seatMap->seats_left }}"></div>
+        <div><label>Kursi kanan lorong</label><input type="number" name="seats_right" id="in-right" min="0" max="6" value="{{ $seatMap->seats_right }}"></div>
+        <div><label>Baris belakang menyambung</label><input type="number" name="back_row_seats" id="in-back" min="0" max="12" value="{{ $seatMap->back_row_seats }}"></div>
+        <div><label>Judul denah (kosong = DENAH DUDUK)</label><input name="custom_title" value="{{ $seatMap->custom_title }}" placeholder="DENAH DUDUK"></div>
+        <div><label>Posisi tabel nama</label>
+          <select name="table_position">
+            <option value="right" @selected($seatMap->table_position !== 'below')>Di kanan grid kursi (seperti contoh)</option>
+            <option value="below" @selected($seatMap->table_position === 'below')>Di bawah grid kursi</option>
+          </select></div>
+        <div><label>Label dashboard / depan kiri / tengah / kanan</label>
+          <div style="display:flex;gap:6px">
+            <input name="dashboard_label" value="{{ $seatMap->dashboard_label }}">
+            <input name="co_driver_label" value="{{ $seatMap->co_driver_label }}">
+            <input name="tl_label" value="{{ $seatMap->tl_label }}">
+            <input name="driver_label" value="{{ $seatMap->driver_label }}">
+          </div></div>
+      </div>
+      <label style="font-weight:500"><input type="hidden" name="show_facilities" value="0"><input type="checkbox" name="show_facilities" value="1" style="width:auto" @checked($seatMap->show_facilities)> Tampilkan fasilitas bus di denah</label>
+      <label>Fasilitas bus (satu per baris)</label>
+      <textarea name="facilities" rows="5">{{ $seatMap->facilities }}</textarea>
+      <div class="row"><button class="btn" type="submit">Simpan Layout</button></div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Bagikan Denah ke Peserta</h2>
+    <p class="muted">Link publik read-only (peserta bisa buka &amp; cetak tanpa login) atau kirim teksnya via WhatsApp.</p>
+    <label>Link denah</label>
+    <input readonly value="{{ $seatMap->shareUrl() }}" onclick="this.select()">
+    <div class="row">
+      <a class="btn wa" target="_blank" rel="noopener" href="{{ $seatMap->shareWaLink() }}">Bagikan via WA</a>
+      <form method="POST" action="{{ route('seat-maps.resetShare', $trip) }}"
+        onsubmit="return confirm('Ganti link denah? Link lama tidak bisa dibuka lagi.')">@csrf
+        <button class="btn ghost" type="submit">Ganti Link Baru</button></form>
+    </div>
+  </div>
+</div>
+
+<script>
+  const seats = @json($seatJson);
+  const assignBase = @json(url('/trips/'.$trip->id.'/denah-duduk/kursi'));
+  let selected = null;
+  function pickSeat(n) {
+    selected = n;
+    document.querySelectorAll('button.seat').forEach(b =>
+      b.classList.toggle('selected', +b.dataset.seat === n));
+    const s = seats[n] || {};
+    document.getElementById('seat-title').textContent =
+      'nomor ' + n + (s.display_name ? ' — ' + s.display_name : ' (kosong)');
+    document.getElementById('seat-form').action = assignBase + '/' + n;
+    document.getElementById('clear-form').action = assignBase + '/' + n;
+    document.getElementById('f-participant').value = s.participant_id || '';
+    document.getElementById('f-name').value = s.occupant_name || '';
+    document.getElementById('f-label').value = s.label || '';
+    if (s.color) document.getElementById('f-color').value = s.color;
+    markSwatch();
+  }
+  document.querySelectorAll('button.seat').forEach(b =>
+    b.addEventListener('click', () => {
+      pickSeat(+b.dataset.seat);
+      document.getElementById('editor-kursi').scrollIntoView({behavior:'smooth', block:'nearest'});
+    }));
+  function markSwatch() {
+    const c = document.getElementById('f-color').value.toLowerCase();
+    document.querySelectorAll('.swatch').forEach(s =>
+      s.classList.toggle('on', s.dataset.color.toLowerCase() === c));
+  }
+  document.querySelectorAll('.swatch').forEach(s =>
+    s.addEventListener('click', () => {
+      document.getElementById('f-color').value = s.dataset.color; markSwatch();
+    }));
+  document.getElementById('f-color').addEventListener('input', markSwatch);
+  const preset = document.getElementById('preset');
+  preset.addEventListener('change', () => {
+    const o = preset.selectedOptions[0];
+    if (preset.value !== 'custom') {
+      document.getElementById('in-total').value = o.dataset.total;
+      document.getElementById('in-left').value = o.dataset.left;
+      document.getElementById('in-right').value = o.dataset.right;
+      document.getElementById('in-back').value = o.dataset.back;
+    }
+  });
+  ['in-total','in-left','in-right','in-back'].forEach(id =>
+    document.getElementById(id).addEventListener('input', () => preset.value = 'custom'));
+  pickSeat(1);
+</script>
+@endif
+</body>
+</html>

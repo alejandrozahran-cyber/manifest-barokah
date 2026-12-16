@@ -10,12 +10,16 @@ use App\Http\Controllers\ReminderController;
 use App\Http\Controllers\ParticipantController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\SeatMapController;
 use App\Http\Controllers\TripController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+// Link bagikan denah duduk untuk peserta (read-only, tanpa login).
+Route::get('/denah/{token}', [SeatMapController::class, 'publicShow'])->name('seat-maps.public');
 
 Route::middleware('auth')->group(function () {
     Route::get('/', [TripController::class, 'index'])->name('trips.index');
@@ -52,6 +56,14 @@ Route::middleware('auth')->group(function () {
     Route::post('/participants/{participant}/check-in', [ParticipantController::class, 'checkIn'])->name('participants.checkIn');
     Route::post('/participants/{participant}/refund', [ParticipantController::class, 'refund'])->name('participants.refund');
     Route::post('/participants/{participant}/reschedule', [ParticipantController::class, 'reschedule'])->name('participants.reschedule');
+    Route::get('/trips/{trip}/denah-duduk', [SeatMapController::class, 'show'])->name('seat-maps.show');
+    Route::put('/trips/{trip}/denah-duduk', [SeatMapController::class, 'update'])->name('seat-maps.update');
+    Route::put('/trips/{trip}/denah-duduk/kursi/{seat}', [SeatMapController::class, 'assign'])->whereNumber('seat')->name('seat-maps.assign');
+    Route::delete('/trips/{trip}/denah-duduk/kursi/{seat}', [SeatMapController::class, 'clear'])->whereNumber('seat')->name('seat-maps.clear');
+    Route::post('/trips/{trip}/denah-duduk/tukar', [SeatMapController::class, 'swap'])->name('seat-maps.swap');
+    Route::post('/trips/{trip}/denah-duduk/isi-otomatis', [SeatMapController::class, 'autoFill'])->name('seat-maps.autoFill');
+    Route::post('/trips/{trip}/denah-duduk/kosongkan-semua', [SeatMapController::class, 'clearAll'])->name('seat-maps.clearAll');
+    Route::post('/trips/{trip}/denah-duduk/link-baru', [SeatMapController::class, 'resetShare'])->name('seat-maps.resetShare');
     Route::get('/trips/{trip}/report', [ReportController::class, 'show'])->name('trips.report');
     Route::get('/trips/{trip}/manifest.csv', [ReportController::class, 'csv'])->name('trips.csv');
 });
