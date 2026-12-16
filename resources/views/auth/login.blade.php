@@ -3,12 +3,10 @@
 @section('content')
 <style>
   /* ============================================================
-     Login Barokah Manifest — sinematik premium.
-     Bumi hologram PERAK ringan (~30fps, hemat RAM 4GB): benua titik cahaya, rim
-     fresnel, cincin orbit 3D, grillz berkilau, angka melayang,
-     menyatu latar (screen blend). Maskot berfisika pegas mengikuti
-     kursor. Berhasil: bumi menyebar + Berangkat. Salah: Terkunci
-     + sound meme. Tanpa logo di dekat maskot, tanpa doodle.
+     Login Barokah Manifest — premium ringan (HP RAM 4GB lancar).
+     Latar gradasi art bersih, maskot berfisika pegas mengikuti
+     kursor. Berhasil: Berangkat. Salah: Terkunci + sound meme.
+     Tanpa logo di dekat maskot, tanpa doodle, tanpa bumi hologram.
      ============================================================ */
   .login-shell{position:relative;z-index:1;max-width:960px;margin:24px auto;display:grid;
     grid-template-columns:1.06fr .94fr;border-radius:36px;overflow:hidden;
@@ -47,23 +45,6 @@
   .login-hero .c2::before{width:100px;height:100px;top:-48px;left:42px}
   .login-hero .c2::after{width:66px;height:66px;top:-28px;right:28px}
   @keyframes cloudDrift{from{transform:translateX(-10px)}to{transform:translateX(16px)}}
-
-  /* Bumi hologram: satu canvas, di tengah belakang maskot sebagai halo */
-  .hologram-globe{position:absolute;z-index:1;width:460px;height:460px;left:50%;top:-34px;
-    margin-left:-230px;pointer-events:none;will-change:transform;mix-blend-mode:screen;
-    -webkit-mask-image:radial-gradient(circle,#000 62%,transparent 74%);
-    mask-image:radial-gradient(circle,#000 62%,transparent 74%)}
-  .hologram-globe canvas{position:absolute;inset:0;width:100%;height:100%}
-  /* grillz: kilau berlian 4 titik (blingPop) digambar di canvas;
-     kelas ini menjaga taburan halusnya menyatu di permukaan globe */
-  .hologram-globe .grillz{position:absolute;inset:9%;border-radius:50%;pointer-events:none;
-    background-image:radial-gradient(circle,#fff 1.1px,transparent 2.4px),
-      radial-gradient(circle,rgba(255,255,255,.9) 1.6px,transparent 3.4px);
-    background-size:29px 29px,53px 53px;background-position:4px 8px,17px 3px;opacity:.35;
-    -webkit-mask-image:radial-gradient(circle,#000 58%,transparent 70%);
-    mask-image:radial-gradient(circle,#000 58%,transparent 70%);
-    opacity:.28}
-  @keyframes blingPop{0%,100%{opacity:.22}50%{opacity:.42}}
 
   .login-hero .landscape{position:absolute;left:0;right:0;bottom:0;z-index:1;pointer-events:none}
   .login-hero .landscape svg{display:block;width:100%;height:112px}
@@ -186,12 +167,11 @@
     .login-shell{grid-template-columns:1fr;margin:14px auto}
     .login-hero{min-height:0;padding:24px 24px 26px}
     #login-maskot{height:224px}
-    .hologram-globe{width:350px;height:350px;margin-left:-175px;top:-26px}
     .login-hero h2{font-size:26px}
     .login-form{padding:30px 24px}
   }
   @media (prefers-reduced-motion:reduce){
-    .login-hero::after,.login-hero .cloud,.hologram-globe .grillz,
+    .login-hero::after,.login-hero .cloud,
     .login-form .btn::after,.login-shell.shake,.login-overlay.locked .lock-badge,
     .login-overlay.locked .lock-ring,.login-overlay.locked h2{animation:none!important}
     .login-overlay.journey .traveler,.login-overlay.journey .scene,
@@ -202,12 +182,6 @@
 <div class="login-shell" id="login-shell">
   <section class="login-hero" id="login-hero" aria-label="Maskot Barokah">
     <div class="cloud c1"></div><div class="cloud c2"></div>
-    {{-- Bumi hologram PERAK di tengah belakang maskot (halo): benua titik
-         cahaya, orbit 3D, grillz berkilau, angka melayang, menyatu latar --}}
-    <div class="hologram-globe" id="hologram-globe" aria-hidden="true">
-      <canvas id="hologram-canvas"></canvas>
-      <div class="grillz"></div>
-    </div>
     <div class="landscape" aria-hidden="true">
       <svg viewBox="0 0 520 118" preserveAspectRatio="none">
         <path d="M0 118 96 44l52 44 66-72 74 66 58-40 74 48 100-34v62Z" fill="rgba(3,48,86,.38)"/>
@@ -220,7 +194,7 @@
       <div class="mascot-shadow" id="mascot-shadow"></div>
     </div>
     <h2>Manifest, kursi, dan invoice <span class="grad">dalam satu tempat.</span></h2>
-    <p>Geser kursornya — maskot dan bumi hologram peraknya ngikutin kamu. Masuk sebagai admin untuk mengelola peserta Barokah Tour Indonesia.</p>
+    <p>Geser kursornya — maskotnya ngikutin kamu. Masuk sebagai admin untuk mengelola peserta Barokah Tour Indonesia.</p>
   </section>
 
   <section class="login-form">
@@ -276,16 +250,13 @@
   var hero = document.getElementById('login-hero');
   var maskot = document.getElementById('login-maskot');
   var bayangan = document.getElementById('mascot-shadow');
-  var globeEl = document.getElementById('hologram-globe');
   var shell = document.getElementById('login-shell');
   var form = document.getElementById('login-form');
   var errorBox = document.getElementById('login-error');
   var overlay = document.getElementById('login-overlay');
 
-  /* ---------- Keadaan pegas bersama (maskot + globe + cahaya) ---------- */
+  /* ---------- Keadaan pegas maskot + cahaya ---------- */
   var target = { x: 0, y: 0 }, pos = { x: 0, y: 0 }, vel = { x: 0, y: 0 };
-  var sebarMulai = 0;              // login berhasil: bumi menyebar
-  var terkunciMulai = 0;           // login salah: globe bergetar memerah halus
 
   if (!reduced) {
     function arahkan(cx, cy) {
@@ -303,266 +274,31 @@
     }, { passive: true });
   }
 
-  /* ================================================================
-     bumiPerak — mesin canvas ringan ~30fps (hemat: RAM 4GB).
-     Benua titik cahaya perak (proyeksi bola sungguhan), rim fresnel,
-     garis lintang/bujur, 2 cincin orbit 3D + satelit berekor cahaya,
-     grillz berkilau (bintik + bintang berlian), angka melayang,
-     Login berhasil: titik menyebar dengan jejak cahaya.
-     ================================================================ */
-  (function bumiPerak() {
-    var cv = document.getElementById('hologram-canvas');
-    if (!cv || !cv.getContext) return;
-    var ctx = cv.getContext('2d');
-    // Mode hemat (target lancar HP RAM 4GB / laptop RAM penuh):
-    // canvas resolusi rendah, tanpa shadowBlur, partikel sedikit,
-    // frame dibatasi ~30fps. Perangkat lemah -> lebih hemat lagi.
-    var hemat = (navigator.hardwareConcurrency || 8) <= 4 ||
-      (navigator.deviceMemory || 8) <= 4 ||
-      Math.min(window.innerWidth, window.innerHeight) < 500;
-    var S = hemat ? 340 : 460, C = S / 2, R = S * 0.345;
-    cv.width = S; cv.height = S;
-
-    var benua = [
-      [[-168,66],[-140,70],[-125,72],[-110,68],[-95,70],[-85,66],[-80,62],[-65,50],[-70,42],[-75,35],[-80,26],[-90,20],[-97,16],[-105,20],[-114,29],[-122,37],[-124,46],[-132,56],[-152,60]],
-      [[-77,7],[-62,10],[-50,0],[-35,-8],[-39,-15],[-48,-26],[-58,-35],[-65,-41],[-70,-52],[-74,-50],[-73,-37],[-70,-20],[-75,-15],[-80,-5]],
-      [[-6,35],[10,37],[20,32],[32,31],[35,24],[40,15],[48,11],[51,10],[40,-5],[39,-18],[35,-26],[25,-34],[18,-33],[13,-18],[9,-1],[9,4],[-8,5],[-16,15],[-10,30]],
-      [[-9,43],[-2,49],[5,53],[10,57],[18,56],[24,60],[30,70],[45,68],[50,60],[40,50],[30,46],[22,40],[12,44],[3,43],[-9,37]],
-      [[30,70],[60,70],[90,75],[120,73],[150,70],[178,66],[162,60],[142,52],[135,35],[122,30],[108,15],[100,6],[98,16],[92,22],[80,13],[72,20],[60,25],[48,30],[40,42],[30,50]],
-      [[95,5],[105,-6],[115,-8],[125,-9],[135,-4],[146,-7],[140,-2],[125,1],[110,1],[100,2]],
-      [[113,-22],[122,-17],[132,-11],[142,-11],[146,-19],[150,-30],[147,-38],[140,-38],[130,-32],[118,-35],[114,-28]]
-    ];
-    function diDalam(lon, lat, poly) {
-      var dalam = false;
-      for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-        var xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
-        if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) dalam = !dalam;
-      }
-      return dalam;
-    }
-    var biji = 20261216;
-    function acak() { biji = (biji * 1103515245 + 12345) % 2147483648; return biji / 2147483648; }
-
-    // Titik benua: padat, tiap titik punya fase kedip + kecepatan ledak.
-    var titik = [];
-    for (var lat = -58; lat <= 78; lat += (hemat ? 5.2 : 4.2)) {
-      for (var lon = -180; lon < 180; lon += (hemat ? 5.2 : 4.2)) {
-        var jLon = lon + (acak() - .5) * 1.7, jLat = lat + (acak() - .5) * 1.7;
-        for (var b = 0; b < benua.length; b++) {
-          if (diDalam(jLon, jLat, benua[b])) {
-            titik.push({ lon: jLon, lat: jLat, s: (1.7 + acak() * 2.6) * S / 920,
-              f: acak() * 6.283, v: .55 + acak() * 1.05,
-              emas: acak() < .045, px: 0, py: 0 });
-            break;
-          }
-        }
-      }
-    }
-    // Grillz: bintik + bintang berlian di sekeliling globe.
-    var grillz = [];
-    for (var i = 0; i < (hemat ? 28 : 48); i++) {
-      var ga = acak() * 6.283, gd = .52 + Math.pow(acak(), .7) * .85;
-      grillz.push({ a: ga, d: gd, s: .8 + acak() * 2.3, f: acak() * 6.283,
-        bintang: acak() < .16, putar: acak() * 3.14 });
-    }
-    var angkaTeks = hemat ? ['2026','17','31'] : ['2026','17','31','05.00','345','H-5'];
-    var label = angkaTeks.map(function (t) {
-      return { t: t, a: acak() * 6.283, d: .8 + acak() * .5, f: acak() * 6.283, s: (15 + acak() * 13) * S / 920 };
-    });
-
-    var TILT = -0.21; // kemiringan sumbu bumi (rad)
-    function proyek(lon, lat, putar) {
-      var la = lat * Math.PI / 180, lo = (lon + putar) * Math.PI / 180;
-      var x = Math.cos(la) * Math.sin(lo), y = Math.sin(la), z = Math.cos(la) * Math.cos(lo);
-      var y2 = y * Math.cos(TILT) - z * Math.sin(TILT);
-      var z2 = y * Math.sin(TILT) + z * Math.cos(TILT);
-      return { x: C + R * x, y: C - R * y2, z: z2 };
-    }
-    function bintangBerlian(x, y, s, alfa, putarB) {
-      ctx.save(); ctx.translate(x, y); ctx.rotate(putarB);
-      ctx.beginPath();
-      ctx.moveTo(0, -s); ctx.quadraticCurveTo(0, 0, s, 0);
-      ctx.quadraticCurveTo(0, 0, 0, s); ctx.quadraticCurveTo(0, 0, -s, 0);
-      ctx.quadraticCurveTo(0, 0, 0, -s);
-      ctx.fillStyle = 'rgba(255,255,255,' + alfa + ')';
-      ctx.fill(); ctx.restore();
-    }
-
+  /* Maskot berfisika pegas mengikuti kursor, melayang idle, napas
+     halus. Ringan: ~30fps, berhenti saat tab tersembunyi. */
+  (function maskotHidup() {
+    if (reduced || !maskot) return;
     var mulai = performance.now(), frameTerakhir = mulai, gambarTerakhir = 0;
     function gambar(now) {
-      if (!sebarMulai && now - gambarTerakhir < (hemat ? 42 : 33)) {
-        requestAnimationFrame(gambar); return;
-      }
+      if (now - gambarTerakhir < 33) { requestAnimationFrame(gambar); return; }
       gambarTerakhir = now;
       var dt = Math.min(66, now - frameTerakhir); frameTerakhir = now;
       var t = (now - mulai) / 1000;
-      // Fisika pegas kursor: kaku cukup, redaman lembut -> natural.
       var k = 0.011 * dt, redam = Math.pow(0.86, dt / 16.7);
       vel.x = (vel.x + (target.x - pos.x) * k) * redam;
       vel.y = (vel.y + (target.y - pos.y) * k) * redam;
       pos.x += vel.x; pos.y += vel.y;
-
-      var sebar = sebarMulai ? Math.min(1, (now - sebarMulai) / 950) : 0;
-      var sebarE = 1 - Math.pow(1 - sebar, 3);            // easeOutCubic
-      var kunci = terkunciMulai ? Math.max(0, 1 - (now - terkunciMulai) / 900) : 0;
-      var getarX = kunci ? Math.sin(now / 28) * 7 * kunci : 0;
-
-      // Maskot: ikut kursor + melayang idle + napas/squash halus.
-      if (maskot && !reduced) {
-        var layang = Math.sin(t * 1.85) * 10;
-        var squash = 1 + Math.sin(t * 1.85 + .6) * .012;
-        var miring = pos.x * 7 + vel.x * 260;
-        maskot.style.transform =
-          'translate(' + (pos.x * 20) + 'px,' + (pos.y * 11 + layang) + 'px)' +
-          ' rotate(' + miring + 'deg) scale(' + (2 - squash) * .5 + .5 + ',' + squash + ')';
-        if (bayangan) {
-          var skala = 1 - (layang + 10) / 90;
-          bayangan.style.transform = 'translateX(' + (pos.x * 14) + 'px) scaleX(' + skala + ')';
-          bayangan.style.opacity = .55 + (1 - skala) * 1.6;
-        }
+      var layang = Math.sin(t * 1.85) * 10;
+      var squash = 1 + Math.sin(t * 1.85 + .6) * .012;
+      var miring = pos.x * 7 + vel.x * 260;
+      maskot.style.transform =
+        'translate(' + (pos.x * 20) + 'px,' + (pos.y * 11 + layang) + 'px)' +
+        ' rotate(' + miring + 'deg) scale(' + ((2 - squash) * .5 + .5) + ',' + squash + ')';
+      if (bayangan) {
+        var skala = 1 - (layang + 10) / 90;
+        bayangan.style.transform = 'translateX(' + (pos.x * 14) + 'px) scaleX(' + skala + ')';
+        bayangan.style.opacity = .55 + (1 - skala) * 1.6;
       }
-      if (globeEl && !reduced) {
-        globeEl.style.transform = 'translate(' + (pos.x * -26 + getarX) + 'px,' +
-          (pos.y * -16) + 'px) rotate(' + (pos.x * 4) + 'deg)';
-      }
-
-      ctx.clearRect(0, 0, S, S);
-      ctx.globalCompositeOperation = 'lighter';
-      var putar = 112 + (reduced ? 0 : t * 6.2) + pos.x * 14;
-      var pudar = 1 - sebarE;
-
-      // Aura perak menyatu latar + denyut napas
-      var aura = R * (1.32 + Math.sin(t * 1.4) * .035);
-      var g = ctx.createRadialGradient(C, C, 30, C, C, aura);
-      g.addColorStop(0, 'rgba(238,245,252,' + (.24 * pudar) + ')');
-      g.addColorStop(.55, 'rgba(208,224,240,' + (.12 * pudar) + ')');
-      g.addColorStop(1, 'rgba(208,224,240,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(C, C, aura, 0, 6.283); ctx.fill();
-
-      // Badan bola: gradasi kaca + rim fresnel terang di tepi
-      var bola = ctx.createRadialGradient(C - R * .38, C - R * .42, R * .1, C, C, R);
-      bola.addColorStop(0, 'rgba(245,250,254,' + (.20 * pudar) + ')');
-      bola.addColorStop(.55, 'rgba(200,218,236,' + (.07 * pudar) + ')');
-      bola.addColorStop(.88, 'rgba(160,190,220,' + (.05 * pudar) + ')');
-      bola.addColorStop(1, 'rgba(225,238,250,' + (.16 * pudar) + ')');
-      ctx.beginPath(); ctx.arc(C, C, R, 0, 6.283); ctx.fillStyle = bola; ctx.fill();
-      ctx.beginPath(); ctx.arc(C, C, R, 0, 6.283);
-      ctx.strokeStyle = 'rgba(236,244,252,' + (.75 * pudar) + ')';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Garis lintang/bujur
-      ctx.lineWidth = 1.15;
-      [-40,-20,0,20,40].forEach(function (la) {
-        ctx.beginPath(); var jalan = false;
-        for (var lo = -180; lo <= 180; lo += 9) {
-          var p = proyek(lo, la, putar);
-          if (p.z > -0.06) { jalan ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); jalan = true; }
-          else jalan = false;
-        }
-        ctx.strokeStyle = 'rgba(224,235,247,' + ((la === 0 ? .42 : .26) * pudar) + ')'; ctx.stroke();
-      });
-      for (var bj = 0; bj < 6; bj++) {
-        ctx.beginPath(); var jalan2 = false;
-        for (var la2 = -84; la2 <= 84; la2 += 9) {
-          var p2 = proyek(bj * 60, la2, putar);
-          if (p2.z > -0.06) { jalan2 ? ctx.lineTo(p2.x, p2.y) : ctx.moveTo(p2.x, p2.y); jalan2 = true; }
-          else jalan2 = false;
-        }
-        ctx.strokeStyle = 'rgba(224,235,247,' + (.19 * pudar) + ')'; ctx.stroke();
-      }
-
-      // Benua titik cahaya perak (+ sedikit emas) — meledak menyebar
-      for (var ti = 0; ti < titik.length; ti++) {
-        var d = titik[ti], p3 = proyek(d.lon, d.lat, putar);
-        if (p3.z < -0.14 && !sebar) continue;
-        var kedip = .6 + .4 * Math.sin(t * 2.4 * d.v + d.f);
-        var dx = p3.x - C, dy = p3.y - C, jauh = Math.sqrt(dx * dx + dy * dy) || 1;
-        var dorong = sebarE * sebarE * (190 + 430 * (jauh / R)) * d.v;
-        var x = p3.x + dx / jauh * dorong;
-        var y = p3.y + dy / jauh * dorong - sebarE * sebarE * 70 * d.v
-              + (sebar ? sebar * sebar * 46 * d.v : 0);   // gravitasi halus
-        var dalam = Math.max(0, p3.z);
-        var alfa = (0.16 + 0.84 * dalam) * kedip * (1 - sebarE * .88);
-        if (alfa <= .01) continue;
-        var ukuran = d.s * (0.62 + 0.62 * dalam) * (1 + sebarE * 1.1);
-        if (sebar && d.px) {  // jejak cahaya saat menyebar
-          ctx.beginPath(); ctx.moveTo(d.px, d.py); ctx.lineTo(x, y);
-          ctx.strokeStyle = 'rgba(238,245,252,' + (alfa * .55) + ')';
-          ctx.lineWidth = ukuran * .8; ctx.stroke();
-        }
-        d.px = x; d.py = y;
-        ctx.beginPath(); ctx.arc(x, y, ukuran, 0, 6.283);
-        ctx.fillStyle = d.emas
-          ? 'rgba(255,224,150,' + alfa + ')'
-          : 'rgba(240,247,253,' + alfa + ')';
-        ctx.fill();
-      }
-      // Gelombang kejut saat menyebar
-      if (sebar && sebar < 1) {
-        [0].forEach(function (geser) {
-          var w = Math.max(0, sebar - geser) / (1 - geser);
-          if (w <= 0) return;
-          ctx.beginPath(); ctx.arc(C, C, R * (0.55 + w * 1.15), 0, 6.283);
-          ctx.strokeStyle = 'rgba(240,247,253,' + (.5 * (1 - w)) + ')';
-          ctx.lineWidth = 3 - w * 2;
-          ctx.stroke();
-        });
-      }
-
-      // Dua cincin orbit 3D + satelit berekor
-      [[1.24, .34, -0.32, .085, 1]].forEach(function (o) {
-        var rr = R * o[0], miringO = o[2];
-        ctx.beginPath();
-        for (var s2 = 0; s2 <= 36; s2++) {
-          var a2 = s2 / 36 * 6.283;
-          var ox = Math.cos(a2) * rr, oy = Math.sin(a2) * rr * o[1];
-          var rx = C + ox * Math.cos(miringO) - oy * Math.sin(miringO);
-          var ry = C + ox * Math.sin(miringO) + oy * Math.cos(miringO);
-          s2 ? ctx.lineTo(rx, ry) : ctx.moveTo(rx, ry);
-        }
-        ctx.strokeStyle = 'rgba(228,238,249,' + (.4 * pudar) + ')';
-        ctx.lineWidth = 1.4; ctx.stroke();
-        var sa = t * o[3] * 6.283 * o[4] + o[2] * 4;
-        for (var ekor = 4; ekor >= 0; ekor--) {
-          var ea = sa - ekor * .035 * o[4];
-          var ex = Math.cos(ea) * rr, ey = Math.sin(ea) * rr * o[1];
-          var px = C + ex * Math.cos(miringO) - ey * Math.sin(miringO);
-          var py = C + ex * Math.sin(miringO) + ey * Math.cos(miringO);
-          ctx.beginPath();
-          ctx.arc(px, py, (ekor === 0 ? 6 : 3.6 * (1 - ekor / 6)) * S / 920, 0, 6.283);
-          ctx.fillStyle = 'rgba(245,250,254,' + ((1 - ekor / 5) * .9 * pudar) + ')';
-          ctx.fill();
-        }
-      });
-
-      // Grillz berkilau: bintik + bintang berlian berkelip
-      for (var gi = 0; gi < grillz.length; gi++) {
-        var gd2 = grillz[gi];
-        var ga2 = gd2.a + t * .045;
-        var jarak = R * gd2.d * (1 + sebarE * 1.7);
-        var gx = C + Math.cos(ga2) * jarak, gy = C + Math.sin(ga2) * jarak * .94;
-        var kilau = Math.pow(.5 + .5 * Math.sin(t * 2.6 + gd2.f), 3);
-        var galfa = (.18 + .82 * kilau) * (1 - sebarE * .75);
-        if (gd2.bintang) bintangBerlian(gx, gy, (5 + gd2.s * 4.2 * (.6 + kilau)) * S / 920, galfa, gd2.putar + t * .5);
-        else {
-          ctx.beginPath(); ctx.arc(gx, gy, gd2.s * (.7 + kilau * .7) * S / 920, 0, 6.283);
-          ctx.fillStyle = 'rgba(255,255,255,' + galfa + ')';
-          ctx.fill();
-        }
-      }
-      // Angka/data kecil melayang, memudar di belakang globe
-      ctx.textAlign = 'center';
-      label.forEach(function (d) {
-        var a3 = d.a + t * .04, jarak2 = R * d.d * (1 + sebarE * 1.45);
-        var x3 = C + Math.cos(a3) * jarak2;
-        var y3 = C + Math.sin(a3) * jarak2 * .92 + Math.sin(t * .9 + d.f) * 8;
-        ctx.font = '600 ' + d.s + 'px Poppins, sans-serif';
-        ctx.fillStyle = 'rgba(232,241,250,' + (.52 * pudar) + ')';
-        ctx.fillText(d.t, x3, y3);
-      });
-      ctx.globalCompositeOperation = 'source-over';
-      if (reduced) { if (sebar && sebar < 1) requestAnimationFrame(gambar); return; }
       if (document.hidden) { setTimeout(function () { requestAnimationFrame(gambar); }, 350); return; }
       requestAnimationFrame(gambar);
     }
@@ -638,7 +374,6 @@
 
   function tampilTerkunci(pesan) {
     bunyiMemeTerkunci();
-    terkunciMulai = performance.now();
     shell.classList.remove('shake'); void shell.offsetWidth; shell.classList.add('shake');
     document.getElementById('overlay-scene').style.display = 'none';
     document.getElementById('lock-stage').style.display = 'grid';
@@ -691,15 +426,14 @@
           return;
         }
         bunyiBerangkat();
-        sebarMulai = performance.now();   // bumi menyebar sinematik dulu
         document.getElementById('overlay-title').textContent = 'Berangkat!';
         document.getElementById('overlay-text').textContent = 'Login berhasil, menuju dashboard…';
         setTimeout(function () {
           taburJejak();
           overlay.className = 'login-overlay show journey';
           overlay.setAttribute('aria-hidden', 'false');
-        }, reduced ? 60 : 820);
-        setTimeout(function () { window.location.href = res.url; }, reduced ? 240 : 2750);
+        }, reduced ? 60 : 80);
+        setTimeout(function () { window.location.href = res.url; }, reduced ? 240 : 2250);
       }).catch(function () {
         btn.disabled = false; btn.textContent = 'Masuk sebagai Admin';
         form.submit();

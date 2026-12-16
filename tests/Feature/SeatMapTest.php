@@ -378,18 +378,14 @@ class SeatMapTest extends TestCase
             ->assertSee('mousemove')
             ->assertSee('Masuk sebagai Admin')
             // Tanpa logo di dekat maskot, tanpa garis border-image di nav,
-            // tanpa doodle; bumi hologram PERAK (benua titik cahaya,
-            // angka melayang, menyatu latar) di tengah belakang maskot.
+            // tanpa doodle, tanpa bumi hologram (login ringan RAM 4GB):
+            // latar gradasi bersih + maskot mengikuti kursor.
             ->assertDontSee('hero-logo')
             ->assertDontSee('border-image')
             ->assertDontSee('login-doodles')
-            ->assertSee('hologram-globe', false)
-            ->assertSee('hologram-canvas', false)
-            ->assertSee('bumiPerak', false)
-            ->assertSee('mix-blend-mode:screen', false)
-            ->assertSee('sebarMulai', false)
-            ->assertSee('grillz', false)
-            ->assertSee('blingPop', false)
+            ->assertDontSee('hologram-globe')
+            ->assertDontSee('bumiPerak')
+            ->assertSee('maskotHidup', false)
             // Animasi berangkat (berhasil) + terkunci & sound meme lokal (salah).
             ->assertSee('Berangkat!')
             ->assertSee('Terkunci!')
