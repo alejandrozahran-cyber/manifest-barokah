@@ -11,6 +11,7 @@ void main() {
     // Bumi hologram grillz tampil tanpa doodle, tanpa logo di dekat maskot.
     expect(find.byType(CustomPaint), findsWidgets);
     expect(find.textContaining('bumi hologram'), findsOneWidget);
+    expect(find.textContaining('manifest.barokahevent.com'), findsOneWidget);
   });
 
   testWidgets('Denah Duduk tampil seperti contoh dan preset Hiace jalan', (tester) async {
@@ -32,33 +33,27 @@ void main() {
     expect(find.text('Digital Marketing'), findsOneWidget);
     expect(find.text('KPI Konten Bulan Ini'), findsOneWidget);
     expect(find.textContaining('/ 20–25'), findsOneWidget);
-    expect(find.textContaining('Pengingat Posting'), findsOneWidget);
-    expect(find.text('Terlewat'), findsOneWidget);
+    expect(find.textContaining('Pengingat Posting'), findsWidgets);
     await tester.tap(find.text('Bank Ide'));
     await tester.pump();
-    expect(find.text('Contoh Hook Pembuka'), findsOneWidget);
+    expect(find.text('Data server live'), findsOneWidget);
     await tester.tap(find.text('Laporan'));
     await tester.pump();
     expect(find.text('Laporan Bulan Ini'), findsOneWidget);
     expect(find.text('Uang masuk dari digital'), findsOneWidget);
   });
-  testWidgets('Catatan peserta tampil di manifest dengan penanda penting', (tester) async {
+  testWidgets('Manifest tanpa login tidak menampilkan data dummy', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ManifestPage())));
     expect(find.text('Manifest Peserta'), findsOneWidget);
-    await tester.scrollUntilVisible(find.textContaining('Alergi udang'), 300);
-    expect(find.textContaining('★ Penting'), findsWidgets);
-    expect(find.text('Tambah Catatan'), findsWidgets);
+    expect(find.text('Data server live'), findsOneWidget);
+    expect(find.textContaining('Contoh Peserta'), findsNothing);
   });
 
-  testWidgets('Notifikasi admin tampil dan bisa ditandai dibaca', (tester) async {
+  testWidgets('Notifikasi kosong tanpa data dummy', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: NotifikasiPage()));
     expect(find.text('Notifikasi'), findsOneWidget);
-    expect(find.textContaining('Belum lunas H-5'), findsOneWidget);
-    expect(find.textContaining('Pembayaran masuk'), findsOneWidget);
-    expect(find.textContaining('Peserta baru'), findsOneWidget);
-    await tester.tap(find.text('Tandai Semua Sudah Dibaca'));
-    await tester.pump();
     expect(find.text('Semua sudah dibaca'), findsOneWidget);
+    expect(find.textContaining('Contoh Peserta'), findsNothing);
   });
 
   testWidgets('Edit Invoice: preview live berubah mengikuti editan', (tester) async {
