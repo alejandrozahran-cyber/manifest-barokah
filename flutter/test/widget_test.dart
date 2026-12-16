@@ -8,6 +8,9 @@ void main() {
     await tester.pumpWidget(const BarokahManifestApp());
     expect(find.text('Barokah Manifest'), findsOneWidget);
     expect(find.text('Masuk sebagai Admin'), findsOneWidget);
+    // Bumi hologram grillz tampil tanpa doodle, tanpa logo di dekat maskot.
+    expect(find.byType(CustomPaint), findsWidgets);
+    expect(find.textContaining('bumi hologram'), findsOneWidget);
   });
 
   testWidgets('Denah Duduk tampil seperti contoh dan preset Hiace jalan', (tester) async {

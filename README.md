@@ -114,7 +114,7 @@ Admin klik kursi lalu pilih
   kursi peserta lain tidak bisa dipilih dobel, peserta belum DP diberi
   peringatan deposit dulu. Nomor kursi tampil di manifest, denah, dan
   teks invoice WA. API: `POST /api/participants/{id}/seats`.
-- Header aplikasi menampilkan logo Barokah kecil di kiri atas (tanpa maskot); maskot hanya di halaman login, bergerak mengikuti kursor
+- Header aplikasi menampilkan logo Barokah kecil di kiri atas (tanpa maskot, tanpa garis kotak); maskot hanya di halaman login tanpa logo di dekatnya, bergerak mengikuti kursor, dengan latar doodle travel parallax + bumi hologram wireframe cyan berputar. Login berhasil: animasi berangkat ke pantai/gunung. Login salah: animasi terkunci + sound meme lokal WebAudio (tanpa file berhak cipta)
   (web & Flutter).
 - **Reminder belum lunas H-5**: daftar peserta belum lunas mendekati
   keberangkatan, tombol Tagih via WA berurutan.

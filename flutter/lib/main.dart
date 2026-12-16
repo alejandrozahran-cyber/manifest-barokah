@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -262,6 +263,225 @@ Widget demoBadge() => Container(
       child: const Text('Data contoh demo UI', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: navy)),
     );
 
+
+// ---------- Bumi hologram perak login ----------
+// Seperti referensi: globe hologram PERAK berkilau menyatu latar — benua
+// dibentuk titik-titik cahaya, garis lintang/bujur tipis, cincin orbit,
+// partikel berkilau banyak, angka/data kecil melayang. Berputar halus,
+// parallax mengikuti jari; login berhasil titiknya MENYEBAR keluar.
+const _benua = <List<List<double>>>[
+  [[-168,66],[-140,70],[-125,72],[-110,68],[-95,70],[-85,66],[-80,62],[-65,50],[-70,42],[-75,35],[-80,26],[-90,20],[-97,16],[-105,20],[-114,29],[-122,37],[-124,46],[-132,56],[-152,60]],
+  [[-77,7],[-62,10],[-50,0],[-35,-8],[-39,-15],[-48,-26],[-58,-35],[-65,-41],[-70,-52],[-74,-50],[-73,-37],[-70,-20],[-75,-15],[-80,-5]],
+  [[-6,35],[10,37],[20,32],[32,31],[35,24],[40,15],[48,11],[51,10],[40,-5],[39,-18],[35,-26],[25,-34],[18,-33],[13,-18],[9,-1],[9,4],[-8,5],[-16,15],[-10,30]],
+  [[-9,43],[-2,49],[5,53],[10,57],[18,56],[24,60],[30,70],[45,68],[50,60],[40,50],[30,46],[22,40],[12,44],[3,43],[-9,37]],
+  [[30,70],[60,70],[90,75],[120,73],[150,70],[178,66],[162,60],[142,52],[135,35],[122,30],[108,15],[100,6],[98,16],[92,22],[80,13],[72,20],[60,25],[48,30],[40,42],[30,50]],
+  [[95,5],[105,-6],[115,-8],[125,-9],[135,-4],[146,-7],[140,-2],[125,1],[110,1],[100,2]],
+  [[113,-22],[122,-17],[132,-11],[142,-11],[146,-19],[150,-30],[147,-38],[140,-38],[130,-32],[118,-35],[114,-28]],
+];
+bool _diBenua(double lon, double lat) {
+  for (final poly in _benua) {
+    var dalam = false;
+    for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      final xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      if ((yi > lat) != (yj > lat) &&
+          lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) dalam = !dalam;
+    }
+    if (dalam) return true;
+  }
+  return false;
+}
+
+class _HologramGlobePainter extends CustomPainter {
+  final double phase; // 0..1 putaran
+  final double sebar; // 0..1 titik menyebar saat login berhasil
+  const _HologramGlobePainter(this.phase, [this.sebar = 0]);
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2 * 0.78;
+    const perak = Color(0xFFE2EBF4);
+    final sebarE = sebar * sebar * (3 - 2 * sebar);
+    canvas.drawCircle(c, r * 1.25, Paint()
+      ..color = perak.withValues(alpha: 0.16 * (1 - sebarE))
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 34));
+    Offset proyek(double lon, double lat, double putar) {
+      final la = lat * math.pi / 180, lo = (lon + putar) * math.pi / 180;
+      return Offset(c.dx + r * math.cos(la) * math.sin(lo),
+          c.dy - r * math.sin(la));
+    }
+    double kedalaman(double lon, double lat, double putar) {
+      final la = lat * math.pi / 180, lo = (lon + putar) * math.pi / 180;
+      return math.cos(la) * math.cos(lo);
+    }
+    final putar = 115 + phase * 360;
+    final garis = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.9
+      ..color = perak.withValues(alpha: 0.30 * (1 - sebarE));
+    for (final la in [-60.0, -40.0, -20.0, 0.0, 20.0, 40.0, 60.0]) {
+      final path = Path();
+      var mulai = true;
+      for (var lo = -180.0; lo <= 180; lo += 5) {
+        if (kedalaman(lo, la, putar) < -0.08) { mulai = true; continue; }
+        final p = proyek(lo, la, putar);
+        if (mulai) { path.moveTo(p.dx, p.dy); mulai = false; }
+        else { path.lineTo(p.dx, p.dy); }
+      }
+      canvas.drawPath(path, garis);
+    }
+    for (var b = 0; b < 12; b++) {
+      final path = Path();
+      var mulai = true;
+      for (var la = -84.0; la <= 84; la += 5) {
+        if (kedalaman(b * 30.0, la, putar) < -0.08) { mulai = true; continue; }
+        final p = proyek(b * 30.0, la, putar);
+        if (mulai) { path.moveTo(p.dx, p.dy); mulai = false; }
+        else { path.lineTo(p.dx, p.dy); }
+      }
+      canvas.drawPath(path, garis..color = perak.withValues(alpha: 0.22 * (1 - sebarE)));
+    }
+    canvas.drawCircle(c, r, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..color = perak.withValues(alpha: 0.75 * (1 - sebarE))
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
+    // Rim fresnel + sapuan specular bergerak (kaca hologram mewah)
+    canvas.drawArc(Rect.fromCircle(center: c, radius: r * 0.985),
+        math.pi * 0.65, math.pi * 0.9, false, Paint()
+          ..style = PaintingStyle.stroke ..strokeWidth = 3.2
+          ..strokeCap = StrokeCap.round
+          ..color = Colors.white.withValues(alpha: 0.5 * (1 - sebarE))
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+    final sapu = (phase * 1.6) % 1.6 - 0.3;
+    canvas.save();
+    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: c, radius: r)));
+    canvas.drawRect(Rect.fromLTWH(c.dx - r + sapu * 2 * r, c.dy - r, r * 0.55, 2 * r),
+        Paint()..shader = LinearGradient(colors: [
+          Colors.white.withValues(alpha: 0),
+          Colors.white.withValues(alpha: 0.10 * (1 - sebarE)),
+          Colors.white.withValues(alpha: 0),
+        ]).createShader(Rect.fromLTWH(c.dx - r + sapu * 2 * r, c.dy - r, r * 0.55, 2 * r)));
+    canvas.restore();
+    var biji = 20261216;
+    double acak() {
+      biji = (biji * 1103515245 + 12345) % 2147483648;
+      return biji / 2147483648;
+    }
+    for (var lat = -58.0; lat <= 78; lat += 2.7) {
+      for (var lon = -180.0; lon < 180; lon += 2.7) {
+        final jLon = lon + (acak() - .5) * 2.2;
+        final jLat = lat + (acak() - .5) * 2.2;
+        final ukuran = 1.0 + acak() * 1.7;
+        final fase = acak() * 6.28;
+        final cepat = .6 + acak() * .9;
+        if (!_diBenua(jLon, jLat)) continue;
+        final z = kedalaman(jLon, jLat, putar);
+        if (z < -0.12) continue;
+        final p = proyek(jLon, jLat, putar);
+        final kedip = .55 + .45 * math.sin(phase * 40 * cepat + fase);
+        final arah = p - c;
+        final jauh = arah.distance == 0 ? 1.0 : arah.distance;
+        final dorong = sebarE * (46 + 105 * (jauh / r)) * cepat;
+        final pos = p + arah / jauh * dorong - Offset(0, sebarE * 12);
+        final alfa = ((0.25 + 0.75 * math.max(0.0, z)) * kedip * (1 - sebarE * .85))
+            .clamp(0.0, 1.0);
+        if (sebarE > 0.02) {
+          // Jejak cahaya saat titik menyebar sinematik
+          canvas.drawLine(p + arah / jauh * dorong * 0.55, pos, Paint()
+            ..color = const Color(0xFFEEF5FC).withValues(alpha: alfa * 0.55)
+            ..strokeWidth = ukuran * 0.8 ..strokeCap = StrokeCap.round);
+        }
+        canvas.drawCircle(pos, ukuran * (0.7 + 0.5 * math.max(0.0, z)) * (1 + sebarE),
+            Paint()..color = (fase > 5.9 ? const Color(0xFFFFE096) : const Color(0xFFEEF5FC))
+                .withValues(alpha: alfa)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2));
+      }
+    }
+    if (sebar > 0 && sebar < 1) {
+      for (final geser in [0.0, 0.18, 0.36]) {
+        final w = ((sebar - geser) / (1 - geser)).clamp(0.0, 1.0);
+        if (w <= 0) continue;
+        canvas.drawCircle(c, r * (0.55 + w * 1.15), Paint()
+          ..style = PaintingStyle.stroke ..strokeWidth = 2.4 - w * 1.6
+          ..color = Colors.white.withValues(alpha: 0.5 * (1 - w))
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
+      }
+    }
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(-0.32);
+    canvas.drawOval(
+        Rect.fromCenter(center: Offset.zero, width: r * 2.55, height: r * 0.8),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1
+          ..color = perak.withValues(alpha: 0.55 * (1 - sebarE)));
+    final t = phase * math.pi * 2;
+    canvas.drawCircle(
+        Offset(math.cos(t) * r * 1.275, math.sin(t) * r * 0.4), 4.5,
+        Paint()..color = const Color(0xFFF2F7FC).withValues(alpha: 1 - sebarE)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
+    canvas.restore();
+    // Cincin orbit kedua, miring berlawanan + satelit berekor
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(0.24);
+    canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: r * 2.76, height: r * 0.72),
+        Paint()..style = PaintingStyle.stroke ..strokeWidth = 1.0
+          ..color = perak.withValues(alpha: 0.38 * (1 - sebarE)));
+    final t2 = -phase * math.pi * 2;
+    for (var ekor = 12; ekor >= 0; ekor--) {
+      final ea = t2 + ekor * 0.04;
+      canvas.drawCircle(Offset(math.cos(ea) * r * 1.38, math.sin(ea) * r * 0.36),
+          ekor == 0 ? 4.2 : 3.0 * (1 - ekor / 14),
+          Paint()..color = Colors.white.withValues(alpha: (1 - ekor / 13) * 0.9 * (1 - sebarE))
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4));
+    }
+    canvas.restore();
+    const angka = ['2026','17','31','05.00','345','50','3','100','24','07','12','88'];
+    for (var i = 0; i < 210; i++) {
+      final sudut = acak() * math.pi * 2;
+      final jarak = r * (0.6 + acak() * 0.75) * (1 + sebarE * 1.5);
+      final kedip = .35 + .65 * (0.5 + 0.5 * math.sin(phase * 34 + acak() * 6.28));
+      final posG = Offset(c.dx + math.cos(sudut) * jarak,
+          c.dy + math.sin(sudut) * jarak * .92);
+      final ukuranG = 0.8 + acak() * 1.8;
+      canvas.drawCircle(posG, ukuranG,
+          Paint()..color = Colors.white.withValues(alpha: kedip * .85 * (1 - sebarE * .7))
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6));
+      if (i % 6 == 0) {
+        // Bintang berlian 4 titik ala grillz berkilau
+        final sB = 4 + ukuranG * 3.4 * kedip;
+        final pathB = Path()
+          ..moveTo(posG.dx, posG.dy - sB)
+          ..quadraticBezierTo(posG.dx, posG.dy, posG.dx + sB, posG.dy)
+          ..quadraticBezierTo(posG.dx, posG.dy, posG.dx, posG.dy + sB)
+          ..quadraticBezierTo(posG.dx, posG.dy, posG.dx - sB, posG.dy)
+          ..quadraticBezierTo(posG.dx, posG.dy, posG.dx, posG.dy - sB);
+        canvas.drawPath(pathB, Paint()
+          ..color = Colors.white.withValues(alpha: kedip * (1 - sebarE * .7))
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.4));
+      }
+    }
+    for (var i = 0; i < angka.length; i++) {
+      final sudut = acak() * math.pi * 2 + phase * 2.2;
+      final jarak = r * (0.78 + acak() * 0.5) * (1 + sebarE * 1.2);
+      final pos = Offset(c.dx + math.cos(sudut) * jarak,
+          c.dy + math.sin(sudut) * jarak * .9 + math.sin(phase * 20 + i) * 4);
+      final tp = TextPainter(
+        text: TextSpan(text: angka[i], style: TextStyle(
+            fontSize: 9 + acak() * 6, fontWeight: FontWeight.w600,
+            color: const Color(0xFFE6EFF8).withValues(alpha: .55 * (1 - sebarE)))),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, pos - Offset(tp.width / 2, tp.height / 2));
+    }
+  }
+  @override
+  bool shouldRepaint(_HologramGlobePainter old) =>
+      old.phase != phase || old.sebar != sebar;
+}
+
 // ---------- Login ----------
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -269,26 +489,37 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 class _LoginScreenState extends State<LoginScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final email = TextEditingController(), pass = TextEditingController();
   bool sibuk = false;
   // Maskot bergerak: melayang idle + pandangannya mengikuti kursor/sentuhan.
   late final AnimationController _layang = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 3400))
     ..repeat(reverse: true);
-  Offset _arah = Offset.zero;
+  Offset _arah = Offset.zero;      // posisi pegas maskot
+  Offset _target = Offset.zero;    // target kursor/jari
+  Offset _vel = Offset.zero;       // kecepatan pegas
   final _maskotKey = GlobalKey();
+  // Bumi hologram berputar + animasi terkunci/berangkat.
+  late final AnimationController _globe = AnimationController(
+      vsync: this, duration: const Duration(seconds: 14))..repeat();
+  late final AnimationController _goyang = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 550));
+  // Bumi perak menyebar saat login berhasil, lalu animasi Berangkat.
+  late final AnimationController _sebar = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 780));
+  String? _overlay; // 'berangkat' | 'terkunci'
   @override
-  void dispose() { _layang.dispose(); super.dispose(); }
+  void dispose() { _layang.dispose(); _globe.dispose(); _goyang.dispose(); _sebar.dispose(); super.dispose(); }
   void _ikuti(Offset posisi) {
     final box = _maskotKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
     final tengah = box.localToGlobal(Offset(box.size.width / 2, box.size.height * 0.34));
     final layar = MediaQuery.of(context).size;
-    setState(() => _arah = Offset(
-          ((posisi.dx - tengah.dx) / (layar.width / 2)).clamp(-1, 1),
-          ((posisi.dy - tengah.dy) / (layar.height / 2)).clamp(-1, 1),
-        ));
+    _target = Offset(
+      ((posisi.dx - tengah.dx) / (layar.width / 2)).clamp(-1, 1),
+      ((posisi.dy - tengah.dy) / (layar.height / 2)).clamp(-1, 1),
+    );
   }
   Future<void> masuk() async {
     setState(() => sibuk = true);
@@ -300,25 +531,144 @@ class _LoginScreenState extends State<LoginScreen>
         await prefs.setString('token', (r['token'] ?? '').toString());
       }
       if (!mounted) return;
+      // Bumi hologram peraknya menyebar dulu, lalu animasi Berangkat:
+      // maskot berangkat ke pantai/gunung.
+      SystemSound.play(SystemSoundType.click);
+      await _sebar.forward(from: 0);
+      if (!mounted) return;
+      setState(() => _overlay = 'berangkat');
+      await Future<void>.delayed(const Duration(milliseconds: 1550));
+      if (!mounted) return;
       Navigator.pushReplacement(context, CupertinoPageRoute(builder: (_) => const Shell()));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Login gagal: $e')));
+      // Login salah: animasi terkunci + sound meme (bunyi sistem + getar
+      // berurutan, tanpa file berhak cipta) + panel bergoyang.
+      setState(() => _overlay = 'terkunci');
+      _goyang.forward(from: 0);
+      for (var i = 0; i < 3; i++) {
+        SystemSound.play(SystemSoundType.alert);
+        HapticFeedback.heavyImpact();
+        await Future<void>.delayed(const Duration(milliseconds: 260));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      if (!mounted) return;
+      setState(() => _overlay = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Login gagal: email atau password salah.')));
     } finally {
       if (mounted) setState(() => sibuk = false);
     }
   }
+  Widget _overlayWidget() {
+    if (_overlay == 'terkunci') {
+      return Container(
+        color: navy.withValues(alpha: 0.94),
+        child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(width: 210, height: 210, child: Stack(alignment: Alignment.center, children: [
+            AnimatedBuilder(
+              animation: _globe,
+              builder: (_, __) => Transform.rotate(
+                angle: _globe.value * math.pi * 2,
+                child: Container(width: 208, height: 208,
+                  decoration: BoxDecoration(shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFFDEE9F5).withValues(alpha: 0.45), width: 1.4))),
+              ),
+            ),
+            AnimatedBuilder(
+              animation: _globe,
+              builder: (_, __) => Transform.rotate(
+                angle: -_globe.value * math.pi * 2,
+                child: Container(width: 172, height: 172,
+                  decoration: BoxDecoration(shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFFDEE9F5).withValues(alpha: 0.28), width: 1.2))),
+              ),
+            ),
+          AnimatedBuilder(
+            animation: _goyang,
+            builder: (_, child) => Transform.rotate(
+                angle: math.sin(_goyang.value * math.pi * 6) * 0.12, child: child),
+            child: Container(
+              width: 128, height: 128,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(38),
+                color: Colors.white.withValues(alpha: 0.12),
+                border: Border.all(color: const Color(0xFFDEE9F5).withValues(alpha: 0.7)),
+                boxShadow: [BoxShadow(color: const Color(0xFFC5D8EA).withValues(alpha: 0.4), blurRadius: 44)],
+              ),
+              child: const Icon(CupertinoIcons.lock_fill, size: 62, color: Color(0xFFEAF2FA)),
+            ),
+          ),
+          ])),
+          const SizedBox(height: 20),
+          const Text('Terkunci!', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: Colors.white)),
+          const SizedBox(height: 6),
+          Text('Email atau password salah, coba lagi ya.', style: sub),
+        ])),
+      );
+    }
+    // Berangkat: matahari, gunung, laut, maskot meluncur menyeberang.
+    return Container(
+      decoration: const BoxDecoration(gradient: LinearGradient(
+          begin: Alignment.topCenter, end: Alignment.bottomCenter,
+          colors: [Color(0xFF7ED6FF), Color(0xFF33BEFF), azure, azureDeep])),
+      child: Stack(children: [
+        const Positioned(top: 70, right: 44,
+            child: Icon(CupertinoIcons.sun_max_fill, size: 84, color: Color(0xFFFFD34D))),
+        const Positioned(bottom: 190, right: 10,
+            child: Icon(Icons.landscape, size: 200, color: Color(0x40065A96))),
+        const Positioned(bottom: 150, left: 20,
+            child: Icon(Icons.landscape, size: 170, color: Color(0x6604466E))),
+        for (var i = 0; i < 18; i++)
+          Positioned(
+            left: 24 + i * 19.0,
+            bottom: 150 + math.sin(i / 17 * math.pi) * 120 + (i % 3) * 14,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: Duration(milliseconds: 700 + i * 55),
+              curve: Curves.easeOut,
+              builder: (_, v, child) => Opacity(
+                  opacity: (v * (1 - v) * 4).clamp(0.0, 1.0),
+                  child: Transform.scale(scale: 0.5 + v, child: child)),
+              child: Text('✦', style: TextStyle(color: Colors.white,
+                  fontSize: 13 + (i % 4) * 6,
+                  shadows: const [Shadow(color: Colors.white, blurRadius: 14)])),
+            ),
+          ),
+        const Positioned(bottom: 26, left: 0, right: 0,
+            child: Icon(Icons.waves, size: 90, color: Color(0x99FFFFFF))),
+        TweenAnimationBuilder<double>(
+          tween: Tween(begin: -0.25, end: 0.72),
+          duration: const Duration(milliseconds: 1500),
+          curve: Curves.easeInOutCubic,
+          builder: (_, v, child) => Positioned(
+            left: MediaQuery.of(context).size.width * v,
+            bottom: 120 + math.sin(v * math.pi) * 70,
+            child: child!,
+          ),
+          child: Image.asset('assets/maskot-barokah.png', height: 190),
+        ),
+        const Positioned(bottom: 84, left: 0, right: 0,
+            child: Text('Berangkat!', textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 38, fontWeight: FontWeight.w800, color: Colors.white))),
+        Positioned(bottom: 52, left: 0, right: 0,
+            child: Text('Login berhasil, menuju dashboard…', textAlign: TextAlign.center, style: sub)),
+      ]),
+    );
+  }
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: GlassBg(
-          child: Listener(
+        body: Stack(children: [
+          GlassBg(
+          child: Stack(children: [
+            Listener(
             onPointerMove: (e) => _ikuti(e.position),
             onPointerHover: (e) => _ikuti(e.position),
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
               child: Column(children: [
-                // Panel pembuka ala referensi: awan, maskot besar bergerak,
-                // logo Barokah — tetap biru Vivid Azure glass premium.
+                // Panel pembuka: awan, maskot besar bergerak, bumi hologram
+                // perak berkilau menyatu latar — biru Vivid Azure glass premium.
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
@@ -337,30 +687,51 @@ class _LoginScreenState extends State<LoginScreen>
                         child: Text('✦', style: TextStyle(color: Color(0xFFFFF3C4), fontSize: 20))),
                     const Positioned(top: 118, right: 42,
                         child: Text('✦', style: TextStyle(color: Color(0xFFFFF3C4), fontSize: 15))),
-                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Image.asset('assets/logo-barokah.png', height: 46),
-                      Center(child: AnimatedBuilder(
-                        animation: _layang,
-                        builder: (_, child) => Transform.translate(
-                          offset: Offset(0, -11 * Curves.easeInOut.transform(_layang.value)),
-                          child: child),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 280),
-                          curve: Curves.easeOutCubic,
-                          transform: Matrix4.identity()
-                            ..translateByDouble(_arah.dx * 16, _arah.dy * 9, 0, 1)
-                            ..rotateZ(_arah.dx * 6 * math.pi / 180),
-                          transformAlignment: Alignment.center,
-                          child: Image.asset('assets/maskot-barokah.png',
-                              key: _maskotKey, height: 252),
+                    // Tanpa logo di dekat maskot (logo kecil hanya di header).
+                    // Bumi hologram perak tepat di tengah belakang maskot
+                    // sebagai halo estetik, tidak kepotong tepi panel.
+                    Positioned(
+                      top: -14, left: 0, right: 0,
+                      child: Center(child: AnimatedBuilder(
+                        animation: Listenable.merge([_globe, _sebar]),
+                        builder: (_, __) => Transform.translate(
+                          offset: Offset(-_arah.dx * 26, -_arah.dy * 16),
+                          child: CustomPaint(
+                            size: const Size(340, 340),
+                            painter: _HologramGlobePainter(
+                                _globe.value, _sebar.value),
+                          ),
                         ),
+                      )),
+                    ),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Center(child: AnimatedBuilder(
+                        animation: Listenable.merge([_layang, _globe]),
+                        builder: (_, child) {
+                          // Fisika pegas: maskot mengejar kursor dengan
+                          // overshoot lembut, melayang + napas/squash halus.
+                          _vel = (_vel + (_target - _arah) * 0.055) * 0.86;
+                          _arah += _vel;
+                          final layang = math.sin(_layang.value * math.pi) * -11;
+                          final squash = 1 + math.sin(_layang.value * math.pi * 2 + 0.6) * 0.012;
+                          return Transform.translate(
+                            offset: Offset(_arah.dx * 20, _arah.dy * 11 + layang),
+                            child: Transform.rotate(
+                              angle: (_arah.dx * 7 + _vel.dx * 160) * math.pi / 180,
+                              child: Transform.scale(
+                                  scaleX: 2 - squash, scaleY: squash, child: child),
+                            ),
+                          );
+                        },
+                        child: Image.asset('assets/maskot-barokah.png',
+                            key: _maskotKey, height: 252),
                       )),
                       const Text('Manifest, kursi, dan invoice dalam satu tempat.',
                           style: TextStyle(fontSize: 27, height: 1.16,
                               fontWeight: FontWeight.w800, color: Colors.white,
                               letterSpacing: -0.6)),
                       const SizedBox(height: 6),
-                      Text('Geser jarimu — maskot Barokah ngikutin pandanganmu.',
+                      Text('Geser jarimu — maskot dan bumi hologramnya ngikutin kamu.',
                           style: TextStyle(fontSize: 13.5, height: 1.45,
                               color: Colors.white.withValues(alpha: 0.9))),
                     ]),
@@ -392,8 +763,11 @@ class _LoginScreenState extends State<LoginScreen>
                 ])),
               ]),
             ),
+            ),
+          ]),
           ),
-        ),
+          if (_overlay != null) Positioned.fill(child: _overlayWidget()),
+        ]),
       );
   Widget _awan(double lebar) => Container(
         width: lebar, height: lebar * 0.3,

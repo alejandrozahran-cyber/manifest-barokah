@@ -270,7 +270,8 @@
             background:conic-gradient(from 210deg at 62% 38%,transparent 0deg,rgba(0,229,255,.5) 52deg,rgba(124,93,250,.46) 118deg,rgba(255,110,199,.42) 178deg,rgba(255,188,17,.4) 238deg,rgba(46,230,168,.42) 300deg,transparent 352deg);
             animation:auroraDrift 26s var(--ease) infinite alternate}
         @keyframes auroraDrift{from{transform:translate3d(-2.5%,-1.5%,0) rotate(-2deg) scale(1)}to{transform:translate3d(2.5%,2%,0) rotate(2.5deg) scale(1.07)}}
-        header.glass-surface{border-image:linear-gradient(120deg,rgba(0,229,255,.85),rgba(124,93,250,.65),rgba(255,110,199,.6),rgba(255,188,17,.8)) 1}
+        /* Header bersih: garis kotak aneh di nav/footer hilang,
+           sudut membulat glass tetap bersih. */
         .eyebrow{background:linear-gradient(92deg,#FFD34D,#FF8A65 38%,#FF6EC7 68%,#5AC8FA);-webkit-background-clip:text;background-clip:text;color:transparent}
         .eyebrow::before{background:linear-gradient(90deg,#FFBC11,#FF6EC7,#7C5DFA,transparent)}
         .stat{position:relative;overflow:hidden}

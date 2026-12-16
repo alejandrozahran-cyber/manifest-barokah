@@ -376,6 +376,24 @@ class SeatMapTest extends TestCase
         $this->get(route('login'))->assertOk()
             ->assertSee('id="login-maskot"', false)
             ->assertSee('mousemove')
-            ->assertSee('Masuk sebagai Admin');
+            ->assertSee('Masuk sebagai Admin')
+            // Tanpa logo di dekat maskot, tanpa garis border-image di nav,
+            // tanpa doodle; bumi hologram PERAK (benua titik cahaya,
+            // angka melayang, menyatu latar) di tengah belakang maskot.
+            ->assertDontSee('hero-logo')
+            ->assertDontSee('border-image')
+            ->assertDontSee('login-doodles')
+            ->assertSee('hologram-globe', false)
+            ->assertSee('hologram-canvas', false)
+            ->assertSee('bumiPerak', false)
+            ->assertSee('mix-blend-mode:screen', false)
+            ->assertSee('sebarMulai', false)
+            ->assertSee('grillz', false)
+            ->assertSee('blingPop', false)
+            // Animasi berangkat (berhasil) + terkunci & sound meme lokal (salah).
+            ->assertSee('Berangkat!')
+            ->assertSee('Terkunci!')
+            ->assertSee('bunyiMemeTerkunci', false)
+            ->assertSee('AudioContext', false);
     }
 }
