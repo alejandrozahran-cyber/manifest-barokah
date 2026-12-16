@@ -38,7 +38,8 @@ class BarokahManifestApp extends StatelessWidget {
 /// Endpoint server Laravel (token Bearer, role Admin): POST /api/login,
 /// GET /api/trips,
 /// GET /api/trips/{id}/participants, POST /api/participants/{id}/payments,
-/// POST /api/participants/{id}/check-in, GET /api/reminders,
+/// POST /api/participants/{id}/check-in, GET /api/participants/{id}/invoice,
+/// GET /api/reminders,
 /// GET /api/reports/lead-sources, POST /api/import, POST /api/backup.
 class ApiClient {
   static Future<String> baseUrl() async =>
@@ -414,6 +415,12 @@ class _ManifestPageState extends State<ManifestPage> {
                   p.checkIn ? 'Sudah naik' : 'Check-in',
                   () => setState(() => p.checkIn = !p.checkIn)),
             ]),
+            if (p.dibayar > 0) ...[
+              const SizedBox(height: 8),
+              Row(children: [
+                _aksi(CupertinoIcons.doc_text_fill, 'Kirim Invoice WA', () => _invoiceWa(p)),
+              ]),
+            ],
           ]))),
     ]);
   }
@@ -427,6 +434,27 @@ class _ManifestPageState extends State<ManifestPage> {
             Flexible(child: Text(label, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w700))),
           ])));
+  Future<void> _invoiceWa(Peserta p) async {
+    // Teks sama dengan invoice Laravel (Participant::invoiceText).
+    // Saat tersambung server, ambil invoice_text dari
+    // GET /api/participants/{id}/invoice agar nomor invoice resmi.
+    final sisa = p.total - p.dibayar;
+    final teks = Uri.encodeComponent(
+        'Halo Kak ${p.nama}, terima kasih 🙏\n\n'
+        '*INVOICE / BUKTI PEMBAYARAN*\n'
+        'Barokah Tour Indonesia\n\n'
+        'Trip: Open Trip Dufan Ancol\n'
+        'Tanggal keberangkatan: 17 Januari 2027\n'
+        'Jumlah peserta: ${p.jumlah} orang\n'
+        'Titik kumpul: ${p.titik}\n\n'
+        'Total tagihan: ${rp(p.total)}\n'
+        'Sudah dibayar: ${rp(p.dibayar)}\n'
+        'Sisa pelunasan: ${rp(sisa < 0 ? 0 : sisa)}\n'
+        'Status: ${p.status.toUpperCase()}\n\n'
+        '${p.status == 'Lunas' ? 'Pembayaran Kakak sudah LUNAS ✅ Kursi sudah terkunci.' : 'DP Kakak sudah kami terima dan kursi sudah terkunci. Sisa pelunasan mohon dibayar sebelum keberangkatan ya Kak.'}\n\n'
+        '— Barokah Tour Indonesia');
+    await launchUrl(Uri.parse('https://wa.me/${p.wa}?text=$teks'), mode: LaunchMode.externalApplication);
+  }
   Future<void> _wa(Peserta p) async {
     final teks = Uri.encodeComponent(p.status == 'Lunas'
         ? 'Halo ${p.nama}, pembayaran Anda sudah LUNAS. Terima kasih, sampai jumpa di titik kumpul ${p.titik}. — Barokah Tour Indonesia'
@@ -498,6 +526,8 @@ class LainnyaPage extends StatelessWidget {
           'Tercatat riwayatnya, kursi & laporan uang menyesuaikan'),
       _menu(context, CupertinoIcons.cloud_upload_fill, 'Backup Database',
           'Otomatis tiap Senin 02.00 + backup manual'),
+      _menu(context, CupertinoIcons.doc_text_fill, 'Pengaturan Invoice',
+          'Custom kop, alamat, bank, terms & profil penanda tangan (upload TTD) — tersambung ke API invoice-settings & invoice-signers'),
       _menu(context, CupertinoIcons.gear_solid, 'Pengaturan API Server',
           'Atur URL server Laravel & token login admin', onTap: () => _pengaturanApi(context)),
       Padding(padding: const EdgeInsets.all(18),

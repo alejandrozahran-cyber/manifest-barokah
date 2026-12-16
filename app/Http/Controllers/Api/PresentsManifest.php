@@ -53,6 +53,13 @@ trait PresentsManifest
             'balance' => $participant->balance(),
             'checked_in_at' => $participant->checked_in_at?->toIso8601String(),
             'billing_link' => $participant->balance() > 0 ? $participant->billingLink() : null,
+            'invoice_number' => $participant->invoiceNumber(),
+            'invoice_issued_by' => $participant->invoice_issued_by,
+            'invoice_signer_name' => $participant->invoiceSigner(),
+            'invoice_signer_id' => $participant->invoice_signer_id,
+            'invoice_signature_url' => $participant->invoiceSignatureUrl(),
+            'invoice_text' => $participant->invoiceText(),
+            'invoice_link' => $participant->invoiceLink(),
             'payments' => $participant->payments
                 ->map(fn (Payment $payment) => $this->paymentArray($payment))
                 ->values()

@@ -45,10 +45,12 @@
                 @if (! $p->isRefunded())
                 <form method="POST" action="{{ route('participants.checkIn', $p) }}">@csrf<button class="btn {{ $p->checked_in_at ? 'ghost':'yellow' }} small" type="submit">{{ $p->checked_in_at ? 'Batal Check-in':'Check-in Naik Bus' }}</button></form>
                 @endif
+                @if ($p->totalPaid() > 0)
+                    <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->invoiceLink() }}">Kirim Invoice WA</a>
+                @endif
+                <a class="btn ghost small" href="{{ route('participants.invoice', $p) }}">Invoice</a>
                 @if ($p->balance() > 0)
                     <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->billingLink() }}">Tagih via WA</a>
-                @else
-                    <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->receiptLink() }}">Kirim Bukti Lunas</a>
                 @endif
                 </div>
             </div>

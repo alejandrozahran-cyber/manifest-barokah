@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\ImportController;
+use App\Http\Controllers\Api\InvoiceSettingController;
 use App\Http\Controllers\Api\ParticipantController;
 use App\Http\Controllers\Api\ReminderController;
 use App\Http\Controllers\Api\ReportController;
@@ -35,6 +36,14 @@ Route::middleware('api.token')->group(function () {
 
     Route::post('/participants/{participant}/payments', [ParticipantController::class, 'storePayment'])
         ->name('api.participants.payments.store');
+    Route::get('/participants/{participant}/invoice', [ParticipantController::class, 'invoice'])
+        ->name('api.participants.invoice');
+    Route::put('/participants/{participant}/invoice', [InvoiceSettingController::class, 'updateParticipantInvoice'])
+        ->name('api.participants.invoice.update');
+    Route::get('/invoice-settings', [InvoiceSettingController::class, 'show'])->name('api.invoice-settings.show');
+    Route::put('/invoice-settings', [InvoiceSettingController::class, 'update'])->name('api.invoice-settings.update');
+    Route::get('/invoice-signers', [InvoiceSettingController::class, 'signers'])->name('api.invoice-signers.index');
+    Route::post('/invoice-signers', [InvoiceSettingController::class, 'storeSigner'])->name('api.invoice-signers.store');
     Route::post('/participants/{participant}/check-in', [ParticipantController::class, 'checkIn'])
         ->name('api.participants.checkIn');
 

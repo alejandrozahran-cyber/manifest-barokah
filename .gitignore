@@ -28,3 +28,5 @@ Thumbs.db
 
 /database/*.sqlite
 /bootstrap/cache/*.php
+/public/images/signatures/*
+!/public/images/signatures/.gitignore

@@ -78,7 +78,7 @@
             @endforeach
         </div>
     @endif
-    @auth<nav class="mainnav"><a href="{{ route('trips.index') }}">Daftar Trip</a><a href="{{ route('reminders.index') }}">Reminder H-7/H-3</a><a href="{{ route('backups.index') }}">Backup</a></nav>@endauth
+    @auth<nav class="mainnav"><a href="{{ route('trips.index') }}">Daftar Trip</a><a href="{{ route('reminders.index') }}">Reminder H-7/H-3</a><a href="{{ route('backups.index') }}">Backup</a><a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a></nav>@endauth
     @yield('content')
 </main>
 </body>

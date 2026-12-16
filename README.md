@@ -26,6 +26,25 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
 - **Tagih via WA**: tautan `wa.me` (nomor dinormalisasi ke format 62)
   dengan teks tagihan siap kirim; setelah lunas berubah jadi
   **Kirim Bukti Lunas**.
+- **Invoice & bukti DP otomatis**: setelah pembayaran tercatat, tombol
+  **Kirim Invoice WA** mengirim teks rapi (no. invoice, trip, tanggal,
+  jumlah orang, titik kumpul, total, sudah dibayar, sisa, status) lewat
+  `wa.me`; tombol **Invoice** membuka halaman invoice siap cetak /
+  simpan PDF dari browser. API Flutter: `GET /api/participants/{id}/invoice`.
+- **Invoice bisa di-custom admin** (menu **Pengaturan Invoice**): nama
+  perusahaan/brand, alamat (default Jl. Bhayangkara Gotong Royong,
+  Gg. Kencana No. 30, Sukabumi), mobile, telephone, email, website,
+  bank + nomor rekening + atas nama, terms, dan nama penanda tangan
+  default — tersimpan dan dipakai semua invoice. Admin yang pertama
+  menerbitkan invoice tercatat sebagai **Dibuat oleh** (tampil di invoice
+  dan teks WA) dan bisa diganti per invoice di halaman invoice.
+- **Profil penanda tangan** seperti aplikasi Invoice Template: upload
+  gambar tanda tangan sendiri (PNG transparan, maks 2 MB) + nama, simpan
+  sebagai profil (default: Syifa Indah), jadikan default, atau pilih
+  profilnya per invoice. API: `GET/PUT /api/invoice-settings`,
+  `GET/POST /api/invoice-signers`,
+  `PUT /api/participants/{id}/invoice` (`invoice_issued_by`,
+  `invoice_signer_id`, `invoice_signer_name`).
 - **Laporan per trip** yang bisa disalin atau dikirim via WhatsApp ke
   manajemen, plus **export CSV** manifest (siap dibuka di Excel).
 - **Import peserta CSV/Excel** (simpan Excel sebagai CSV): template kolom
@@ -129,3 +148,5 @@ reminder H-7/H-3, sumber lead, check-in, refund/reschedule, backup,
 dan API Flutter (login/token, trips, peserta, pembayaran, check-in,
 reminder, laporan sumber lead, import, backup) di database testing
 terpisah — database utama tetap kosong dari data contoh.
+- Gambar logo & tanda tangan default invoice dipulihkan setelah clone:
+  `python3 tool/restore_invoice_images.py` (snapshot push hanya menerima teks).

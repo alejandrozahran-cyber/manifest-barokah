@@ -31,6 +31,23 @@ class ParticipantController extends Controller
         ], 201);
     }
 
+    /** GET /api/participants/{participant}/invoice */
+    public function invoice(Request $request, Participant $participant): JsonResponse
+    {
+        $participant->load('trip', 'payments');
+        // Admin login yang menerbitkan invoice tercatat sebagai pembuat.
+        $participant->issueInvoice($request->user()?->name);
+
+        return response()->json(['data' => [
+            'invoice_number' => $participant->invoice_no,
+            'invoice_issued_by' => $participant->invoice_issued_by,
+            'invoice_signer_name' => $participant->invoiceSigner(),
+            'participant' => $this->participantArray($participant),
+            'invoice_text' => $participant->invoiceText(),
+            'invoice_link' => $participant->invoiceLink(),
+        ]]);
+    }
+
     /**
      * POST /api/participants/{participant}/check-in
      * Body opsional {"checked_in": true|false}; tanpa body = toggle,

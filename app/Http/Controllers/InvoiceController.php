@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\InvoiceSetting;
+use App\Models\InvoiceSigner;
+use App\Models\Participant;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+
+class InvoiceController extends Controller
+{
+    public function show(Request $request, Participant $participant): View
+    {
+        $participant->load('trip', 'payments');
+        // Admin yang pertama membuka/menerbitkan invoice tercatat sebagai pembuat.
+        $participant->issueInvoice($request->user()?->name);
+
+        return view('invoices.show', [
+            'participant' => $participant,
+            'setting' => InvoiceSetting::current(),
+            'signers' => InvoiceSigner::orderByDesc('is_default')->orderBy('name')->get(),
+        ]);
+    }
+
+    /** Custom per invoice: ganti admin pembuat dan/atau nama penanda tangan. */
+    public function update(Request $request, Participant $participant): RedirectResponse
+    {
+        $data = $request->validate([
+            'invoice_issued_by' => ['nullable', 'string', 'max:100'],
+            'invoice_signer_name' => ['nullable', 'string', 'max:100'],
+            'invoice_signer_id' => ['nullable', 'integer', 'exists:invoice_signers,id'],
+        ]);
+
+        $participant->issueInvoice($request->user()?->name);
+        if (! empty($data['invoice_issued_by'])) {
+            $participant->update(['invoice_issued_by' => $data['invoice_issued_by']]);
+        }
+        $participant->setInvoiceSigner(
+            $data['invoice_signer_id'] ?? null,
+            $data['invoice_signer_name'] ?? null
+        );
+
+        return redirect()->route('participants.invoice', $participant)
+            ->with('success', 'Invoice ini diperbarui: dibuat oleh '.$participant->invoice_issued_by
+                .', ditandatangani '.$participant->invoiceSigner().'.');
+    }
+}

@@ -2,6 +2,9 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BackupController;
+use App\Http\Controllers\InvoiceController;
+use App\Http\Controllers\InvoiceSettingController;
+use App\Http\Controllers\InvoiceSignerController;
 use App\Http\Controllers\ParticipantImportController;
 use App\Http\Controllers\ReminderController;
 use App\Http\Controllers\ParticipantController;
@@ -31,6 +34,14 @@ Route::middleware('auth')->group(function () {
     Route::post('/participants/{participant}/pay-off', [PaymentController::class, 'payOff'])->name('payments.payOff');
     Route::delete('/payments/{payment}', [PaymentController::class, 'destroy'])->name('payments.destroy');
 
+    Route::get('/participants/{participant}/invoice', [InvoiceController::class, 'show'])->name('participants.invoice');
+    Route::put('/participants/{participant}/invoice', [InvoiceController::class, 'update'])->name('participants.invoice.update');
+    Route::get('/pengaturan-invoice', [InvoiceSettingController::class, 'edit'])->name('invoice-settings.edit');
+    Route::put('/pengaturan-invoice', [InvoiceSettingController::class, 'update'])->name('invoice-settings.update');
+    Route::post('/pengaturan-invoice/penanda-tangan', [InvoiceSignerController::class, 'store'])->name('invoice-signers.store');
+    Route::put('/pengaturan-invoice/penanda-tangan/{signer}', [InvoiceSignerController::class, 'update'])->name('invoice-signers.update');
+    Route::post('/pengaturan-invoice/penanda-tangan/{signer}/default', [InvoiceSignerController::class, 'makeDefault'])->name('invoice-signers.default');
+    Route::delete('/pengaturan-invoice/penanda-tangan/{signer}', [InvoiceSignerController::class, 'destroy'])->name('invoice-signers.destroy');
     Route::get('/reminders', [ReminderController::class, 'index'])->name('reminders.index');
     Route::get('/backups', [BackupController::class, 'index'])->name('backups.index');
     Route::post('/backups', [BackupController::class, 'store'])->name('backups.store');
