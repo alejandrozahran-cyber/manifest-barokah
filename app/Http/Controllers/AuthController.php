@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -44,6 +45,35 @@ class AuthController extends Controller
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
         return redirect()->intended(route('trips.index'));
+    }
+
+    /** Halaman ganti password admin yang sedang login. */
+    public function showChangePassword(): View
+    {
+        return view('auth.change-password');
+    }
+
+    public function changePassword(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string', 'current_password'],
+            'password' => ['required', 'string', 'min:8', 'confirmed', 'different:current_password'],
+        ], [
+            'current_password.current_password' => 'Password saat ini salah.',
+            'password.min' => 'Password baru minimal 8 karakter.',
+            'password.confirmed' => 'Konfirmasi password baru tidak sama.',
+            'password.different' => 'Password baru harus berbeda dari password saat ini.',
+        ]);
+
+        $user = $request->user();
+        $user->update(['password' => Hash::make($data['password'])]);
+        // Semua token API (aplikasi Flutter) user ini dicabut: login ulang.
+        $user->apiTokens()->delete();
+        AuditLog::record('password.changed', 'Admin mengganti password sendiri; token API dicabut.', $user);
+        $request->session()->regenerate();
+
+        return redirect()->route('password.edit')
+            ->with('success', 'Password berhasil diganti. Token API aplikasi Flutter dicabut, silakan login ulang di aplikasi.');
     }
 
     public function logout(Request $request): RedirectResponse

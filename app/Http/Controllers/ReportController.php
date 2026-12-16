@@ -28,9 +28,9 @@ class ReportController extends Controller
         return response()->streamDownload(function () use ($trip) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // BOM supaya Excel membaca UTF-8
-            fputcsv($out, ['Nama', 'WhatsApp', 'Jumlah Orang', 'Meeting Point', 'Sumber Lead', 'Check-in', 'Total Tagihan', 'Terbayar', 'Refund', 'Sisa', 'Status']);
+            \App\Support\Csv::put($out, ['Nama', 'WhatsApp', 'Jumlah Orang', 'Meeting Point', 'Sumber Lead', 'Check-in', 'Total Tagihan', 'Terbayar', 'Refund', 'Sisa', 'Status']);
             foreach ($trip->participants as $p) {
-                fputcsv($out, [
+                \App\Support\Csv::put($out, [
                     $p->name, $p->whatsapp, $p->pax, $p->meeting_point, $p->lead_source, $p->checked_in_at ? 'Sudah' : 'Belum',
                     $p->totalDue(), $p->totalPaid(), $p->refund_amount, $p->balance(), $p->status(),
                 ]);

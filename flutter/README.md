@@ -14,12 +14,19 @@ Import CSV/Excel, Refund & Reschedule, Backup, Pengaturan API Server.
 Navigasi bawah kaca melayang ala iOS.
 
 ## Data & API
-Server default aplikasi langsung https://manifest.barokahevent.com.
-Login memakai akun admin server (adminzahran / adminsyifa), token Bearer
-tersimpan di HP, lalu dashboard, trip, peserta, reminder H-5, notifikasi,
-denah duduk, dan digital marketing dimuat dari API. Tidak ada data dummy
-atau fallback demo: bila server tidak terjangkau, login menampilkan error.
-URL masih bisa diganti di Lainnya → Pengaturan API Server bila server pindah.
+Server aplikasi DIKUNCI ke https://manifest.barokahevent.com (tidak ada
+field ganti URL bebas, demi keamanan token). Login memakai akun admin
+server; token Bearer tersimpan di secure storage (Android Keystore),
+bukan SharedPreferences plaintext, dan tidak ikut backup Android.
+Auto-login memvalidasi token ke GET /api/me; Logout di menu Lainnya
+mencabut token di server + menghapusnya dari HP. Dashboard, trip,
+peserta, reminder H-5, notifikasi, denah duduk, pengaturan invoice
+(GET/PUT /api/invoice-settings), dan digital marketing dimuat dari API
+secara paralel. Tidak ada data dummy: endpoint non-kritis yang gagal
+menampilkan banner peringatan, dan bila server tak terjangkau aplikasi
+menampilkan snapshot data terakhir tersimpan (tanpa token/password)
+dengan banner jujur. Fitur yang belum native (laporan, import, refund,
+backup, buat trip) berlabel "Buka di Web Admin".
 Endpoint yang tersedia: GET /api/trips, POST /api/trips,
 GET /api/trips/{id}/participants, POST /api/trips/{id}/participants,
 POST /api/participants/{id}/payments, POST /api/participants/{id}/check-in,
@@ -35,10 +42,14 @@ Server Laravel live HTTPS di manifest.barokahevent.com; ganti password
 bawaan admin sebelum dipakai operasional.
 
 ## Build
-Flutter 3.35.1 + JDK 17 + Android SDK 35 sudah terpasang di VM
-(~/workspace/flutter, ~/workspace/jdk17, ~/workspace/android-sdk).
-flutter pub get OK, flutter analyze bersih (hanya info deprecation withOpacity),
-flutter test lolos 1/1.
+Flutter 3.35.1 (Dart 3.9) di VM lebih tua dari constraint pubspec
+(url_launcher ^6.3.3/shared_preferences ^2.5.6 butuh Dart ^3.11, CI
+memakai stable terbaru), jadi `flutter pub get` di VM gagal version
+solving dan pubspec.lock belum bisa diregenerasi di VM — regenerasi
+lock di CI/Flutter terbaru. Verifikasi audit dilakukan di salinan
+sementara dengan constraint diturunkan: analyze tanpa error
+(7 info use_build_context_synchronously lama), test lolos
+(termasuk tes reminder H-x dan base URL terkunci).
 APK BELUM berhasil di-build di VM ini: Gradle daemon tidak bisa connect
 ke proses daemon-nya sendiri ("first result from the daemon was empty")
 meski sudah dicoba --no-daemon, GRADLE_USER_HOME khusus, memori kecil,

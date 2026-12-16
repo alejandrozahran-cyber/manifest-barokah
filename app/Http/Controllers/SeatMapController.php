@@ -37,12 +37,13 @@ class SeatMapController extends Controller
     }
 
     /** Lembar denah publik read-only dari link bagikan (tanpa login). */
-    public function publicShow(string $token): View
+    public function publicShow(string $token): \Illuminate\Http\Response
     {
         $seatMap = SeatMap::where('share_token', $token)->firstOrFail();
+        abort_if($seatMap->shareExpired(), 410, 'Link denah ini sudah kedaluwarsa. Minta link baru ke admin Barokah Tour Indonesia.');
         $seatMap->load('assignments.participant', 'trip');
 
-        return view('seat-maps.show', [
+        return response()->view('seat-maps.show', [
             'trip' => $seatMap->trip,
             'seatMap' => $seatMap,
             'presets' => SeatMap::presets(),
@@ -51,7 +52,8 @@ class SeatMapController extends Controller
             'unseated' => collect(),
             'public' => true,
             'pickParticipant' => null,
-        ]);
+        ])->header('X-Robots-Tag', 'noindex, nofollow')
+            ->header('Cache-Control', 'no-store, private');
     }
 
     /**
@@ -164,6 +166,7 @@ class SeatMapController extends Controller
         }
 
         $seatMap->update($data);
+        $seatMap->extendShareExpiry();
         // Kursi di luar jumlah baru dibersihkan supaya denah konsisten.
         $seatMap->assignments()->where('seat_number', '>', $seatMap->total_seats)->delete();
 
@@ -237,7 +240,10 @@ class SeatMapController extends Controller
     /** Ganti token link publik (link lama tidak berlaku lagi). */
     public function resetShare(Trip $trip): RedirectResponse
     {
-        SeatMap::forTrip($trip)->update(['share_token' => \Illuminate\Support\Str::random(40)]);
+        SeatMap::forTrip($trip)->update([
+            'share_token' => \Illuminate\Support\Str::random(40),
+            'share_expires_at' => now()->addDays(SeatMap::SHARE_DAYS),
+        ]);
 
         return back()->with('success', 'Link bagikan denah diganti yang baru.');
     }

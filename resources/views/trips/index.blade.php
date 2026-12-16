@@ -38,7 +38,7 @@
 <div class="grid">
     <div class="stat"><div class="label">Total uang masuk</div><div class="value">{{ Rupiah::format($totalMoneyIn) }}</div></div>
     <div class="stat"><div class="label">Total belum lunas</div><div class="value">{{ Rupiah::format($totalOutstanding) }}</div></div>
-    <div class="stat"><div class="label">Jumlah trip</div><div class="value">{{ $trips->count() }}</div></div>
+    <div class="stat"><div class="label">Jumlah trip</div><div class="value">{{ $trips->total() }}</div></div>
 </div>
 
 @forelse ($trips as $trip)
@@ -54,7 +54,7 @@
             <a class="btn small" href="{{ route('trips.show', $trip) }}">Buka Manifest</a>
         </div>
         <div class="money">
-            <span>Peserta <b>{{ $trip->participants->count() }} nama ({{ $trip->seatsTaken() }} org)</b></span>
+            <span>Peserta <b>{{ $trip->participants_count }} nama ({{ $trip->seatsTaken() }} org)</b></span>
             <span>Sisa kursi <b>{{ $trip->seatsLeft() }} dari {{ $trip->seat_quota }}</b></span>
             <span>Masuk <b>{{ Rupiah::format($trip->moneyIn()) }}</b></span>
             <span>Belum lunas <b>{{ Rupiah::format($trip->moneyOutstanding()) }}</b></span>
@@ -68,6 +68,7 @@
         <a class="btn yellow" href="{{ route('trips.create') }}">Buat Trip Baru</a>
     </div>
 @endforelse
+{{ $trips->links() }}
 
 <h2>Buat dari template</h2>
 @foreach ($templates as $i => $template)

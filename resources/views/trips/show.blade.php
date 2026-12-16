@@ -19,10 +19,10 @@
 @endif
 
 <div class="grid">
-    <div class="stat"><div class="label">Peserta</div><div class="value">{{ $trip->seatsTaken() }} <small>org / {{ $trip->participants->count() }} nama</small></div></div>
+    <div class="stat"><div class="label">Peserta</div><div class="value">{{ $trip->seatsTaken() }} <small>org / {{ $stats->participants_count }} nama</small></div></div>
     <div class="stat"><div class="label">Sisa kursi</div><div class="value">{{ $trip->seatsLeft() }} <small>dari {{ $trip->seat_quota }}</small></div></div>
     <div class="stat"><div class="label">Uang masuk</div><div class="value">{{ Rupiah::format($trip->moneyIn()) }}</div></div>
-    <div class="stat"><div class="label">Check-in hari H</div><div class="value">{{ $trip->participants->whereNotNull('checked_in_at')->count() }} <small>sudah • {{ $trip->participants->whereNull('checked_in_at')->where('booking_status','!=','refund')->count() }} belum datang</small></div></div>
+    <div class="stat"><div class="label">Check-in hari H</div><div class="value">{{ $stats->checked_in_count }} <small>sudah • {{ $stats->not_checked_in_count }} belum datang</small></div></div>
     <div class="stat"><div class="label">Belum lunas</div><div class="value">{{ Rupiah::format($trip->moneyOutstanding()) }}</div></div>
 </div>
 
@@ -40,7 +40,7 @@
 
 <div class="card">
     <h2 style="margin-top:0">Manifest Peserta</h2>
-    @forelse ($trip->participants as $p)
+    @forelse ($participants as $p)
         <div class="participant">
             <div class="row between">
                 <div>
@@ -183,6 +183,7 @@
     @empty
         <p class="muted">Belum ada peserta. Tambahkan peserta pertama di bawah ini.</p>
     @endforelse
+    {{ $participants->links() }}
 </div>
 
 <div class="card">

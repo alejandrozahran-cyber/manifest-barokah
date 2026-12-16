@@ -8,7 +8,7 @@
         'email' => $setting->email,
         'website' => $setting->website,
         'bill_to' => $participant->trip->name.' ('.$participant->pax.' pax) an '.$participant->name,
-        'invoice_no' => $participant->invoiceNumber(),
+        'invoice_no' => $participant->invoice_no ?: 'BELUM TERBIT',
         'invoice_date' => $participant->invoiceDate(),
         'description' => $participant->trip->name.' ('.$participant->trip->departure_date->translatedFormat('d F Y').')',
         'qty' => $participant->pax,
@@ -31,7 +31,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Invoice {{ $participant->invoiceNumber() }} — {{ $setting->brand_name ?? $setting->company_name }}</title>
+<title>Invoice {{ $participant->invoice_no ?: 'Belum Terbit' }} — {{ $setting->brand_name ?? $setting->company_name }}</title>
 @include('invoices._sheet-style')
 <style>
   *{box-sizing:border-box}
@@ -59,6 +59,11 @@
 <body class="{{ ($embed ?? false) ? 'embed' : '' }}">
 @unless ($embed ?? false)
 <div class="topactions">
+  @if (! $participant->invoice_no)
+  <form method="POST" action="{{ route('participants.invoice.issue', $participant) }}" style="display:inline">
+    @csrf<button class="btn yellow" type="submit">Terbitkan Invoice</button>
+  </form>
+  @endif
   <a class="btn wa" target="_blank" rel="noopener" href="{{ $participant->invoiceLink() }}">Kirim Invoice via WA</a>
   <button class="btn yellow" onclick="window.print()">Cetak / Simpan PDF</button>
   <a class="btn" href="{{ route('trips.show', $participant->trip) }}">Kembali ke Manifest</a>

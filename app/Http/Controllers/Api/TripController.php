@@ -35,7 +35,7 @@ class TripController extends Controller
             'seat_quota' => ['nullable', 'integer', 'min:0'],
             'meeting_points' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
-            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'photo' => \App\Support\SecureImageUpload::rules(5120),
         ]);
         $data['seat_quota'] = $data['seat_quota'] ?? 0;
         if ($request->hasFile('photo')) {
@@ -58,7 +58,7 @@ class TripController extends Controller
             'seat_quota' => ['sometimes', 'integer', 'min:0'],
             'meeting_points' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
-            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'photo' => \App\Support\SecureImageUpload::rules(5120),
             'remove_photo' => ['nullable', 'boolean'],
         ]);
         if ($request->hasFile('photo')) {

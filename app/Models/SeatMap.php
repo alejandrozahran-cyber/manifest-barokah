@@ -24,16 +24,20 @@ class SeatMap extends Model
         'trip_id', 'preset', 'total_seats', 'seats_left', 'seats_right',
         'back_row_seats', 'custom_title', 'custom_trip_title', 'custom_trip_subtitle',
         'custom_date_text', 'table_position', 'show_facilities', 'facilities',
-        'dashboard_label', 'co_driver_label', 'tl_label', 'driver_label', 'share_token',
+        'dashboard_label', 'co_driver_label', 'tl_label', 'driver_label', 'share_token', 'share_expires_at',
     ];
 
     protected $casts = [
             'show_facilities' => 'boolean',
+        'share_expires_at' => 'datetime',
         'total_seats' => 'integer',
         'seats_left' => 'integer',
         'seats_right' => 'integer',
         'back_row_seats' => 'integer',
     ];
+
+    /** Masa berlaku link publik denah sejak dibuat/diperbarui. */
+    public const SHARE_DAYS = 30;
 
     public const MIN_SEATS = 1;
 
@@ -104,6 +108,7 @@ class SeatMap extends Model
                 'tl_label' => 'TL',
                 'driver_label' => 'DRIVER',
                 'share_token' => Str::random(40),
+                'share_expires_at' => now()->addDays(self::SHARE_DAYS),
             ]
         );
     }
@@ -111,10 +116,30 @@ class SeatMap extends Model
     public function ensureShareToken(): string
     {
         if (! $this->share_token) {
-            $this->update(['share_token' => Str::random(40)]);
+            $this->update([
+                'share_token' => Str::random(40),
+                'share_expires_at' => now()->addDays(self::SHARE_DAYS),
+            ]);
+        } elseif (! $this->share_expires_at) {
+            // Link lama tanpa expiry: masa berlaku dari updated_at + 30
+            // hari, minimal 7 hari dari sekarang (masa tenggang).
+            $fromUpdated = ($this->updated_at ?? now())->copy()->addDays(self::SHARE_DAYS);
+            $grace = now()->addDays(7);
+            $this->update(['share_expires_at' => $fromUpdated->greaterThan($grace) ? $fromUpdated : $grace]);
         }
 
         return $this->share_token;
+    }
+
+    /** Perpanjang masa berlaku link publik (dipanggil saat denah disimpan / link diganti). */
+    public function extendShareExpiry(): void
+    {
+        $this->update(['share_expires_at' => now()->addDays(self::SHARE_DAYS)]);
+    }
+
+    public function shareExpired(): bool
+    {
+        return $this->share_expires_at !== null && $this->share_expires_at->isPast();
     }
 
     public function shareUrl(): string

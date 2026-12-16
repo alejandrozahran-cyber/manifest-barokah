@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Str;
+use App\Support\SecureImageUpload;
 
 class Trip extends Model
 {
@@ -21,16 +21,14 @@ class Trip extends Model
         return $this->photo_path ? asset($this->photo_path) : null;
     }
 
-    /** Simpan foto event/trip upload-an admin ke public/images/trips/. */
+    /**
+     * Simpan foto event/trip ke public/images/trips/. Ekstensi akhir
+     * dari MIME server (isi file), bukan nama file klien; nama acak.
+     * File lama tetap tampil karena photo_path lama tidak diubah.
+     */
     public static function storePhoto(UploadedFile $file): string
     {
-        $dir = public_path('images/trips');
-        if (! is_dir($dir)) {
-            mkdir($dir, 0775, true);
-        }
-        $name = Str::uuid().'.'.strtolower($file->getClientOriginalExtension() ?: 'jpg');
-        $file->move($dir, $name);
-        return 'images/trips/'.$name;
+        return 'images/trips/'.SecureImageUpload::store($file, public_path('images/trips'), 'photo');
     }
 
     public function deletePhotoFile(): void
@@ -55,6 +53,9 @@ class Trip extends Model
 
     public function seatsTaken(): int
     {
+        if (array_key_exists('seats_taken', $this->attributes)) {
+            return (int) $this->attributes['seats_taken'];
+        }
         return (int) $this->participants->where('booking_status','!=','refund')->sum('pax');
     }
 
@@ -65,16 +66,25 @@ class Trip extends Model
 
     public function moneyIn(): int
     {
+        if (array_key_exists('money_in', $this->attributes)) {
+            return (int) $this->attributes['money_in'];
+        }
         return (int) $this->participants->sum(fn (Participant $p) => $p->netPaid());
     }
 
     public function moneyOutstanding(): int
     {
+        if (array_key_exists('money_outstanding', $this->attributes)) {
+            return (int) $this->attributes['money_outstanding'];
+        }
         return (int) $this->participants->sum(fn (Participant $p) => $p->balance());
     }
 
     public function totalBill(): int
     {
+        if (array_key_exists('total_bill', $this->attributes)) {
+            return (int) $this->attributes['total_bill'];
+        }
         return (int) $this->participants->where('booking_status','!=','refund')->sum(fn (Participant $p) => $p->totalDue());
     }
 }

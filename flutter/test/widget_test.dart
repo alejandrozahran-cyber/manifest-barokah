@@ -72,4 +72,35 @@ void main() {
     }
     expect(find.textContaining('PT CONTOH BARU'), findsWidgets);
   });
+
+  testWidgets('Reminder: badge H-x dari daysLeft asli, refund/lunas/>5 hari sembunyi',
+      (tester) async {
+    Peserta buat(String nama, {bool refund = false, int dibayar = 100, int total = 300}) =>
+        Peserta(nama, '6281200000000', 'Titik', 'Instagram', 1, dibayar, total,
+            tripNama: 'Trip Uji', tripTanggal: '20 Des 2026', refund: refund,
+            statusServer: refund ? 'Refund' : 'Sudah DP');
+    liveReminder
+      ..clear()
+      ..addAll([
+        ReminderItem(buat('Dua Hari'), 2),
+        ReminderItem(buat('Refund Saja', refund: true), 1),
+        ReminderItem(buat('Sudah Lunas', dibayar: 300), 1),
+        ReminderItem(buat('Masih Lama'), 9),
+      ]);
+    addTearDown(liveReminder.clear);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ReminderPage())));
+    expect(find.text('H-2'), findsOneWidget);
+    expect(find.text('Dua Hari'), findsOneWidget);
+    expect(find.text('Refund Saja'), findsNothing);
+    expect(find.text('Sudah Lunas'), findsNothing);
+    expect(find.text('Masih Lama'), findsNothing);
+  });
+
+  test('Base URL terkunci dan jenis error API jelas', () async {
+    expect(ApiClient.defaultBaseUrl, 'https://manifest.barokahevent.com');
+    expect(await ApiClient.baseUrl(), ApiClient.defaultBaseUrl);
+    expect(const ApiException('x', statusCode: 401).unauthorized, isTrue);
+    expect(const ApiException('x', jaringan: true).jaringan, isTrue);
+    expect(const ApiException('x', statusCode: 500).unauthorized, isFalse);
+  });
 }

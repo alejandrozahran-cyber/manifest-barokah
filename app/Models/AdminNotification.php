@@ -6,6 +6,7 @@ use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -107,9 +108,17 @@ class AdminNotification extends Model
      * (dedupe_key), jadi hitung mundurnya H-5, H-4, ... H-0.
      * Dipanggil saat halaman/badge notifikasi dibuka.
      */
-    public static function syncReminders(): int
+    /**
+     * Di-throttle lewat cache: maksimal sekali per 15 menit, supaya
+     * polling badge / buka halaman tidak memindai trip tiap kali.
+     * $force untuk pemanggilan eksplisit (mis. tes / perintah manual).
+     */
+    public static function syncReminders(bool $force = false): int
     {
         if (! static::ready()) {
+            return 0;
+        }
+        if (! $force && ! Cache::add('admin_notifications:sync_reminders', now()->toIso8601String(), now()->addMinutes(15))) {
             return 0;
         }
         $today = now()->startOfDay();

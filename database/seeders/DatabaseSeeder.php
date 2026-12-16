@@ -36,16 +36,22 @@ class DatabaseSeeder extends Seeder
         ];
 
         foreach ($admins as $admin) {
-            User::updateOrCreate(
-                ['username' => $admin['username']],
-                [
-                    'name' => $admin['name'],
-                    // Kolom email tetap diisi alamat internal unik;
-                    // login memakai username di atas.
-                    'email' => $admin['username'].'@barokahtour.local',
-                    'password' => Hash::make($admin['password']),
-                ]
-            );
+            // Password hanya dipasang saat akun pertama dibuat.
+            // db:seed ulang TIDAK menimpa password yang sudah diganti
+            // admin lewat halaman Ganti Password.
+            $user = User::where('username', $admin['username'])->first();
+            if ($user) {
+                $user->update(['name' => $admin['name']]);
+                continue;
+            }
+            User::create([
+                'name' => $admin['name'],
+                'username' => $admin['username'],
+                // Kolom email tetap diisi alamat internal unik;
+                // login memakai username di atas.
+                'email' => $admin['username'].'@barokahtour.local',
+                'password' => Hash::make($admin['password']),
+            ]);
         }
     }
 }

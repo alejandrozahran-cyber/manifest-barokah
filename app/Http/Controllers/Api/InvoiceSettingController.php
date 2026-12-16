@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\InvoiceSetting;
 use App\Models\InvoiceSigner;
 use App\Models\Participant;
@@ -38,6 +39,9 @@ class InvoiceSettingController extends Controller
 
         $setting = InvoiceSetting::current();
         $setting->update($data);
+        AuditLog::record('invoice_settings.updated',
+            'Pengaturan invoice diperbarui lewat API (bank: '.($setting->bank_name ?: '-').').',
+            $setting);
 
         return response()->json(['data' => $this->settingArray($setting->fresh())]);
     }
@@ -85,7 +89,7 @@ class InvoiceSettingController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'signature' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+            'signature' => \App\Support\SecureImageUpload::rules(2048),
             'is_default' => ['nullable', 'boolean'],
         ]);
         $signer = InvoiceSigner::create([
@@ -97,6 +101,8 @@ class InvoiceSettingController extends Controller
         if ($request->boolean('is_default')) {
             $signer->makeDefault();
         }
+        AuditLog::record('invoice_signer.created',
+            'Profil penanda tangan "'.$signer->name.'" ditambahkan lewat API.', $signer);
         return response()->json(['data' => $this->signerArray($signer->fresh())], 201);
     }
 

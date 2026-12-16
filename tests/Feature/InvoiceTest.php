@@ -52,9 +52,15 @@ class InvoiceTest extends TestCase
     {
         [$admin, $trip, $p] = $this->scenario();
         $this->get(route('participants.invoice', $p))->assertRedirect('/login');
+        // GET tidak menerbitkan nomor; terbitkan lewat POST eksplisit.
+        $this->actingAs($admin)->get(route('participants.invoice', $p))
+            ->assertOk()->assertSee('BELUM TERBIT');
+        $this->assertNull($p->fresh()->invoice_no);
+        $this->actingAs($admin)->post(route('participants.invoice.issue', $p))
+            ->assertRedirect(route('participants.invoice', $p));
         $this->actingAs($admin)->get(route('participants.invoice', $p))
             ->assertOk()->assertSee($p->invoiceNumber())->assertSee('INVOICE')
-            ->assertSee('PT BINA BAROKAH SEJAHTERA')->assertSee('BAROKAH TOUR & TRAVEL')
+            ->assertSee('PT BINA BAROKAH SEJAHTERA')->assertSee('BAROKAH TOUR INDONESIA')
             ->assertSee('Jl. Bhayangkara Gotong Royong, Gg. Kencana No. 30, Sukabumi')
             ->assertSee('085930005544')->assertDontSee('Bandung')
             ->assertSee('Open Trip Dufan Ancol (3 pax) an Zahran')->assertSee('Bill To')
@@ -114,7 +120,8 @@ class InvoiceTest extends TestCase
     {
         [$admin, , $p] = $this->scenario();
         $admin->update(['name' => 'Zahran Admin']);
-        // Pertama diterbitkan: pembuat = admin login, penanda tangan default Syifa Indah + TTD.
+        // Pertama diterbitkan (POST): pembuat = admin login, penanda tangan default Syifa Indah + TTD.
+        $this->actingAs($admin)->post(route('participants.invoice.issue', $p))->assertRedirect();
         $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
             ->assertSee('Dibuat oleh: Zahran Admin')->assertSee('Syifa Indah')
             ->assertSee('tanda-tangan-syifa.jpg');
@@ -127,7 +134,8 @@ class InvoiceTest extends TestCase
         ])->assertRedirect(route('invoice-settings.edit'));
         $profile = InvoiceSigner::where('name', 'Admin Lain')->firstOrFail();
         $this->assertNotNull($profile->signature_path);
-        $this->assertFileExists(public_path($profile->signature_path));
+        $this->assertStringStartsWith('private/signatures/', $profile->signature_path);
+        $this->assertFileExists(storage_path('app/'.$profile->signature_path));
 
         $this->actingAs($admin)->put(route('participants.invoice.update', $p), [
             'invoice_issued_by' => 'Teh Syifa',
@@ -138,11 +146,11 @@ class InvoiceTest extends TestCase
         $fresh = $p->fresh();
         $this->assertSame('Teh Syifa', $fresh->invoice_issued_by);
         $this->assertSame('Admin Lain', $fresh->invoiceSigner());
-        $this->assertStringContainsString($profile->signature_path, $fresh->invoiceSignatureUrl());
+        $this->assertStringContainsString('/tanda-tangan/'.$profile->id, $fresh->invoiceSignatureUrl());
         $this->assertStringContainsString('Dibuat oleh: Teh Syifa', $fresh->invoiceText());
         $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
             ->assertSee('Dibuat oleh: Teh Syifa')->assertSee('Admin Lain')
-            ->assertSee($profile->signature_path);
+            ->assertSee('/tanda-tangan/'.$profile->id, false);
 
         // Nama manual melepas profil (gambar TTD orang lain tidak ikut).
         $this->actingAs($admin)->put(route('participants.invoice.update', $p), [
@@ -154,7 +162,7 @@ class InvoiceTest extends TestCase
         $this->assertSame('Nama Manual', $p->fresh()->invoiceSigner());
         $this->assertNull($p->fresh()->invoiceSignatureUrl());
 
-        File::delete(public_path($profile->signature_path));
+        File::delete(storage_path('app/'.$profile->signature_path));
     }
 
     public function test_api_invoice_settings_signers_and_issuer(): void

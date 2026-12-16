@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\InvoiceController;
@@ -20,13 +21,20 @@ use App\Http\Controllers\TripController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-Route::post('/login', [AuthController::class, 'login']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 // Link bagikan denah duduk untuk peserta (read-only, tanpa login).
 Route::get('/denah/{token}', [SeatMapController::class, 'publicShow'])->name('seat-maps.public');
 
+// Tanda tangan invoice privat: hanya lewat URL bertanda tangan sementara.
+Route::get('/tanda-tangan/{signer}', [InvoiceSignerController::class, 'signatureFile'])
+    ->middleware('signed')->name('invoice-signers.signature');
+
 Route::middleware('auth')->group(function () {
+    Route::get('/ganti-password', [AuthController::class, 'showChangePassword'])->name('password.edit');
+    Route::put('/ganti-password', [AuthController::class, 'changePassword'])->name('password.update');
+    Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index');
     Route::get('/', [TripController::class, 'index'])->name('trips.index');
     Route::get('/trips/create', [TripController::class, 'create'])->name('trips.create');
     Route::post('/trips', [TripController::class, 'store'])->name('trips.store');
@@ -44,6 +52,7 @@ Route::middleware('auth')->group(function () {
     Route::delete('/payments/{payment}', [PaymentController::class, 'destroy'])->name('payments.destroy');
 
     Route::get('/participants/{participant}/invoice', [InvoiceController::class, 'show'])->name('participants.invoice');
+    Route::post('/participants/{participant}/invoice/terbitkan', [InvoiceController::class, 'issue'])->name('participants.invoice.issue');
     Route::put('/participants/{participant}/invoice', [InvoiceController::class, 'update'])->name('participants.invoice.update');
     Route::get('/pengaturan-invoice', [InvoiceSettingController::class, 'edit'])->name('invoice-settings.edit');
     Route::put('/pengaturan-invoice', [InvoiceSettingController::class, 'update'])->name('invoice-settings.update');

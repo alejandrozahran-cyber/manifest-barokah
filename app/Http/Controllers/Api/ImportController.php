@@ -7,6 +7,7 @@ use App\Models\Participant;
 use App\Models\Trip;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * POST /api/import
@@ -23,12 +24,14 @@ use Illuminate\Http\Request;
  */
 class ImportController extends Controller
 {
+    public const MAX_ROWS = 1000;
+
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
             'trip_id' => ['required', 'integer', 'exists:trips,id'],
             'file' => ['nullable', 'file', 'max:5120'],
-            'rows' => ['nullable', 'array'],
+            'rows' => ['nullable', 'array', 'max:'.self::MAX_ROWS],
             'rows.*.name' => ['required_with:rows', 'string', 'max:255'],
             'rows.*.whatsapp' => ['required_with:rows', 'string', 'max:30'],
             'rows.*.pax' => ['nullable', 'integer', 'min:1'],
@@ -58,10 +61,21 @@ class ImportController extends Controller
             return response()->json(['message' => $rows['error']], 422);
         }
 
+        if (count($rows) > self::MAX_ROWS) {
+            return response()->json([
+                'message' => 'Import melebihi batas '.self::MAX_ROWS.' baris peserta; pecah menjadi beberapa bagian.',
+            ], 422);
+        }
+
         $normalize = fn (string $number) => str_starts_with($number, '62')
             ? '0'.substr($number, 2)
             : $number;
-        $existing = $trip->participants()
+
+        // Satu transaksi + kunci trip: import bersamaan tidak menggandakan
+        // peserta; baris tidak valid tetap dilaporkan per baris.
+        [$imported, $errors] = DB::transaction(function () use ($trip, $rows, $normalize) {
+        $locked = Trip::whereKey($trip->id)->lockForUpdate()->firstOrFail();
+        $existing = $locked->participants()
             ->pluck('whatsapp')
             ->map(fn ($wa) => $normalize(preg_replace('/\D+/', '', $wa)))
             ->all();
@@ -89,7 +103,7 @@ class ImportController extends Controller
                 continue;
             }
 
-            $trip->participants()->create([
+            $locked->participants()->create([
                 'name' => $row['name'],
                 'whatsapp' => $row['whatsapp'],
                 'pax' => $row['pax'],
@@ -100,6 +114,9 @@ class ImportController extends Controller
             ]);
             $imported++;
         }
+
+        return [$imported, $errors];
+        });
 
         return response()->json([
             'data' => [
@@ -144,6 +161,11 @@ class ImportController extends Controller
             $line++;
             if (count(array_filter($cols, fn ($c) => trim((string) $c) !== '')) === 0) {
                 continue;
+            }
+            if (count($rows) >= self::MAX_ROWS) {
+                fclose($handle);
+
+                return ['error' => 'File melebihi batas '.self::MAX_ROWS.' baris peserta; pecah menjadi beberapa bagian.'];
             }
             $rows[] = [
                 'line' => $line,

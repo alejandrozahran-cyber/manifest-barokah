@@ -10,7 +10,7 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
 
 ## Fitur
 
-- **Login admin** — tidak ada halaman publik; data peserta hanya tampil setelah login.
+- **Login admin** — data peserta hanya tampil setelah login; halaman publik hanya link denah duduk bertoken (kedaluwarsa 30 hari, `noindex`). Login web dibatasi 10 percobaan/menit. Menu **Ganti Password** untuk mengganti password sendiri (token API Flutter ikut dicabut) dan menu **Audit Log** untuk catatan pembayaran/refund/reschedule/pengaturan invoice/backup/ganti password.
 - **Daftar trip** per keberangkatan: tanggal, harga, peserta, sisa kursi,
   uang masuk, belum lunas (per trip dan total keseluruhan).
 - **Foto event/trip**: admin upload foto saat membuat/mengedit trip
@@ -18,6 +18,9 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
   manifest, dan Flutter (`photo_url` di API, upload multipart `photo`,
   ganti/hapus lewat edit trip / `PUT /api/trips/{id}`). Foto upload-an
   tersimpan di `public/images/trips/` dan tidak ikut ter-commit.
+  Jenis file diverifikasi dari isi file (MIME server), ekstensi akhir
+  mengikuti MIME itu dan nama file acak; folder upload melarang
+  eksekusi script (`.htaccess`).
 - **Kombinasi warna artistik**: dasar biru Vivid Azure/navy glass premium
   ditambah aurora multiwarna (cyan, violet, pink, coral, emas, teal)
   di web & Flutter, teks tetap terbaca.
@@ -61,7 +64,11 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
 - **Profil penanda tangan** seperti aplikasi Invoice Template: upload
   gambar tanda tangan sendiri (PNG transparan, maks 2 MB) + nama, simpan
   sebagai profil (default: Syifa Indah), jadikan default, atau pilih
-  profilnya per invoice. API: `GET/PUT /api/invoice-settings`,
+  profilnya per invoice. Upload TTD baru disimpan privat di
+  `storage/app/private/signatures/` dan disajikan lewat URL bertanda
+  tangan sementara (file lama/TTD bawaan tetap tampil). Nomor invoice
+  diterbitkan lewat tombol **Terbitkan Invoice** (POST), bukan saat
+  halaman dibuka. API: `GET/PUT /api/invoice-settings`,
   `GET/POST /api/invoice-signers`,
   `PUT /api/participants/{id}/invoice` (`invoice_issued_by`,
   `invoice_signer_id`, `invoice_signer_name`).
@@ -107,7 +114,8 @@ Admin klik kursi lalu pilih
   manajemen, plus **export CSV** manifest (siap dibuka di Excel).
 - **Import peserta CSV/Excel** (simpan Excel sebagai CSV): template kolom
   nama/whatsapp/jumlah/titik_kumpul/sumber_lead, preview + error per baris,
-  anti duplikat nomor WA di trip yang sama.
+  anti duplikat nomor WA di trip yang sama, maksimal 1.000 baris per import.
+  Export CSV dilindungi dari formula injection Excel.
 - **Pilih kursi setelah deposit**: di manifest tiap peserta ada tombol
   **Pilih Kursi** — admin klik kursi kosong di denah untuk peserta itu
   (sejumlah orangnya, mis. Zahran DP lalu kursi nomor 5), bisa ganti/lepas,
@@ -139,7 +147,12 @@ Admin klik kursi lalu pilih
 - **Refund & reschedule tercatat**: status, nominal refund, pindah trip,
   riwayat per peserta; kursi dan laporan uang menyesuaikan.
 - **Backup database**: otomatis mingguan (Senin 02.00, butuh cron
-  `schedule:run`) + tombol backup manual dan download. Role tetap satu: Admin.
+  `schedule:run`) + tombol backup manual dan download, retensi 12 terakhir.
+  Setiap backup disertai checksum SHA-256 (`.sha256`) dan metadata
+  (`.meta.json`); backup JSON mencakup tabel penting tanpa password user
+  dan tanpa token API. File backup **tidak terenkripsi** dan berisi data
+  peserta — simpan unduhan di tempat aman. Kegagalan backup ditampilkan
+  ke admin dan dicatat ke log. Role tetap satu: Admin.
 - Tampilan mobile-first Bahasa Indonesia, warna brand Barokah
   (Vivid Azure `#00AAFF`, aksen kuning `#FFBC11`, font Poppins).
 
@@ -188,6 +201,16 @@ lalu jalankan ulang `php artisan migrate --seed`.
   tombol "Pakai Template" di halaman daftar trip.
 - Saat deploy: set `APP_ENV=production`, `APP_DEBUG=false`, dan
   `APP_URL` ke domain sebenarnya.
+- `db:seed` ulang tidak menimpa password admin yang sudah diganti.
+- Respons web/API membawa header keamanan (HSTS di HTTPS,
+  `X-Frame-Options: SAMEORIGIN`, `nosniff`, Referrer/Permissions-Policy,
+  CSP dasar anti-clickjacking). CORS API dibatasi ke
+  `https://manifest.barokahevent.com` + localhost pengembangan
+  (aplikasi Flutter native tidak butuh CORS).
+- Link publik denah duduk berlaku 30 hari sejak dibuat/diperbarui;
+  tombol **Link Baru** di editor denah mengganti token dan memperpanjang
+  masa berlakunya. Halaman publiknya `noindex` dan tidak menampilkan
+  nomor WhatsApp peserta.
 
 ## API untuk Flutter (Barokah Manifest)
 

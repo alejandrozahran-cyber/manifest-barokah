@@ -156,6 +156,7 @@ trait PresentsManifest
                 ->values()
                 ->all(),
             'share_url' => $seatMap->shareUrl(),
+            'share_expires_at' => $seatMap->share_expires_at?->toIso8601String(),
             'share_text' => $seatMap->shareText(),
             'share_wa_link' => $seatMap->shareWaLink(),
         ];

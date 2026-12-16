@@ -1,0 +1,7 @@
+# Folder gambar: jangan pernah eksekusi script dari sini, dan
+# jangan tampilkan daftar file. (Apache; di Nginx tambahkan aturan
+# setara: location ~* ^/images/.*\.(php|cgi|pl|py)$ { deny all; })
+Options -Indexes -ExecCGI
+<FilesMatch "\.(php\d*|phtml|phar|cgi|pl|py|asp|aspx|jsp|sh)$">
+    Require all denied
+</FilesMatch>

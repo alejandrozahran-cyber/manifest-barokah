@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\Participant;
+use App\Support\Rupiah;
+use Illuminate\Support\Facades\DB;
 use App\Models\Trip;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,17 +40,33 @@ class ParticipantController extends Controller
     public function refund(Request $request, Participant $participant): RedirectResponse
     {
         $data = $request->validate(['refund_amount'=>['required','integer','min:0'],'refund_note'=>['nullable','string','max:255']]);
-        $participant->update(['booking_status'=>'refund','refund_amount'=>$data['refund_amount'],'refund_note'=>$data['refund_note'] ?? null,'refunded_at'=>now(),'checked_in_at'=>null]);
-        $participant->histories()->create(['type'=>'refund','from_trip_id'=>$participant->trip_id,'amount'=>$data['refund_amount'],'note'=>$data['refund_note'] ?? null]);
+        DB::transaction(function () use ($participant, $data) {
+            $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
+            Trip::whereKey($locked->trip_id)->lockForUpdate()->first();
+            $locked->update(['booking_status'=>'refund','refund_amount'=>$data['refund_amount'],'refund_note'=>$data['refund_note'] ?? null,'refunded_at'=>now(),'checked_in_at'=>null]);
+            $locked->histories()->create(['type'=>'refund','from_trip_id'=>$locked->trip_id,'amount'=>$data['refund_amount'],'note'=>$data['refund_note'] ?? null]);
+            AuditLog::record('participant.refund',
+                'Refund '.Rupiah::format($data['refund_amount']).' untuk '.$locked->name.' tercatat.',
+                $locked);
+        });
         return back()->with('success', 'Refund '.$participant->name.' tercatat.');
     }
 
     public function reschedule(Request $request, Participant $participant): RedirectResponse
     {
         $data = $request->validate(['to_trip_id'=>['required','exists:trips,id'],'note'=>['nullable','string','max:255']]);
-        $from = $participant->trip_id;
-        $participant->update(['trip_id'=>$data['to_trip_id'],'booking_status'=>'aktif','checked_in_at'=>null]);
-        $participant->histories()->create(['type'=>'reschedule','from_trip_id'=>$from,'to_trip_id'=>$data['to_trip_id'],'note'=>$data['note'] ?? null]);
+        DB::transaction(function () use ($participant, $data) {
+            $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
+            // Kunci kedua trip dengan urutan id menaik untuk hindari deadlock.
+            Trip::whereIn('id', [$locked->trip_id, $data['to_trip_id']])
+                ->orderBy('id')->lockForUpdate()->get();
+            $from = $locked->trip_id;
+            $locked->update(['trip_id'=>$data['to_trip_id'],'booking_status'=>'aktif','checked_in_at'=>null]);
+            $locked->histories()->create(['type'=>'reschedule','from_trip_id'=>$from,'to_trip_id'=>$data['to_trip_id'],'note'=>$data['note'] ?? null]);
+            AuditLog::record('participant.reschedule',
+                $locked->name.' dipindah (reschedule) dari trip #'.$from.' ke trip #'.$data['to_trip_id'].'.',
+                $locked);
+        });
         return redirect()->route('trips.show', $data['to_trip_id'])->with('success', $participant->name.' dipindah (reschedule) ke trip ini.');
     }
 

@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\InvoiceSigner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class InvoiceSignerController extends Controller
 {
@@ -13,7 +15,7 @@ class InvoiceSignerController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'signature' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+            'signature' => \App\Support\SecureImageUpload::rules(2048),
             'is_default' => ['nullable', 'boolean'],
         ]);
 
@@ -26,6 +28,8 @@ class InvoiceSignerController extends Controller
         if ($request->boolean('is_default')) {
             $signer->makeDefault();
         }
+        AuditLog::record('invoice_signer.created',
+            'Profil penanda tangan "'.$signer->name.'" ditambahkan.', $signer);
 
         return redirect()->route('invoice-settings.edit')
             ->with('success', 'Profil penanda tangan "'.$signer->name.'" tersimpan. Pilih profil ini di halaman invoice peserta.');
@@ -36,7 +40,7 @@ class InvoiceSignerController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'signature' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+            'signature' => \App\Support\SecureImageUpload::rules(2048),
         ]);
 
         if ($request->hasFile('signature')) {
@@ -45,12 +49,27 @@ class InvoiceSignerController extends Controller
         }
         $signer->name = $data['name'];
         $signer->save();
+        AuditLog::record('invoice_signer.updated',
+            'Profil penanda tangan "'.$signer->name.'" diperbarui.', $signer);
         if ($signer->is_default) {
             $signer->makeDefault();
         }
 
         return redirect()->route('invoice-settings.edit')
             ->with('success', 'Profil penanda tangan "'.$signer->name.'" diperbarui.');
+    }
+
+    /** Sajikan file TTD privat (route ini dilindungi URL bertanda tangan). */
+    public function signatureFile(InvoiceSigner $signer): BinaryFileResponse
+    {
+        $file = $signer->privateSignatureFile();
+        abort_unless($file, 404);
+
+        return response()->file($file, [
+            'Content-Type' => mime_content_type($file) ?: 'application/octet-stream',
+            'Cache-Control' => 'private, no-store',
+            'X-Robots-Tag' => 'noindex, nofollow',
+        ]);
     }
 
     public function makeDefault(InvoiceSigner $signer): RedirectResponse
@@ -67,6 +86,8 @@ class InvoiceSignerController extends Controller
         $name = $signer->name;
         $signer->deleteSignatureFile();
         $signer->delete(); // invoice lama: signer_id jadi null, nama tercetak tetap tersimpan
+        AuditLog::record('invoice_signer.deleted',
+            'Profil penanda tangan "'.$name.'" dihapus.');
         if ($wasDefault) {
             InvoiceSigner::ensureDefault();
         }

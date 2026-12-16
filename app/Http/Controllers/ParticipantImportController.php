@@ -3,12 +3,15 @@ namespace App\Http\Controllers;
 use App\Models\Participant;
 use App\Models\Trip;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ParticipantImportController extends Controller
 {
+    public const MAX_ROWS = 1000;
+
     public function template(Trip $trip): StreamedResponse
     {
         return response()->streamDownload(function () {
@@ -38,10 +41,15 @@ class ParticipantImportController extends Controller
             return view('trips.import-preview',['trip'=>$trip,'rows'=>[],'importErrors'=>['Header CSV wajib berisi kolom nama dan whatsapp. Unduh template untuk contoh.']]);
         }
         $existing = $trip->participants->map(fn($p)=>preg_replace('/\D+/','',$p->whatsapp))->all();
-        $seen=[]; $line=1;
+        $seen=[]; $line=1; $dataRows=0;
         while (($cols=fgetcsv($handle,0,$delimiter))!==false) {
             $line++;
             if (count(array_filter($cols,fn($c)=>trim((string)$c)!==''))===0) continue;
+            $dataRows++;
+            if ($dataRows > self::MAX_ROWS) {
+                $importErrors[] = 'File melebihi batas '.self::MAX_ROWS.' baris peserta; baris selebihnya tidak diimport. Pecah file menjadi beberapa bagian.';
+                break;
+            }
             $nama=trim((string)($cols[$iNama]??'')); $wa=trim((string)($cols[$iWa]??''));
             $jumlah=$iJml!==false ? (int)($cols[$iJml]??1) : 1;
             $titik=$iTitik!==false ? trim((string)($cols[$iTitik]??'')) : '';
@@ -67,14 +75,23 @@ class ParticipantImportController extends Controller
 
     public function store(Trip $trip)
     {
-        $rows = Session::pull('import_rows_'.$trip->id,[]);
-        $count=0;
-        foreach($rows as $r){
-            $dup=$trip->participants()->where('whatsapp',$r['whatsapp'])->exists();
-            if($dup) continue;
-            $trip->participants()->create(['name'=>$r['name'],'whatsapp'=>$r['whatsapp'],'pax'=>$r['pax'],'meeting_point'=>$r['meeting_point'],'lead_source'=>$r['lead_source']]);
-            $count++;
-        }
+        $rows = array_slice(Session::pull('import_rows_'.$trip->id,[]), 0, self::MAX_ROWS);
+        $count = DB::transaction(function () use ($trip, $rows) {
+            // Kunci trip supaya import bersamaan tidak menggandakan peserta.
+            $locked = Trip::whereKey($trip->id)->lockForUpdate()->firstOrFail();
+            $normalize = fn ($n) => str_starts_with($n,'62') ? '0'.substr($n,2) : $n;
+            $existing = $locked->participants()->pluck('whatsapp')
+                ->map(fn ($wa) => $normalize(preg_replace('/\D+/','',$wa)))->all();
+            $count = 0;
+            foreach ($rows as $r) {
+                $norm = $normalize(preg_replace('/\D+/','',$r['whatsapp']));
+                if (in_array($norm, $existing, true)) continue;
+                $locked->participants()->create(['name'=>$r['name'],'whatsapp'=>$r['whatsapp'],'pax'=>$r['pax'],'meeting_point'=>$r['meeting_point'],'lead_source'=>$r['lead_source']]);
+                $existing[] = $norm;
+                $count++;
+            }
+            return $count;
+        });
         return redirect()->route('trips.show',$trip)->with('success',"$count peserta berhasil diimport dari CSV.");
     }
 }

@@ -14,8 +14,8 @@ class InvoiceController extends Controller
     public function show(Request $request, Participant $participant): View
     {
         $participant->load('trip', 'payments');
-        // Admin yang pertama membuka/menerbitkan invoice tercatat sebagai pembuat.
-        $participant->issueInvoice($request->user()?->name);
+        // GET tidak menulis: nomor invoice diterbitkan lewat tombol
+        // "Terbitkan Invoice" (POST) atau saat custom disimpan (PUT).
 
         return view('invoices.show', [
             'participant' => $participant,
@@ -25,6 +25,16 @@ class InvoiceController extends Controller
             // tampilannya, tanpa tombol aksi & form custom.
             'embed' => $request->boolean('embed'),
         ]);
+    }
+
+    /** Terbitkan nomor invoice (aksi POST eksplisit). */
+    public function issue(Request $request, Participant $participant): RedirectResponse
+    {
+        $participant->issueInvoice($request->user()?->name);
+
+        return redirect()->route('participants.invoice', $participant)
+            ->with('success', 'Invoice diterbitkan: No. '.$participant->invoice_no
+                .' oleh '.$participant->invoice_issued_by.'.');
     }
 
     /** Custom per invoice: ganti admin pembuat dan/atau nama penanda tangan. */

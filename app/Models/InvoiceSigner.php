@@ -4,7 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Str;
+use App\Support\SecureImageUpload;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Profil penanda tangan invoice (nama + gambar TTD), bisa di-custom admin:
@@ -45,31 +46,63 @@ class InvoiceSigner extends Model
         InvoiceSetting::current()->update(['signer_name' => $this->name]);
     }
 
+    /**
+     * URL gambar TTD. Upload baru disimpan PRIVAT di
+     * storage/app/private/signatures/ dan disajikan lewat route
+     * bertanda tangan sementara (7 hari) supaya invoice print di web
+     * maupun aplikasi Flutter tetap bisa memuatnya tanpa file-nya
+     * bisa diakses publik selamanya. File lama di public/images/
+     * (termasuk TTD bawaan Syifa) tetap tampil seperti sebelumnya.
+     */
     public function signatureUrl(): ?string
     {
-        return $this->signature_path ? asset($this->signature_path) : null;
+        if (! $this->signature_path) {
+            return null;
+        }
+        if (str_starts_with($this->signature_path, 'private/signatures/')) {
+            return URL::temporarySignedRoute('invoice-signers.signature', now()->addDays(7), ['signer' => $this->id]);
+        }
+
+        return asset($this->signature_path);
     }
 
-    /** Simpan upload gambar TTD ke public/images/signatures/, kembalikan path relatif. */
+    /** Path absolut file TTD privat, atau null bila bukan file privat. */
+    public function privateSignatureFile(): ?string
+    {
+        if (! $this->signature_path || ! str_starts_with($this->signature_path, 'private/signatures/')) {
+            return null;
+        }
+        $full = storage_path('app/'.str_replace('/', DIRECTORY_SEPARATOR, $this->signature_path));
+
+        return is_file($full) ? $full : null;
+    }
+
+    /**
+     * Simpan upload gambar TTD ke storage privat. Ekstensi akhir dari
+     * MIME server (isi file), bukan nama file klien; nama acak.
+     */
     public static function storeSignature(UploadedFile $file): string
     {
-        $dir = public_path('images/signatures');
-        if (! is_dir($dir)) {
-            mkdir($dir, 0775, true);
-        }
-        $name = Str::uuid().'.'.strtolower($file->getClientOriginalExtension() ?: 'png');
-        $file->move($dir, $name);
-        return 'images/signatures/'.$name;
+        return 'private/signatures/'.SecureImageUpload::store(
+            $file, storage_path('app/private/signatures'), 'signature'
+        );
     }
 
     /** Hapus file TTD upload-an (file bawaan Syifa tidak dihapus). */
     public function deleteSignatureFile(): void
     {
-        if ($this->signature_path && str_starts_with($this->signature_path, 'images/signatures/')) {
+        if (! $this->signature_path) {
+            return;
+        }
+        if (str_starts_with($this->signature_path, 'private/signatures/')) {
+            $full = storage_path('app/'.str_replace('/', DIRECTORY_SEPARATOR, $this->signature_path));
+        } elseif (str_starts_with($this->signature_path, 'images/signatures/')) {
             $full = public_path($this->signature_path);
-            if (is_file($full)) {
-                @unlink($full);
-            }
+        } else {
+            return; // file bawaan, jangan dihapus
+        }
+        if (is_file($full)) {
+            @unlink($full);
         }
     }
 }

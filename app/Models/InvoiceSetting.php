@@ -20,13 +20,13 @@ class InvoiceSetting extends Model
     {
         return [
             'company_name' => 'PT BINA BAROKAH SEJAHTERA',
-            'brand_name' => 'BAROKAH TOUR & TRAVEL',
+            'brand_name' => 'BAROKAH TOUR INDONESIA',
             // Alamat kantor Sukabumi (bukan alamat Bandung di contoh invoice lama).
             'address' => 'Jl. Bhayangkara Gotong Royong, Gg. Kencana No. 30, Sukabumi',
             'mobile' => '085930005544',
             'telephone' => '0266-230408',
             'email' => 'admbarokahtour@gmail.com',
-            'website' => 'www.barokahtour.com',
+            'website' => '', // domain lama bermasalah: kosongkan, jangan dicetak di invoice
             'bank_name' => 'BANK MANDIRI',
             'bank_account_number' => '1820001197300',
             'bank_account_name' => 'PT BINA BAROKAH SEJAHTERA',

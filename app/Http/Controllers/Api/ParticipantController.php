@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Participant;
+use App\Support\Rupiah;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -22,7 +25,15 @@ class ParticipantController extends Controller
         ]);
         $data['paid_at'] = $data['paid_at'] ?? now()->toDateString();
 
-        $payment = $participant->payments()->create($data);
+        $payment = DB::transaction(function () use ($participant, $data) {
+            $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
+            $payment = $locked->payments()->create($data);
+            AuditLog::record('payment.created',
+                'Pembayaran '.Rupiah::format($payment->amount).' untuk '.$locked->name.' tercatat lewat API.',
+                $payment);
+
+            return $payment;
+        });
         $participant->load('trip', 'payments');
 
         return response()->json([

@@ -129,9 +129,28 @@ class Participant extends Model
      */
     public function issueInvoice(?string $issuedBy = null): string
     {
-        if ($this->exists && (! $this->invoice_no || ($issuedBy && ! $this->invoice_issued_by))) {
-            $this->refresh();
+        // Aksi menulis eksplisit (POST terbitkan / PUT custom / API),
+        // bukan efek samping membuka halaman. Dikunci supaya dua admin
+        // bersamaan tidak menerbitkan dua nomor berbeda.
+        if ($this->exists && (! $this->invoice_no || ($issuedBy && ! $this->invoice_issued_by)
+            || (! $this->invoice_signer_id && ! $this->invoice_signer_name))) {
+            return \Illuminate\Support\Facades\DB::transaction(function () use ($issuedBy) {
+                $locked = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+                $number = $locked->issueInvoiceLocked($issuedBy);
+                $this->forceFill($locked->only([
+                    'invoice_no', 'invoice_issued_at', 'invoice_issued_by',
+                    'invoice_signer_id', 'invoice_signer_name',
+                ]));
+
+                return $number;
+            });
         }
+
+        return $this->issueInvoiceLocked($issuedBy);
+    }
+
+    private function issueInvoiceLocked(?string $issuedBy = null): string
+    {
         $changed = false;
         if (! $this->invoice_no) {
             do {
@@ -165,9 +184,12 @@ class Participant extends Model
     /** Nama penanda tangan invoice ini (profil terpilih / custom manual / default). */
     public function invoiceSigner(): ?string
     {
+        // Tanpa menulis: profil default dibaca saja, tidak dibuat di sini.
         return $this->invoice_signer_name
             ?: $this->invoiceSignerProfile?->name
-            ?: InvoiceSigner::defaultSigner()->name;
+            ?: InvoiceSigner::where('is_default', true)->value('name')
+            ?: InvoiceSetting::query()->value('signer_name')
+            ?: 'Syifa Indah';
     }
 
     /** URL gambar tanda tangan invoice ini, bila profilnya punya gambar. */
@@ -210,7 +232,6 @@ class Participant extends Model
 
     public function invoiceDate(): string
     {
-        $this->invoiceNumber();
         return self::tanggalSingkat($this->invoice_issued_at ?? now());
     }
 
@@ -235,7 +256,7 @@ class Participant extends Model
             '',
             '*INVOICE / BUKTI PEMBAYARAN*',
             'Barokah Tour Indonesia',
-            'Invoice No: '.$this->invoiceNumber(),
+            'Invoice No: '.($this->invoice_no ?: '(belum diterbitkan)'),
             '',
             'Trip: '.$this->trip->name,
             'Tanggal keberangkatan: '.$this->trip->departure_date->translatedFormat('l, d F Y'),
@@ -289,4 +310,5 @@ class Participant extends Model
             .'Sampai jumpa di hari keberangkatan. Terima kasih 🙏';
         return $this->whatsappLink($text);
     }
+
 }
