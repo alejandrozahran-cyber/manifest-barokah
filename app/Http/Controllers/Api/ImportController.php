@@ -8,6 +8,7 @@ use App\Models\Trip;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * POST /api/import
@@ -25,6 +26,21 @@ use Illuminate\Support\Facades\DB;
 class ImportController extends Controller
 {
     public const MAX_ROWS = 1000;
+
+    /**
+     * GET /api/trips/{trip}/import/template
+     * Template CSV import peserta, isi & nama file sama persis web.
+     */
+    public function template(Trip $trip): StreamedResponse
+    {
+        return response()->streamDownload(function () {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['nama', 'whatsapp', 'jumlah', 'titik_kumpul', 'sumber_lead']);
+            fputcsv($out, ['Contoh Nama', '081234567890', 2, 'Bundaran Sukaraja', 'Instagram']);
+            fclose($out);
+        }, 'template-import-peserta.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
 
     public function store(Request $request): JsonResponse
     {

@@ -106,6 +106,74 @@ class InvoiceSettingController extends Controller
         return response()->json(['data' => $this->signerArray($signer->fresh())], 201);
     }
 
+    /**
+     * PUT /api/invoice-signers/{signer}
+     * Ganti nama dan/atau gambar TTD (validasi sama dengan web).
+     * Upload file: kirim multipart POST dengan _method=PUT (PHP tidak
+     * mem-parsing multipart pada PUT murni), atau PUT JSON untuk nama saja.
+     */
+    public function updateSigner(Request $request, InvoiceSigner $signer): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'signature' => \App\Support\SecureImageUpload::rules(2048),
+        ]);
+
+        if ($request->hasFile('signature')) {
+            $signer->deleteSignatureFile();
+            $signer->signature_path = InvoiceSigner::storeSignature($request->file('signature'));
+        }
+        $signer->name = $data['name'];
+        $signer->save();
+        AuditLog::record('invoice_signer.updated',
+            'Profil penanda tangan "'.$signer->name.'" diperbarui lewat API.', $signer);
+        if ($signer->is_default) {
+            $signer->makeDefault();
+        }
+
+        return response()->json([
+            'data' => $this->signerArray($signer->fresh()),
+            'message' => 'Profil penanda tangan "'.$signer->name.'" diperbarui.',
+        ]);
+    }
+
+    /** POST /api/invoice-signers/{signer}/default — jadikan penanda tangan default. */
+    public function makeDefaultSigner(InvoiceSigner $signer): JsonResponse
+    {
+        $signer->makeDefault();
+        AuditLog::record('invoice_signer.default',
+            '"'.$signer->name.'" dijadikan penanda tangan default invoice lewat API.', $signer);
+
+        return response()->json([
+            'data' => $this->signerArray($signer->fresh()),
+            'message' => '"'.$signer->name.'" sekarang penanda tangan default invoice baru.',
+        ]);
+    }
+
+    /**
+     * DELETE /api/invoice-signers/{signer}
+     * Sama seperti web: file TTD upload-an dihapus, invoice lama tetap
+     * menyimpan nama tercetak (signer_id jadi null); bila yang dihapus
+     * default, profil default bawaan dipastikan ada lagi.
+     */
+    public function destroySigner(InvoiceSigner $signer): JsonResponse
+    {
+        $wasDefault = $signer->is_default;
+        $deleted = $this->signerArray($signer);
+        $signer->deleteSignatureFile();
+        $signer->delete();
+        AuditLog::record('invoice_signer.deleted',
+            'Profil penanda tangan "'.$deleted['name'].'" dihapus lewat API.');
+        if ($wasDefault) {
+            InvoiceSigner::ensureDefault();
+        }
+
+        return response()->json([
+            'data' => $deleted,
+            'message' => 'Profil penanda tangan "'.$deleted['name'].'" dihapus.',
+        ]);
+    }
+
     private function signerArray(InvoiceSigner $signer): array
     {
         return [

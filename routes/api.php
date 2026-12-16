@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\ImportController;
@@ -10,6 +11,7 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\MarketingController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\ParticipantNoteController;
+use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\SeatMapController;
 use App\Http\Controllers\Api\TripController;
 use Illuminate\Support\Facades\Route;
@@ -30,17 +32,39 @@ Route::post('/login', [AuthController::class, 'login'])
 Route::middleware('api.token')->group(function () {
     Route::get('/me', [AuthController::class, 'me'])->name('api.me');
     Route::post('/logout', [AuthController::class, 'logout'])->name('api.logout');
+    Route::post('/change-password', [AuthController::class, 'changePassword'])->name('api.changePassword');
+    Route::get('/audit-log', [AuditLogController::class, 'index'])->name('api.audit-log.index');
 
     Route::get('/trips', [TripController::class, 'index'])->name('api.trips.index');
     Route::post('/trips', [TripController::class, 'store'])->name('api.trips.store');
     Route::put('/trips/{trip}', [TripController::class, 'update'])->name('api.trips.update');
+    Route::delete('/trips/{trip}', [TripController::class, 'destroy'])->name('api.trips.destroy');
+    Route::get('/trips/{trip}/report', [ReportController::class, 'show'])->name('api.trips.report');
+    Route::get('/trips/{trip}/manifest.csv', [ReportController::class, 'csv'])->name('api.trips.csv');
+    Route::get('/trips/{trip}/manifest.json', [ReportController::class, 'manifestJson'])->name('api.trips.manifestJson');
+    Route::get('/trips/{trip}/import/template', [ImportController::class, 'template'])
+        ->name('api.trips.import.template');
     Route::get('/trips/{trip}/participants', [TripController::class, 'participants'])
         ->name('api.trips.participants');
     Route::post('/trips/{trip}/participants', [TripController::class, 'storeParticipant'])
         ->name('api.trips.participants.store');
 
+    Route::put('/participants/{participant}', [ParticipantController::class, 'update'])
+        ->name('api.participants.update');
+    Route::delete('/participants/{participant}', [ParticipantController::class, 'destroy'])
+        ->name('api.participants.destroy');
+    Route::post('/participants/{participant}/refund', [ParticipantController::class, 'refund'])
+        ->name('api.participants.refund');
+    Route::post('/participants/{participant}/reschedule', [ParticipantController::class, 'reschedule'])
+        ->name('api.participants.reschedule');
+    Route::post('/participants/{participant}/pay-off', [PaymentController::class, 'payOff'])
+        ->name('api.participants.payOff');
     Route::post('/participants/{participant}/payments', [ParticipantController::class, 'storePayment'])
         ->name('api.participants.payments.store');
+    Route::delete('/payments/{payment}', [PaymentController::class, 'destroy'])
+        ->name('api.payments.destroy');
+    Route::post('/participants/{participant}/invoice/issue', [ParticipantController::class, 'issueInvoice'])
+        ->name('api.participants.invoice.issue');
     Route::get('/participants/{participant}/invoice', [ParticipantController::class, 'invoice'])
         ->name('api.participants.invoice');
     Route::put('/participants/{participant}/invoice', [InvoiceSettingController::class, 'updateParticipantInvoice'])
@@ -49,6 +73,9 @@ Route::middleware('api.token')->group(function () {
     Route::put('/invoice-settings', [InvoiceSettingController::class, 'update'])->name('api.invoice-settings.update');
     Route::get('/invoice-signers', [InvoiceSettingController::class, 'signers'])->name('api.invoice-signers.index');
     Route::post('/invoice-signers', [InvoiceSettingController::class, 'storeSigner'])->name('api.invoice-signers.store');
+    Route::put('/invoice-signers/{signer}', [InvoiceSettingController::class, 'updateSigner'])->name('api.invoice-signers.update');
+    Route::delete('/invoice-signers/{signer}', [InvoiceSettingController::class, 'destroySigner'])->name('api.invoice-signers.destroy');
+    Route::post('/invoice-signers/{signer}/default', [InvoiceSettingController::class, 'makeDefaultSigner'])->name('api.invoice-signers.default');
     Route::post('/participants/{participant}/check-in', [ParticipantController::class, 'checkIn'])
         ->name('api.participants.checkIn');
 
@@ -90,4 +117,7 @@ Route::middleware('api.token')->group(function () {
 
     Route::post('/import', [ImportController::class, 'store'])->name('api.import.store');
     Route::post('/backup', [BackupController::class, 'store'])->name('api.backup.store');
+    Route::get('/backups', [BackupController::class, 'index'])->name('api.backups.index');
+    Route::post('/backups', [BackupController::class, 'store'])->name('api.backups.store');
+    Route::get('/backups/{name}/download', [BackupController::class, 'download'])->name('api.backups.download');
 });

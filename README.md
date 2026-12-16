@@ -225,18 +225,41 @@ hanya hash SHA-256-nya (tabel `api_tokens`), berlaku 30 hari, dan
 bearer buatan sendiri, bukan Laravel Sanctum — Sanctum tidak bisa
 diinstall di lingkungan build saat API ini dibuat (packagist tidak
 terjangkau); perilakunya setara untuk kebutuhan aplikasi ini.
-Semua nominal uang integer rupiah. Respons daftar dibungkus `{"data": [...]}`.
+Semua nominal uang integer rupiah. Respons daftar dibungkus `{"data": [...]}`;
+endpoint parity web (hapus/refund/reschedule/pelunasan/invoice/backup/
+laporan/audit log/ganti password) mengembalikan `{"data": ..., "message": "..."}`
+dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 
 | Method & path | Keterangan |
 | --- | --- |
 | `POST /api/login` | Login admin → token Bearer (maks 10x/menit) |
 | `GET /api/me` | Profil admin yang sedang login |
 | `POST /api/logout` | Revoke token saat ini |
+| `POST /api/change-password` | Ganti password sendiri (`current_password`, `password`, `password_confirmation`); semua token API dicabut, login ulang |
+| `GET /api/audit-log` | Audit log admin terbaru dulu (opsional `?page=`, `?per_page=` 1-100, `?action=`) |
 | `GET /api/trips` | Daftar trip + sisa kursi, uang masuk, belum lunas |
 | `POST /api/trips` | Buat trip (`name`, `departure_date`, `price_per_person`, `seat_quota`, `meeting_points`, `notes`) |
+| `PUT /api/trips/{id}` | Edit trip (+ ganti/hapus foto: multipart `photo` / `remove_photo`) |
+| `DELETE /api/trips/{id}` | Hapus trip beserta manifestnya (permanen, tercatat di audit log) |
+| `GET /api/trips/{id}/report` | Laporan lengkap trip: ringkasan peserta/pax/uang masuk/refund/sisa, `status_counts`, per sumber lead, rincian peserta, `report_text` siap kirim WA |
+| `GET /api/trips/{id}/manifest.csv` | Export CSV manifest (kolom sama export web) |
+| `GET /api/trips/{id}/manifest.json` | Export manifest JSON (isi sama laporan lengkap) |
+| `GET /api/trips/{id}/import/template` | Template CSV import peserta (sama web) |
 | `GET /api/trips/{id}/participants` | Manifest peserta trip + status DP/Lunas, sisa, riwayat pembayaran |
 | `POST /api/trips/{id}/participants` | Tambah peserta (`name`, `whatsapp`, `pax`, `meeting_point`, `lead_source`) |
 | `POST /api/participants/{id}/payments` | Catat pembayaran (`amount`, `paid_at` opsional, `method`, `note`) → pembayaran + peserta terbaru |
+| `PUT /api/participants/{id}` | Edit peserta (`name`, `whatsapp`, `pax`, `meeting_point`, `lead_source`) |
+| `DELETE /api/participants/{id}` | Hapus peserta dari manifest (permanen, tercatat di audit log) |
+| `POST /api/participants/{id}/refund` | Refund (`refund_amount`, `refund_note` opsional) → status Refund + riwayat |
+| `POST /api/participants/{id}/reschedule` | Pindah trip (`to_trip_id`, `note` opsional) → status aktif + riwayat |
+| `POST /api/participants/{id}/pay-off` | Lunasi sisa sekaligus; sudah lunas → `already_paid_off: true` tanpa pembayaran baru |
+| `DELETE /api/payments/{id}` | Hapus satu catatan pembayaran → pembayaran terhapus + peserta terbaru |
+| `POST /api/participants/{id}/invoice/issue` | Terbitkan nomor invoice (idempotent, `already_issued` bila sudah ada) |
+| `GET/PUT /api/invoice-settings` | Pengaturan invoice (kop, bank, terms, penanda tangan) |
+| `GET/POST /api/invoice-signers` | Profil penanda tangan invoice (nama + gambar TTD) |
+| `PUT /api/invoice-signers/{id}` | Edit profil penanda tangan (upload TTD: multipart POST + `_method=PUT`) |
+| `DELETE /api/invoice-signers/{id}` | Hapus profil penanda tangan |
+| `POST /api/invoice-signers/{id}/default` | Jadikan penanda tangan default invoice baru |
 | `POST /api/participants/{id}/check-in` | Check-in hari H; body opsional `{"checked_in": true/false}`, tanpa body = toggle |
 | `GET /api/reminders` | Peserta belum lunas H-5 s.d. H-0 + `billing_link` WA |
 | `GET/POST /api/participants/{id}/notes` | Catatan peserta (`body`, `is_important`) |
@@ -247,6 +270,9 @@ Semua nominal uang integer rupiah. Respons daftar dibungkus `{"data": [...]}`.
 | `GET /api/reports/lead-sources` | Peserta/pax/uang masuk per sumber lead (opsional `?trip_id=`) |
 | `POST /api/import` | Import peserta: multipart `trip_id` + file CSV (kolom template web), atau JSON `{"trip_id", "rows": [...]}`; duplikat WA dilewati & dilaporkan |
 | `POST /api/backup` | Buat backup database di server, respons metadata file |
+| `GET /api/backups` | Daftar backup di server + `download_url` |
+| `POST /api/backups` | Alias `POST /api/backup` |
+| `GET /api/backups/{name}/download` | Unduh file backup (checksum diverifikasi; tidak cocok → `422`) |
 | `GET /api/marketing/dashboard` | KPI konten bulan ini + pengingat hari ini/terlewat + jumlah bank ide baru |
 | `GET /api/marketing/contents?month=YYYY-MM` | Kalender konten sebulan (filter `platform`, `status`) + KPI |
 | `POST/PUT/DELETE /api/marketing/contents[/{id}]` | CRUD konten (judul, platform, format, ide/script/caption, status, jadwal, link, performa insight) |
@@ -269,7 +295,11 @@ Mencakup alur Belum DP → Sudah DP → Lunas, sisa kursi, uang masuk,
 tautan tagih WA, laporan, export CSV, import CSV anti duplikat,
 reminder H-5, sumber lead, check-in, refund/reschedule, backup,
 dan API Flutter (login/token, trips, peserta, pembayaran, check-in,
-reminder, laporan sumber lead, import, backup, digital marketing: pusat
+reminder, laporan sumber lead, import, backup, parity web: hapus
+trip/peserta/pembayaran, refund/reschedule/pelunasan, terbitkan
+invoice, profil penanda tangan, backup list/download + checksum,
+laporan trip + export manifest CSV/JSON, template import, audit log,
+ganti password + pencabutan token), digital marketing: pusat
 konten/KPI, pengingat posting, bank ide jadi konten, laporan bulanan +
 CSV, API marketing) di database testing
 terpisah — database utama tetap kosong dari data contoh.

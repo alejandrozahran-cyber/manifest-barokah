@@ -103,4 +103,102 @@ void main() {
     expect(const ApiException('x', jaringan: true).jaringan, isTrue);
     expect(const ApiException('x', statusCode: 500).unauthorized, isFalse);
   });
+
+  testWidgets('Lainnya: semua menu native, tanpa label eksternal',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LainnyaPage())));
+    expect(find.text('Laporan'), findsOneWidget);
+    expect(find.text('Check-in Hari H'), findsOneWidget);
+    expect(find.text('Import Peserta'), findsOneWidget);
+    expect(find.text('Refund & Reschedule'), findsOneWidget);
+    expect(find.text('Backup'), findsOneWidget);
+    expect(find.textContaining('Buka di'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Ganti Password'), 300);
+    expect(find.text('Penanda Tangan Invoice'), findsOneWidget);
+    expect(find.text('Audit Log'), findsOneWidget);
+    expect(find.text('Ganti Password'), findsOneWidget);
+  });
+
+  testWidgets('Buat Trip & Tambah Peserta tampil sebagai form native',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: TripFormPage()));
+    expect(find.text('Buat Trip Baru'), findsOneWidget);
+    expect(find.text('Nama trip'), findsOneWidget);
+    expect(find.text('Tanggal keberangkatan'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Buat Trip'), 300);
+    expect(find.text('Buat Trip'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: PesertaFormPage()));
+    expect(find.text('Tambah Peserta'), findsWidgets);
+    expect(find.text('Nama peserta'), findsOneWidget);
+    expect(find.text('Sumber lead'), findsOneWidget);
+  });
+
+  testWidgets('Import Peserta: template CSV tampil dan bisa dipakai',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: ImportPesertaPage()));
+    expect(find.text('Import Peserta'), findsOneWidget);
+    expect(find.text('Template CSV'), findsOneWidget);
+    expect(find.textContaining('nama,whatsapp,jumlah'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('Import Sekarang'), 300);
+    expect(find.text('Import Sekarang'), findsOneWidget);
+  });
+
+  test('parseCsvPeserta: header, titik koma, petik, tanpa header', () {
+    final rows = parseCsvPeserta(templateImportCsv);
+    expect(rows.length, 2);
+    expect(rows.first['name'], 'Contoh Peserta');
+    expect(rows.first['pax'], 2);
+    expect(rows.first['lead_source'], 'Instagram');
+
+    final titikKoma = parseCsvPeserta(
+        'nama;whatsapp;jumlah;titik_kumpul;sumber_lead\n'
+        '"Sari, Dewi";085900000003;3;"Alun-alun; Cisaat";TikTok');
+    expect(titikKoma.single['name'], 'Sari, Dewi');
+    expect(titikKoma.single['meeting_point'], 'Alun-alun; Cisaat');
+    expect(titikKoma.single['pax'], 3);
+
+    final tanpaHeader =
+        parseCsvPeserta('Budi,085900000004,1,Sukaraja,Facebook');
+    expect(tanpaHeader.single['name'], 'Budi');
+    expect(tanpaHeader.single['lead_source'], 'Facebook');
+    expect(parseCsvPeserta(''), isEmpty);
+  });
+
+  testWidgets('Check-in Hari H & Laporan & Ganti Password tampil',
+      (tester) async {
+    liveTrips.clear();
+    livePeserta.clear();
+    await tester.pumpWidget(const MaterialApp(home: CheckInPage()));
+    expect(find.text('Check-in Hari H'), findsOneWidget);
+    expect(find.textContaining('Sudah naik: 0 dari 0'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: LaporanPage()));
+    await tester.pump();
+    expect(find.text('Laporan'), findsOneWidget);
+    expect(find.text('Per Sumber Lead'), findsOneWidget);
+    expect(find.text('Uang masuk'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: GantiPasswordPage()));
+    expect(find.text('Ganti Password'), findsWidgets);
+    expect(find.text('Password saat ini'), findsOneWidget);
+    expect(find.text('Password baru'), findsOneWidget);
+  });
+
+  testWidgets('Backup, Penanda Tangan, Audit Log tampil (error jujur tanpa server)',
+      (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: BackupPage()));
+    await tester.pump();
+    expect(find.text('Backup'), findsOneWidget);
+    expect(find.text('Buat Backup Sekarang'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: InvoiceSignersPage()));
+    await tester.pump();
+    expect(find.text('Penanda Tangan Invoice'), findsOneWidget);
+    expect(find.text('Tambah Penanda Tangan'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: AuditLogPage()));
+    await tester.pump();
+    expect(find.text('Audit Log'), findsOneWidget);
+  });
 }

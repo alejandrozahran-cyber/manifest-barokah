@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Participant;
 use App\Models\Trip;
 use Illuminate\Http\JsonResponse;
@@ -72,6 +73,31 @@ class TripController extends Controller
         $trip->update($data);
 
         return response()->json(['data' => $this->tripArray($trip->fresh())]);
+    }
+
+    /**
+     * DELETE /api/trips/{trip}
+     * Sama seperti web: trip beserta manifestnya (peserta, pembayaran,
+     * denah duduk — cascade FK) dan file foto event dihapus permanen.
+     */
+    public function destroy(Trip $trip): JsonResponse
+    {
+        $deleted = [
+            'id' => $trip->id,
+            'name' => $trip->name,
+            'departure_date' => $trip->departure_date->toDateString(),
+            'participants_count' => $trip->participants()->count(),
+        ];
+        AuditLog::record('trip.deleted',
+            'Trip "'.$trip->name.'" ('.$deleted['participants_count'].' peserta) beserta manifestnya dihapus lewat API.',
+            $trip);
+        $trip->deletePhotoFile();
+        $trip->delete();
+
+        return response()->json([
+            'data' => $deleted,
+            'message' => 'Trip beserta manifestnya dihapus.',
+        ]);
     }
 
     /** GET /api/trips/{trip}/participants */

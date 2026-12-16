@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ApiToken;
+use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -56,6 +57,36 @@ class AuthController extends Controller
         $request->attributes->get('api_token')?->delete();
 
         return response()->json(['message' => 'Sudah logout. Token dinonaktifkan.']);
+    }
+
+    /**
+     * POST /api/change-password
+     * Body {current_password, password, password_confirmation} —
+     * validasi sama persis ganti password web. Semua token API user
+     * ini (termasuk token yang sedang dipakai) dicabut: login ulang.
+     */
+    public function changePassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string', 'current_password'],
+            'password' => ['required', 'string', 'min:8', 'confirmed', 'different:current_password'],
+        ], [
+            'current_password.current_password' => 'Password saat ini salah.',
+            'password.min' => 'Password baru minimal 8 karakter.',
+            'password.confirmed' => 'Konfirmasi password baru tidak sama.',
+            'password.different' => 'Password baru harus berbeda dari password saat ini.',
+        ]);
+
+        $user = $request->user();
+        $user->update(['password' => Hash::make($data['password'])]);
+        $user->apiTokens()->delete();
+        AuditLog::record('password.changed',
+            'Admin mengganti password sendiri lewat API; token API dicabut.', $user);
+
+        return response()->json([
+            'data' => $this->userArray($user),
+            'message' => 'Password berhasil diganti. Token API aplikasi Flutter dicabut, silakan login ulang di aplikasi.',
+        ]);
     }
 
     private function userArray(User $user): array

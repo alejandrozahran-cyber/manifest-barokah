@@ -9,8 +9,11 @@ Login admin • Dashboard (uang masuk, trip aktif, peserta, sisa kursi) •
 Daftar Trip dari server •
 Manifest Peserta (filter Belum DP/Sudah DP/Lunas, Tagih WA, Catat Bayar, Check-in, catatan peserta tambah/edit/hapus + tanda ★ penting) •
 Notifikasi admin (lonceng + badge di header, peserta baru/pembayaran/reminder H-5, tandai dibaca) •
-Reminder H-5 • Lainnya: Laporan per Sumber Lead, Check-in Hari H,
-Import CSV/Excel, Refund & Reschedule, Backup, Pengaturan API Server.
+Reminder H-5 • Lainnya: Laporan lengkap, Check-in Hari H, Import Peserta
+(tempel CSV + template), Refund & Reschedule, Backup (daftar/buat/unduh),
+Penanda Tangan Invoice (termasuk upload gambar TTD dari galeri, edit via multipart POST _method=PUT), Audit Log berpaginasi, Ganti Password. Buat/edit/hapus trip dan
+peserta, pelunasan, hapus pembayaran, dan terbitkan invoice juga native
+langsung di aplikasi (konfirmasi sebelum hapus/refund).
 Navigasi bawah kaca melayang ala iOS.
 
 ## Data & API
@@ -25,16 +28,20 @@ peserta, reminder H-5, notifikasi, denah duduk, pengaturan invoice
 secara paralel. Tidak ada data dummy: endpoint non-kritis yang gagal
 menampilkan banner peringatan, dan bila server tak terjangkau aplikasi
 menampilkan snapshot data terakhir tersimpan (tanpa token/password)
-dengan banner jujur. Fitur yang belum native (laporan, import, refund,
-backup, buat trip) berlabel "Buka di Web Admin".
-Endpoint yang tersedia: GET /api/trips, POST /api/trips,
-GET /api/trips/{id}/participants, POST /api/trips/{id}/participants,
-POST /api/participants/{id}/payments, POST /api/participants/{id}/check-in,
-GET /api/reminders, GET/POST /api/participants/{id}/notes,
-PUT/DELETE /api/notes/{id}, GET /api/notifications,
-POST /api/notifications/{id}/read, POST /api/notifications/read-all,
-GET /api/reports/lead-sources, POST /api/import,
-POST /api/backup, GET /api/me, POST /api/logout.
+dengan banner jujur. Semua fitur admin kini native di aplikasi.
+Endpoint yang dipakai: GET/POST /api/trips, PUT/DELETE /api/trips/{id},
+GET/POST /api/trips/{id}/participants, PUT/DELETE /api/participants/{id},
+POST /api/participants/{id}/payments, DELETE /api/payments/{id},
+POST /api/participants/{id}/pay-off, /refund, /reschedule, /check-in,
+POST /api/participants/{id}/invoice/issue, GET/PUT /api/invoice-settings,
+GET/POST /api/invoice-signers, PUT/DELETE /api/invoice-signers/{id},
+POST /api/invoice-signers/{id}/default, GET /api/reminders,
+GET/POST /api/participants/{id}/notes, PUT/DELETE /api/notes/{id},
+GET /api/notifications, POST /api/notifications/{id}/read,
+POST /api/notifications/read-all, GET /api/reports/lead-sources,
+GET /api/trips/{id}/report, POST /api/import, GET /api/backups,
+POST /api/backup, GET /api/backups/{name}/download, GET /api/audit-log,
+POST /api/change-password, GET /api/me, POST /api/logout.
 Auth token bearer (hash SHA-256 di DB, kedaluwarsa 30 hari, bisa revoke) —
 bukan Sanctum, karena Sanctum tidak bisa diinstall di lingkungan build
 saat itu; kontrak JSON lengkap ada di README proyek Laravel.
@@ -48,8 +55,7 @@ memakai stable terbaru), jadi `flutter pub get` di VM gagal version
 solving dan pubspec.lock belum bisa diregenerasi di VM — regenerasi
 lock di CI/Flutter terbaru. Verifikasi audit dilakukan di salinan
 sementara dengan constraint diturunkan: analyze tanpa error
-(7 info use_build_context_synchronously lama), test lolos
-(termasuk tes reminder H-x dan base URL terkunci).
+(7 info use_build_context_synchronously lama) dan test lolos.
 APK BELUM berhasil di-build di VM ini: Gradle daemon tidak bisa connect
 ke proses daemon-nya sendiri ("first result from the daemon was empty")
 meski sudah dicoba --no-daemon, GRADLE_USER_HOME khusus, memori kecil,

@@ -25,6 +25,9 @@ class AuthenticateApiToken
 
         $token->touchLastUsed();
         $request->setUserResolver(fn () => $token->user);
+        // Samakan dengan login web: auth()->user() terisi supaya audit log
+        // API tercatat atas nama admin dan rule current_password bekerja.
+        auth()->setUser($token->user);
         $request->attributes->set('api_token', $token);
 
         return $next($request);

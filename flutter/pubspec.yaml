@@ -43,6 +43,10 @@ dependencies:
   # Token Bearer di Android Keystore, bukan SharedPreferences plaintext.
   flutter_secure_storage: ^9.2.4
   url_launcher: ^6.3.3
+  # Pilih gambar tanda tangan penanda tangan invoice dari galeri HP.
+  image_picker: ^1.1.2
+  # Share sheet bawaan HP untuk bagikan laporan & file backup.
+  share_plus: ^11.0.0
 
 dev_dependencies:
   flutter_test:
