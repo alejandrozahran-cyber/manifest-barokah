@@ -1,7 +1,8 @@
 @extends('layouts.app')
 @section('title', 'Login')
 @section('content')
-<div class="card" style="max-width:420px;margin:40px auto">
+<div class="login-wrap"><div class="card">
+    <span class="eyebrow">Admin Barokah</span>
     <h1>Login Admin</h1>
     <p class="muted">Masuk untuk mengelola manifest peserta Barokah Tour Indonesia.</p>
     <form method="POST" action="{{ route('login') }}">
@@ -14,5 +15,5 @@
             <button class="btn yellow block" type="submit">Masuk</button>
         </div>
     </form>
-</div>
+</div></div>
 @endsection

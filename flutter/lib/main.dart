@@ -117,11 +117,14 @@ class GlassBg extends StatelessWidget {
   Widget build(BuildContext context) => Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-              colors: [Color(0xFF00AAFF), Color(0xFF005F99), Color(0xFF041E30)]),
+              stops: [0, .34, .58, .82, 1],
+              colors: [Color(0xFF00AAFF), Color(0xFF0086D6), Color(0xFF005F99), Color(0xFF06334F), Color(0xFF041E30)]),
         ),
         child: Stack(children: [
-          const Positioned(top: -60, right: -40, child: _Orb(220, Color(0x66FFBC11))),
-          const Positioned(bottom: 80, left: -70, child: _Orb(260, Color(0x5500E5FF))),
+          const Positioned(top: -90, right: -60, child: _Orb(240, Color(0x59FFBC11))),
+          const Positioned(top: 180, left: -120, child: _Orb(280, Color(0x3D5AC8FA))),
+          const Positioned(bottom: 60, left: -80, child: _Orb(300, Color(0x4700E5FF))),
+          const Positioned(bottom: -70, right: -50, child: _Orb(210, Color(0x2EFFBC11))),
           SafeArea(child: child),
         ]),
       );
@@ -136,32 +139,52 @@ class _Orb extends StatelessWidget {
 }
 class Glass extends StatelessWidget {
   final Widget child; final EdgeInsets padding; final double radius;
-  const Glass({super.key, required this.child, this.padding = const EdgeInsets.all(18), this.radius = 26});
+  const Glass({super.key, required this.child, this.padding = const EdgeInsets.all(20), this.radius = 28});
   @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.14),
-              borderRadius: BorderRadius.circular(radius),
-              border: Border.all(color: Colors.white.withOpacity(0.35), width: 0.8),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.18), blurRadius: 24, offset: const Offset(0, 10))],
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withValues(alpha: 0.26), blurRadius: 38, offset: const Offset(0, 18)),
+            BoxShadow(color: const Color(0xFF00AAFF).withValues(alpha: 0.14), blurRadius: 28, offset: const Offset(0, 6)),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+            child: Container(
+              padding: padding,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft, end: Alignment.bottomRight,
+                  colors: [
+                    Colors.white.withValues(alpha: 0.24),
+                    Colors.white.withValues(alpha: 0.13),
+                    Colors.white.withValues(alpha: 0.07),
+                  ],
+                ),
+                borderRadius: BorderRadius.circular(radius),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.38), width: 0.9),
+              ),
+              child: child,
             ),
-            child: child,
           ),
         ),
       );
 }
-TextStyle h1 = const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: -0.5);
-TextStyle sub = TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.78));
-TextStyle cardTitle = const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white);
+TextStyle h1 = const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: -0.9, height: 1.08, shadows: [Shadow(color: Color(0x66001830), blurRadius: 22, offset: Offset(0, 3))]);
+TextStyle sub = TextStyle(fontSize: 13.5, height: 1.45, color: Colors.white.withValues(alpha: 0.76));
+TextStyle cardTitle = const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: Colors.white, letterSpacing: -0.25);
 
 Widget demoBadge() => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: gold.withOpacity(0.9), borderRadius: BorderRadius.circular(99)),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFFFFE29A), gold]),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.65)),
+        boxShadow: [BoxShadow(color: gold.withValues(alpha: 0.35), blurRadius: 16, offset: const Offset(0, 6))],
+      ),
       child: const Text('Data contoh demo UI', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: navy)),
     );
 
@@ -229,13 +252,13 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget _field(TextEditingController c, String label, IconData icon, {bool obscure = false}) =>
       CupertinoTextField(
         controller: c, obscureText: obscure, placeholder: label,
-        placeholderStyle: TextStyle(color: Colors.white.withOpacity(0.55)),
+        placeholderStyle: TextStyle(color: Colors.white.withValues(alpha: 0.55)),
         style: const TextStyle(color: Colors.white),
         prefix: Padding(padding: const EdgeInsets.only(left: 12), child: Icon(icon, color: Colors.white70, size: 19)),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 15),
-        decoration: BoxDecoration(color: Colors.white.withOpacity(0.12),
+        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.white.withOpacity(0.25))),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.25))),
       );
 }
 
@@ -257,7 +280,17 @@ class _ShellState extends State<Shell> {
   ];
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: GlassBg(child: pages[idx]),
+        body: GlassBg(child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 340),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, anim) => FadeTransition(
+            opacity: anim,
+            child: SlideTransition(
+              position: Tween<Offset>(begin: const Offset(0, 0.018), end: Offset.zero).animate(anim),
+              child: child)),
+          child: KeyedSubtree(key: ValueKey(idx), child: pages[idx]),
+        )),
         extendBody: true,
         bottomNavigationBar: Padding(
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
@@ -268,11 +301,19 @@ class _ShellState extends State<Shell> {
                 GestureDetector(
                   onTap: () => setState(() => idx = i),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
+                    duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic,
                     padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
                     decoration: BoxDecoration(
-                      color: idx == i ? azure.withOpacity(0.85) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(22)),
+                      gradient: idx == i
+                          ? const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                              colors: [Color(0xFF33BEFF), azureDeep])
+                          : null,
+                      color: idx == i ? null : Colors.transparent,
+                      borderRadius: BorderRadius.circular(22),
+                      border: idx == i ? Border.all(color: Colors.white.withValues(alpha: 0.5)) : null,
+                      boxShadow: idx == i
+                          ? [BoxShadow(color: azure.withValues(alpha: 0.45), blurRadius: 18, offset: const Offset(0, 7))]
+                          : null),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       Icon(items[i].$1, size: 21, color: Colors.white),
                       Text(items[i].$2, style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w600)),
@@ -286,10 +327,17 @@ class _ShellState extends State<Shell> {
 }
 
 Widget pageHeader(String judul, String keterangan) => Padding(
-      padding: const EdgeInsets.fromLTRB(22, 18, 22, 6),
+      padding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(judul, style: h1), Text(keterangan, style: sub)])),
+          Container(width: 30, height: 3, margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [gold, Colors.transparent]),
+                borderRadius: BorderRadius.circular(99))),
+          Text(judul, style: h1),
+          const SizedBox(height: 5),
+          Text(keterangan, style: sub),
+        ])),
         demoBadge(),
       ]),
     );
@@ -303,7 +351,7 @@ class DashboardPage extends StatelessWidget {
     final uang = demoTrips.fold(0, (a, t) => a + t.uangMasuk);
     final sisa = demoTrips.fold(0, (a, t) => a + t.sisa);
     return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
-      pageHeader('Halo, Admin 👋', 'Ringkasan Barokah Tour Indonesia hari ini'),
+      pageHeader('Halo, Admin', 'Ringkasan Barokah Tour Indonesia hari ini'),
       Padding(padding: const EdgeInsets.all(18), child: Glass(child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Uang masuk', style: sub),
@@ -355,14 +403,19 @@ class TripCard extends StatelessWidget {
           Row(children: [
             Expanded(child: Text(t.nama, style: cardTitle)),
             Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-              decoration: BoxDecoration(color: azure.withOpacity(0.85), borderRadius: BorderRadius.circular(99)),
+              decoration: BoxDecoration(color: azure.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(99)),
               child: Text(t.tanggal, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white))),
           ]),
           Text('${t.tujuan} • ${rp(t.harga)}/orang', style: sub),
           const SizedBox(height: 12),
-          ClipRRect(borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(value: t.terisi / t.kuota, minHeight: 8,
-                backgroundColor: Colors.white.withOpacity(0.18), color: gold)),
+          Container(height: 9, decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.24), borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.16))),
+            child: FractionallySizedBox(alignment: Alignment.centerLeft,
+              widthFactor: (t.terisi / t.kuota).clamp(0, 1).toDouble(),
+              child: Container(decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: [Color(0xFF2EE6A8), azure, gold]),
+                borderRadius: BorderRadius.circular(99))))),
           const SizedBox(height: 8),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             Text('Terisi ${t.terisi}/${t.kuota}', style: sub),
@@ -418,16 +471,16 @@ class _ManifestPageState extends State<ManifestPage> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
                   decoration: BoxDecoration(
-                    color: filter == f ? azure : Colors.white.withOpacity(0.14),
+                    color: filter == f ? azure : Colors.white.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: Colors.white.withOpacity(0.3))),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.3))),
                   child: Text(f, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))))),
         ])),
       for (final p in list)
         Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
           child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              CircleAvatar(backgroundColor: azure.withOpacity(0.8),
+              CircleAvatar(backgroundColor: azure.withValues(alpha: 0.8),
                   child: Text(p.nama.split(' ').last[0], style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -435,7 +488,7 @@ class _ManifestPageState extends State<ManifestPage> {
                 Text('${p.jumlah} orang • ${p.titik} • dari ${p.sumber}', style: sub),
               ])),
               Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(color: p.statusColor.withOpacity(0.22), borderRadius: BorderRadius.circular(99),
+                decoration: BoxDecoration(color: p.statusColor.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(99),
                     border: Border.all(color: p.statusColor)),
                 child: Text(p.status, style: TextStyle(color: p.statusColor, fontSize: 11, fontWeight: FontWeight.w800))),
             ]),
@@ -465,7 +518,7 @@ class _ManifestPageState extends State<ManifestPage> {
   Widget _aksi(IconData icon, String label, VoidCallback onTap) => Expanded(
         child: CupertinoButton(
           padding: const EdgeInsets.symmetric(vertical: 9),
-          color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(14),
+          color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(14),
           onPressed: onTap,
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(icon, size: 15, color: Colors.white), const SizedBox(width: 5),
@@ -520,7 +573,7 @@ class ReminderPage extends StatelessWidget {
           child: Glass(child: Row(children: [
             Container(width: 52, height: 52, alignment: Alignment.center,
               decoration: BoxDecoration(shape: BoxShape.circle,
-                  color: (i == 0 ? const Color(0xFFFF7A90) : gold).withOpacity(0.25),
+                  color: (i == 0 ? const Color(0xFFFF7A90) : gold).withValues(alpha: 0.25),
                   border: Border.all(color: i == 0 ? const Color(0xFFFF7A90) : gold)),
               child: Text(i == 0 ? 'H-3' : 'H-7',
                   style: TextStyle(fontWeight: FontWeight.w800, color: i == 0 ? const Color(0xFFFF7A90) : gold))),
@@ -631,9 +684,9 @@ class _DenahPageState extends State<DenahPage> {
   }
   Widget _chipLayout(String label, VoidCallback onTap) => GestureDetector(onTap: onTap,
     child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-      decoration: BoxDecoration(color: Colors.white.withOpacity(0.14),
+      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: Colors.white.withOpacity(0.3))),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.3))),
       child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))));
   Future<void> _editJudul() async {
     final cJudul = TextEditingController(text: judul);
@@ -706,25 +759,25 @@ class _DenahPageState extends State<DenahPage> {
             for (final p in demoPeserta)
               GestureDetector(onTap: () => setSheet(() => namaC.text = p.nama),
                 child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  decoration: BoxDecoration(color: azure.withOpacity(0.85), borderRadius: BorderRadius.circular(99)),
+                  decoration: BoxDecoration(color: azure.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(99)),
                   child: Text(p.nama, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)))),
           ]),
           const SizedBox(height: 12),
           CupertinoTextField(controller: namaC, placeholder: 'Nama di denah (peserta / manual)',
             style: const TextStyle(color: Colors.white),
-            placeholderStyle: TextStyle(color: Colors.white.withOpacity(0.55)),
+            placeholderStyle: TextStyle(color: Colors.white.withValues(alpha: 0.55)),
             padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(color: Colors.white.withOpacity(0.12),
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white.withOpacity(0.25)))),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.25)))),
           const SizedBox(height: 10),
           CupertinoTextField(controller: labelC, placeholder: 'Nomor tampil custom (kosong = $no)',
             style: const TextStyle(color: Colors.white),
-            placeholderStyle: TextStyle(color: Colors.white.withOpacity(0.55)),
+            placeholderStyle: TextStyle(color: Colors.white.withValues(alpha: 0.55)),
             padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(color: Colors.white.withOpacity(0.12),
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white.withOpacity(0.25)))),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.25)))),
           const SizedBox(height: 12),
           Text('Warna rombongan', style: sub),
           const SizedBox(height: 6),
@@ -751,7 +804,7 @@ class _DenahPageState extends State<DenahPage> {
               },
               child: const Text('Simpan Kursi', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)))),
             const SizedBox(width: 8),
-            Expanded(child: CupertinoButton(color: Colors.white.withOpacity(0.16),
+            Expanded(child: CupertinoButton(color: Colors.white.withValues(alpha: 0.16),
               borderRadius: BorderRadius.circular(14),
               onPressed: () { setState(() => isi.remove(no)); Navigator.pop(ctx); },
               child: const Text('Kosongkan', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)))),
@@ -798,9 +851,9 @@ class _DenahPageState extends State<DenahPage> {
                 GestureDetector(onTap: () => pakaiPreset(nama),
                   child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
                     decoration: BoxDecoration(
-                      color: preset == nama ? azure : Colors.white.withOpacity(0.14),
+                      color: preset == nama ? azure : Colors.white.withValues(alpha: 0.14),
                       borderRadius: BorderRadius.circular(99),
-                      border: Border.all(color: Colors.white.withOpacity(0.3))),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.3))),
                     child: Text(nama, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)))),
             ]),
             if (preset == 'Custom') ...[
@@ -845,7 +898,7 @@ class _DenahPageState extends State<DenahPage> {
           child: Container(
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 20),
             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8),
-              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.25), blurRadius: 18, offset: const Offset(0, 8))]),
+              boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 18, offset: const Offset(0, 8))]),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Flexible(child: Text(judul, style: const TextStyle(color: Color(0xFF00A3E0),
@@ -1064,7 +1117,7 @@ class _MarketingPageState extends State<MarketingPage> {
             const SizedBox(height: 10),
             ClipRRect(borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(value: (terposting / 20).clamp(0, 1), minHeight: 9,
-                  backgroundColor: Colors.white.withOpacity(0.18), color: gold)),
+                  backgroundColor: Colors.white.withValues(alpha: 0.18), color: gold)),
             const SizedBox(height: 8),
             Text(terposting >= 20 ? 'Target minimal tercapai 🎉' : 'Kurang ${20 - terposting} konten lagi ke target minimal 20.',
                 style: sub),
@@ -1086,7 +1139,7 @@ class _MarketingPageState extends State<MarketingPage> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
                     decoration: BoxDecoration(
-                        color: tab == t ? azure.withOpacity(0.9) : Colors.white.withOpacity(0.14),
+                        color: tab == t ? azure.withValues(alpha: 0.9) : Colors.white.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(99)),
                     child: Text(t, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
                   ))),
@@ -1103,7 +1156,7 @@ class _MarketingPageState extends State<MarketingPage> {
         padding: const EdgeInsets.only(top: 10),
         child: Row(children: [
           Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-            decoration: BoxDecoration(color: warna.withOpacity(0.25), borderRadius: BorderRadius.circular(99)),
+            decoration: BoxDecoration(color: warna.withValues(alpha: 0.25), borderRadius: BorderRadius.circular(99)),
             child: Text(label, style: TextStyle(color: warna, fontSize: 11, fontWeight: FontWeight.w800))),
           const SizedBox(width: 10),
           Expanded(child: Text('${k.judul}\n${k.platform} • ${k.format}', style: sub)),
@@ -1121,7 +1174,7 @@ class _MarketingPageState extends State<MarketingPage> {
                 Expanded(child: Text(k.judul, style: cardTitle)),
                 Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                   decoration: BoxDecoration(
-                      color: (k.status == 'Terposting' ? const Color(0xFF2EE6A8) : gold).withOpacity(0.25),
+                      color: (k.status == 'Terposting' ? const Color(0xFF2EE6A8) : gold).withValues(alpha: 0.25),
                       borderRadius: BorderRadius.circular(99)),
                   child: Text(k.status, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))),
               ]),
@@ -1153,7 +1206,7 @@ class _MarketingPageState extends State<MarketingPage> {
               Row(children: [
                 Expanded(child: Text(i.judul, style: cardTitle)),
                 Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                  decoration: BoxDecoration(color: azure.withOpacity(0.35), borderRadius: BorderRadius.circular(99)),
+                  decoration: BoxDecoration(color: azure.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(99)),
                   child: Text(i.dipakai ? '${i.jenis} • Dipakai' : i.jenis,
                       style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))),
               ]),

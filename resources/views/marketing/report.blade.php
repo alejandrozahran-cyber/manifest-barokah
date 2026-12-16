@@ -5,7 +5,8 @@
 
 <div class="row between no-print">
     <div>
-        <h1>📊 Laporan Bulanan</h1>
+        <span class="eyebrow">Digital Marketing</span>
+        <h1>Laporan Bulanan</h1>
         <p class="muted">Digital marketing Barokah Tour Indonesia — siap kirim ke Pak Rizal.</p>
     </div>
     <a class="btn ghost" href="{{ route('marketing.index', ['month' => $report['month']]) }}">← Pusat Konten</a>
@@ -15,8 +16,8 @@
     <a class="btn small ghost" href="{{ route('marketing.report', ['month' => $prevMonth]) }}">← Bulan Lalu</a>
     <a class="btn small ghost" href="{{ route('marketing.report') }}">Bulan Ini</a>
     <a class="btn small ghost" href="{{ route('marketing.report', ['month' => $nextMonth]) }}">Bulan Depan →</a>
-    <button class="btn small" onclick="window.print()">🖨️ Cetak / Simpan PDF</button>
-    <a class="btn small yellow" href="{{ route('marketing.report.csv', ['month' => $report['month']]) }}">⬇ Export CSV</a>
+    <button class="btn small" onclick="window.print()">Cetak / Simpan PDF</button>
+    <a class="btn small yellow" href="{{ route('marketing.report.csv', ['month' => $report['month']]) }}">Export CSV</a>
 </div>
 
 <div class="card">
@@ -54,7 +55,7 @@
 <div class="card">
     <strong>Per Platform</strong>
     @foreach ($report['per_platform'] as $row)
-        <div class="row between" style="padding:8px 0;border-top:1px solid var(--line)">
+        <div class="row between list-row">
             <span><strong>{{ $row['platform'] }}</strong></span>
             <span class="muted">{{ $row['contents'] }} konten • {{ number_format($row['views'], 0, ',', '.') }} views •
                 engagement {{ number_format($row['engagement'], 0, ',', '.') }} • +{{ number_format($row['new_followers'], 0, ',', '.') }} follower</span>
@@ -65,7 +66,7 @@
 <div class="card">
     <strong>Per Sumber Digital (dari manifest)</strong>
     @foreach ($report['per_source'] as $row)
-        <div class="row between" style="padding:8px 0;border-top:1px solid var(--line)">
+        <div class="row between list-row">
             <span><strong>{{ $row['source'] }}</strong></span>
             <span class="muted">{{ $row['participants'] }} nama ({{ $row['pax'] }} org) • uang masuk <b>{{ Rupiah::format($row['money_in']) }}</b></span>
         </div>
@@ -103,7 +104,7 @@
 <div class="card">
     <strong>Konten Terposting {{ $report['month_label'] }}</strong>
     @foreach ($report['contents'] as $c)
-        <div class="row between" style="padding:8px 0;border-top:1px solid var(--line)">
+        <div class="row between list-row">
             <span><strong>{{ $c->title }}</strong> <span class="muted">{{ $c->platform }}{{ $c->format ? ' • '.$c->format : '' }} • {{ $c->posted_at->translatedFormat('d M') }}</span></span>
             <span class="muted">{{ number_format($c->views, 0, ',', '.') }} views • engagement {{ number_format($c->engagement(), 0, ',', '.') }}</span>
         </div>

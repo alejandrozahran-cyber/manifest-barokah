@@ -4,7 +4,8 @@
 
 <div class="row between">
     <div>
-        <h1>📣 Pusat Konten</h1>
+        <span class="eyebrow">Digital Marketing</span>
+        <h1>Pusat Konten</h1>
         <p class="muted">Kalender konten {{ $monthLabel }} • Instagram, TikTok, Facebook</p>
     </div>
     <a class="btn" href="{{ route('marketing.contents.create') }}">+ Konten Baru</a>
@@ -14,8 +15,8 @@
     <a class="btn small ghost" href="{{ route('marketing.index', ['month' => $prevMonth]) }}">← Bulan Lalu</a>
     <a class="btn small ghost" href="{{ route('marketing.index') }}">Bulan Ini</a>
     <a class="btn small ghost" href="{{ route('marketing.index', ['month' => $nextMonth]) }}">Bulan Depan →</a>
-    <a class="btn small yellow" href="{{ route('marketing.ideas.index') }}">💡 Bank Ide &amp; Hook ({{ $ideasCount }} baru)</a>
-    <a class="btn small yellow" href="{{ route('marketing.report', ['month' => $month]) }}">📊 Laporan Bulanan</a>
+    <a class="btn small yellow" href="{{ route('marketing.ideas.index') }}">Bank Ide &amp; Hook ({{ $ideasCount }} baru)</a>
+    <a class="btn small yellow" href="{{ route('marketing.report', ['month' => $month]) }}">Laporan Bulanan</a>
 </div>
 
 {{-- Progres KPI --}}
@@ -32,17 +33,17 @@
         @if ($kpi['remaining_to_min'] > 0)
             Kurang <b>{{ $kpi['remaining_to_min'] }} konten lagi</b> buat mencapai target minimal {{ $kpi['target_min'] }}.
         @else
-            Target minimal tercapai 🎉 kejar {{ $kpi['target_max'] }} biar maksimal.
+            Target minimal tercapai — kejar {{ $kpi['target_max'] }} biar maksimal.
         @endif
     </p>
 </div>
 
 {{-- Pengingat posting --}}
 @if ($overdue->isNotEmpty() || $dueToday->isNotEmpty())
-<div class="card" style="border:2px solid var(--yellow)">
-    <strong>⏰ Pengingat Posting</strong>
+<div class="card highlight">
+    <span class="card-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>Pengingat Posting</span>
     @foreach ($overdue as $c)
-        <div class="row between" style="padding:8px 0;border-top:1px solid var(--line)">
+        <div class="row between list-row">
             <span><span class="badge overdue">Terlewat</span> <strong>{{ $c->title }}</strong>
                 <span class="muted">{{ $c->platform }}{{ $c->format ? ' • '.$c->format : '' }} • jadwal {{ $c->scheduled_at->translatedFormat('l, d M H:i') }}</span></span>
             <span class="row">
@@ -52,7 +53,7 @@
         </div>
     @endforeach
     @foreach ($dueToday as $c)
-        <div class="row between" style="padding:8px 0;border-top:1px solid var(--line)">
+        <div class="row between list-row">
             <span><span class="badge scheduled">Hari ini {{ $c->scheduled_at->format('H:i') }}</span> <strong>{{ $c->title }}</strong>
                 <span class="muted">{{ $c->platform }}{{ $c->format ? ' • '.$c->format : '' }}</span></span>
             <span class="row">
@@ -118,7 +119,7 @@
 
 <h2>Daftar Konten {{ $monthLabel }}</h2>
 @forelse ($contents->concat($unscheduled) as $c)
-    <div class="card">
+    <div class="card content-card">
         <div class="row between">
             <div>
                 <strong>{{ $c->title }}</strong>
@@ -151,9 +152,11 @@
         @endif
     </div>
 @empty
-    <div class="card">
-        <p><strong>Belum ada konten bulan ini.</strong></p>
-        <p class="muted">Tambah konten baru, atau ambil dari <a href="{{ route('marketing.ideas.index') }}">Bank Ide &amp; Hook</a>.</p>
+    <div class="card empty">
+        <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></div>
+        <strong>Belum ada konten bulan ini</strong>
+        <p class="muted">Tambah konten baru, atau ambil dari Bank Ide &amp; Hook.</p>
+        <a class="btn yellow" href="{{ route('marketing.contents.create') }}">Tambah Konten</a>
     </div>
 @endforelse
 @endsection

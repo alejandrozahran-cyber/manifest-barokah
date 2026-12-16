@@ -5,6 +5,7 @@
 
 <div class="row between">
     <div>
+        <span class="eyebrow">Manifest Keberangkatan</span>
         <h1>Daftar Trip</h1>
         <p class="muted">Manifest peserta per keberangkatan.</p>
     </div>
@@ -13,20 +14,20 @@
 
 
 @if (($contentDueToday ?? collect())->isNotEmpty() || ($contentOverdue ?? collect())->isNotEmpty())
-<div class="card" style="border:2px solid var(--yellow)">
+<div class="card highlight">
     <div class="row between">
-        <strong>📣 Pengingat Posting Hari Ini</strong>
+        <span class="card-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 11 14-5.5v13L3.5 13Z"/><path d="M7 13.2V18a2 2 0 0 0 4 0v-3.4"/></svg>Pengingat Posting Hari Ini</span>
         <a class="btn small yellow" href="{{ route('marketing.index') }}">Pusat Konten</a>
     </div>
     <p class="muted">KPI konten bulan ini: {{ $contentKpi['posted'] }} terposting dari target {{ $contentKpi['target_min'] }}–{{ $contentKpi['target_max'] }}.</p>
     @foreach ($contentOverdue as $c)
-        <div class="row between" style="padding:6px 0;border-top:1px solid var(--line)">
+        <div class="row between list-row">
             <span><span class="badge overdue">Terlewat</span> <strong>{{ $c->title }}</strong> <span class="muted">{{ $c->platform }} • jadwal {{ $c->scheduled_at->translatedFormat('d M H:i') }}</span></span>
             <form method="POST" action="{{ route('marketing.contents.markPosted', $c) }}">@csrf<button class="btn small" type="submit">Tandai Terposting</button></form>
         </div>
     @endforeach
     @foreach ($contentDueToday as $c)
-        <div class="row between" style="padding:6px 0;border-top:1px solid var(--line)">
+        <div class="row between list-row">
             <span><span class="badge scheduled">Hari ini {{ $c->scheduled_at->format('H:i') }}</span> <strong>{{ $c->title }}</strong> <span class="muted">{{ $c->platform }}{{ $c->format ? ' • '.$c->format : '' }}</span></span>
             <form method="POST" action="{{ route('marketing.contents.markPosted', $c) }}">@csrf<button class="btn small" type="submit">Tandai Terposting</button></form>
         </div>
@@ -41,7 +42,7 @@
 </div>
 
 @forelse ($trips as $trip)
-    <div class="card">
+    <div class="card trip-card">
         <div class="row between">
             <div>
                 <strong style="font-size:17px">{{ $trip->name }}</strong>
@@ -57,9 +58,11 @@
         </div>
     </div>
 @empty
-    <div class="card">
-        <p><strong>Belum ada trip.</strong></p>
+    <div class="card empty">
+        <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.5 5.6 7.8A2 2 0 0 1 7.6 6.2h8.8a2 2 0 0 1 2 1.6L20 16.5"/><path d="M3.5 16.5h17v2.2a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3Z"/></svg></div>
+        <strong>Belum ada trip</strong>
         <p class="muted">Buat trip pertama dari template di bawah, atau trip baru dari nol.</p>
+        <a class="btn yellow" href="{{ route('trips.create') }}">Buat Trip Baru</a>
     </div>
 @endforelse
 

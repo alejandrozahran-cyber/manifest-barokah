@@ -4,7 +4,8 @@
 
 <div class="row between">
     <div>
-        <h1>💡 Bank Ide &amp; Hook</h1>
+        <span class="eyebrow">Digital Marketing</span>
+        <h1>Bank Ide &amp; Hook</h1>
         <p class="muted">Ide konten, hook yang pernah jalan, audio trending — nggak hilang di chat lagi.</p>
     </div>
     <a class="btn ghost" href="{{ route('marketing.index') }}">← Pusat Konten</a>
@@ -139,7 +140,10 @@
         </div>
     </div>
 @empty
-    <div class="card"><p><strong>Bank ide masih kosong untuk filter ini.</strong></p>
-    <p class="muted">Simpan ide, hook, dan audio trending di form atas biar siap dipakai kapan pun.</p></div>
+    <div class="card empty">
+        <div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.7.5-1 1.2-1 2.1h-5c0-.9-.3-1.6-1-2.1A6 6 0 0 1 12 3Z"/></svg></div>
+        <strong>Bank ide masih kosong untuk filter ini</strong>
+        <p class="muted">Simpan ide, hook, dan audio trending di form atas biar siap dipakai kapan pun.</p>
+    </div>
 @endforelse
 @endsection
