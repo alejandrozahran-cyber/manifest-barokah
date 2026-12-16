@@ -1,0 +1,169 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ContentIdea;
+use App\Models\ContentItem;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+/**
+ * Pusat konten digital marketing: kalender sebulan, progres KPI 20–25,
+ * pengingat posting hari ini & yang terlewat.
+ */
+class MarketingController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $month = $this->validMonth($request->query('month'));
+        $platform = $request->query('platform');
+        $status = $request->query('status');
+
+        $contents = ContentItem::forMonth($month)
+            ->when(in_array($platform, ContentItem::PLATFORMS, true), fn ($q) => $q->where('platform', $platform))
+            ->when(array_key_exists((string) $status, ContentItem::STATUSES), fn ($q) => $q->where('status', $status))
+            ->orderByRaw('COALESCE(scheduled_at, posted_at) IS NULL, COALESCE(scheduled_at, posted_at)')
+            ->get();
+
+        // Konten tanpa jadwal/tanggal tetap tampil di daftar bulan berjalan.
+        $unscheduled = $month === now()->format('Y-m')
+            ? ContentItem::whereNull('scheduled_at')->whereNull('posted_at')
+                ->when(in_array($platform, ContentItem::PLATFORMS, true), fn ($q) => $q->where('platform', $platform))
+                ->when(array_key_exists((string) $status, ContentItem::STATUSES), fn ($q) => $q->where('status', $status))
+                ->latest()->get()
+            : collect();
+
+        [$year, $mon] = array_map('intval', explode('-', $month));
+        $first = Carbon::create($year, $mon, 1);
+
+        return view('marketing.index', [
+            'month' => $month,
+            'monthLabel' => $first->translatedFormat('F Y'),
+            'prevMonth' => $first->copy()->subMonth()->format('Y-m'),
+            'nextMonth' => $first->copy()->addMonth()->format('Y-m'),
+            'daysInMonth' => $first->daysInMonth,
+            'firstWeekday' => (int) $first->format('N'), // 1=Senin
+            'contents' => $contents,
+            'unscheduled' => $unscheduled,
+            'byDay' => $contents->groupBy(fn (ContentItem $c) => (int) $c->calendarDate()?->format('j')),
+            'kpi' => ContentItem::kpiProgress($month),
+            'dueToday' => ContentItem::dueToday()->get(),
+            'overdue' => ContentItem::overdue()->get(),
+            'ideasCount' => ContentIdea::where('status', 'baru')->count(),
+            'platform' => $platform,
+            'status' => $status,
+        ]);
+    }
+
+    public function create(Request $request): View
+    {
+        $item = new ContentItem([
+            'platform' => 'Instagram',
+            'status' => 'draft',
+            'scheduled_at' => $request->query('date')
+                ? Carbon::parse($request->query('date'))->setTime(19, 0)
+                : null,
+        ]);
+
+        return view('marketing.content-form', ['item' => $item]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $item = ContentItem::create($this->validated($request));
+
+        return redirect()->route('marketing.index', ['month' => $this->monthOf($item)])
+            ->with('success', 'Konten "'.$item->title.'" ditambahkan ke kalender.');
+    }
+
+    public function edit(ContentItem $content): View
+    {
+        return view('marketing.content-form', ['item' => $content]);
+    }
+
+    public function update(Request $request, ContentItem $content): RedirectResponse
+    {
+        $content->update($this->validated($request));
+
+        return redirect()->route('marketing.index', ['month' => $this->monthOf($content)])
+            ->with('success', 'Konten diperbarui.');
+    }
+
+    public function destroy(ContentItem $content): RedirectResponse
+    {
+        $month = $this->monthOf($content);
+        $content->delete();
+
+        return redirect()->route('marketing.index', ['month' => $month])
+            ->with('success', 'Konten dihapus dari kalender.');
+    }
+
+    /** Tandai terposting sekarang (dari pengingat / daftar konten). */
+    public function markPosted(Request $request, ContentItem $content): RedirectResponse
+    {
+        $data = $request->validate(['post_url' => ['nullable', 'url', 'max:500']]);
+        $content->update([
+            'status' => 'posted',
+            'posted_at' => $content->posted_at ?? now(),
+            'post_url' => $data['post_url'] ?? $content->post_url,
+        ]);
+
+        return back()->with('success', '"'.$content->title.'" ditandai terposting. Isi views/engagement-nya di Edit Konten setelah insight keluar.');
+    }
+
+    public static function validMonth(?string $month): string
+    {
+        return $month && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)
+            ? $month
+            : now()->format('Y-m');
+    }
+
+    private function monthOf(ContentItem $item): string
+    {
+        return ($item->calendarDate() ?? now())->format('Y-m');
+    }
+
+    public static function contentRules(): array
+    {
+        return [
+            'title' => ['required', 'string', 'max:200'],
+            'platform' => ['required', Rule::in(ContentItem::PLATFORMS)],
+            'format' => ['nullable', Rule::in(ContentItem::FORMATS)],
+            'idea' => ['nullable', 'string'],
+            'script' => ['nullable', 'string'],
+            'caption' => ['nullable', 'string'],
+            'status' => ['required', Rule::in(array_keys(ContentItem::STATUSES))],
+            'scheduled_at' => ['nullable', 'date'],
+            'posted_at' => ['nullable', 'date'],
+            'post_url' => ['nullable', 'url', 'max:500'],
+            'views' => ['nullable', 'integer', 'min:0'],
+            'likes' => ['nullable', 'integer', 'min:0'],
+            'comments' => ['nullable', 'integer', 'min:0'],
+            'shares' => ['nullable', 'integer', 'min:0'],
+            'saves' => ['nullable', 'integer', 'min:0'],
+            'new_followers' => ['nullable', 'integer', 'min:0'],
+            'notes' => ['nullable', 'string'],
+        ];
+    }
+
+    public static function normalizeContent(array $data): array
+    {
+        foreach (['views', 'likes', 'comments', 'shares', 'saves', 'new_followers'] as $field) {
+            $data[$field] = (int) ($data[$field] ?? 0);
+        }
+        // Terposting tanpa tanggal = sekarang; terjadwal tanpa jadwal tetap draft terjadwal kosong.
+        if ($data['status'] === 'posted' && empty($data['posted_at'])) {
+            $data['posted_at'] = now();
+        }
+
+        return $data;
+    }
+
+    private function validated(Request $request): array
+    {
+        return self::normalizeContent($request->validate(self::contentRules()));
+    }
+}

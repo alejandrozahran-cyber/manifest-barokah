@@ -22,4 +22,20 @@ void main() {
     await tester.pump();
     expect(find.text('15'), findsWidgets);
   });
+
+  testWidgets('Digital Marketing: KPI, pengingat, bank ide, laporan tampil', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: MarketingPage()));
+    expect(find.text('Digital Marketing'), findsOneWidget);
+    expect(find.text('KPI Konten Bulan Ini'), findsOneWidget);
+    expect(find.textContaining('/ 20–25'), findsOneWidget);
+    expect(find.textContaining('Pengingat Posting'), findsOneWidget);
+    expect(find.text('Terlewat'), findsOneWidget);
+    await tester.tap(find.text('Bank Ide'));
+    await tester.pump();
+    expect(find.text('Contoh Hook Pembuka'), findsOneWidget);
+    await tester.tap(find.text('Laporan'));
+    await tester.pump();
+    expect(find.text('Laporan Bulan Ini'), findsOneWidget);
+    expect(find.text('Uang masuk dari digital'), findsOneWidget);
+  });
 }

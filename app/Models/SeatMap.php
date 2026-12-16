@@ -20,7 +20,8 @@ class SeatMap extends Model
 {
     protected $fillable = [
         'trip_id', 'preset', 'total_seats', 'seats_left', 'seats_right',
-        'back_row_seats', 'custom_title', 'table_position', 'show_facilities', 'facilities',
+        'back_row_seats', 'custom_title', 'custom_trip_title', 'custom_trip_subtitle',
+        'custom_date_text', 'table_position', 'show_facilities', 'facilities',
         'dashboard_label', 'co_driver_label', 'tl_label', 'driver_label', 'share_token',
     ];
 
@@ -292,6 +293,53 @@ class SeatMap extends Model
         return $this->assignments->filter(fn (SeatAssignment $a) => $a->isOccupied())->count();
     }
 
+
+    /** Baris oranye judul trip di denah: custom admin, kosong = 2 kata pertama nama trip. */
+    public function tripTitleLine1(): string
+    {
+        if (trim((string) $this->custom_trip_title) !== '') {
+            return trim($this->custom_trip_title);
+        }
+        $this->loadMissing('trip');
+        $words = preg_split('/\s+/', trim($this->trip->name));
+
+        return count($words) > 2 ? implode(' ', array_slice($words, 0, 2)) : $this->trip->name;
+    }
+
+    /** Baris hijau judul trip: custom admin, kosong = sisa nama trip / tanggal. */
+    public function tripTitleLine2(): string
+    {
+        if (trim((string) $this->custom_trip_subtitle) !== '') {
+            return trim($this->custom_trip_subtitle);
+        }
+        $this->loadMissing('trip');
+        $words = preg_split('/\s+/', trim($this->trip->name));
+
+        return count($words) > 2
+            ? implode(' ', array_slice($words, 2))
+            : $this->trip->departure_date->translatedFormat('d F Y');
+    }
+
+    /** Teks tanggal/kapan di bawah judul trip: custom admin, kosong = tanggal keberangkatan. */
+    public function tripDateText(): string
+    {
+        if (trim((string) $this->custom_date_text) !== '') {
+            return trim($this->custom_date_text);
+        }
+        $this->loadMissing('trip');
+
+        return $this->trip->departure_date->translatedFormat('l, d F Y');
+    }
+
+    /** Judul trip satu baris untuk teks WA / judul halaman (mengikuti custom). */
+    public function tripTitleText(): string
+    {
+        $line1 = $this->tripTitleLine1();
+        $line2 = $this->tripTitleLine2();
+
+        return trim($line1.($line2 !== '' ? ' '.$line2 : ''));
+    }
+
     /** Daftar fasilitas sebagai array baris. */
     public function facilityList(): array
     {
@@ -306,9 +354,9 @@ class SeatMap extends Model
     {
         $this->loadMissing('trip', 'assignments.participant');
         $lines = [
-            '*DENAH DUDUK*',
-            $this->trip->name,
-            $this->trip->departure_date->translatedFormat('l, d F Y'),
+            '*'.($this->custom_title ?: 'DENAH DUDUK').'*',
+            $this->tripTitleText(),
+            $this->tripDateText(),
         ];
         $lines[] = '';
         $lines[] = 'Lihat denah duduknya di sini:';

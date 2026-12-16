@@ -11,6 +11,29 @@
     <a class="btn" href="{{ route('trips.create') }}">+ Trip Baru</a>
 </div>
 
+
+@if (($contentDueToday ?? collect())->isNotEmpty() || ($contentOverdue ?? collect())->isNotEmpty())
+<div class="card" style="border:2px solid var(--yellow)">
+    <div class="row between">
+        <strong>📣 Pengingat Posting Hari Ini</strong>
+        <a class="btn small yellow" href="{{ route('marketing.index') }}">Pusat Konten</a>
+    </div>
+    <p class="muted">KPI konten bulan ini: {{ $contentKpi['posted'] }} terposting dari target {{ $contentKpi['target_min'] }}–{{ $contentKpi['target_max'] }}.</p>
+    @foreach ($contentOverdue as $c)
+        <div class="row between" style="padding:6px 0;border-top:1px solid var(--line)">
+            <span><span class="badge overdue">Terlewat</span> <strong>{{ $c->title }}</strong> <span class="muted">{{ $c->platform }} • jadwal {{ $c->scheduled_at->translatedFormat('d M H:i') }}</span></span>
+            <form method="POST" action="{{ route('marketing.contents.markPosted', $c) }}">@csrf<button class="btn small" type="submit">Tandai Terposting</button></form>
+        </div>
+    @endforeach
+    @foreach ($contentDueToday as $c)
+        <div class="row between" style="padding:6px 0;border-top:1px solid var(--line)">
+            <span><span class="badge scheduled">Hari ini {{ $c->scheduled_at->format('H:i') }}</span> <strong>{{ $c->title }}</strong> <span class="muted">{{ $c->platform }}{{ $c->format ? ' • '.$c->format : '' }}</span></span>
+            <form method="POST" action="{{ route('marketing.contents.markPosted', $c) }}">@csrf<button class="btn small" type="submit">Tandai Terposting</button></form>
+        </div>
+    @endforeach
+</div>
+@endif
+
 <div class="grid">
     <div class="stat"><div class="label">Total uang masuk</div><div class="value">{{ Rupiah::format($totalMoneyIn) }}</div></div>
     <div class="stat"><div class="label">Total belum lunas</div><div class="value">{{ Rupiah::format($totalOutstanding) }}</div></div>

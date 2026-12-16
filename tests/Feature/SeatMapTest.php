@@ -242,4 +242,53 @@ class SeatMapTest extends TestCase
             ->assertDontSee('FASILITAS BUS')
             ->assertDontSee('PANDAWA');
     }
+
+    public function test_judul_trip_tanggal_dan_fasilitas_bisa_di_custom_bebas(): void
+    {
+        [$admin, $trip] = $this->scenario();
+
+        // Default: judul dari nama trip, tanggal dari keberangkatan.
+        $map = SeatMap::forTrip($trip);
+        $this->assertSame('Open Trip', $map->tripTitleLine1());
+        $this->assertSame('Ancol – Dufan', $map->tripTitleLine2());
+        $this->assertStringContainsString('20 Desember 2026', $map->tripDateText());
+
+        // Custom bebas per denah + fasilitas tambah/hapus baris.
+        $this->actingAs($admin)->put(route('seat-maps.update', $trip), [
+            'preset' => 'bus_besar',
+            'custom_trip_title' => 'Family Gathering',
+            'custom_trip_subtitle' => 'Kecamatan Sukaraja',
+            'custom_date_text' => 'Sabtu–Minggu, 19–20 Des 2026 • Berangkat 04.00',
+            'facilities' => "AC\nWiFi\nUSB Charger tiap kursi\nSelimut + Bantal",
+        ])->assertRedirect();
+
+        $map = $map->fresh();
+        $this->assertSame('Family Gathering', $map->tripTitleLine1());
+        $this->assertSame('Kecamatan Sukaraja', $map->tripTitleLine2());
+        $this->assertSame('Sabtu–Minggu, 19–20 Des 2026 • Berangkat 04.00', $map->tripDateText());
+        $this->assertSame(['AC', 'WiFi', 'USB Charger tiap kursi', 'Selimut + Bantal'], $map->facilityList());
+        // Nama/tanggal trip di manifest tidak ikut berubah.
+        $this->assertSame('Open Trip Ancol – Dufan', $trip->fresh()->name);
+
+        // Tampil di lembar denah admin + link publik + teks WA.
+        $this->actingAs($admin)->get(route('seat-maps.show', $trip))
+            ->assertOk()->assertSee('Family Gathering')->assertSee('Kecamatan Sukaraja')
+            ->assertSee('Berangkat 04.00')->assertSee('USB Charger tiap kursi')
+            ->assertDontSee('Karaoke');
+        $this->get(route('seat-maps.public', $map->ensureShareToken()))
+            ->assertOk()->assertSee('Family Gathering')->assertSee('Selimut + Bantal');
+        $this->assertStringContainsString('Family Gathering Kecamatan Sukaraja', $map->shareText());
+
+        // API: fasilitas sebagai array + kosongkan custom balik ke default.
+        [, $token] = ApiToken::issue($admin);
+        $headers = ['Authorization' => 'Bearer '.$token];
+        $this->withHeaders($headers)->putJson('/api/trips/'.$trip->id.'/seat-map', [
+            'facilities' => ['AC', 'Toilet', 'Dispenser'],
+        ])->assertOk()->assertJsonPath('data.facilities', ['AC', 'Toilet', 'Dispenser'])
+            ->assertJsonPath('data.trip_title_line1', 'Family Gathering');
+        $this->withHeaders($headers)->putJson('/api/trips/'.$trip->id.'/seat-map', [
+            'custom_trip_title' => '', 'custom_trip_subtitle' => '', 'custom_date_text' => '',
+        ])->assertOk()->assertJsonPath('data.trip_title_line1', 'Open Trip')
+            ->assertJsonPath('data.custom_trip_title', null);
+    }
 }

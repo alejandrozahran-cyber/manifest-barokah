@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\InvoiceSettingController;
 use App\Http\Controllers\Api\ParticipantController;
 use App\Http\Controllers\Api\ReminderController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\MarketingController;
 use App\Http\Controllers\Api\SeatMapController;
 use App\Http\Controllers\Api\TripController;
 use Illuminate\Support\Facades\Route;
@@ -58,6 +59,21 @@ Route::middleware('api.token')->group(function () {
     Route::get('/reminders', [ReminderController::class, 'index'])->name('api.reminders.index');
     Route::get('/reports/lead-sources', [ReportController::class, 'leadSources'])
         ->name('api.reports.leadSources');
+
+    // Digital marketing: pusat konten, pengingat, bank ide, laporan bulanan.
+    Route::get('/marketing/dashboard', [MarketingController::class, 'dashboard'])->name('api.marketing.dashboard');
+    Route::get('/marketing/contents', [MarketingController::class, 'contents'])->name('api.marketing.contents.index');
+    Route::post('/marketing/contents', [MarketingController::class, 'storeContent'])->name('api.marketing.contents.store');
+    Route::put('/marketing/contents/{content}', [MarketingController::class, 'updateContent'])->name('api.marketing.contents.update');
+    Route::delete('/marketing/contents/{content}', [MarketingController::class, 'destroyContent'])->name('api.marketing.contents.destroy');
+    Route::post('/marketing/contents/{content}/mark-posted', [MarketingController::class, 'markPosted'])->name('api.marketing.contents.markPosted');
+    Route::get('/marketing/ideas', [MarketingController::class, 'ideas'])->name('api.marketing.ideas.index');
+    Route::post('/marketing/ideas', [MarketingController::class, 'storeIdea'])->name('api.marketing.ideas.store');
+    Route::put('/marketing/ideas/{idea}', [MarketingController::class, 'updateIdea'])->name('api.marketing.ideas.update');
+    Route::delete('/marketing/ideas/{idea}', [MarketingController::class, 'destroyIdea'])->name('api.marketing.ideas.destroy');
+    Route::post('/marketing/ideas/{idea}/convert', [MarketingController::class, 'convertIdea'])->name('api.marketing.ideas.convert');
+    Route::get('/marketing/report', [MarketingController::class, 'report'])->name('api.marketing.report');
+    Route::put('/marketing/monthly-stat', [MarketingController::class, 'updateMonthlyStat'])->name('api.marketing.monthlyStat');
 
     Route::post('/import', [ImportController::class, 'store'])->name('api.import.store');
     Route::post('/backup', [BackupController::class, 'store'])->name('api.backup.store');

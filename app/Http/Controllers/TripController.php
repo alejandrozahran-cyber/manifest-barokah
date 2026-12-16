@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ContentItem;
 use App\Models\Trip;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,10 @@ class TripController extends Controller
             'templates' => config('trip_templates'),
             'totalMoneyIn' => $trips->sum(fn (Trip $t) => $t->moneyIn()),
             'totalOutstanding' => $trips->sum(fn (Trip $t) => $t->moneyOutstanding()),
+            // Pengingat posting digital marketing di dashboard utama.
+            'contentDueToday' => ContentItem::dueToday()->get(),
+            'contentOverdue' => ContentItem::overdue()->get(),
+            'contentKpi' => ContentItem::kpiProgress(),
         ]);
     }
 

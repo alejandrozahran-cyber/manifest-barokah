@@ -63,9 +63,13 @@ class SeatMapController extends Controller
             'seats_right' => ['nullable', 'integer', 'min:0', 'max:6'],
             'back_row_seats' => ['nullable', 'integer', 'min:0', 'max:12'],
             'custom_title' => ['nullable', 'string', 'max:60'],
+            'custom_trip_title' => ['nullable', 'string', 'max:80'],
+            'custom_trip_subtitle' => ['nullable', 'string', 'max:80'],
+            'custom_date_text' => ['nullable', 'string', 'max:80'],
             'table_position' => ['nullable', Rule::in(['right', 'below'])],
             'show_facilities' => ['nullable', 'boolean'],
-            'facilities' => ['nullable', 'string', 'max:1000'],
+            'facilities' => ['nullable', 'max:1000'],
+            'facilities.*' => ['nullable', 'string', 'max:100'],
             'dashboard_label' => ['nullable', 'string', 'max:30'],
             'co_driver_label' => ['nullable', 'string', 'max:30'],
             'tl_label' => ['nullable', 'string', 'max:30'],
@@ -89,6 +93,21 @@ class SeatMapController extends Controller
                 return back()->withErrors(['seats_left' => 'Kursi kiri + kanan lorong minimal 1.'])->withInput();
             }
             $data['back_row_seats'] = min($data['back_row_seats'], $data['total_seats']);
+        }
+
+        // Fasilitas bebas: textarea satu per baris atau array baris.
+        if (array_key_exists('facilities', $data)) {
+            $lines = is_array($data['facilities'])
+                ? $data['facilities']
+                : explode("\n", (string) $data['facilities']);
+            $data['facilities'] = implode("\n", array_values(array_filter(array_map(
+                fn ($line) => trim((string) $line), $lines
+            )))) ?: null;
+        }
+        foreach (['custom_title', 'custom_trip_title', 'custom_trip_subtitle', 'custom_date_text'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $data[$field] = trim((string) $data[$field]) ?: null;
+            }
         }
 
         $labelDefaults = ['dashboard_label' => 'DASHBOARD', 'co_driver_label' => 'CO DRIVER', 'tl_label' => 'TL', 'driver_label' => 'DRIVER'];

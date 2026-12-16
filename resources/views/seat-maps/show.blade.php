@@ -2,14 +2,10 @@
     $map = $seatMap->assignmentMap();
     $rows = $seatMap->rows();
     $half = (int) ceil($seatMap->total_seats / 2);
-    $words = preg_split('/\s+/', trim($trip->name));
-    if (count($words) > 2) {
-        $titleLine1 = implode(' ', array_slice($words, 0, 2));
-        $titleLine2 = implode(' ', array_slice($words, 2));
-    } else {
-        $titleLine1 = $trip->name;
-        $titleLine2 = $trip->departure_date->translatedFormat('d F Y');
-    }
+    // Judul trip + tanggal: custom admin per denah, kosong = nama/tanggal trip.
+    $titleLine1 = $seatMap->tripTitleLine1();
+    $titleLine2 = $seatMap->tripTitleLine2();
+    $dateText = $seatMap->tripDateText();
     $seatJson = [];
     foreach (range(1, $seatMap->total_seats) as $n) {
         $a = $map[$n] ?? null;
@@ -27,7 +23,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Denah Duduk {{ $trip->name }} — Barokah Tour Indonesia</title>
+<title>Denah Duduk {{ $seatMap->tripTitleText() }} — Barokah Tour Indonesia</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -130,7 +126,7 @@
 @else
 <div class="toolbar no-print">
   <button class="btn small" onclick="window.print()">Cetak / Simpan PDF</button>
-  <span class="muted">Denah duduk {{ $trip->name }} • {{ $trip->departure_date->translatedFormat('l, d F Y') }}</span>
+  <span class="muted">Denah duduk {{ $seatMap->tripTitleText() }} • {{ $dateText }}</span>
 </div>
 @endif
 
@@ -146,7 +142,7 @@
         <div class="trip">
           <div class="l1">{{ $titleLine1 }}</div>
           <div class="l2">{{ $titleLine2 }}</div>
-          @if (count($words) > 2)<div class="date">{{ $trip->departure_date->translatedFormat('l, d F Y') }}</div>@endif
+          @if ($dateText)<div class="date">{{ $dateText }}</div>@endif
         </div>
       </div>
     </div>
@@ -280,7 +276,7 @@
 
   <div class="card">
     <h2>Layout Kendaraan</h2>
-    <p class="muted">Preset bus besar / medium / Hiace / Elf, atau custom bebas 1–100 kursi: jumlah kursi, kiri–kanan lorong, baris belakang menyambung, judul, posisi tabel nama, fasilitas tampil/sembunyi, label dashboard dan kru.</p>
+    <p class="muted">Preset bus besar / medium / Hiace / Elf, atau custom bebas 1–100 kursi: jumlah kursi, kiri–kanan lorong, baris belakang menyambung, judul denah, judul trip &amp; tanggal teks bebas, posisi tabel nama, fasilitas bebas diedit + tampil/sembunyi, label dashboard dan kru.</p>
     <form method="POST" action="{{ route('seat-maps.update', $trip) }}" >
       @csrf @method('PUT')
       <div class="grid">
@@ -297,6 +293,9 @@
         <div><label>Kursi kanan lorong</label><input type="number" name="seats_right" id="in-right" min="0" max="6" value="{{ $seatMap->seats_right }}"></div>
         <div><label>Baris belakang menyambung</label><input type="number" name="back_row_seats" id="in-back" min="0" max="12" value="{{ $seatMap->back_row_seats }}"></div>
         <div><label>Judul denah (kosong = DENAH DUDUK)</label><input name="custom_title" value="{{ $seatMap->custom_title }}" placeholder="DENAH DUDUK"></div>
+        <div><label>Judul trip baris oranye (kosong = nama trip)</label><input name="custom_trip_title" value="{{ $seatMap->custom_trip_title }}" placeholder="{{ $seatMap->tripTitleLine1() }}"></div>
+        <div><label>Judul trip baris hijau (kosong = sisa nama trip)</label><input name="custom_trip_subtitle" value="{{ $seatMap->custom_trip_subtitle }}" placeholder="{{ $seatMap->tripTitleLine2() }}"></div>
+        <div><label>Tanggal / kapan (teks bebas, kosong = tanggal trip)</label><input name="custom_date_text" value="{{ $seatMap->custom_date_text }}" placeholder="{{ $seatMap->tripDateText() }}"></div>
         <div><label>Posisi tabel nama</label>
           <select name="table_position">
             <option value="right" @selected($seatMap->table_position !== 'below')>Di kanan grid kursi (seperti contoh)</option>
@@ -311,8 +310,9 @@
           </div></div>
       </div>
       <label style="font-weight:500"><input type="hidden" name="show_facilities" value="0"><input type="checkbox" name="show_facilities" value="1" style="width:auto" @checked($seatMap->show_facilities)> Tampilkan fasilitas bus di denah</label>
-      <label>Fasilitas bus (satu per baris)</label>
-      <textarea name="facilities" rows="5">{{ $seatMap->facilities }}</textarea>
+      <label>Fasilitas bus (bebas diedit: satu fasilitas per baris, tambah/hapus baris sesuka hati)</label>
+      <textarea name="facilities" rows="6" placeholder="Satu fasilitas per baris">{{ $seatMap->facilities }}</textarea>
+      <p class="muted">Judul trip, tanggal, dan fasilitas di atas hanya mengubah tampilan denah ini — nama &amp; tanggal trip di manifest tidak ikut berubah. Kosongkan untuk kembali ke otomatis dari trip.</p>
       <div class="row"><button class="btn" type="submit">Simpan Layout</button></div>
     </form>
   </div>

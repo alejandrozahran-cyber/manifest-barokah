@@ -42,7 +42,11 @@ class BarokahManifestApp extends StatelessWidget {
 /// GET/PUT /api/trips/{id}/seat-map, PUT/DELETE /api/trips/{id}/seat-map/seats/{no},
 /// POST /api/trips/{id}/seat-map/swap, POST /api/trips/{id}/seat-map/auto-fill,
 /// GET /api/reminders,
-/// GET /api/reports/lead-sources, POST /api/import, POST /api/backup.
+/// GET /api/reports/lead-sources, POST /api/import, POST /api/backup,
+/// GET /api/marketing/dashboard, GET/POST/PUT/DELETE /api/marketing/contents,
+/// POST /api/marketing/contents/{id}/mark-posted,
+/// GET/POST/PUT/DELETE /api/marketing/ideas, POST /api/marketing/ideas/{id}/convert,
+/// GET /api/marketing/report, PUT /api/marketing/monthly-stat.
 class ApiClient {
   static Future<String> baseUrl() async =>
       (await SharedPreferences.getInstance()).getString('base_url') ?? '';
@@ -315,6 +319,20 @@ class DashboardPage extends StatelessWidget {
           const SizedBox(width: 12),
           _stat('Sisa kursi', '$sisa', CupertinoIcons.ticket_fill),
         ])),
+      Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
+        child: GestureDetector(
+          onTap: () => Navigator.push(context,
+              CupertinoPageRoute(builder: (_) => const MarketingPage())),
+          child: Glass(child: Row(children: [
+            const Icon(CupertinoIcons.speaker_2_fill, color: gold, size: 26),
+            const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Pengingat Posting', style: cardTitle),
+              Text('Jadwal konten hari ini & yang terlewat ada di Digital Marketing. '
+                  'KPI bulan ini target 20–25 konten.', style: sub),
+            ])),
+            const Icon(CupertinoIcons.chevron_right, color: Colors.white54, size: 18),
+          ])))),
       Padding(padding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
           child: Text('Keberangkatan terdekat', style: cardTitle)),
       for (final t in demoTrips) Padding(
@@ -550,6 +568,9 @@ class _DenahPageState extends State<DenahPage> {
   int? tukarDari;
   bool tabelKanan = false, tampilFasilitas = true;
   String judul = 'DENAH DUDUK', labelDashboard = 'DASHBOARD';
+  // Judul trip + tanggal/kapan + fasilitas: teks bebas, bisa di-custom admin.
+  late String judulTrip1, judulTrip2, teksTanggal;
+  String fasilitas = 'AC\nTV LCD\nKaraoke\nReclining Seat\nCharger HP';
   final isi = <int, KursiIsi>{};
   static const presets = <String, (int, int, int, int)>{
     'Bus Besar 50': (50, 2, 2, 6),
@@ -561,6 +582,10 @@ class _DenahPageState extends State<DenahPage> {
   @override
   void initState() {
     super.initState();
+    final kata = widget.trip.nama.split(' ');
+    judulTrip1 = kata.take(2).join(' ');
+    judulTrip2 = kata.skip(2).join(' ');
+    teksTanggal = widget.trip.tanggal;
     const contoh = ['Contoh 1','Contoh 2','Contoh 3','Contoh 4','Contoh 5','Contoh 6','Contoh 7','Contoh 8','Contoh 9','Contoh 10','Contoh 11','Contoh 12'];
     for (var i = 0; i < contoh.length; i++) {
       isi[i + 1] = KursiIsi(contoh[i], paletKursi[(i ~/ 2) % paletKursi.length]);
@@ -612,27 +637,45 @@ class _DenahPageState extends State<DenahPage> {
       child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))));
   Future<void> _editJudul() async {
     final cJudul = TextEditingController(text: judul);
+    final cTrip1 = TextEditingController(text: judulTrip1);
+    final cTrip2 = TextEditingController(text: judulTrip2);
+    final cTanggal = TextEditingController(text: teksTanggal);
+    final cFasilitas = TextEditingController(text: fasilitas);
     final cDash = TextEditingController(text: labelDashboard);
+    Widget isian(TextEditingController c, String placeholder, {int baris = 1}) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: CupertinoTextField(controller: c, placeholder: placeholder,
+        maxLines: baris, minLines: baris));
     await showCupertinoDialog<void>(context: context, builder: (ctx) => CupertinoAlertDialog(
-      title: const Text('Judul & Label Denah'),
-      content: Column(children: [
-        const SizedBox(height: 10),
-        CupertinoTextField(controller: cJudul, placeholder: 'Judul denah'),
-        const SizedBox(height: 8),
-        CupertinoTextField(controller: cDash, placeholder: 'Label dashboard'),
-      ]),
+      title: const Text('Judul Trip & Fasilitas'),
+      content: SingleChildScrollView(child: Column(children: [
+        isian(cJudul, 'Judul denah (DENAH DUDUK)'),
+        isian(cTrip1, 'Judul trip baris oranye, cth. Open Trip'),
+        isian(cTrip2, 'Judul trip baris hijau, cth. Ancol – Dufan'),
+        isian(cTanggal, 'Tanggal / kapan, teks bebas'),
+        isian(cFasilitas, 'Fasilitas bus, satu per baris', baris: 5),
+        isian(cDash, 'Label dashboard'),
+        const Padding(padding: EdgeInsets.only(top: 8),
+          child: Text('Fasilitas: satu per baris, tambah/hapus baris sesuka hati.',
+            style: TextStyle(fontSize: 11, color: Color(0xFF5B7A8A)))),
+      ])),
       actions: [
         CupertinoDialogAction(child: const Text('Batal'), onPressed: () => Navigator.pop(ctx)),
         CupertinoDialogAction(isDefaultAction: true, child: const Text('Simpan'),
           onPressed: () { setState(() {
             judul = cJudul.text.trim().isEmpty ? 'DENAH DUDUK' : cJudul.text.trim();
+            judulTrip1 = cTrip1.text.trim();
+            judulTrip2 = cTrip2.text.trim();
+            teksTanggal = cTanggal.text.trim();
+            fasilitas = cFasilitas.text.split('\n')
+                .map((b) => b.trim()).where((b) => b.isNotEmpty).join('\n');
             labelDashboard = cDash.text.trim().isEmpty ? 'DASHBOARD' : cDash.text.trim();
           }); Navigator.pop(ctx); }),
       ]));
   }
   Future<void> bagikanWa() async {
     final barisTeks = isi.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
-    final teks = Uri.encodeComponent('*DENAH DUDUK*\n${widget.trip.nama}\n${widget.trip.tanggal}\n\n'
+    final teks = Uri.encodeComponent('*$judul*\n$judulTrip1 $judulTrip2\n$teksTanggal\n\n'
         '${barisTeks.map((e) => 'Kursi ${e.value.label.isEmpty ? e.key : e.value.label}: ${e.value.nama}').join('\n')}'
         '\n\n— Barokah Tour Indonesia');
     await launchUrl(Uri.parse('https://wa.me/?text=$teks'), mode: LaunchMode.externalApplication);
@@ -776,7 +819,7 @@ class _DenahPageState extends State<DenahPage> {
             Wrap(spacing: 8, runSpacing: 8, children: [
               _chipLayout(tabelKanan ? 'Tabel: Kanan' : 'Tabel: Bawah', () => setState(() => tabelKanan = !tabelKanan)),
               _chipLayout(tampilFasilitas ? 'Fasilitas: Tampil' : 'Fasilitas: Sembunyi', () => setState(() => tampilFasilitas = !tampilFasilitas)),
-              _chipLayout('Judul & Label', _editJudul),
+              _chipLayout('Judul Trip & Fasilitas', _editJudul),
             ]),
             const SizedBox(height: 12),
             Row(children: [
@@ -811,11 +854,12 @@ class _DenahPageState extends State<DenahPage> {
                 Container(width: 2, height: 44, color: const Color(0xFF9FD8F5)),
                 const SizedBox(width: 10),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(widget.trip.nama.split(' ').take(2).join(' '),
+                  if (judulTrip1.isNotEmpty) Text(judulTrip1,
                     style: const TextStyle(color: Color(0xFFF28C13), fontWeight: FontWeight.w700, fontSize: 14)),
-                  Text(widget.trip.nama.split(' ').skip(2).join(' '),
+                  if (judulTrip2.isNotEmpty) Text(judulTrip2,
                     style: const TextStyle(color: Color(0xFF3D9B35), fontWeight: FontWeight.w700, fontSize: 14)),
-                  Text(widget.trip.tanggal, style: const TextStyle(color: Color(0xFF5B7A8A), fontSize: 11)),
+                  if (teksTanggal.isNotEmpty) Text(teksTanggal,
+                    style: const TextStyle(color: Color(0xFF5B7A8A), fontSize: 11)),
                 ])),
               ]),
               const SizedBox(height: 14),
@@ -911,12 +955,13 @@ class _DenahPageState extends State<DenahPage> {
                 ]),
               const SizedBox(height: 16),
               ],
-              if (tampilFasilitas) ...[const SizedBox(height: 16), Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('FASILITAS BUS :', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: navy)),
-                  SizedBox(height: 4),
-                  Text('• AC\n• TV LCD\n• Karaoke\n• Reclining Seat\n• Charger HP',
-                    style: TextStyle(fontSize: 13, height: 1.45, color: navy)),
+              if (tampilFasilitas && fasilitas.isNotEmpty) ...[const SizedBox(height: 16),
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('FASILITAS BUS :', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: navy)),
+                  const SizedBox(height: 4),
+                  Text(fasilitas.split('\n').map((b) => '• $b').join('\n'),
+                    style: const TextStyle(fontSize: 13, height: 1.45, color: navy)),
                 ])),
               ])],
             ]))),
@@ -950,6 +995,247 @@ class _DenahPageState extends State<DenahPage> {
     child: Text(isi[no]?.nama ?? '', style: const TextStyle(fontSize: 13, color: navy)));
 }
 
+// ---------- Digital Marketing: pusat konten, pengingat, bank ide, laporan ----------
+// Pilihan Zahran 1, 6, 4, 3. Data contoh demo UI; tersambung ke API
+// /api/marketing/* setelah server diatur.
+class KontenDemo {
+  String judul, platform, format, status; // Draft|Terjadwal|Terposting
+  DateTime? jadwal;
+  int views, engagement, followerBaru;
+  KontenDemo(this.judul, this.platform, this.format, this.status, this.jadwal,
+      {this.views = 0, this.engagement = 0, this.followerBaru = 0});
+}
+class IdeDemo {
+  String judul, jenis, kategori, isi; // Ide|Hook|Audio
+  bool dipakai;
+  IdeDemo(this.judul, this.jenis, this.kategori, this.isi, {this.dipakai = false});
+}
+final demoKonten = <KontenDemo>[
+  KontenDemo('Contoh Konten Terposting', 'Instagram', 'Reels', 'Terposting',
+      DateTime.now().subtract(const Duration(days: 2)), views: 12500, engagement: 980, followerBaru: 45),
+  KontenDemo('Contoh Jadwal Hari Ini', 'TikTok', 'Video', 'Terjadwal',
+      DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day, 19)),
+  KontenDemo('Contoh Jadwal Terlewat', 'Facebook', 'Foto', 'Terjadwal',
+      DateTime.now().subtract(const Duration(days: 1))),
+  KontenDemo('Contoh Draft Carousel', 'Instagram', 'Carousel', 'Draft', null),
+];
+final demoIde = <IdeDemo>[
+  IdeDemo('Contoh Hook Pembuka', 'Hook', 'Relatable / Lucu', 'Kerja terus, liburannya kapan?'),
+  IdeDemo('Contoh Ide Dokumentasi', 'Ide', 'Dokumentasi Trip', 'Momen peserta naik bus sampai pulang.'),
+  IdeDemo('Contoh Audio Trending', 'Audio', 'Promo', 'Nama audio + bagian chorus-nya.'),
+];
+
+class MarketingPage extends StatefulWidget {
+  const MarketingPage({super.key});
+  @override
+  State<MarketingPage> createState() => _MarketingPageState();
+}
+class _MarketingPageState extends State<MarketingPage> {
+  String tab = 'Konten';
+  bool _hariIni(DateTime? d) => d != null &&
+      d.year == DateTime.now().year && d.month == DateTime.now().month && d.day == DateTime.now().day;
+  bool _terlewat(KontenDemo k) => k.status != 'Terposting' && k.jadwal != null &&
+      k.jadwal!.isBefore(DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day));
+
+  @override
+  Widget build(BuildContext context) {
+    final terposting = demoKonten.where((k) => k.status == 'Terposting').length;
+    final hariIni = demoKonten.where((k) => k.status != 'Terposting' && _hariIni(k.jadwal)).toList();
+    final terlewat = demoKonten.where(_terlewat).toList();
+    return Scaffold(
+      body: GlassBg(child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
+        Padding(padding: const EdgeInsets.fromLTRB(22, 18, 22, 6),
+          child: Row(children: [
+            GestureDetector(onTap: () => Navigator.pop(context),
+                child: const Icon(CupertinoIcons.chevron_back, color: Colors.white, size: 26)),
+            const SizedBox(width: 6),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Digital Marketing', style: h1),
+              Text('Pusat konten • bank ide • laporan bulanan', style: sub)])),
+            demoBadge(),
+          ])),
+        // KPI konten bulan ini dari target 20-25
+        Padding(padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+          child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text('KPI Konten Bulan Ini', style: cardTitle),
+              Text('$terposting / 20–25', style: const TextStyle(color: gold, fontWeight: FontWeight.w800)),
+            ]),
+            const SizedBox(height: 10),
+            ClipRRect(borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(value: (terposting / 20).clamp(0, 1), minHeight: 9,
+                  backgroundColor: Colors.white.withOpacity(0.18), color: gold)),
+            const SizedBox(height: 8),
+            Text(terposting >= 20 ? 'Target minimal tercapai 🎉' : 'Kurang ${20 - terposting} konten lagi ke target minimal 20.',
+                style: sub),
+          ]))),
+        // Pengingat posting
+        if (hariIni.isNotEmpty || terlewat.isNotEmpty)
+          Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+            child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('⏰ Pengingat Posting', style: cardTitle),
+              for (final k in terlewat) _barisPengingat(k, 'Terlewat', const Color(0xFFFF7A90)),
+              for (final k in hariIni) _barisPengingat(k, 'Hari ini', gold),
+            ]))),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: Row(children: [
+            for (final t in ['Konten', 'Bank Ide', 'Laporan'])
+              Padding(padding: const EdgeInsets.only(right: 8),
+                child: GestureDetector(
+                  onTap: () => setState(() => tab = t),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                    decoration: BoxDecoration(
+                        color: tab == t ? azure.withOpacity(0.9) : Colors.white.withOpacity(0.14),
+                        borderRadius: BorderRadius.circular(99)),
+                    child: Text(t, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                  ))),
+          ])),
+        const SizedBox(height: 14),
+        if (tab == 'Konten') ..._tabKonten(),
+        if (tab == 'Bank Ide') ..._tabIde(),
+        if (tab == 'Laporan') ..._tabLaporan(terposting),
+      ])),
+    );
+  }
+
+  Widget _barisPengingat(KontenDemo k, String label, Color warna) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Row(children: [
+          Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+            decoration: BoxDecoration(color: warna.withOpacity(0.25), borderRadius: BorderRadius.circular(99)),
+            child: Text(label, style: TextStyle(color: warna, fontSize: 11, fontWeight: FontWeight.w800))),
+          const SizedBox(width: 10),
+          Expanded(child: Text('${k.judul}\n${k.platform} • ${k.format}', style: sub)),
+          CupertinoButton(color: azure, borderRadius: BorderRadius.circular(12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            onPressed: () => setState(() { k.status = 'Terposting'; }),
+            child: const Text('Terposting', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))),
+        ]));
+
+  List<Widget> _tabKonten() => [
+        for (final k in demoKonten)
+          Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+            child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: Text(k.judul, style: cardTitle)),
+                Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(
+                      color: (k.status == 'Terposting' ? const Color(0xFF2EE6A8) : gold).withOpacity(0.25),
+                      borderRadius: BorderRadius.circular(99)),
+                  child: Text(k.status, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))),
+              ]),
+              Text('${k.platform} • ${k.format}'
+                  '${k.jadwal != null ? ' • ${k.jadwal!.day}/${k.jadwal!.month} ${k.jadwal!.hour.toString().padLeft(2, '0')}:00' : ' • belum dijadwalkan'}',
+                  style: sub),
+              if (k.status == 'Terposting')
+                Text('Views ${k.views} • Engagement ${k.engagement} • +${k.followerBaru} follower', style: sub),
+              if (k.status != 'Terposting')
+                Padding(padding: const EdgeInsets.only(top: 10),
+                  child: SizedBox(width: double.infinity, child: CupertinoButton(
+                    color: gold, borderRadius: BorderRadius.circular(14),
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    onPressed: () => setState(() { k.status = 'Terposting'; k.jadwal ??= DateTime.now(); }),
+                    child: const Text('Tandai Terposting',
+                        style: TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13))))),
+            ]))),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: SizedBox(height: 52, child: CupertinoButton(
+            color: azure, borderRadius: BorderRadius.circular(18),
+            onPressed: () => _tambahKonten(),
+            child: const Text('+ Konten Baru', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white))))),
+      ];
+
+  List<Widget> _tabIde() => [
+        for (final i in demoIde)
+          Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+            child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: Text(i.judul, style: cardTitle)),
+                Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(color: azure.withOpacity(0.35), borderRadius: BorderRadius.circular(99)),
+                  child: Text(i.dipakai ? '${i.jenis} • Dipakai' : i.jenis,
+                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))),
+              ]),
+              Text('${i.kategori}\n${i.isi}', style: sub),
+              if (!i.dipakai)
+                Padding(padding: const EdgeInsets.only(top: 10),
+                  child: SizedBox(width: double.infinity, child: CupertinoButton(
+                    color: gold, borderRadius: BorderRadius.circular(14),
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    onPressed: () => setState(() {
+                      i.dipakai = true;
+                      demoKonten.add(KontenDemo(i.judul, 'Instagram',
+                          i.jenis == 'Audio' ? 'Reels' : 'Video', 'Draft', null));
+                      tab = 'Konten';
+                    }),
+                    child: const Text('Jadikan Konten →',
+                        style: TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13))))),
+            ]))),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: SizedBox(height: 52, child: CupertinoButton(
+            color: azure, borderRadius: BorderRadius.circular(18),
+            onPressed: () => _tambahIde(),
+            child: const Text('+ Simpan Ide / Hook / Audio',
+                style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white))))),
+      ];
+
+  List<Widget> _tabLaporan(int terposting) {
+    final posted = demoKonten.where((k) => k.status == 'Terposting').toList();
+    final views = posted.fold(0, (a, k) => a + k.views);
+    final engagement = posted.fold(0, (a, k) => a + k.engagement);
+    final follower = posted.fold(0, (a, k) => a + k.followerBaru);
+    Widget baris(String label, String nilai) => Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Text(label, style: sub),
+            Text(nilai, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+          ]));
+    return [
+      Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+        child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Laporan Bulan Ini', style: cardTitle),
+          baris('Konten terposting', '$terposting / 20–25'),
+          baris('Total views', '$views'),
+          baris('Engagement', '$engagement'),
+          baris('Follower baru', '$follower'),
+          baris('Peserta dari digital', 'dari manifest'),
+          baris('Uang masuk dari digital', 'dari manifest'),
+          const SizedBox(height: 12),
+          Text('Angka peserta & uang masuk dihitung server dari manifest sumber '
+              'Instagram/TikTok/Facebook. Export PDF/CSV ada di web: menu Digital '
+              'Marketing → Laporan Bulanan.', style: sub),
+        ]))),
+    ];
+  }
+
+  Future<void> _tambahKonten() async {
+    final c = TextEditingController();
+    final judul = await _dialogJudul('Konten Baru', 'Judul konten', c);
+    if (judul == null || judul.trim().isEmpty) return;
+    setState(() => demoKonten.add(KontenDemo(judul.trim(), 'Instagram', 'Reels', 'Draft', null)));
+  }
+
+  Future<void> _tambahIde() async {
+    final c = TextEditingController();
+    final judul = await _dialogJudul('Bank Ide & Hook', 'Judul ide / hook / audio', c);
+    if (judul == null || judul.trim().isEmpty) return;
+    setState(() => demoIde.add(IdeDemo(judul.trim(), 'Ide', 'Lainnya', '')));
+  }
+
+  Future<String?> _dialogJudul(String judul, String placeholder, TextEditingController c) =>
+      showCupertinoDialog<String>(context: context, builder: (ctx) => CupertinoAlertDialog(
+            title: Text(judul),
+            content: Padding(padding: const EdgeInsets.only(top: 12),
+              child: CupertinoTextField(controller: c, placeholder: placeholder)),
+            actions: [
+              CupertinoDialogAction(child: const Text('Batal'),
+                  onPressed: () => Navigator.pop(ctx)),
+              CupertinoDialogAction(isDefaultAction: true, child: const Text('Simpan'),
+                  onPressed: () => Navigator.pop(ctx, c.text)),
+            ]));
+}
+
 // ---------- Lainnya: laporan, check-in, import, refund, backup, API ----------
 class LainnyaPage extends StatelessWidget {
   const LainnyaPage({super.key});
@@ -976,6 +1262,9 @@ class LainnyaPage extends StatelessWidget {
       _menu(context, CupertinoIcons.bus, 'Denah Duduk',
           'Preset bus/Hiace/custom 1-100 kursi, klik kursi atur peserta & warna rombongan, bagikan WA',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const DenahPage()))),
+      _menu(context, CupertinoIcons.speaker_2_fill, 'Digital Marketing',
+          'Pusat konten & KPI 20–25, pengingat posting, bank ide/hook, laporan bulanan',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const MarketingPage()))),
       _menu(context, CupertinoIcons.doc_text_fill, 'Pengaturan Invoice',
           'Custom kop, alamat, bank, terms & profil penanda tangan (upload TTD) — tersambung ke API invoice-settings & invoice-signers'),
       _menu(context, CupertinoIcons.gear_solid, 'Pengaturan API Server',

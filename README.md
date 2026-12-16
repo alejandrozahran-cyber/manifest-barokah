@@ -51,7 +51,11 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
   per rombongan, tabel NO | NAMA, fasilitas bus, latar dekorasi biru. Full custom: preset Bus Besar
   50 seat / Bus Medium 33 / Hiace 15 / Elf 19 / custom bebas 1–100 kursi
   (jumlah, kursi kiri–kanan lorong, baris belakang menyambung), nama +
-  fasilitas bisa diganti. Admin klik kursi lalu pilih
+  fasilitas bisa diganti. Judul trip di denah (baris oranye + hijau),
+teks tanggal/kapan, dan daftar fasilitas bus juga teks bebas per denah
+(kosong = otomatis nama/tanggal trip; fasilitas satu per baris,
+tambah/hapus bebas) — tampil di cetak/PDF, link publik, dan teks WA.
+Admin klik kursi lalu pilih
   peserta manifest atau isi nama manual, nomor tampil custom, warna
   rombongan (bisa diterapkan ke semua kursi peserta), tukar/pindah/
   kosongkan kursi, **Isi Otomatis dari Manifest**, cetak/simpan PDF,
@@ -60,6 +64,25 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
   `PUT/DELETE /api/trips/{id}/seat-map/seats/{no}`,
   `POST /api/trips/{id}/seat-map/swap`,
   `POST /api/trips/{id}/seat-map/auto-fill`.
+- **Digital marketing** (menu **📣 Digital Marketing**), pilihan Zahran
+  1/6/4/3 — tanpa log lead manual, tanpa link pendaftaran publik, tanpa
+  buku panduan:
+  1. **Pusat konten**: kalender konten sebulan (klik tanggal = tambah
+     konten), ide/script/caption siap copas, status Draft/Terjadwal/
+     Terposting, platform Instagram/TikTok/Facebook, format, link
+     postingan, performa insight diisi manual (views, like, komentar,
+     share, save, follower baru), progres **KPI konten bulan ini dari
+     target 20–25**.
+  6. **Pengingat posting**: jadwal hari ini + yang terlewat muncul di
+     pusat konten dan dashboard utama, tombol **Tandai Terposting**.
+  4. **Bank ide & hook**: ide konten, hook yang pernah jalan, audio
+     trending, berkategori; tombol **Jadikan Konten** mengubahnya jadi
+     item kalender (hook masuk script, audio masuk catatan).
+  3. **Laporan bulanan otomatis** buat Pak Rizal: konten terposting vs
+     KPI, views, engagement, follower baru (per konten, atau total
+     bulanan manual yang menang atas jumlah per konten), konten terbaik,
+     peserta + uang masuk dari sumber digital (Instagram/TikTok/Facebook)
+     dari manifest; teks siap salin, **Cetak/Simpan PDF**, **Export CSV**.
 - **Laporan per trip** yang bisa disalin atau dikirim via WhatsApp ke
   manajemen, plus **export CSV** manifest (siap dibuka di Excel).
 - **Import peserta CSV/Excel** (simpan Excel sebagai CSV): template kolom
@@ -147,6 +170,14 @@ Semua nominal uang integer rupiah. Respons daftar dibungkus `{"data": [...]}`.
 | `GET /api/reports/lead-sources` | Peserta/pax/uang masuk per sumber lead (opsional `?trip_id=`) |
 | `POST /api/import` | Import peserta: multipart `trip_id` + file CSV (kolom template web), atau JSON `{"trip_id", "rows": [...]}`; duplikat WA dilewati & dilaporkan |
 | `POST /api/backup` | Buat backup database di server, respons metadata file |
+| `GET /api/marketing/dashboard` | KPI konten bulan ini + pengingat hari ini/terlewat + jumlah bank ide baru |
+| `GET /api/marketing/contents?month=YYYY-MM` | Kalender konten sebulan (filter `platform`, `status`) + KPI |
+| `POST/PUT/DELETE /api/marketing/contents[/{id}]` | CRUD konten (judul, platform, format, ide/script/caption, status, jadwal, link, performa insight) |
+| `POST /api/marketing/contents/{id}/mark-posted` | Tandai terposting (body opsional `post_url`) |
+| `GET/POST/PUT/DELETE /api/marketing/ideas[/{id}]` | Bank ide/hook/audio (filter `type`, `category`, `status`) |
+| `POST /api/marketing/ideas/{id}/convert` | Jadikan item kalender konten (`platform`, `scheduled_at` opsional) |
+| `GET /api/marketing/report?month=YYYY-MM` | Laporan bulanan + teks siap kirim |
+| `PUT /api/marketing/monthly-stat` | Follower bulanan manual (`month`, `new_followers`, `total_followers`, `notes`) |
 
 Syarat aplikasi HP nyambung beneran: server ini ter-deploy dengan HTTPS,
 lalu URL-nya diisi di menu Pengaturan API Server pada aplikasi Flutter.
@@ -161,7 +192,9 @@ Mencakup alur Belum DP → Sudah DP → Lunas, sisa kursi, uang masuk,
 tautan tagih WA, laporan, export CSV, import CSV anti duplikat,
 reminder H-7/H-3, sumber lead, check-in, refund/reschedule, backup,
 dan API Flutter (login/token, trips, peserta, pembayaran, check-in,
-reminder, laporan sumber lead, import, backup) di database testing
+reminder, laporan sumber lead, import, backup, digital marketing: pusat
+konten/KPI, pengingat posting, bank ide jadi konten, laporan bulanan +
+CSV, API marketing) di database testing
 terpisah — database utama tetap kosong dari data contoh.
 - Gambar logo & tanda tangan default invoice dipulihkan setelah clone:
   `python3 tool/restore_invoice_images.py` (snapshot push hanya menerima teks).
