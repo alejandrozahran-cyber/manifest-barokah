@@ -444,7 +444,7 @@ class _LoginScreenState extends State<LoginScreen>
       if (!mounted) return;
       setState(() => _overlay = null);
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Login gagal: ${e.toString().replaceFirst('Exception: ', '')}')));
+          SnackBar(content: Text('Login gagal: ${e.toString().replaceFirst('Exception: ', '')}')));
     } finally {
       if (mounted) setState(() => sibuk = false);
     }
@@ -1750,7 +1750,7 @@ class _DenahPageState extends State<DenahPage> {
           Text('Kursi $no${sekarang != null ? ' — ${sekarang.nama}' : ' (kosong)'}', style: cardTitle),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final p in livePeserta.where((e) => e.tripId == widget.trip.id))
+            for (final p in livePeserta)
               GestureDetector(onTap: () => setSheet(() { namaC.text = p.nama; participantId = p.id; }),
                 child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                   decoration: BoxDecoration(color: azure.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(99)),
@@ -2470,7 +2470,7 @@ class LainnyaPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sumber = <String, int>{};
-    for (final p in livePeserta.where((e) => e.tripId == widget.trip.id)) {
+    for (final p in livePeserta) {
       sumber[p.sumber] = (sumber[p.sumber] ?? 0) + p.dibayar;
     }
     final hadir = livePeserta.where((p) => p.checkIn).length;
