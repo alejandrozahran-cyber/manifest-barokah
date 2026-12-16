@@ -1,0 +1,539 @@
+import 'dart:convert';
+import 'dart:ui';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+// Barokah Manifest — Flutter, iOS-style glassmorphism premium.
+// Role: Admin saja. Bahasa Indonesia. Aksen Vivid Azure #00AAFF.
+const azure = Color(0xFF00AAFF);
+const azureDeep = Color(0xFF0077CC);
+const navy = Color(0xFF06283D);
+const gold = Color(0xFFFFBC11);
+
+void main() => runApp(const BarokahManifestApp());
+
+class BarokahManifestApp extends StatelessWidget {
+  const BarokahManifestApp({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Barokah Manifest',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        fontFamily: 'Poppins',
+        colorScheme: ColorScheme.fromSeed(seedColor: azure, brightness: Brightness.dark),
+        scaffoldBackgroundColor: navy,
+      ),
+      home: const LoginScreen(),
+    );
+  }
+}
+
+/// Klien API siap nyambung ke server Laravel Barokah Manifest.
+/// Base URL + token diatur admin di menu Pengaturan (tersimpan di HP).
+/// Endpoint server Laravel (token Bearer, role Admin): POST /api/login,
+/// GET /api/trips,
+/// GET /api/trips/{id}/participants, POST /api/participants/{id}/payments,
+/// POST /api/participants/{id}/check-in, GET /api/reminders,
+/// GET /api/reports/lead-sources, POST /api/import, POST /api/backup.
+class ApiClient {
+  static Future<String> baseUrl() async =>
+      (await SharedPreferences.getInstance()).getString('base_url') ?? '';
+  static Future<String> token() async =>
+      (await SharedPreferences.getInstance()).getString('token') ?? '';
+  static Future<Map<String, String>> _headers() async => {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        if ((await token()).isNotEmpty) 'Authorization': 'Bearer ${await token()}',
+      };
+  static Future<dynamic> get(String path) async {
+    final r = await http.get(Uri.parse('${await baseUrl()}$path'), headers: await _headers());
+    if (r.statusCode >= 400) throw Exception('Server ${r.statusCode}');
+    return jsonDecode(r.body);
+  }
+  static Future<dynamic> post(String path, Map<String, dynamic> body) async {
+    final r = await http.post(Uri.parse('${await baseUrl()}$path'),
+        headers: await _headers(), body: jsonEncode(body));
+    if (r.statusCode >= 400) throw Exception('Server ${r.statusCode}');
+    return jsonDecode(r.body);
+  }
+}
+
+// ---------- Model + data contoh demo UI (bukan data peserta asli) ----------
+class Trip {
+  final String nama, tanggal, tujuan;
+  final int harga, kuota, terisi, uangMasuk;
+  const Trip(this.nama, this.tanggal, this.tujuan, this.harga, this.kuota, this.terisi, this.uangMasuk);
+  int get sisa => kuota - terisi;
+}
+class Peserta {
+  final String nama, wa, titik, sumber;
+  final int jumlah, dibayar, total;
+  bool checkIn;
+  Peserta(this.nama, this.wa, this.titik, this.sumber, this.jumlah, this.dibayar, this.total, {this.checkIn = false});
+  String get status => dibayar <= 0 ? 'Belum DP' : (dibayar >= total ? 'Lunas' : 'Sudah DP');
+  Color get statusColor => status == 'Lunas' ? const Color(0xFF2EE6A8) : (status == 'Sudah DP' ? gold : const Color(0xFFFF7A90));
+}
+const demoTrips = [
+  Trip('Open Trip Dufan Ancol', '17 Jan 2027', 'Ancol, Jakarta', 345000, 50, 38, 9870000),
+  Trip('Open Trip Dufan Ancol', '31 Jan 2027', 'Ancol, Jakarta', 345000, 50, 21, 4830000),
+  Trip('Bromo–Yogyakarta', '29–31 Jan 2027', 'Bromo & Yogyakarta', 1555000, 40, 27, 31450000),
+];
+final demoPeserta = [
+  Peserta('Contoh Peserta A', '6281200000001', 'Bundaran Sukaraja', 'Instagram', 2, 690000, 690000, checkIn: true),
+  Peserta('Contoh Peserta B', '6281200000002', 'Toserba Slamet', 'TikTok', 1, 150000, 345000),
+  Peserta('Contoh Peserta C', '6281200000003', 'Alun-alun Cisaat', 'WhatsApp', 3, 0, 1035000),
+  Peserta('Contoh Peserta D', '6281200000004', 'Searah Tol Parungkuda', 'Facebook', 1, 345000, 345000),
+];
+String rp(int v) => 'Rp${v.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]}.')}';
+
+// ---------- Komponen kaca (glassmorphism) ----------
+class GlassBg extends StatelessWidget {
+  final Widget child;
+  const GlassBg({super.key, required this.child});
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: [Color(0xFF00AAFF), Color(0xFF005F99), Color(0xFF041E30)]),
+        ),
+        child: Stack(children: [
+          const Positioned(top: -60, right: -40, child: _Orb(220, Color(0x66FFBC11))),
+          const Positioned(bottom: 80, left: -70, child: _Orb(260, Color(0x5500E5FF))),
+          SafeArea(child: child),
+        ]),
+      );
+}
+class _Orb extends StatelessWidget {
+  final double s; final Color c;
+  const _Orb(this.s, this.c);
+  @override
+  Widget build(BuildContext context) => Container(width: s, height: s,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: c,
+          boxShadow: [BoxShadow(color: c, blurRadius: 90, spreadRadius: 30)]));
+}
+class Glass extends StatelessWidget {
+  final Widget child; final EdgeInsets padding; final double radius;
+  const Glass({super.key, required this.child, this.padding = const EdgeInsets.all(18), this.radius = 26});
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.14),
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(color: Colors.white.withOpacity(0.35), width: 0.8),
+              boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.18), blurRadius: 24, offset: const Offset(0, 10))],
+            ),
+            child: child,
+          ),
+        ),
+      );
+}
+TextStyle h1 = const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: -0.5);
+TextStyle sub = TextStyle(fontSize: 13, color: Colors.white.withOpacity(0.78));
+TextStyle cardTitle = const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.white);
+
+Widget demoBadge() => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: gold.withOpacity(0.9), borderRadius: BorderRadius.circular(99)),
+      child: const Text('Data contoh demo UI', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: navy)),
+    );
+
+// ---------- Login ----------
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+class _LoginScreenState extends State<LoginScreen> {
+  final email = TextEditingController(), pass = TextEditingController();
+  bool sibuk = false;
+  Future<void> masuk() async {
+    setState(() => sibuk = true);
+    try {
+      final base = await ApiClient.baseUrl();
+      if (base.isNotEmpty) {
+        final r = await ApiClient.post('/api/login', {'email': email.text, 'password': pass.text});
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('token', (r['token'] ?? '').toString());
+      }
+      if (!mounted) return;
+      Navigator.pushReplacement(context, CupertinoPageRoute(builder: (_) => const Shell()));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Login gagal: $e')));
+    } finally {
+      if (mounted) setState(() => sibuk = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: GlassBg(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                ClipRRect(borderRadius: BorderRadius.circular(28),
+                    child: Image.asset('assets/icon-512.png', width: 104, height: 104)),
+                const SizedBox(height: 18),
+                Text('Barokah Manifest', style: h1),
+                Text('Manifest peserta • DP • Lunas • Tagih WA', style: sub),
+                const SizedBox(height: 26),
+                Glass(child: Column(children: [
+                  _field(email, 'Email admin', CupertinoIcons.mail),
+                  const SizedBox(height: 12),
+                  _field(pass, 'Password', CupertinoIcons.lock, obscure: true),
+                  const SizedBox(height: 18),
+                  SizedBox(width: double.infinity, height: 52,
+                    child: CupertinoButton(
+                      color: azure, borderRadius: BorderRadius.circular(16),
+                      onPressed: sibuk ? null : masuk,
+                      child: Text(sibuk ? 'Memproses…' : 'Masuk sebagai Admin',
+                          style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
+                    )),
+                  const SizedBox(height: 10),
+                  Text('Server belum diatur? Masuk untuk melihat demo UI.\nAtur URL server di menu Lainnya → Pengaturan API.',
+                      textAlign: TextAlign.center, style: sub),
+                ])),
+              ]),
+            ),
+          ),
+        ),
+      );
+  Widget _field(TextEditingController c, String label, IconData icon, {bool obscure = false}) =>
+      CupertinoTextField(
+        controller: c, obscureText: obscure, placeholder: label,
+        placeholderStyle: TextStyle(color: Colors.white.withOpacity(0.55)),
+        style: const TextStyle(color: Colors.white),
+        prefix: Padding(padding: const EdgeInsets.only(left: 12), child: Icon(icon, color: Colors.white70, size: 19)),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 15),
+        decoration: BoxDecoration(color: Colors.white.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white.withOpacity(0.25))),
+      );
+}
+
+// ---------- Kerangka + navigasi kaca melayang ala iOS ----------
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+  @override
+  State<Shell> createState() => _ShellState();
+}
+class _ShellState extends State<Shell> {
+  int idx = 0;
+  static const pages = [DashboardPage(), TripPage(), ManifestPage(), ReminderPage(), LainnyaPage()];
+  static const items = [
+    (CupertinoIcons.square_grid_2x2_fill, 'Beranda'),
+    (CupertinoIcons.bus, 'Trip'),
+    (CupertinoIcons.person_2_fill, 'Peserta'),
+    (CupertinoIcons.bell_fill, 'Reminder'),
+    (CupertinoIcons.ellipsis_circle_fill, 'Lainnya'),
+  ];
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: GlassBg(child: pages[idx]),
+        extendBody: true,
+        bottomNavigationBar: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+          child: Glass(
+            radius: 30, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+              for (var i = 0; i < items.length; i++)
+                GestureDetector(
+                  onTap: () => setState(() => idx = i),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: idx == i ? azure.withOpacity(0.85) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(22)),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(items[i].$1, size: 21, color: Colors.white),
+                      Text(items[i].$2, style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w600)),
+                    ]),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      );
+}
+
+Widget pageHeader(String judul, String keterangan) => Padding(
+      padding: const EdgeInsets.fromLTRB(22, 18, 22, 6),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(judul, style: h1), Text(keterangan, style: sub)])),
+        demoBadge(),
+      ]),
+    );
+
+// ---------- Dashboard ----------
+class DashboardPage extends StatelessWidget {
+  const DashboardPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final peserta = demoTrips.fold(0, (a, t) => a + t.terisi);
+    final uang = demoTrips.fold(0, (a, t) => a + t.uangMasuk);
+    final sisa = demoTrips.fold(0, (a, t) => a + t.sisa);
+    return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
+      pageHeader('Halo, Admin 👋', 'Ringkasan Barokah Tour Indonesia hari ini'),
+      Padding(padding: const EdgeInsets.all(18), child: Glass(child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Uang masuk', style: sub),
+          Text(rp(uang), style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: Colors.white)),
+          const SizedBox(height: 6),
+          Text('Dari ${demoTrips.length} keberangkatan aktif', style: sub),
+        ]))),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: Row(children: [
+          _stat('Trip aktif', '${demoTrips.length}', CupertinoIcons.bus),
+          const SizedBox(width: 12),
+          _stat('Peserta', '$peserta', CupertinoIcons.person_2_fill),
+          const SizedBox(width: 12),
+          _stat('Sisa kursi', '$sisa', CupertinoIcons.ticket_fill),
+        ])),
+      Padding(padding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
+          child: Text('Keberangkatan terdekat', style: cardTitle)),
+      for (final t in demoTrips) Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 12), child: TripCard(t)),
+    ]);
+  }
+  Widget _stat(String label, String nilai, IconData icon) => Expanded(
+        child: Glass(padding: const EdgeInsets.all(14), child: Column(children: [
+          Icon(icon, color: gold, size: 22), const SizedBox(height: 6),
+          Text(nilai, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Colors.white)),
+          Text(label, style: sub),
+        ])));
+}
+class TripCard extends StatelessWidget {
+  final Trip t;
+  const TripCard(this.t, {super.key});
+  @override
+  Widget build(BuildContext context) => Glass(child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Text(t.nama, style: cardTitle)),
+            Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              decoration: BoxDecoration(color: azure.withOpacity(0.85), borderRadius: BorderRadius.circular(99)),
+              child: Text(t.tanggal, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white))),
+          ]),
+          Text('${t.tujuan} • ${rp(t.harga)}/orang', style: sub),
+          const SizedBox(height: 12),
+          ClipRRect(borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(value: t.terisi / t.kuota, minHeight: 8,
+                backgroundColor: Colors.white.withOpacity(0.18), color: gold)),
+          const SizedBox(height: 8),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Text('Terisi ${t.terisi}/${t.kuota}', style: sub),
+            Text('Sisa ${t.sisa} kursi', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+            Text(rp(t.uangMasuk), style: const TextStyle(color: Color(0xFF2EE6A8), fontWeight: FontWeight.w700, fontSize: 13)),
+          ]),
+        ]));
+}
+
+// ---------- Trip ----------
+class TripPage extends StatelessWidget {
+  const TripPage({super.key});
+  @override
+  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.only(bottom: 120), children: [
+        pageHeader('Daftar Trip', 'Template Dufan & Bromo–Yogyakarta siap pakai'),
+        const SizedBox(height: 10),
+        for (final t in demoTrips)
+          Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12), child: TripCard(t)),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: SizedBox(height: 52, child: CupertinoButton(
+            color: azure, borderRadius: BorderRadius.circular(18),
+            onPressed: () => _info(context, 'Buat trip baru tersambung ke POST /api/trips setelah server diatur.'),
+            child: const Text('+ Buat Trip Baru', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white))))),
+      ]);
+}
+
+// ---------- Manifest peserta ----------
+class ManifestPage extends StatefulWidget {
+  const ManifestPage({super.key});
+  @override
+  State<ManifestPage> createState() => _ManifestPageState();
+}
+class _ManifestPageState extends State<ManifestPage> {
+  String filter = 'Semua';
+  @override
+  Widget build(BuildContext context) {
+    final list = demoPeserta.where((p) => filter == 'Semua' || p.status == filter).toList();
+    return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
+      pageHeader('Manifest Peserta', 'Status DP & lunas terhitung otomatis'),
+      Padding(padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+        child: Row(children: [
+          for (final f in ['Semua', 'Belum DP', 'Sudah DP', 'Lunas'])
+            Padding(padding: const EdgeInsets.only(right: 8),
+              child: GestureDetector(
+                onTap: () => setState(() => filter = f),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: filter == f ? azure : Colors.white.withOpacity(0.14),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: Colors.white.withOpacity(0.3))),
+                  child: Text(f, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700))))),
+        ])),
+      for (final p in list)
+        Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+          child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              CircleAvatar(backgroundColor: azure.withOpacity(0.8),
+                  child: Text(p.nama.split(' ').last[0], style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+              const SizedBox(width: 12),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(p.nama, style: cardTitle),
+                Text('${p.jumlah} orang • ${p.titik} • dari ${p.sumber}', style: sub),
+              ])),
+              Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(color: p.statusColor.withOpacity(0.22), borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: p.statusColor)),
+                child: Text(p.status, style: TextStyle(color: p.statusColor, fontSize: 11, fontWeight: FontWeight.w800))),
+            ]),
+            const SizedBox(height: 10),
+            Text('Dibayar ${rp(p.dibayar)} dari ${rp(p.total)}', style: sub),
+            const SizedBox(height: 10),
+            Row(children: [
+              _aksi(CupertinoIcons.chat_bubble_fill, p.status == 'Lunas' ? 'Bukti Lunas' : 'Tagih WA',
+                  () => _wa(p)),
+              const SizedBox(width: 8),
+              _aksi(CupertinoIcons.money_dollar_circle_fill, 'Catat Bayar',
+                  () => _info(context, 'Catat pembayaran tersambung ke API setelah server diatur.')),
+              const SizedBox(width: 8),
+              _aksi(p.checkIn ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.circle,
+                  p.checkIn ? 'Sudah naik' : 'Check-in',
+                  () => setState(() => p.checkIn = !p.checkIn)),
+            ]),
+          ]))),
+    ]);
+  }
+  Widget _aksi(IconData icon, String label, VoidCallback onTap) => Expanded(
+        child: CupertinoButton(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          color: Colors.white.withOpacity(0.16), borderRadius: BorderRadius.circular(14),
+          onPressed: onTap,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 15, color: Colors.white), const SizedBox(width: 5),
+            Flexible(child: Text(label, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w700))),
+          ])));
+  Future<void> _wa(Peserta p) async {
+    final teks = Uri.encodeComponent(p.status == 'Lunas'
+        ? 'Halo ${p.nama}, pembayaran Anda sudah LUNAS. Terima kasih, sampai jumpa di titik kumpul ${p.titik}. — Barokah Tour Indonesia'
+        : 'Halo ${p.nama}, mengingatkan pembayaran trip Anda: sudah dibayar ${rp(p.dibayar)} dari ${rp(p.total)}. Ditunggu pelunasannya ya. — Barokah Tour Indonesia');
+    await launchUrl(Uri.parse('https://wa.me/${p.wa}?text=$teks'), mode: LaunchMode.externalApplication);
+  }
+}
+void _info(BuildContext c, String pesan) => showCupertinoDialog(
+      context: c,
+      builder: (_) => CupertinoAlertDialog(
+        title: const Text('Barokah Manifest'), content: Text(pesan),
+        actions: [CupertinoDialogAction(child: const Text('Oke'), onPressed: () => Navigator.pop(c))]));
+
+// ---------- Reminder H-7 / H-3 ----------
+class ReminderPage extends StatelessWidget {
+  const ReminderPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final belum = demoPeserta.where((p) => p.status != 'Lunas').toList();
+    return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
+      pageHeader('Reminder', 'Belum lunas H-7 & H-3 keberangkatan'),
+      const SizedBox(height: 10),
+      for (var i = 0; i < belum.length; i++)
+        Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+          child: Glass(child: Row(children: [
+            Container(width: 52, height: 52, alignment: Alignment.center,
+              decoration: BoxDecoration(shape: BoxShape.circle,
+                  color: (i == 0 ? const Color(0xFFFF7A90) : gold).withOpacity(0.25),
+                  border: Border.all(color: i == 0 ? const Color(0xFFFF7A90) : gold)),
+              child: Text(i == 0 ? 'H-3' : 'H-7',
+                  style: TextStyle(fontWeight: FontWeight.w800, color: i == 0 ? const Color(0xFFFF7A90) : gold))),
+            const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(belum[i].nama, style: cardTitle),
+              Text('Sisa ${rp(belum[i].total - belum[i].dibayar)} • ${belum[i].status}', style: sub),
+            ])),
+            CupertinoButton(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              color: const Color(0xFF25D366), borderRadius: BorderRadius.circular(14),
+              onPressed: () => launchUrl(Uri.parse('https://wa.me/${belum[i].wa}'),
+                  mode: LaunchMode.externalApplication),
+              child: const Text('Tagih WA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))),
+          ]))),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: Text('Tagih berurutan dari yang paling dekat keberangkatannya.', style: sub)),
+    ]);
+  }
+}
+
+// ---------- Lainnya: laporan, check-in, import, refund, backup, API ----------
+class LainnyaPage extends StatelessWidget {
+  const LainnyaPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final sumber = <String, int>{};
+    for (final p in demoPeserta) {
+      sumber[p.sumber] = (sumber[p.sumber] ?? 0) + p.dibayar;
+    }
+    final hadir = demoPeserta.where((p) => p.checkIn).length;
+    return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
+      pageHeader('Lainnya', 'Laporan, operasional & pengaturan'),
+      const SizedBox(height: 10),
+      _menu(context, CupertinoIcons.chart_bar_fill, 'Laporan per Sumber Lead',
+          sumber.entries.map((e) => '${e.key}: ${rp(e.value)}').join(' • ')),
+      _menu(context, CupertinoIcons.checkmark_seal_fill, 'Check-in Hari H',
+          '$hadir dari ${demoPeserta.length} peserta contoh sudah naik bus'),
+      _menu(context, CupertinoIcons.arrow_down_doc_fill, 'Import Peserta CSV/Excel',
+          'Template nama/whatsapp/jumlah/titik kumpul/sumber lead, anti duplikat WA'),
+      _menu(context, CupertinoIcons.arrow_uturn_left_circle_fill, 'Refund & Reschedule',
+          'Tercatat riwayatnya, kursi & laporan uang menyesuaikan'),
+      _menu(context, CupertinoIcons.cloud_upload_fill, 'Backup Database',
+          'Otomatis tiap Senin 02.00 + backup manual'),
+      _menu(context, CupertinoIcons.gear_solid, 'Pengaturan API Server',
+          'Atur URL server Laravel & token login admin', onTap: () => _pengaturanApi(context)),
+      Padding(padding: const EdgeInsets.all(18),
+        child: Center(child: Text('Barokah Manifest • Barokah Tour Indonesia\nIngat Liburan, Ingat Barokah Tour Indonesia!',
+            textAlign: TextAlign.center, style: sub))),
+    ]);
+  }
+  Widget _menu(BuildContext c, IconData icon, String judul, String ket, {VoidCallback? onTap}) =>
+      Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+        child: GestureDetector(
+          onTap: onTap ?? () => _info(c, '$judul tersambung ke API server setelah URL diatur di Pengaturan API.'),
+          child: Glass(child: Row(children: [
+            Container(width: 46, height: 46,
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(15),
+                  gradient: const LinearGradient(colors: [azure, azureDeep])),
+              child: Icon(icon, color: Colors.white, size: 22)),
+            const SizedBox(width: 14),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(judul, style: cardTitle), Text(ket, style: sub)])),
+            const Icon(CupertinoIcons.chevron_right, color: Colors.white54, size: 18),
+          ]))));
+  Future<void> _pengaturanApi(BuildContext context) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!context.mounted) return;
+    final c = TextEditingController(text: prefs.getString('base_url') ?? '');
+    showCupertinoDialog(context: context, builder: (ctx) => CupertinoAlertDialog(
+          title: const Text('URL Server Barokah Manifest'),
+          content: Padding(padding: const EdgeInsets.only(top: 12),
+            child: CupertinoTextField(controller: c, placeholder: 'https://manifest.barokahtour.id')),
+          actions: [
+            CupertinoDialogAction(child: const Text('Batal'), onPressed: () => Navigator.pop(ctx)),
+            CupertinoDialogAction(isDefaultAction: true, child: const Text('Simpan'),
+              onPressed: () async {
+                await prefs.setString('base_url', c.text.trim().replaceAll(RegExp(r'/$'), ''));
+                if (ctx.mounted) Navigator.pop(ctx);
+              }),
+          ]));
+  }
+}

@@ -1,0 +1,165 @@
+@extends('layouts.app')
+@section('title', $trip->name)
+@section('content')
+@php
+    use App\Support\Rupiah;
+    $badge = ['Belum DP' => 'belum', 'Sudah DP' => 'dp', 'Lunas' => 'lunas', 'Refund' => 'refund'];
+    $meetingPoints = array_filter(array_map('trim', explode("\n", (string) $trip->meeting_points)));
+@endphp
+
+<p class="muted" style="margin:0"><a href="{{ route('trips.index') }}">← Semua trip</a></p>
+<h1>{{ $trip->name }}</h1>
+<p class="muted">{{ $trip->departure_date->translatedFormat('l, d F Y') }} • {{ Rupiah::format($trip->price_per_person) }}/orang
+@if ($trip->notes) <br>{{ $trip->notes }} @endif</p>
+
+<div class="grid">
+    <div class="stat"><div class="label">Peserta</div><div class="value">{{ $trip->seatsTaken() }} <small>org / {{ $trip->participants->count() }} nama</small></div></div>
+    <div class="stat"><div class="label">Sisa kursi</div><div class="value">{{ $trip->seatsLeft() }} <small>dari {{ $trip->seat_quota }}</small></div></div>
+    <div class="stat"><div class="label">Uang masuk</div><div class="value">{{ Rupiah::format($trip->moneyIn()) }}</div></div>
+    <div class="stat"><div class="label">Check-in hari H</div><div class="value">{{ $trip->participants->whereNotNull('checked_in_at')->count() }} <small>sudah • {{ $trip->participants->whereNull('checked_in_at')->where('booking_status','!=','refund')->count() }} belum datang</small></div></div>
+    <div class="stat"><div class="label">Belum lunas</div><div class="value">{{ Rupiah::format($trip->moneyOutstanding()) }}</div></div>
+</div>
+
+<div class="row" style="margin:14px 0">
+    <a class="btn small" href="{{ route('trips.report', $trip) }}">Laporan</a>
+    <a class="btn ghost small" href="{{ route('trips.csv', $trip) }}">Export CSV</a>
+    <a class="btn ghost small" href="{{ route('trips.edit', $trip) }}">Edit Trip</a>
+    <a class="btn ghost small" href="{{ route('reminders.index') }}">Reminder Belum Lunas</a>
+    <form method="POST" action="{{ route('trips.destroy', $trip) }}" onsubmit="return confirm('Hapus trip ini beserta seluruh manifest dan riwayat pembayarannya?')">
+        @csrf @method('DELETE')
+        <button class="btn danger small" type="submit">Hapus Trip</button>
+    </form>
+</div>
+
+<div class="card">
+    <h2 style="margin-top:0">Manifest Peserta</h2>
+    @forelse ($trip->participants as $p)
+        <div class="participant">
+            <div class="row between">
+                <div>
+                    <strong>{{ $p->name }}</strong>
+                    <span class="badge {{ $badge[$p->status()] }}">{{ $p->status() }}</span>
+                    <div class="muted">{{ $p->whatsapp }} • {{ $p->pax }} orang{{ $p->meeting_point ? ' • '.$p->meeting_point : '' }} • Sumber: {{ $p->lead_source }}{{ $p->checked_in_at ? ' • ✓ Check-in '.$p->checked_in_at->format('H:i') : '' }}</div>
+                </div>
+                <div class="row">
+                @if (! $p->isRefunded())
+                <form method="POST" action="{{ route('participants.checkIn', $p) }}">@csrf<button class="btn {{ $p->checked_in_at ? 'ghost':'yellow' }} small" type="submit">{{ $p->checked_in_at ? 'Batal Check-in':'Check-in Naik Bus' }}</button></form>
+                @endif
+                @if ($p->balance() > 0)
+                    <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->billingLink() }}">Tagih via WA</a>
+                @else
+                    <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->receiptLink() }}">Kirim Bukti Lunas</a>
+                @endif
+                </div>
+            </div>
+            <div class="money">
+                <span>Tagihan <b>{{ Rupiah::format($p->totalDue()) }}</b></span>
+                <span>Terbayar <b>{{ Rupiah::format($p->totalPaid()) }}</b></span>
+                <span>Sisa <b>{{ Rupiah::format($p->balance()) }}</b></span>
+            </div>
+
+            @if ($p->payments->isNotEmpty())
+                <div class="muted">
+                    Riwayat:
+                    @foreach ($p->payments as $payment)
+                        <span>{{ $payment->paid_at->translatedFormat('d M Y') }} — {{ Rupiah::format($payment->amount) }}{{ $payment->method ? ' ('.$payment->method.')' : '' }}{{ $payment->note ? ' · '.$payment->note : '' }}
+                        <form method="POST" action="{{ route('payments.destroy', $payment) }}" style="display:inline" onsubmit="return confirm('Hapus catatan pembayaran ini?')">
+                            @csrf @method('DELETE')
+                            <button type="submit" style="border:0;background:none;color:var(--bad);cursor:pointer;font-family:inherit;font-size:12px;padding:0">hapus</button>
+                        </form></span>@if (! $loop->last) • @endif
+                    @endforeach
+                </div>
+            @endif
+
+            <details>
+                <summary>Catat pembayaran / edit peserta</summary>
+                @if ($p->balance() > 0)
+                    <form method="POST" action="{{ route('payments.payOff', $p) }}" style="margin:10px 0">
+                        @csrf
+                        <button class="btn yellow small" type="submit">Bayar Lunas Sekaligus {{ Rupiah::format($p->balance()) }}</button>
+                    </form>
+                @endif
+                <form method="POST" action="{{ route('payments.store', $p) }}">
+                    @csrf
+                    <div class="grid">
+                        <div><label>Nominal (Rp)</label><input type="number" name="amount" min="1" step="1000" required placeholder="cth. 200000"></div>
+                        <div><label>Tanggal bayar</label><input type="date" name="paid_at" value="{{ now()->format('Y-m-d') }}" required></div>
+                        <div><label>Metode</label><input name="method" placeholder="Transfer / tunai"></div>
+                        <div><label>Catatan</label><input name="note" placeholder="DP / cicilan"></div>
+                    </div>
+                    <div style="margin-top:10px"><button class="btn small" type="submit">Simpan Pembayaran</button></div>
+                </form>
+                <form method="POST" action="{{ route('participants.update', $p) }}" style="margin-top:16px">
+                    @csrf @method('PUT')
+                    <div class="grid">
+                        <div><label>Nama</label><input name="name" value="{{ $p->name }}" required></div>
+                        <div><label>No WhatsApp</label><input name="whatsapp" value="{{ $p->whatsapp }}" required></div>
+                        <div><label>Jumlah orang</label><input type="number" name="pax" min="1" value="{{ $p->pax }}" required></div>
+                        <div><label>Meeting point</label><input name="meeting_point" value="{{ $p->meeting_point }}" list="meeting-points"></div>
+                        <div><label>Sumber lead</label><select name="lead_source">@foreach (\App\Models\Participant::LEAD_SOURCES as $s)<option value="{{ $s }}" @selected($p->lead_source===$s)>{{ $s }}</option>@endforeach</select></div>
+                    </div>
+                    <div class="row" style="margin-top:10px">
+                        <button class="btn ghost small" type="submit">Simpan Data Peserta</button>
+                    </div>
+                </form>
+                @if ($p->histories->isNotEmpty())
+                <div class="muted" style="margin-top:12px">Riwayat refund/reschedule:
+                @foreach ($p->histories as $h)<div>• {{ $h->created_at->translatedFormat('d M Y') }} — {{ $h->type === 'refund' ? 'Refund '.Rupiah::format($h->amount) : 'Reschedule '.($h->fromTrip->name ?? '?').' → '.($h->toTrip->name ?? '?') }}{{ $h->note ? ' · '.$h->note : '' }}</div>@endforeach</div>
+                @endif
+                @if (! $p->isRefunded())
+                <form method="POST" action="{{ route('participants.refund', $p) }}" style="margin-top:14px" onsubmit="return confirm('Catat refund untuk {{ $p->name }}? Kursi akan dibebaskan.')">
+                    @csrf<div class="grid">
+                    <div><label>Nominal refund (Rp)</label><input type="number" name="refund_amount" min="0" value="{{ $p->totalPaid() }}" required></div>
+                    <div><label>Alasan refund</label><input name="refund_note" placeholder="Batal ikut / sakit"></div></div>
+                    <div style="margin-top:8px"><button class="btn danger small" type="submit">Catat Refund</button></div>
+                </form>
+                @if ($otherTrips->isNotEmpty())
+                <form method="POST" action="{{ route('participants.reschedule', $p) }}" style="margin-top:14px">
+                    @csrf<div class="grid">
+                    <div><label>Reschedule ke trip</label><select name="to_trip_id">@foreach ($otherTrips as $ot)<option value="{{ $ot->id }}">{{ $ot->name }} — {{ $ot->departure_date->translatedFormat('d M Y') }}</option>@endforeach</select></div>
+                    <div><label>Catatan</label><input name="note" placeholder="Pindah tanggal"></div></div>
+                    <div style="margin-top:8px"><button class="btn ghost small" type="submit">Reschedule Peserta</button></div>
+                </form>
+                @endif
+                @endif
+                <form method="POST" action="{{ route('participants.destroy', $p) }}" style="margin-top:10px" onsubmit="return confirm('Hapus {{ $p->name }} dari manifest? Riwayat pembayarannya ikut terhapus.')">
+                    @csrf @method('DELETE')
+                    <button class="btn danger small" type="submit">Hapus Peserta</button>
+                </form>
+            </details>
+        </div>
+    @empty
+        <p class="muted">Belum ada peserta. Tambahkan peserta pertama di bawah ini.</p>
+    @endforelse
+</div>
+
+<div class="card">
+    <h2 style="margin-top:0">Import Peserta dari CSV / Excel</h2>
+    <p class="muted">Simpan file Excel sebagai CSV, kolom: nama, whatsapp, jumlah, titik_kumpul, sumber_lead. Ada preview dan cek duplikat nomor WA sebelum masuk.</p>
+    <div class="row"><a class="btn ghost small" href="{{ route('participants.import.template', $trip) }}">Download Template CSV</a></div>
+    <form method="POST" action="{{ route('participants.import.preview', $trip) }}" enctype="multipart/form-data" style="margin-top:10px">
+        @csrf<input type="file" name="file" accept=".csv,.txt" required>
+        <div style="margin-top:10px"><button class="btn small" type="submit">Preview Import</button></div>
+    </form>
+</div>
+
+<div class="card">
+    <h2 style="margin-top:0">Tambah Peserta</h2>
+    <form method="POST" action="{{ route('participants.store', $trip) }}">
+        @csrf
+        <div class="grid">
+            <div><label>Nama peserta</label><input name="name" required placeholder="Nama lengkap"></div>
+            <div><label>No WhatsApp</label><input name="whatsapp" required placeholder="08xxxxxxxxxx"></div>
+            <div><label>Jumlah orang</label><input type="number" name="pax" min="1" value="1" required></div>
+            <div><label>Meeting point</label><input name="meeting_point" list="meeting-points" placeholder="Pilih / ketik"></div>
+            <div><label>Sumber lead</label><select name="lead_source">@foreach (\App\Models\Participant::LEAD_SOURCES as $s)<option value="{{ $s }}">{{ $s }}</option>@endforeach</select></div>
+        </div>
+        <datalist id="meeting-points">
+            @foreach ($meetingPoints as $point)
+                <option value="{{ $point }}"></option>
+            @endforeach
+        </datalist>
+        <div style="margin-top:14px"><button class="btn yellow" type="submit">Tambah ke Manifest</button></div>
+    </form>
+</div>
+@endsection

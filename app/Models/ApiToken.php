@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
+
+/**
+ * Token bearer untuk aplikasi Flutter Barokah Manifest (role: Admin saja).
+ *
+ * Pengganti Sanctum: Sanctum tidak bisa diinstall di lingkungan build saat
+ * ini (packagist tidak terjangkau), jadi token diterbitkan sendiri dengan
+ * pola yang sama amannya — token acak 64 karakter, yang disimpan di DB
+ * hanya hash SHA-256-nya, ada masa berlaku, dan bisa di-revoke (logout).
+ */
+class ApiToken extends Model
+{
+    /** Masa berlaku token sejak login. */
+    public const LIFETIME_DAYS = 30;
+
+    protected $fillable = ['user_id', 'name', 'token_hash', 'last_used_at', 'expires_at'];
+
+    protected $hidden = ['token_hash'];
+
+    protected $casts = [
+        'last_used_at' => 'datetime',
+        'expires_at' => 'datetime',
+    ];
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /** Terbitkan token baru; kembalikan [model, token asli (sekali tampil)]. */
+    public static function issue(User $user, ?string $name = null): array
+    {
+        $plain = 'bm_'.Str::random(64);
+        $token = static::create([
+            'user_id' => $user->id,
+            'name' => $name ?: 'Barokah Manifest (Flutter)',
+            'token_hash' => hash('sha256', $plain),
+            'expires_at' => now()->addDays(self::LIFETIME_DAYS),
+        ]);
+
+        return [$token, $plain];
+    }
+
+    /** Cari token dari teks asli header Authorization: Bearer ... */
+    public static function findByPlainText(?string $plain): ?static
+    {
+        if (! $plain) {
+            return null;
+        }
+
+        $token = static::with('user')
+            ->where('token_hash', hash('sha256', $plain))
+            ->first();
+
+        if (! $token || ($token->expires_at && $token->expires_at->isPast())) {
+            return null;
+        }
+
+        return $token;
+    }
+
+    public function touchLastUsed(): void
+    {
+        if (! $this->last_used_at || $this->last_used_at->lt(now()->subMinute())) {
+            $this->forceFill(['last_used_at' => now()])->saveQuietly();
+        }
+    }
+}

@@ -1,4 +1,4 @@
-# Skema database — Manifest Barokah
+# Skema database — Barokah Manifest
 
 Tiga tabel inti. Status pembayaran dan sisa kursi **tidak disimpan**,
 selalu dihitung dari data pembayaran supaya tidak pernah basi.

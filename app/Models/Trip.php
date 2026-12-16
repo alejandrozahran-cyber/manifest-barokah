@@ -21,7 +21,7 @@ class Trip extends Model
 
     public function seatsTaken(): int
     {
-        return (int) $this->participants()->sum('pax');
+        return (int) $this->participants->where('booking_status','!=','refund')->sum('pax');
     }
 
     public function seatsLeft(): int
@@ -31,8 +31,16 @@ class Trip extends Model
 
     public function moneyIn(): int
     {
-        return (int) Payment::whereHas(
-            'participant', fn ($q) => $q->where('trip_id', $this->id)
-        )->sum('amount');
+        return (int) $this->participants->sum(fn (Participant $p) => $p->netPaid());
+    }
+
+    public function moneyOutstanding(): int
+    {
+        return (int) $this->participants->sum(fn (Participant $p) => $p->balance());
+    }
+
+    public function totalBill(): int
+    {
+        return (int) $this->participants->where('booking_status','!=','refund')->sum(fn (Participant $p) => $p->totalDue());
     }
 }

@@ -1,4 +1,4 @@
-# Rencana fitur — Manifest Barokah (Laravel)
+# Rencana fitur — Barokah Manifest (Laravel)
 
 Samakan dengan versi yang sudah jadi dan teruji alurnya:
 buat trip dari template → tambah peserta → catat DP → lunasi →

@@ -1,0 +1,55 @@
+# Barokah Manifest — Flutter
+
+Aplikasi HP Barokah Manifest (Admin saja, Bahasa Indonesia) dengan desain
+iOS-style rapi, glassmorphism (kaca buram, blur, border tipis transparan),
+premium mewah, aksen Vivid Azure #00AAFF + kuning #FFBC11, ikon Barokah.
+
+## Layar
+Login admin • Dashboard (uang masuk, trip aktif, peserta, sisa kursi) •
+Daftar Trip (template Dufan 17 & 31 Jan 2027, Bromo–Yogyakarta 29–31 Jan 2027) •
+Manifest Peserta (filter Belum DP/Sudah DP/Lunas, Tagih WA, Catat Bayar, Check-in) •
+Reminder H-7/H-3 • Lainnya: Laporan per Sumber Lead, Check-in Hari H,
+Import CSV/Excel, Refund & Reschedule, Backup, Pengaturan API Server.
+Navigasi bawah kaca melayang ala iOS.
+
+## Data & API
+Data yang tampil saat ini DATA CONTOH DEMO UI (ada badge kuning di tiap layar),
+bukan data peserta asli. API di server Laravel SUDAH dibuat (16 Des 2026,
+repo manifest-barokah): atur URL di Lainnya → Pengaturan API Server
+(tersimpan di HP), login POST /api/login menyimpan token Bearer.
+Endpoint yang tersedia: GET /api/trips, POST /api/trips,
+GET /api/trips/{id}/participants, POST /api/trips/{id}/participants,
+POST /api/participants/{id}/payments, POST /api/participants/{id}/check-in,
+GET /api/reminders, GET /api/reports/lead-sources, POST /api/import,
+POST /api/backup, GET /api/me, POST /api/logout.
+Auth token bearer (hash SHA-256 di DB, kedaluwarsa 30 hari, bisa revoke) —
+bukan Sanctum, karena Sanctum tidak bisa diinstall di lingkungan build
+saat itu; kontrak JSON lengkap ada di README proyek Laravel.
+Syarat nyambung beneran: aplikasi Laravel ter-deploy HTTPS, lalu layar
+Flutter diarahkan membaca API (saat ini masih demo UI).
+
+## Build
+Flutter 3.35.1 + JDK 17 + Android SDK 35 sudah terpasang di VM
+(~/workspace/flutter, ~/workspace/jdk17, ~/workspace/android-sdk).
+flutter pub get OK, flutter analyze bersih (hanya info deprecation withOpacity),
+flutter test lolos 1/1.
+APK BELUM berhasil di-build di VM ini: Gradle daemon tidak bisa connect
+ke proses daemon-nya sendiri ("first result from the daemon was empty")
+meski sudah dicoba --no-daemon, GRADLE_USER_HOME khusus, memori kecil,
+nonProxyHosts localhost. Build di laptop dengan perintah:
+  flutter build apk --release
+
+## Build APK lewat GitHub Actions (CI)
+Workflow `.github/workflows/build-apk.yml` sudah disiapkan: trigger manual
+(workflow_dispatch, tombol "Run workflow" di tab Actions) + otomatis tiap
+push ke branch main. Isinya: setup Java 17 + Flutter stable, pub get,
+analyze, test, `flutter build apk --release`, lalu upload artifact
+`barokah-manifest-apk` berisi file `barokah-manifest.apk` yang bisa
+diunduh dari halaman run Actions.
+Catatan jujur:
+- Workflow ini baru jalan SETELAH proyek Flutter di-push ke GitHub —
+  push menunggu Zahran bilang "gas".
+- APK hasil CI ditandatangani debug key (signingConfig debug di
+  android/app/build.gradle.kts) sampai keystore rilis diatur. Cukup untuk
+  install manual di HP admin, belum untuk Play Store.
+Mockup UI ada di folder mockup/.

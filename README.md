@@ -1,8 +1,8 @@
-# Manifest Barokah
+# Barokah Manifest
 
-Aplikasi internal Barokah Tour Indonesia untuk mencatat peserta open trip:
-manifest per keberangkatan, status DP/pelunasan, sisa kursi, tagihan
-WhatsApp, dan laporan untuk manajemen.
+Aplikasi internal **Barokah Tour Indonesia** untuk mencatat peserta open trip:
+manifest per keberangkatan, status DP/pelunasan otomatis, sisa kursi,
+tagihan WhatsApp, laporan untuk manajemen, dan export CSV.
 
 Dibuat sebagai versi sendiri dari kebutuhan yang sama dengan aplikasi
 manifest peserta komersial — data peserta milik Barokah, tidak tergantung
@@ -10,39 +10,122 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
 
 ## Fitur
 
-- Daftar trip per keberangkatan + kuota kursi
-- Manifest peserta: nama, nomor WhatsApp, jumlah orang, meeting point
-- Status pembayaran otomatis: Belum DP / Sudah DP / Lunas
-- Riwayat pembayaran per peserta (DP, cicilan, pelunasan)
-- Sisa kursi, total uang masuk, dan sisa belum lunas terhitung otomatis
-- Tombol tagih via WhatsApp (teks tagihan siap kirim)
-- Laporan ringkas yang bisa disalin/dikirim via WhatsApp + export CSV
-
-## Template trip yang sudah jalan
-
-| Trip | Tanggal | Harga/orang |
-| --- | --- | --- |
-| Open Trip Dufan Ancol | 17 Januari 2027 | Rp345.000 |
-| Open Trip Dufan Ancol | 31 Januari 2027 | Rp345.000 |
-| Open Trip Bromo–Yogyakarta | 29–31 Januari 2027 | Rp1.555.000 |
-
-Kuota kursi diisi sesuai bus sebenarnya saat trip dibuat.
+- **Login admin** — tidak ada halaman publik; data peserta hanya tampil setelah login.
+- **Daftar trip** per keberangkatan: tanggal, harga, peserta, sisa kursi,
+  uang masuk, belum lunas (per trip dan total keseluruhan).
+- **Template trip siap pakai** (kuota kursi diisi manual sesuai bus):
+  | Trip | Tanggal | Harga/orang |
+  | --- | --- | --- |
+  | Open Trip Dufan Ancol | 17 Januari 2027 | Rp345.000 |
+  | Open Trip Dufan Ancol | 31 Januari 2027 | Rp345.000 |
+  | Open Trip Bromo–Yogyakarta | 29–31 Januari 2027 | Rp1.555.000 |
+- **Manifest peserta**: nama, nomor WhatsApp, jumlah orang, meeting point.
+- **Status pembayaran otomatis**: Belum DP / Sudah DP / Lunas, dihitung
+  dari riwayat pembayaran (DP, cicilan, pelunasan) — tidak pernah basi.
+- **Catat pembayaran** + tombol **Bayar Lunas Sekaligus**.
+- **Tagih via WA**: tautan `wa.me` (nomor dinormalisasi ke format 62)
+  dengan teks tagihan siap kirim; setelah lunas berubah jadi
+  **Kirim Bukti Lunas**.
+- **Laporan per trip** yang bisa disalin atau dikirim via WhatsApp ke
+  manajemen, plus **export CSV** manifest (siap dibuka di Excel).
+- **Import peserta CSV/Excel** (simpan Excel sebagai CSV): template kolom
+  nama/whatsapp/jumlah/titik_kumpul/sumber_lead, preview + error per baris,
+  anti duplikat nomor WA di trip yang sama.
+- **Reminder belum lunas H-7 & H-3**: daftar peserta belum lunas mendekati
+  keberangkatan, tombol Tagih via WA berurutan.
+- **Sumber lead per peserta** (Instagram/TikTok/Facebook/WhatsApp/Lainnya)
+  + laporan peserta dan uang masuk per sumber.
+- **Check-in hari H**: tandai peserta sudah naik bus, hitungan belum datang.
+- **Refund & reschedule tercatat**: status, nominal refund, pindah trip,
+  riwayat per peserta; kursi dan laporan uang menyesuaikan.
+- **Backup database**: otomatis mingguan (Senin 02.00, butuh cron
+  `schedule:run`) + tombol backup manual dan download. Role tetap satu: Admin.
+- Tampilan mobile-first Bahasa Indonesia, warna brand Barokah
+  (Vivid Azure `#00AAFF`, aksen kuning `#FFBC11`, font Poppins).
 
 ## Stack
 
-Laravel + MySQL (sesuai stack utama pengembang), tampilan mobile-first
-supaya admin bisa membuka dari HP tanpa install aplikasi.
+Laravel 13 + SQLite (bawaan) atau MySQL, PHP 8.3+.
+Skema database dan rencana fitur ada di folder `docs/`.
 
-## Aturan data (penting)
+## Cara menjalankan (lokal)
 
-- Repo ini **private**. Isinya kode, bukan data peserta.
+```bash
+git clone https://github.com/alejandrozahran-cyber/manifest-barokah.git
+cd manifest-barokah
+composer install
+cp .env.example .env
+php artisan key:generate
+touch database/database.sqlite
+php artisan migrate --seed
+php artisan serve
+```
+
+Buka http://localhost:8000 lalu login dengan email/password admin
+dari `.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`).
+
+Untuk MySQL: ubah `DB_CONNECTION=mysql` di `.env` dan isi
+`DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`,
+lalu jalankan ulang `php artisan migrate --seed`.
+
+## Keamanan (penting)
+
+- **Ganti `ADMIN_PASSWORD` di `.env` SEBELUM menjalankan `db:seed`**
+  di server asli. Password contoh di `.env.example` hanya placeholder.
+- Sudah terlanjur seed dengan password contoh? Ganti lewat tinker:
+  `php artisan tinker` lalu
+  `App\Models\User::first()->update(['password' => Hash::make('password-baru')]);`
+- File `.env` **tidak pernah** di-commit (sudah masuk `.gitignore`).
 - Data peserta asli (nama, nomor WA, pembayaran) hanya ada di database
   aplikasi yang sudah ter-deploy — tidak pernah di-commit ke repo.
-- File `.env` tidak pernah di-commit; gunakan `.env.example` sebagai acuan.
-- Seed/demo hanya memakai data contoh fiktif.
+  Aplikasi dimulai dalam keadaan kosong; template trip dibuat dari
+  tombol "Pakai Template" di halaman daftar trip.
+- Saat deploy: set `APP_ENV=production`, `APP_DEBUG=false`, dan
+  `APP_URL` ke domain sebenarnya.
 
-## Status
+## API untuk Flutter (Barokah Manifest)
 
-Fondasi repo: skema database, model domain, dan rencana fitur di `docs/`.
-Scaffold Laravel penuh dibuat dengan `composer create-project laravel/laravel`
-lalu file fondasi ini disalin masuk.
+API JSON untuk aplikasi HP Flutter, role tetap satu: **Admin**.
+Login `POST /api/login` dengan `{"email": "...", "password": "..."}`
+mengembalikan `{"token": "...", "token_type": "Bearer", "expires_at": "...",
+"user": {"id", "name", "email", "role": "Admin"}}`. Semua endpoint lain
+wajib header `Authorization: Bearer <token>`; tanpa token/token salah/
+kedaluwarsa → `401`. Login salah → `401`. Token acak, yang disimpan di DB
+hanya hash SHA-256-nya (tabel `api_tokens`), berlaku 30 hari, dan
+`POST /api/logout` menonaktifkan token yang sedang dipakai. Ini token
+bearer buatan sendiri, bukan Laravel Sanctum — Sanctum tidak bisa
+diinstall di lingkungan build saat API ini dibuat (packagist tidak
+terjangkau); perilakunya setara untuk kebutuhan aplikasi ini.
+Semua nominal uang integer rupiah. Respons daftar dibungkus `{"data": [...]}`.
+
+| Method & path | Keterangan |
+| --- | --- |
+| `POST /api/login` | Login admin → token Bearer (maks 10x/menit) |
+| `GET /api/me` | Profil admin yang sedang login |
+| `POST /api/logout` | Revoke token saat ini |
+| `GET /api/trips` | Daftar trip + sisa kursi, uang masuk, belum lunas |
+| `POST /api/trips` | Buat trip (`name`, `departure_date`, `price_per_person`, `seat_quota`, `meeting_points`, `notes`) |
+| `GET /api/trips/{id}/participants` | Manifest peserta trip + status DP/Lunas, sisa, riwayat pembayaran |
+| `POST /api/trips/{id}/participants` | Tambah peserta (`name`, `whatsapp`, `pax`, `meeting_point`, `lead_source`) |
+| `POST /api/participants/{id}/payments` | Catat pembayaran (`amount`, `paid_at` opsional, `method`, `note`) → pembayaran + peserta terbaru |
+| `POST /api/participants/{id}/check-in` | Check-in hari H; body opsional `{"checked_in": true/false}`, tanpa body = toggle |
+| `GET /api/reminders` | Peserta belum lunas H-7/H-3 + `billing_link` WA |
+| `GET /api/reports/lead-sources` | Peserta/pax/uang masuk per sumber lead (opsional `?trip_id=`) |
+| `POST /api/import` | Import peserta: multipart `trip_id` + file CSV (kolom template web), atau JSON `{"trip_id", "rows": [...]}`; duplikat WA dilewati & dilaporkan |
+| `POST /api/backup` | Buat backup database di server, respons metadata file |
+
+Syarat aplikasi HP nyambung beneran: server ini ter-deploy dengan HTTPS,
+lalu URL-nya diisi di menu Pengaturan API Server pada aplikasi Flutter.
+
+## Tes
+
+```bash
+php artisan test
+```
+
+Mencakup alur Belum DP → Sudah DP → Lunas, sisa kursi, uang masuk,
+tautan tagih WA, laporan, export CSV, import CSV anti duplikat,
+reminder H-7/H-3, sumber lead, check-in, refund/reschedule, backup,
+dan API Flutter (login/token, trips, peserta, pembayaran, check-in,
+reminder, laporan sumber lead, import, backup) di database testing
+terpisah — database utama tetap kosong dari data contoh.
