@@ -214,6 +214,33 @@
             transition:background .25s var(--ease),transform .25s var(--ease)}
         .logout:hover{background:rgba(255,255,255,.34);transform:translateY(-1px)}
         .logout svg{width:16px;height:16px}
+        .header-actions{display:flex;align-items:center;gap:10px}
+        .bell{position:relative;display:inline-grid;place-items:center;width:44px;height:44px;border-radius:999px;
+            color:#fff;text-decoration:none;border:1px solid rgba(255,255,255,.42);
+            background:linear-gradient(150deg,rgba(255,255,255,.28),rgba(255,255,255,.12));
+            backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+            box-shadow:0 10px 24px rgba(0,20,40,.24),var(--spec);transition:transform .25s var(--ease),background .25s var(--ease)}
+        .bell:hover{transform:translateY(-1px);background:rgba(255,255,255,.34)}
+        .bell svg{width:20px;height:20px}
+        .bell-badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;
+            display:grid;place-items:center;font-size:11px;font-weight:800;color:#4a3500;
+            background:linear-gradient(145deg,#FFE29A,#FFBC11 55%,#F5A400);
+            box-shadow:0 6px 14px rgba(190,128,0,.45),inset 0 1px 0 rgba(255,255,255,.85)}
+        .nav-badge{display:inline-grid;place-items:center;min-width:19px;height:19px;padding:0 5px;border-radius:999px;
+            font-size:11px;font-weight:800;color:#4a3500;background:linear-gradient(145deg,#FFE29A,#FFBC11 55%,#F5A400)}
+        .note{border:1px solid rgba(255,255,255,.30);border-radius:16px;padding:11px 14px;margin-top:9px;
+            background:linear-gradient(150deg,rgba(255,255,255,.20),rgba(255,255,255,.08))}
+        .note.important{border-color:rgba(255,211,77,.85);
+            background:linear-gradient(150deg,rgba(255,211,77,.30),rgba(255,188,17,.10) 55%,rgba(255,255,255,.08));
+            box-shadow:0 12px 30px rgba(120,78,0,.28),var(--spec)}
+        .note .note-meta{font-size:12px;color:var(--muted);margin-top:4px}
+        .badge.important{background:linear-gradient(145deg,#FFE29A,#FFBC11 55%,#F5A400);color:#4a3500;border-color:rgba(255,255,255,.6)}
+        .notif{border-top:1px solid var(--line-soft);padding:16px 4px;border-radius:14px}
+        .notif.unread{background:linear-gradient(120deg,rgba(0,170,255,.20),rgba(124,93,250,.12) 60%,transparent)}
+        .notif .dot{display:inline-block;width:9px;height:9px;border-radius:999px;margin-right:8px;
+            background:linear-gradient(145deg,#FFE29A,#FFBC11);box-shadow:0 0 10px rgba(255,188,17,.9)}
+        .checkline{display:flex;align-items:center;gap:8px;font-weight:600}
+        .checkline input{width:auto}
         .empty{text-align:center;padding:44px 28px;border-style:dashed;border-color:rgba(255,255,255,.42)}
         .empty-icon{width:66px;height:66px;margin:0 auto 16px;border-radius:22px;display:grid;place-items:center;color:var(--yellow-soft);
             background:linear-gradient(150deg,rgba(255,255,255,.3),rgba(255,255,255,.1));
@@ -302,6 +329,17 @@
         <span class="brand-text">Barokah Manifest<span class="dot">.</span><small>Barokah Tour Indonesia</small></span>
     </div>
     @auth
+        @php
+            \App\Models\AdminNotification::syncReminders();
+            $unreadNotifications = \App\Models\AdminNotification::unreadCount();
+        @endphp
+        <div class="header-actions">
+        <a class="bell" href="{{ route('notifications.index') }}" aria-label="Notifikasi admin{{ $unreadNotifications ? ', '.$unreadNotifications.' belum dibaca' : '' }}" title="Notifikasi admin">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
+            @if ($unreadNotifications > 0)
+                <span class="bell-badge" id="bell-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>
+            @endif
+        </a>
         <form method="POST" action="{{ route('logout') }}">
             @csrf
             <button class="logout" type="submit">
@@ -309,6 +347,7 @@
                 Keluar ({{ auth()->user()->name }})
             </button>
         </form>
+        </div>
     @endauth
 </header>
 <main>
@@ -332,6 +371,11 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
             Reminder H-5
         </a>
+        <a href="{{ route('notifications.index') }}" class="{{ request()->routeIs('notifications.*') ? 'active' : '' }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
+            Notifikasi
+            @if (($unreadNotifications ?? 0) > 0)<span class="nav-badge" id="nav-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>@endif
+        </a>
         <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8v-13"/><path d="M4.5 12c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8"/></svg>
             Backup
@@ -348,5 +392,50 @@
     @endauth
     @yield('content')
 </main>
+@auth
+<script>
+// Badge lonceng diperbarui berkala; notifikasi browser muncul bila admin
+// sudah memberi izin dan tab aplikasi sedang terbuka. Push HP saat
+// aplikasi tertutup butuh server + FCM (belum termasuk).
+(function () {
+    var lastCount = {{ $unreadNotifications ?? 0 }};
+    window.enableBrowserNotifications = function () {
+        if (!('Notification' in window)) { alert('Browser ini tidak mendukung notifikasi.'); return; }
+        Notification.requestPermission().then(function (izin) {
+            alert(izin === 'granted'
+                ? 'Notifikasi browser aktif. Pemberitahuan baru akan muncul selama tab Barokah Manifest terbuka.'
+                : 'Izin notifikasi browser belum diberikan.');
+        });
+    };
+    function setBadge(count) {
+        [['bell-badge', '.bell'], ['nav-badge', null]].forEach(function (pair) {
+            var el = document.getElementById(pair[0]);
+            if (count > 0 && !el && pair[1]) {
+                el = document.createElement('span');
+                el.id = pair[0]; el.className = 'bell-badge';
+                document.querySelector(pair[1]).appendChild(el);
+            }
+            if (el) { el.textContent = count > 99 ? '99+' : count; el.style.display = count > 0 ? '' : 'none'; }
+        });
+    }
+    function poll() {
+        fetch('{{ route('notifications.unread') }}', {headers: {'Accept': 'application/json'}})
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) {
+                if (!data) return;
+                setBadge(data.unread_count);
+                if (data.unread_count > lastCount && data.latest
+                    && 'Notification' in window && Notification.permission === 'granted') {
+                    var n = new Notification(data.latest.title, {body: data.latest.body || ''});
+                    n.onclick = function () { window.focus(); window.location.href = '{{ route('notifications.index') }}'; };
+                }
+                lastCount = data.unread_count;
+            })
+            .catch(function () {});
+    }
+    setInterval(poll, 60000);
+})();
+</script>
+@endauth
 </body>
 </html>

@@ -13,6 +13,11 @@ class Payment extends Model
 
     protected $casts = ['paid_at' => 'date'];
 
+    protected static function booted(): void
+    {
+        static::created(fn (Payment $payment) => AdminNotification::paymentCreated($payment));
+    }
+
     public function participant(): BelongsTo
     {
         return $this->belongsTo(Participant::class);

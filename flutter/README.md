@@ -7,7 +7,8 @@ premium mewah, aksen Vivid Azure #00AAFF + kuning #FFBC11, ikon Barokah.
 ## Layar
 Login admin • Dashboard (uang masuk, trip aktif, peserta, sisa kursi) •
 Daftar Trip (template Dufan 17 & 31 Jan 2027, Bromo–Yogyakarta 29–31 Jan 2027) •
-Manifest Peserta (filter Belum DP/Sudah DP/Lunas, Tagih WA, Catat Bayar, Check-in) •
+Manifest Peserta (filter Belum DP/Sudah DP/Lunas, Tagih WA, Catat Bayar, Check-in, catatan peserta tambah/edit/hapus + tanda ★ penting) •
+Notifikasi admin (lonceng + badge di header, peserta baru/pembayaran/reminder H-5, tandai dibaca) •
 Reminder H-5 • Lainnya: Laporan per Sumber Lead, Check-in Hari H,
 Import CSV/Excel, Refund & Reschedule, Backup, Pengaturan API Server.
 Navigasi bawah kaca melayang ala iOS.
@@ -20,7 +21,10 @@ repo manifest-barokah): atur URL di Lainnya → Pengaturan API Server
 Endpoint yang tersedia: GET /api/trips, POST /api/trips,
 GET /api/trips/{id}/participants, POST /api/trips/{id}/participants,
 POST /api/participants/{id}/payments, POST /api/participants/{id}/check-in,
-GET /api/reminders, GET /api/reports/lead-sources, POST /api/import,
+GET /api/reminders, GET/POST /api/participants/{id}/notes,
+PUT/DELETE /api/notes/{id}, GET /api/notifications,
+POST /api/notifications/{id}/read, POST /api/notifications/read-all,
+GET /api/reports/lead-sources, POST /api/import,
 POST /api/backup, GET /api/me, POST /api/logout.
 Auth token bearer (hash SHA-256 di DB, kedaluwarsa 30 hari, bisa revoke) —
 bukan Sanctum, karena Sanctum tidak bisa diinstall di lingkungan build

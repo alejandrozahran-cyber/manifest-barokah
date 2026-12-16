@@ -118,6 +118,21 @@ Admin klik kursi lalu pilih
   (web & Flutter).
 - **Reminder belum lunas H-5**: daftar peserta belum lunas mendekati
   keberangkatan, tombol Tagih via WA berurutan.
+- **Catatan peserta**: catatan bebas per peserta (permintaan khusus, alergi,
+  janji pelunasan tanggal berapa, dll) nempel di data peserta, tampil di
+  manifest, bisa tambah/edit/hapus, ada penanda **★ penting** (badge kuning
+  di nama peserta, catatan penting tampil paling atas). API:
+  `GET/POST /api/participants/{id}/notes`, `PUT/DELETE /api/notes/{id}`;
+  catatan juga ikut di data peserta API (`notes`, `important_notes_count`).
+- **Notifikasi admin**: lonceng + badge belum dibaca di header dan menu
+  **Notifikasi** untuk peserta baru, pembayaran masuk, dan reminder H-5
+  belum lunas (satu per peserta per hari, hitung mundur H-5 s.d. H-0).
+  Klik notifikasi menandai sudah dibaca dan membuka tujuannya; ada tombol
+  tandai semua sudah dibaca. Notifikasi browser muncul bila admin memberi
+  izin dan tab aplikasi terbuka (badge diperbarui berkala). Batas jujur:
+  push ke HP saat aplikasi tertutup butuh server online + FCM/APNs, belum
+  termasuk. API: `GET /api/notifications`,
+  `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
 - **Sumber lead per peserta** (Instagram/TikTok/Facebook/WhatsApp/Lainnya)
   + laporan peserta dan uang masuk per sumber.
 - **Check-in hari H**: tandai peserta sudah naik bus, hitungan belum datang.
@@ -195,6 +210,11 @@ Semua nominal uang integer rupiah. Respons daftar dibungkus `{"data": [...]}`.
 | `POST /api/participants/{id}/payments` | Catat pembayaran (`amount`, `paid_at` opsional, `method`, `note`) → pembayaran + peserta terbaru |
 | `POST /api/participants/{id}/check-in` | Check-in hari H; body opsional `{"checked_in": true/false}`, tanpa body = toggle |
 | `GET /api/reminders` | Peserta belum lunas H-5 s.d. H-0 + `billing_link` WA |
+| `GET/POST /api/participants/{id}/notes` | Catatan peserta (`body`, `is_important`) |
+| `PUT/DELETE /api/notes/{id}` | Edit/hapus catatan peserta |
+| `GET /api/notifications` | Notifikasi admin + `unread_count` (reminder H-5 ter-sync saat dibuka) |
+| `POST /api/notifications/{id}/read` | Tandai satu notifikasi sudah dibaca |
+| `POST /api/notifications/read-all` | Tandai semua notifikasi sudah dibaca |
 | `GET /api/reports/lead-sources` | Peserta/pax/uang masuk per sumber lead (opsional `?trip_id=`) |
 | `POST /api/import` | Import peserta: multipart `trip_id` + file CSV (kolom template web), atau JSON `{"trip_id", "rows": [...]}`; duplikat WA dilewati & dilaporkan |
 | `POST /api/backup` | Buat backup database di server, respons metadata file |

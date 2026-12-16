@@ -13,6 +13,8 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ContentIdeaController;
 use App\Http\Controllers\MarketingController;
 use App\Http\Controllers\MarketingReportController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\ParticipantNoteController;
 use App\Http\Controllers\SeatMapController;
 use App\Http\Controllers\TripController;
 use Illuminate\Support\Facades\Route;
@@ -50,6 +52,15 @@ Route::middleware('auth')->group(function () {
     Route::post('/pengaturan-invoice/penanda-tangan/{signer}/default', [InvoiceSignerController::class, 'makeDefault'])->name('invoice-signers.default');
     Route::delete('/pengaturan-invoice/penanda-tangan/{signer}', [InvoiceSignerController::class, 'destroy'])->name('invoice-signers.destroy');
     Route::get('/reminders', [ReminderController::class, 'index'])->name('reminders.index');
+    // Catatan peserta + notifikasi admin (lonceng, peserta baru/pembayaran/reminder H-5).
+    Route::post('/participants/{participant}/notes', [ParticipantNoteController::class, 'store'])->name('participants.notes.store');
+    Route::put('/notes/{note}', [ParticipantNoteController::class, 'update'])->name('notes.update');
+    Route::delete('/notes/{note}', [ParticipantNoteController::class, 'destroy'])->name('notes.destroy');
+    Route::get('/notifikasi', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::get('/notifikasi/belum-dibaca', [NotificationController::class, 'unread'])->name('notifications.unread');
+    Route::post('/notifikasi/baca-semua', [NotificationController::class, 'markAllRead'])->name('notifications.readAll');
+    Route::get('/notifikasi/{notification}/buka', [NotificationController::class, 'open'])->name('notifications.open');
+    Route::post('/notifikasi/{notification}/baca', [NotificationController::class, 'markRead'])->name('notifications.read');
     Route::get('/backups', [BackupController::class, 'index'])->name('backups.index');
     Route::post('/backups', [BackupController::class, 'store'])->name('backups.store');
     Route::get('/backups/{name}/download', [BackupController::class, 'download'])->name('backups.download');

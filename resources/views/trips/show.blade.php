@@ -46,6 +46,7 @@
                 <div>
                     <strong>{{ $p->name }}</strong>
                     <span class="badge {{ $badge[$p->status()] }}">{{ $p->status() }}</span>
+                    @if ($p->importantNotesCount() > 0)<span class="badge important">★ {{ $p->importantNotesCount() }} catatan penting</span>@endif
                     <div class="muted">{{ $p->whatsapp }} • {{ $p->pax }} orang{{ $p->meeting_point ? ' • '.$p->meeting_point : '' }} • Sumber: {{ $p->lead_source }}{{ $p->seatNumbers() ? ' • Kursi '.$p->seatNumbers() : '' }}{{ $p->checked_in_at ? ' • ✓ Check-in '.$p->checked_in_at->format('H:i') : '' }}</div>
                 </div>
                 <div class="row">
@@ -70,6 +71,43 @@
                 <span>Tagihan <b>{{ Rupiah::format($p->totalDue()) }}</b></span>
                 <span>Terbayar <b>{{ Rupiah::format($p->totalPaid()) }}</b></span>
                 <span>Sisa <b>{{ Rupiah::format($p->balance()) }}</b></span>
+            </div>
+
+
+            {{-- Catatan peserta: permintaan khusus, alergi, janji pelunasan, dll --}}
+            <div style="margin-top:12px">
+                <strong>Catatan Peserta</strong>
+                @forelse ($p->notes as $note)
+                    <div class="note {{ $note->is_important ? 'important' : '' }}">
+                        @if ($note->is_important)<span class="badge important">★ Penting</span> @endif
+                        <span>{{ $note->body }}</span>
+                        <div class="note-meta">{{ $note->author_name ? $note->author_name.' • ' : '' }}{{ $note->created_at->translatedFormat('d M Y, H:i') }}</div>
+                        <details>
+                            <summary>Edit catatan</summary>
+                            <form method="POST" action="{{ route('notes.update', $note) }}" style="margin-top:8px">
+                                @csrf @method('PUT')
+                                <div><label>Isi catatan</label><textarea name="body" rows="2" required maxlength="2000">{{ $note->body }}</textarea></div>
+                                <label class="checkline" style="margin-top:8px"><input type="checkbox" name="is_important" value="1" @checked($note->is_important)> Tandai penting</label>
+                                <div class="row" style="margin-top:8px">
+                                    <button class="btn ghost small" type="submit">Simpan Catatan</button>
+                                </div>
+                            </form>
+                            <form method="POST" action="{{ route('notes.destroy', $note) }}" style="margin-top:8px" onsubmit="return confirm('Hapus catatan ini?')">
+                                @csrf @method('DELETE')
+                                <button class="btn danger small" type="submit">Hapus Catatan</button>
+                            </form>
+                        </details>
+                    </div>
+                @empty
+                    <div class="muted">Belum ada catatan. Contoh: alergi udang, minta kursi depan, janji pelunasan tanggal 10.</div>
+                @endforelse
+                <form method="POST" action="{{ route('participants.notes.store', $p) }}" style="margin-top:10px">
+                    @csrf
+                    <div><label>Tambah catatan untuk {{ $p->name }}</label>
+                    <textarea name="body" rows="2" required maxlength="2000" placeholder="Permintaan khusus / alergi / janji pelunasan tanggal berapa"></textarea></div>
+                    <label class="checkline" style="margin-top:8px"><input type="checkbox" name="is_important" value="1"> Tandai penting</label>
+                    <div style="margin-top:8px"><button class="btn small" type="submit">Tambah Catatan</button></div>
+                </form>
             </div>
 
             @if ($p->payments->isNotEmpty())

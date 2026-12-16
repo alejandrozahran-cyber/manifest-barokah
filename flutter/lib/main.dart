@@ -57,7 +57,11 @@ class BarokahManifestApp extends StatelessWidget {
 /// GET /api/marketing/dashboard, GET/POST/PUT/DELETE /api/marketing/contents,
 /// POST /api/marketing/contents/{id}/mark-posted,
 /// GET/POST/PUT/DELETE /api/marketing/ideas, POST /api/marketing/ideas/{id}/convert,
-/// GET /api/marketing/report, PUT /api/marketing/monthly-stat.
+/// GET /api/marketing/report, PUT /api/marketing/monthly-stat,
+/// GET/POST /api/participants/{id}/notes, PUT/DELETE /api/notes/{id}
+/// (catatan peserta), GET /api/notifications,
+/// POST /api/notifications/{id}/read, POST /api/notifications/read-all
+/// (notifikasi admin: peserta baru, pembayaran, reminder H-5).
 class ApiClient {
   static Future<String> baseUrl() async =>
       (await SharedPreferences.getInstance()).getString('base_url') ?? '';
@@ -116,12 +120,50 @@ class Trip {
   const Trip(this.nama, this.tanggal, this.tujuan, this.harga, this.kuota, this.terisi, this.uangMasuk, {this.photoUrl});
   int get sisa => kuota - terisi;
 }
+/// Catatan bebas per peserta: permintaan khusus, alergi, janji pelunasan.
+/// Tersambung ke API /api/participants/{id}/notes setelah server diatur.
+class CatatanPeserta {
+  String isi;
+  bool penting;
+  CatatanPeserta(this.isi, {this.penting = false});
+}
+/// Notifikasi admin di dalam aplikasi. Push HP saat aplikasi tertutup
+/// butuh server online + FCM/APNs, belum termasuk.
+class NotifikasiAdmin {
+  final String jenis, judul, isi, waktu; // peserta_baru | pembayaran | reminder_h5
+  bool dibaca;
+  NotifikasiAdmin(this.jenis, this.judul, this.isi, this.waktu, {this.dibaca = false});
+  String get label => jenis == 'peserta_baru'
+      ? 'Peserta Baru'
+      : (jenis == 'pembayaran' ? 'Pembayaran Masuk' : 'Reminder H-5');
+  IconData get ikon => jenis == 'peserta_baru'
+      ? CupertinoIcons.person_add_solid
+      : (jenis == 'pembayaran'
+          ? CupertinoIcons.money_dollar_circle_fill
+          : CupertinoIcons.bell_fill);
+  Color get warna => jenis == 'peserta_baru'
+      ? artTeal
+      : (jenis == 'pembayaran' ? gold : const Color(0xFFFF7A90));
+}
+final demoNotifikasi = <NotifikasiAdmin>[
+  NotifikasiAdmin('reminder_h5', 'Belum lunas H-5: Contoh Peserta B',
+      'Open Trip Dufan Ancol • Sisa Rp195.000', 'Hari ini, 08.00'),
+  NotifikasiAdmin('pembayaran', 'Pembayaran masuk: Contoh Peserta B',
+      'Rp150.000 • Open Trip Dufan Ancol • Status: Sudah DP', 'Kemarin, 19.42'),
+  NotifikasiAdmin('peserta_baru', 'Peserta baru: Contoh Peserta C',
+      '3 orang • Open Trip Dufan Ancol • Sumber: WhatsApp', 'Kemarin, 16.05', dibaca: true),
+];
+int get notifikasiBelumDibaca => demoNotifikasi.where((n) => !n.dibaca).length;
 class Peserta {
   final String nama, wa, titik, sumber;
   final int jumlah, dibayar, total;
   bool checkIn;
   List<int> kursi = [];
-  Peserta(this.nama, this.wa, this.titik, this.sumber, this.jumlah, this.dibayar, this.total, {this.checkIn = false});
+  List<CatatanPeserta> catatan;
+  Peserta(this.nama, this.wa, this.titik, this.sumber, this.jumlah, this.dibayar, this.total,
+      {this.checkIn = false, List<CatatanPeserta>? catatan})
+      : catatan = catatan ?? [];
+  int get catatanPenting => catatan.where((c) => c.penting).length;
   String get status => dibayar <= 0 ? 'Belum DP' : (dibayar >= total ? 'Lunas' : 'Sudah DP');
   Color get statusColor => status == 'Lunas' ? const Color(0xFF2EE6A8) : (status == 'Sudah DP' ? gold : const Color(0xFFFF7A90));
 }
@@ -132,7 +174,8 @@ const demoTrips = [
 ];
 final demoPeserta = [
   Peserta('Contoh Peserta A', '6281200000001', 'Bundaran Sukaraja', 'Instagram', 2, 690000, 690000, checkIn: true),
-  Peserta('Contoh Peserta B', '6281200000002', 'Toserba Slamet', 'TikTok', 1, 150000, 345000),
+  Peserta('Contoh Peserta B', '6281200000002', 'Toserba Slamet', 'TikTok', 1, 150000, 345000,
+      catatan: [CatatanPeserta('Alergi udang, janji pelunasan tanggal 10 Januari.', penting: true)]),
   Peserta('Contoh Peserta C', '6281200000003', 'Alun-alun Cisaat', 'WhatsApp', 3, 0, 1035000),
   Peserta('Contoh Peserta D', '6281200000004', 'Searah Tol Parungkuda', 'Facebook', 1, 345000, 345000),
 ];
@@ -435,16 +478,57 @@ class _ShellState extends State<Shell> {
       );
 }
 
-Widget brandHeader() => Padding(
+Widget brandHeader(BuildContext context) => Padding(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
       child: Row(children: [
         Image.asset('assets/logo-barokah.png', height: 26),
+        const Spacer(),
+        const _LoncengNotifikasi(),
       ]),
     );
-Widget pageHeader(String judul, String keterangan) => Column(
+/// Lonceng notifikasi admin + badge belum dibaca di header.
+class _LoncengNotifikasi extends StatefulWidget {
+  const _LoncengNotifikasi();
+  @override
+  State<_LoncengNotifikasi> createState() => _LoncengNotifikasiState();
+}
+class _LoncengNotifikasiState extends State<_LoncengNotifikasi> {
+  @override
+  Widget build(BuildContext context) {
+    final belum = notifikasiBelumDibaca;
+    return GestureDetector(
+      onTap: () async {
+        await Navigator.push(context,
+            CupertinoPageRoute(builder: (_) => const NotifikasiPage()));
+        if (mounted) setState(() {});
+      },
+      child: Stack(clipBehavior: Clip.none, children: [
+        Container(
+          width: 42, height: 42,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withValues(alpha: 0.16),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.42))),
+          child: const Icon(CupertinoIcons.bell_fill, color: Colors.white, size: 19)),
+        if (belum > 0)
+          Positioned(
+            top: -4, right: -4,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 5),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(99),
+                gradient: const LinearGradient(colors: [Color(0xFFFFE29A), gold])),
+              child: Center(child: Text(belum > 99 ? '99+' : '$belum',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF4A3500)))))),
+      ]),
+    );
+  }
+}
+Widget pageHeader(BuildContext context, String judul, String keterangan) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        brandHeader(),
+        brandHeader(context),
         Padding(
       padding: const EdgeInsets.fromLTRB(22, 10, 22, 8),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -472,7 +556,7 @@ class DashboardPage extends StatelessWidget {
     final uang = demoTrips.fold(0, (a, t) => a + t.uangMasuk);
     final sisa = demoTrips.fold(0, (a, t) => a + t.sisa);
     return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
-      pageHeader('Halo, Admin', 'Ringkasan Barokah Tour Indonesia hari ini'),
+      pageHeader(context, 'Halo, Admin', 'Ringkasan Barokah Tour Indonesia hari ini'),
       Padding(padding: const EdgeInsets.all(18), child: Glass(child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Uang masuk', style: sub),
@@ -583,7 +667,7 @@ class TripPage extends StatelessWidget {
   const TripPage({super.key});
   @override
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.only(bottom: 120), children: [
-        pageHeader('Daftar Trip', 'Template Dufan & Bromo–Yogyakarta siap pakai'),
+        pageHeader(context, 'Daftar Trip', 'Template Dufan & Bromo–Yogyakarta siap pakai'),
         const SizedBox(height: 10),
         for (final t in demoTrips)
           Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12), child: TripCard(t)),
@@ -607,7 +691,7 @@ class _ManifestPageState extends State<ManifestPage> {
   Widget build(BuildContext context) {
     final list = demoPeserta.where((p) => filter == 'Semua' || p.status == filter).toList();
     return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
-      pageHeader('Manifest Peserta', 'Status DP & lunas terhitung otomatis'),
+      pageHeader(context, 'Manifest Peserta', 'Status DP & lunas terhitung otomatis'),
       Padding(padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
         child: Row(children: [
           for (final f in ['Semua', 'Belum DP', 'Sudah DP', 'Lunas'])
@@ -633,6 +717,15 @@ class _ManifestPageState extends State<ManifestPage> {
                 Text(p.nama, style: cardTitle),
                 Text('${p.jumlah} orang • ${p.titik} • dari ${p.sumber}${p.kursi.isEmpty ? '' : ' • Kursi ${p.kursi.join(', ')}'}', style: sub),
               ])),
+              if (p.catatanPenting > 0) ...[
+                Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [Color(0xFFFFE29A), gold]),
+                      borderRadius: BorderRadius.circular(99)),
+                  child: Text('★ ${p.catatanPenting} penting',
+                      style: const TextStyle(color: Color(0xFF4A3500), fontSize: 11, fontWeight: FontWeight.w800))),
+                const SizedBox(width: 6),
+              ],
               Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(color: p.statusColor.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(99),
                     border: Border.all(color: p.statusColor)),
@@ -640,6 +733,44 @@ class _ManifestPageState extends State<ManifestPage> {
             ]),
             const SizedBox(height: 10),
             Text('Dibayar ${rp(p.dibayar)} dari ${rp(p.total)}', style: sub),
+            const SizedBox(height: 10),
+            // Catatan peserta: permintaan khusus, alergi, janji pelunasan.
+            Row(children: [
+              const Expanded(child: Text('Catatan Peserta',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))),
+              GestureDetector(
+                onTap: () => _editCatatan(p),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.35))),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(CupertinoIcons.plus, size: 13, color: Colors.white),
+                    SizedBox(width: 4),
+                    Text('Tambah Catatan', style: TextStyle(fontSize: 11.5, color: Colors.white, fontWeight: FontWeight.w700)),
+                  ]))),
+            ]),
+            if (p.catatan.isEmpty)
+              Padding(padding: const EdgeInsets.only(top: 5),
+                child: Text('Belum ada catatan. Contoh: alergi udang, minta kursi depan, janji pelunasan tanggal 10.', style: sub)),
+            for (final c in p.catatan)
+              GestureDetector(
+                onTap: () => _editCatatan(p, c),
+                child: Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    color: c.penting
+                        ? gold.withValues(alpha: 0.22)
+                        : Colors.white.withValues(alpha: 0.12),
+                    border: Border.all(
+                        color: c.penting ? gold : Colors.white.withValues(alpha: 0.28))),
+                  child: Text('${c.penting ? '★ Penting • ' : ''}${c.isi}',
+                      style: const TextStyle(color: Colors.white, fontSize: 12.5, height: 1.35)))),
             const SizedBox(height: 10),
             Row(children: [
               _aksi(CupertinoIcons.chat_bubble_fill, p.status == 'Lunas' ? 'Bukti Lunas' : 'Tagih WA',
@@ -670,6 +801,85 @@ class _ManifestPageState extends State<ManifestPage> {
             ]),
           ]))),
     ]);
+  }
+  /// Tambah/edit/hapus catatan peserta. Tersambung ke
+  /// POST/PUT/DELETE /api/participants/{id}/notes setelah server diatur.
+  void _editCatatan(Peserta p, [CatatanPeserta? catatan]) {
+    final controller = TextEditingController(text: catatan?.isi ?? '');
+    var penting = catatan?.penting ?? false;
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Container(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, 18 + MediaQuery.of(ctx).viewInsets.bottom),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                colors: [azure, navy]),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+          child: SafeArea(
+            top: false,
+            child: Column(mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(catatan == null ? 'Tambah Catatan' : 'Edit Catatan',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
+              Text(p.nama, style: sub),
+              const SizedBox(height: 14),
+              CupertinoTextField(
+                controller: controller, maxLines: 3, autofocus: true,
+                placeholder: 'Permintaan khusus / alergi / janji pelunasan tanggal berapa',
+                style: const TextStyle(color: Colors.white),
+                placeholderStyle: const TextStyle(color: Colors.white54),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.35)))),
+              const SizedBox(height: 12),
+              Row(children: [
+                const Expanded(child: Text('Tandai penting',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
+                CupertinoSwitch(
+                  value: penting,
+                  activeTrackColor: gold,
+                  onChanged: (v) => setSheet(() => penting = v)),
+              ]),
+              const SizedBox(height: 14),
+              Row(children: [
+                if (catatan != null) ...[
+                  Expanded(child: CupertinoButton(
+                    color: const Color(0xFFFF7A90).withValues(alpha: 0.85),
+                    borderRadius: BorderRadius.circular(16),
+                    onPressed: () {
+                      setState(() => p.catatan.remove(catatan));
+                      Navigator.pop(ctx);
+                    },
+                    child: const Text('Hapus', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)))),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(child: CupertinoButton(
+                  color: gold, borderRadius: BorderRadius.circular(16),
+                  onPressed: () {
+                    final isi = controller.text.trim();
+                    if (isi.isEmpty) return;
+                    setState(() {
+                      if (catatan == null) {
+                        p.catatan.insert(0, CatatanPeserta(isi, penting: penting));
+                      } else {
+                        catatan.isi = isi;
+                        catatan.penting = penting;
+                      }
+                      p.catatan.sort((a, b) =>
+                          (b.penting ? 1 : 0).compareTo(a.penting ? 1 : 0));
+                    });
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Simpan Catatan',
+                      style: TextStyle(color: Color(0xFF4A3500), fontWeight: FontWeight.w800)))),
+              ]),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
   Widget _aksi(IconData icon, String label, VoidCallback onTap) => Expanded(
         child: CupertinoButton(
@@ -988,7 +1198,7 @@ class ReminderPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final belum = demoPeserta.where((p) => p.status != 'Lunas').toList();
     return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
-      pageHeader('Reminder', 'Belum lunas H-5 keberangkatan'),
+      pageHeader(context, 'Reminder', 'Belum lunas H-5 keberangkatan'),
       const SizedBox(height: 10),
       for (var i = 0; i < belum.length; i++)
         Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
@@ -1284,7 +1494,7 @@ class _DenahPageState extends State<DenahPage> {
     final setengah = (total / 2).ceil();
     return Scaffold(
       body: GlassBg(child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
-        brandHeader(),
+        brandHeader(context),
         Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
           child: Row(children: [
             CupertinoButton(padding: EdgeInsets.zero, onPressed: () => Navigator.pop(context),
@@ -1586,7 +1796,7 @@ class _MarketingPageState extends State<MarketingPage> {
     final terlewat = demoKonten.where(_terlewat).toList();
     return Scaffold(
       body: GlassBg(child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
-        brandHeader(),
+        brandHeader(context),
         Padding(padding: const EdgeInsets.fromLTRB(22, 8, 22, 6),
           child: Row(children: [
             GestureDetector(onTap: () => Navigator.pop(context),
@@ -1779,6 +1989,77 @@ class _MarketingPageState extends State<MarketingPage> {
             ]));
 }
 
+
+// ---------- Notifikasi admin: peserta baru, pembayaran, reminder H-5 ----------
+// Data contoh demo UI; tersambung ke GET /api/notifications setelah server
+// diatur. Push HP saat aplikasi tertutup butuh server + FCM/APNs.
+class NotifikasiPage extends StatefulWidget {
+  const NotifikasiPage({super.key});
+  @override
+  State<NotifikasiPage> createState() => _NotifikasiPageState();
+}
+class _NotifikasiPageState extends State<NotifikasiPage> {
+  @override
+  Widget build(BuildContext context) {
+    final belum = notifikasiBelumDibaca;
+    return Scaffold(
+      body: GlassBg(child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
+        brandHeader(context),
+        Padding(padding: const EdgeInsets.fromLTRB(22, 8, 22, 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            GestureDetector(onTap: () => Navigator.pop(context),
+                child: const Icon(CupertinoIcons.chevron_back, color: Colors.white, size: 26)),
+            const SizedBox(width: 6),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Notifikasi', style: h1),
+              Text(belum > 0
+                  ? '$belum belum dibaca • peserta baru, pembayaran masuk, reminder H-5'
+                  : 'Semua sudah dibaca', style: sub)])),
+            demoBadge(),
+          ])),
+        if (belum > 0)
+          Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
+            child: CupertinoButton(
+              color: gold, borderRadius: BorderRadius.circular(16),
+              onPressed: () => setState(() {
+                for (final n in demoNotifikasi) { n.dibaca = true; }
+              }),
+              child: const Text('Tandai Semua Sudah Dibaca',
+                  style: TextStyle(color: Color(0xFF4A3500), fontWeight: FontWeight.w800)))),
+        Padding(padding: const EdgeInsets.fromLTRB(22, 8, 22, 10),
+          child: Text('Ketuk notifikasi untuk menandai sudah dibaca. Push ke HP saat aplikasi tertutup butuh server online + FCM, belum termasuk.',
+              style: sub)),
+        for (final n in demoNotifikasi)
+          Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+            child: GestureDetector(
+              onTap: () => setState(() => n.dibaca = true),
+              child: Glass(child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(width: 46, height: 46,
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(15),
+                      color: n.warna.withValues(alpha: 0.25),
+                      border: Border.all(color: n.warna)),
+                  child: Icon(n.ikon, color: n.warna, size: 22)),
+                const SizedBox(width: 14),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    if (!n.dibaca) ...[
+                      Container(width: 9, height: 9,
+                        decoration: const BoxDecoration(shape: BoxShape.circle, color: gold)),
+                      const SizedBox(width: 7),
+                    ],
+                    Expanded(child: Text(n.judul, style: cardTitle)),
+                  ]),
+                  const SizedBox(height: 3),
+                  Text(n.isi, style: sub),
+                  const SizedBox(height: 5),
+                  Text('${n.label} • ${n.waktu}${n.dibaca ? ' • Sudah dibaca' : ''}', style: sub),
+                ])),
+              ])))),
+      ])),
+    );
+  }
+}
+
 // ---------- Lainnya: laporan, check-in, import, refund, backup, API ----------
 class LainnyaPage extends StatelessWidget {
   const LainnyaPage({super.key});
@@ -1790,8 +2071,13 @@ class LainnyaPage extends StatelessWidget {
     }
     final hadir = demoPeserta.where((p) => p.checkIn).length;
     return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
-      pageHeader('Lainnya', 'Laporan, operasional & pengaturan'),
+      pageHeader(context, 'Lainnya', 'Laporan, operasional & pengaturan'),
       const SizedBox(height: 10),
+      _menu(context, CupertinoIcons.bell_fill, 'Notifikasi',
+          notifikasiBelumDibaca > 0
+              ? '$notifikasiBelumDibaca belum dibaca • peserta baru, pembayaran, reminder H-5'
+              : 'Peserta baru, pembayaran masuk & reminder H-5',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const NotifikasiPage()))),
       _menu(context, CupertinoIcons.chart_bar_fill, 'Laporan per Sumber Lead',
           sumber.entries.map((e) => '${e.key}: ${rp(e.value)}').join(' • ')),
       _menu(context, CupertinoIcons.checkmark_seal_fill, 'Check-in Hari H',

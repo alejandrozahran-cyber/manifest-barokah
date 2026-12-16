@@ -8,6 +8,8 @@ use App\Http\Controllers\Api\ParticipantController;
 use App\Http\Controllers\Api\ReminderController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\MarketingController;
+use App\Http\Controllers\Api\NotificationController;
+use App\Http\Controllers\Api\ParticipantNoteController;
 use App\Http\Controllers\Api\SeatMapController;
 use App\Http\Controllers\Api\TripController;
 use Illuminate\Support\Facades\Route;
@@ -59,6 +61,15 @@ Route::middleware('api.token')->group(function () {
     Route::post('/trips/{trip}/seat-map/auto-fill', [SeatMapController::class, 'autoFill'])->name('api.seat-maps.autoFill');
 
     Route::get('/reminders', [ReminderController::class, 'index'])->name('api.reminders.index');
+
+    // Catatan peserta + notifikasi admin.
+    Route::get('/participants/{participant}/notes', [ParticipantNoteController::class, 'index'])->name('api.participants.notes.index');
+    Route::post('/participants/{participant}/notes', [ParticipantNoteController::class, 'store'])->name('api.participants.notes.store');
+    Route::put('/notes/{note}', [ParticipantNoteController::class, 'update'])->name('api.notes.update');
+    Route::delete('/notes/{note}', [ParticipantNoteController::class, 'destroy'])->name('api.notes.destroy');
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('api.notifications.index');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('api.notifications.readAll');
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('api.notifications.read');
     Route::get('/reports/lead-sources', [ReportController::class, 'leadSources'])
         ->name('api.reports.leadSources');
 

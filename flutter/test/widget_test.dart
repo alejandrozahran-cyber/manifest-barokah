@@ -39,16 +39,40 @@ void main() {
     expect(find.text('Laporan Bulan Ini'), findsOneWidget);
     expect(find.text('Uang masuk dari digital'), findsOneWidget);
   });
+  testWidgets('Catatan peserta tampil di manifest dengan penanda penting', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ManifestPage())));
+    expect(find.text('Manifest Peserta'), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('Alergi udang'), 300);
+    expect(find.textContaining('★ Penting'), findsWidgets);
+    expect(find.text('Tambah Catatan'), findsWidgets);
+  });
+
+  testWidgets('Notifikasi admin tampil dan bisa ditandai dibaca', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: NotifikasiPage()));
+    expect(find.text('Notifikasi'), findsOneWidget);
+    expect(find.textContaining('Belum lunas H-5'), findsOneWidget);
+    expect(find.textContaining('Pembayaran masuk'), findsOneWidget);
+    expect(find.textContaining('Peserta baru'), findsOneWidget);
+    await tester.tap(find.text('Tandai Semua Sudah Dibaca'));
+    await tester.pump();
+    expect(find.text('Semua sudah dibaca'), findsOneWidget);
+  });
+
   testWidgets('Edit Invoice: preview live berubah mengikuti editan', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: InvoiceSettingsPage()));
     expect(find.text('Edit Invoice'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Preview Invoice (live)'), 300);
+    await tester.scrollUntilVisible(find.text('Preview Invoice (live)'), 300,
+        scrollable: find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first);
     expect(find.text('INVOICE'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Nama perusahaan'), -300);
+    await tester.scrollUntilVisible(find.text('Nama perusahaan'), -300,
+        scrollable: find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first);
     await tester.enterText(
         find.byType(CupertinoTextField).first, 'PT CONTOH BARU');
     await tester.pump();
-    await tester.scrollUntilVisible(find.textContaining('PT CONTOH BARU'), 300);
+    for (var i = 0; i < 12 && find.textContaining('PT CONTOH BARU').evaluate().length < 2; i++) {
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pump();
+    }
     expect(find.textContaining('PT CONTOH BARU'), findsWidgets);
   });
 }

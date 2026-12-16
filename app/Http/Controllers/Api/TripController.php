@@ -77,7 +77,7 @@ class TripController extends Controller
     /** GET /api/trips/{trip}/participants */
     public function participants(Trip $trip): JsonResponse
     {
-        $trip->load('participants.payments', 'participants.trip');
+        $trip->load('participants.payments', 'participants.trip', 'participants.notes');
 
         return response()->json([
             'trip' => $this->tripArray($trip),

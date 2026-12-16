@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\AdminNotification;
 use App\Models\Participant;
+use App\Models\ParticipantNote;
 use App\Models\Payment;
 use App\Models\SeatAssignment;
 use App\Models\SeatMap;
@@ -39,7 +41,7 @@ trait PresentsManifest
 
     protected function participantArray(Participant $participant): array
     {
-        $participant->loadMissing('trip', 'payments', 'seatAssignments');
+        $participant->loadMissing('trip', 'payments', 'seatAssignments', 'notes');
 
         return [
             'id' => $participant->id,
@@ -69,6 +71,40 @@ trait PresentsManifest
                 ->map(fn (Payment $payment) => $this->paymentArray($payment))
                 ->values()
                 ->all(),
+            'notes' => $participant->notes
+                ->map(fn (ParticipantNote $note) => $this->noteArray($note))
+                ->values()
+                ->all(),
+            'important_notes_count' => $participant->importantNotesCount(),
+        ];
+    }
+
+    protected function noteArray(ParticipantNote $note): array
+    {
+        return [
+            'id' => $note->id,
+            'participant_id' => $note->participant_id,
+            'body' => $note->body,
+            'is_important' => (bool) $note->is_important,
+            'author_name' => $note->author_name,
+            'created_at' => $note->created_at?->toIso8601String(),
+            'updated_at' => $note->updated_at?->toIso8601String(),
+        ];
+    }
+
+    protected function notificationArray(AdminNotification $notification): array
+    {
+        return [
+            'id' => $notification->id,
+            'type' => $notification->type,
+            'title' => $notification->title,
+            'body' => $notification->body,
+            'url' => $notification->url,
+            'trip_id' => $notification->trip_id,
+            'participant_id' => $notification->participant_id,
+            'read_at' => $notification->read_at?->toIso8601String(),
+            'is_unread' => $notification->isUnread(),
+            'created_at' => $notification->created_at?->toIso8601String(),
         ];
     }
 

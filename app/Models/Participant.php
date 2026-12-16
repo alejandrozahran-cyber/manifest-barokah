@@ -18,6 +18,25 @@ class Participant extends Model
         return $this->belongsTo(Trip::class);
     }
 
+    protected static function booted(): void
+    {
+        static::created(fn (Participant $participant) => AdminNotification::participantCreated($participant));
+    }
+
+    /** Catatan bebas admin untuk peserta ini (permintaan khusus, alergi, janji pelunasan, dll). */
+    public function notes(): HasMany
+    {
+        return $this->hasMany(ParticipantNote::class)
+            ->orderByDesc('is_important')->latest();
+    }
+
+    public function importantNotesCount(): int
+    {
+        $this->loadMissing('notes');
+
+        return $this->notes->where('is_important', true)->count();
+    }
+
     public function invoiceSignerProfile(): BelongsTo
     {
         return $this->belongsTo(InvoiceSigner::class, 'invoice_signer_id');
