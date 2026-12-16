@@ -14,17 +14,23 @@ class AuthController extends Controller
     /** POST /api/login — role satu-satunya: Admin. */
     public function login(Request $request): JsonResponse
     {
+        // Login memakai username (mis. adminsyifa / adminzahran),
+        // tidak harus format email. Field lama "email" tetap diterima.
         $data = $request->validate([
-            'email' => ['required', 'email'],
+            'username' => ['nullable', 'string', 'max:100'],
+            'email' => ['nullable', 'string', 'max:150'],
             'password' => ['required', 'string'],
             'device_name' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $user = User::where('email', $data['email'])->first();
+        $login = trim($data['username'] ?? $data['email'] ?? '');
+        $user = $login === '' ? null : User::where('username', $login)
+            ->orWhere('email', $login)
+            ->first();
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             return response()->json([
-                'message' => 'Email atau password salah.',
+                'message' => 'Username atau password salah.',
             ], 401);
         }
 
@@ -57,6 +63,7 @@ class AuthController extends Controller
         return [
             'id' => $user->id,
             'name' => $user->name,
+            'username' => $user->username,
             'email' => $user->email,
             'role' => 'Admin',
         ];

@@ -490,7 +490,7 @@ class LoginScreen extends StatefulWidget {
 }
 class _LoginScreenState extends State<LoginScreen>
     with TickerProviderStateMixin {
-  final email = TextEditingController(), pass = TextEditingController();
+  final username = TextEditingController(), pass = TextEditingController();
   bool sibuk = false;
   // Maskot bergerak: melayang idle + pandangannya mengikuti kursor/sentuhan.
   late final AnimationController _layang = AnimationController(
@@ -526,7 +526,7 @@ class _LoginScreenState extends State<LoginScreen>
     try {
       final base = await ApiClient.baseUrl();
       if (base.isNotEmpty) {
-        final r = await ApiClient.post('/api/login', {'email': email.text, 'password': pass.text});
+        final r = await ApiClient.post('/api/login', {'username': username.text.trim(), 'password': pass.text});
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('token', (r['token'] ?? '').toString());
       }
@@ -555,7 +555,7 @@ class _LoginScreenState extends State<LoginScreen>
       if (!mounted) return;
       setState(() => _overlay = null);
       ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Login gagal: email atau password salah.')));
+          const SnackBar(content: Text('Login gagal: username atau password salah.')));
     } finally {
       if (mounted) setState(() => sibuk = false);
     }
@@ -603,7 +603,7 @@ class _LoginScreenState extends State<LoginScreen>
           const SizedBox(height: 20),
           const Text('Terkunci!', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: Colors.white)),
           const SizedBox(height: 6),
-          Text('Email atau password salah, coba lagi ya.', style: sub),
+          Text('Username atau password salah, coba lagi ya.', style: sub),
         ])),
       );
     }
@@ -746,7 +746,7 @@ class _LoginScreenState extends State<LoginScreen>
                   const SizedBox(height: 4),
                   Text('Masuk sebagai admin Barokah Tour Indonesia.', style: sub),
                   const SizedBox(height: 14),
-                  _field(email, 'Email admin', CupertinoIcons.mail),
+                  _field(username, 'Username admin', CupertinoIcons.person),
                   const SizedBox(height: 12),
                   _field(pass, 'Password', CupertinoIcons.lock, obscure: true),
                   const SizedBox(height: 18),

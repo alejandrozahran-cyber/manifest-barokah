@@ -230,8 +230,8 @@
     <p class="muted">Masuk untuk mengelola manifest peserta Barokah Tour Indonesia.</p>
     <form id="login-form" method="POST" action="{{ route('login') }}">
         @csrf
-        <label for="email">Email</label>
-        <input id="email" type="email" name="email" value="{{ old('email') }}" placeholder="Email admin" required autofocus>
+        <label for="username">Username</label>
+        <input id="username" type="text" name="username" value="{{ old('username') }}" placeholder="Username admin" autocomplete="username" required autofocus>
         <label for="password">Password</label>
         <input id="password" type="password" name="password" placeholder="Password" required>
         <div class="login-error" id="login-error" role="alert"></div>
@@ -671,7 +671,7 @@
     document.getElementById('overlay-scene').style.display = 'none';
     document.getElementById('lock-stage').style.display = 'grid';
     document.getElementById('overlay-title').textContent = 'Terkunci!';
-    document.getElementById('overlay-text').textContent = pesan || 'Email atau password salah, coba lagi ya.';
+    document.getElementById('overlay-text').textContent = pesan || 'Username atau password salah, coba lagi ya.';
     overlay.className = 'login-overlay show locked';
     overlay.setAttribute('aria-hidden', 'false');
     setTimeout(function () {
@@ -679,7 +679,7 @@
       overlay.setAttribute('aria-hidden', 'true');
       document.getElementById('overlay-scene').style.display = '';
       document.getElementById('lock-stage').style.display = 'none';
-      errorBox.textContent = pesan || 'Email atau password salah.';
+      errorBox.textContent = pesan || 'Username atau password salah.';
       errorBox.classList.add('show');
       var pw = document.getElementById('password');
       pw.value = ''; pw.focus();
@@ -715,7 +715,7 @@
         var gagal = url.pathname.endsWith('/login');
         if (gagal) {
           btn.disabled = false; btn.textContent = 'Masuk sebagai Admin';
-          tampilTerkunci('Email atau password salah, coba lagi ya.');
+          tampilTerkunci('Username atau password salah, coba lagi ya.');
           return;
         }
         bunyiBerangkat();

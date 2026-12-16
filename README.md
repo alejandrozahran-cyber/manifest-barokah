@@ -161,8 +161,10 @@ php artisan migrate --seed
 php artisan serve
 ```
 
-Buka http://localhost:8000 lalu login dengan email/password admin
-dari `.env` (`ADMIN_EMAIL` / `ADMIN_PASSWORD`).
+Buka http://localhost:8000 lalu login dengan salah satu akun admin
+dari `.env`: username `adminsyifa` (Teh Syifa) atau `adminzahran`
+(Zahran), password awalnya sama dengan username-nya. Login memakai
+username, bukan email.
 
 Untuk MySQL: ubah `DB_CONNECTION=mysql` di `.env` dan isi
 `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`,
@@ -170,11 +172,15 @@ lalu jalankan ulang `php artisan migrate --seed`.
 
 ## Keamanan (penting)
 
-- **Ganti `ADMIN_PASSWORD` di `.env` SEBELUM menjalankan `db:seed`**
-  di server asli. Password contoh di `.env.example` hanya placeholder.
-- Sudah terlanjur seed dengan password contoh? Ganti lewat tinker:
+- **WAJIB ganti password kedua akun admin sebelum live beneran.**
+  Password bawaan `adminsyifa` / `adminzahran` tertulis di repo
+  publik ini, jadi siapa pun bisa membacanya. Ganti lewat `.env`
+  (`ADMIN_SYIFA_PASSWORD` / `ADMIN_ZAHRAN_PASSWORD`) SEBELUM
+  menjalankan `db:seed` di server asli.
+- Sudah terlanjur seed dengan password bawaan? Ganti lewat tinker:
   `php artisan tinker` lalu
-  `App\Models\User::first()->update(['password' => Hash::make('password-baru')]);`
+  `App\Models\User::where('username', 'adminsyifa')->first()->update(['password' => Hash::make('password-baru')]);`
+  (lakukan juga untuk `adminzahran`).
 - File `.env` **tidak pernah** di-commit (sudah masuk `.gitignore`).
 - Data peserta asli (nama, nomor WA, pembayaran) hanya ada di database
   aplikasi yang sudah ter-deploy — tidak pernah di-commit ke repo.
@@ -186,9 +192,9 @@ lalu jalankan ulang `php artisan migrate --seed`.
 ## API untuk Flutter (Barokah Manifest)
 
 API JSON untuk aplikasi HP Flutter, role tetap satu: **Admin**.
-Login `POST /api/login` dengan `{"email": "...", "password": "..."}`
+Login `POST /api/login` dengan `{"username": "adminsyifa", "password": "..."}` (field lama `email` juga diterima)
 mengembalikan `{"token": "...", "token_type": "Bearer", "expires_at": "...",
-"user": {"id", "name", "email", "role": "Admin"}}`. Semua endpoint lain
+"user": {"id", "name", "username", "email", "role": "Admin"}}`. Semua endpoint lain
 wajib header `Authorization: Bearer <token>`; tanpa token/token salah/
 kedaluwarsa → `401`. Login salah → `401`. Token acak, yang disimpan di DB
 hanya hash SHA-256-nya (tabel `api_tokens`), berlaku 30 hari, dan
