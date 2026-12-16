@@ -31,6 +31,7 @@ Route::middleware('api.token')->group(function () {
 
     Route::get('/trips', [TripController::class, 'index'])->name('api.trips.index');
     Route::post('/trips', [TripController::class, 'store'])->name('api.trips.store');
+    Route::put('/trips/{trip}', [TripController::class, 'update'])->name('api.trips.update');
     Route::get('/trips/{trip}/participants', [TripController::class, 'participants'])
         ->name('api.trips.participants');
     Route::post('/trips/{trip}/participants', [TripController::class, 'storeParticipant'])
@@ -49,6 +50,7 @@ Route::middleware('api.token')->group(function () {
     Route::post('/participants/{participant}/check-in', [ParticipantController::class, 'checkIn'])
         ->name('api.participants.checkIn');
 
+    Route::post('/participants/{participant}/seats', [SeatMapController::class, 'pickForParticipant'])->name('api.participants.seats');
     Route::get('/trips/{trip}/seat-map', [SeatMapController::class, 'show'])->name('api.seat-maps.show');
     Route::put('/trips/{trip}/seat-map', [SeatMapController::class, 'update'])->name('api.seat-maps.update');
     Route::put('/trips/{trip}/seat-map/seats/{seat}', [SeatMapController::class, 'assign'])->whereNumber('seat')->name('api.seat-maps.assign');

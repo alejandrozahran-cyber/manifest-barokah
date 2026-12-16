@@ -13,6 +13,26 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
 - **Login admin** — tidak ada halaman publik; data peserta hanya tampil setelah login.
 - **Daftar trip** per keberangkatan: tanggal, harga, peserta, sisa kursi,
   uang masuk, belum lunas (per trip dan total keseluruhan).
+- **Foto event/trip**: admin upload foto saat membuat/mengedit trip
+  (JPG/PNG/WebP maks 5 MB), tampil di kartu trip dashboard, halaman
+  manifest, dan Flutter (`photo_url` di API, upload multipart `photo`,
+  ganti/hapus lewat edit trip / `PUT /api/trips/{id}`). Foto upload-an
+  tersimpan di `public/images/trips/` dan tidak ikut ter-commit.
+- **Kombinasi warna artistik**: dasar biru Vivid Azure/navy glass premium
+  ditambah aurora multiwarna (cyan, violet, pink, coral, emas, teal)
+  di web & Flutter, teks tetap terbaca.
+- **Preview invoice**: tombol **Preview Invoice** di manifest peserta
+  membuka modal pratinjau invoice persis tampilannya sebelum kirim
+  WA/cetak (muat ulang untuk data/custom terbaru); di Flutter sheet
+  pratinjau yang sama. Desain cetak invoice tidak berubah.
+- **Preview invoice LIVE saat edit**: di halaman **Pengaturan Invoice**
+  form edit di kiri dan preview invoice contoh di kanan berubah langsung
+  mengikuti editan (kop, alamat, kontak, bank, terms, penanda tangan,
+  upload TTD) sebelum disimpan; form **Custom invoice ini** di halaman
+  invoice peserta juga di samping lembar invoice yang berubah langsung
+  (admin pembuat, profil/nama penanda tangan + gambar TTD). Di Flutter
+  menu Pengaturan Invoice membuka halaman Edit Invoice dengan preview
+  live yang sama.
 - **Template trip siap pakai** (kuota kursi diisi manual sesuai bus):
   | Trip | Tanggal | Harga/orang |
   | --- | --- | --- |
@@ -88,7 +108,15 @@ Admin klik kursi lalu pilih
 - **Import peserta CSV/Excel** (simpan Excel sebagai CSV): template kolom
   nama/whatsapp/jumlah/titik_kumpul/sumber_lead, preview + error per baris,
   anti duplikat nomor WA di trip yang sama.
-- **Reminder belum lunas H-7 & H-3**: daftar peserta belum lunas mendekati
+- **Pilih kursi setelah deposit**: di manifest tiap peserta ada tombol
+  **Pilih Kursi** — admin klik kursi kosong di denah untuk peserta itu
+  (sejumlah orangnya, mis. Zahran DP lalu kursi nomor 5), bisa ganti/lepas,
+  kursi peserta lain tidak bisa dipilih dobel, peserta belum DP diberi
+  peringatan deposit dulu. Nomor kursi tampil di manifest, denah, dan
+  teks invoice WA. API: `POST /api/participants/{id}/seats`.
+- Header aplikasi menampilkan logo Barokah kecil di kiri atas (tanpa maskot); maskot hanya di halaman login, bergerak mengikuti kursor
+  (web & Flutter).
+- **Reminder belum lunas H-5**: daftar peserta belum lunas mendekati
   keberangkatan, tombol Tagih via WA berurutan.
 - **Sumber lead per peserta** (Instagram/TikTok/Facebook/WhatsApp/Lainnya)
   + laporan peserta dan uang masuk per sumber.
@@ -166,7 +194,7 @@ Semua nominal uang integer rupiah. Respons daftar dibungkus `{"data": [...]}`.
 | `POST /api/trips/{id}/participants` | Tambah peserta (`name`, `whatsapp`, `pax`, `meeting_point`, `lead_source`) |
 | `POST /api/participants/{id}/payments` | Catat pembayaran (`amount`, `paid_at` opsional, `method`, `note`) → pembayaran + peserta terbaru |
 | `POST /api/participants/{id}/check-in` | Check-in hari H; body opsional `{"checked_in": true/false}`, tanpa body = toggle |
-| `GET /api/reminders` | Peserta belum lunas H-7/H-3 + `billing_link` WA |
+| `GET /api/reminders` | Peserta belum lunas H-5 s.d. H-0 + `billing_link` WA |
 | `GET /api/reports/lead-sources` | Peserta/pax/uang masuk per sumber lead (opsional `?trip_id=`) |
 | `POST /api/import` | Import peserta: multipart `trip_id` + file CSV (kolom template web), atau JSON `{"trip_id", "rows": [...]}`; duplikat WA dilewati & dilaporkan |
 | `POST /api/backup` | Buat backup database di server, respons metadata file |
@@ -190,7 +218,7 @@ php artisan test
 
 Mencakup alur Belum DP → Sudah DP → Lunas, sisa kursi, uang masuk,
 tautan tagih WA, laporan, export CSV, import CSV anti duplikat,
-reminder H-7/H-3, sumber lead, check-in, refund/reschedule, backup,
+reminder H-5, sumber lead, check-in, refund/reschedule, backup,
 dan API Flutter (login/token, trips, peserta, pembayaran, check-in,
 reminder, laporan sumber lead, import, backup, digital marketing: pusat
 konten/KPI, pengingat posting, bank ide jadi konten, laporan bulanan +

@@ -30,3 +30,5 @@ Thumbs.db
 /bootstrap/cache/*.php
 /public/images/signatures/*
 !/public/images/signatures/.gitignore
+/public/images/trips/*
+!/public/images/trips/.gitignore

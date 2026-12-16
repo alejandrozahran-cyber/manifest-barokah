@@ -184,7 +184,9 @@ class ApiManifestTest extends TestCase
         $this->withHeaders($this->auth($token))->getJson('/api/reminders')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.bucket', 'H-3')
+            ->assertJsonPath('data.0.bucket', 'H-2')
+            ->assertJsonPath('data.0.days_left', 2)
+            ->assertJsonPath('data.0.billing_link', fn ($v) => str_contains(urldecode($v), 'Keberangkatan tinggal 2 hari lagi (H-2)'))
             ->assertJsonPath('data.0.participant.id', $belumLunas->id)
             ->assertJsonPath('data.0.balance', 100000);
 

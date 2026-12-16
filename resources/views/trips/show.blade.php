@@ -11,6 +11,12 @@
 <h1>{{ $trip->name }}</h1>
 <p class="muted">{{ $trip->departure_date->translatedFormat('l, d F Y') }} • {{ Rupiah::format($trip->price_per_person) }}/orang
 @if ($trip->notes) <br>{{ $trip->notes }} @endif</p>
+@if ($trip->photoUrl())
+<div class="trip-hero">
+    <img src="{{ $trip->photoUrl() }}" alt="Foto {{ $trip->name }}">
+    <span class="hero-caption">{{ $trip->name }}</span>
+</div>
+@endif
 
 <div class="grid">
     <div class="stat"><div class="label">Peserta</div><div class="value">{{ $trip->seatsTaken() }} <small>org / {{ $trip->participants->count() }} nama</small></div></div>
@@ -49,7 +55,12 @@
                 @if ($p->totalPaid() > 0)
                     <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->invoiceLink() }}">Kirim Invoice WA</a>
                 @endif
+                <button class="btn ghost small" type="button"
+                        onclick="previewInvoice('{{ route('participants.invoice', $p) }}?embed=1', '{{ $p->name }}', '{{ $p->invoiceLink() }}', '{{ route('participants.invoice', $p) }}')">Preview Invoice</button>
                 <a class="btn ghost small" href="{{ route('participants.invoice', $p) }}">Invoice</a>
+                @if (! $p->isRefunded())
+                <a class="btn {{ $p->totalPaid() > 0 ? 'yellow' : 'ghost' }} small" href="{{ route('participants.seats.pick', $p) }}">{{ $p->seatNumbers() ? 'Kursi '.$p->seatNumbers().' • Ganti' : 'Pilih Kursi' }}{{ $p->totalPaid() <= 0 ? ' ⚠ Belum DP' : '' }}</a>
+                @endif
                 @if ($p->balance() > 0)
                     <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->billingLink() }}">Tagih via WA</a>
                 @endif
@@ -165,4 +176,32 @@
         <div style="margin-top:14px"><button class="btn yellow" type="submit">Tambah ke Manifest</button></div>
     </form>
 </div>
+<dialog class="invoice-preview" id="invoice-preview" aria-label="Pratinjau invoice">
+    <div class="invoice-preview-head">
+        <div><strong>Preview Invoice</strong><div class="muted" id="invoice-preview-name"></div></div>
+        <button class="btn ghost small" type="button" onclick="document.getElementById('invoice-preview').close()">Tutup</button>
+    </div>
+    <iframe class="invoice-preview-frame" id="invoice-preview-frame" title="Pratinjau invoice" loading="lazy"></iframe>
+    <div class="invoice-preview-actions">
+        <button class="btn small" type="button" onclick="refreshInvoicePreview()">Muat Ulang Preview</button>
+        <a class="btn wa small" id="invoice-preview-wa" target="_blank" rel="noopener" href="#">Kirim Invoice via WA</a>
+        <a class="btn yellow small" id="invoice-preview-open" href="#">Buka / Cetak Invoice</a>
+    </div>
+</dialog>
+<script>
+let invoicePreviewUrl = '';
+function previewInvoice(url, nama, waUrl, openUrl) {
+    invoicePreviewUrl = url;
+    document.getElementById('invoice-preview-name').textContent = nama;
+    document.getElementById('invoice-preview-wa').href = waUrl;
+    document.getElementById('invoice-preview-open').href = openUrl;
+    refreshInvoicePreview();
+    document.getElementById('invoice-preview').showModal();
+}
+function refreshInvoicePreview() {
+    // Cache-bust: preview selalu data/custom invoice terbaru.
+    document.getElementById('invoice-preview-frame').src =
+        invoicePreviewUrl + (invoicePreviewUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
+}
+</script>
 @endsection

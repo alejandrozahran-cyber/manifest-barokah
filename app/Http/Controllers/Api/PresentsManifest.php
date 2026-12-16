@@ -32,12 +32,14 @@ trait PresentsManifest
             'money_outstanding' => $trip->moneyOutstanding(),
             'meeting_points' => $trip->meeting_points,
             'notes' => $trip->notes,
+            'photo_path' => $trip->photo_path,
+            'photo_url' => $trip->photoUrl(),
         ];
     }
 
     protected function participantArray(Participant $participant): array
     {
-        $participant->loadMissing('trip', 'payments');
+        $participant->loadMissing('trip', 'payments', 'seatAssignments');
 
         return [
             'id' => $participant->id,

@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:barokah_manifest/main.dart';
@@ -37,5 +38,17 @@ void main() {
     await tester.pump();
     expect(find.text('Laporan Bulan Ini'), findsOneWidget);
     expect(find.text('Uang masuk dari digital'), findsOneWidget);
+  });
+  testWidgets('Edit Invoice: preview live berubah mengikuti editan', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: InvoiceSettingsPage()));
+    expect(find.text('Edit Invoice'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Preview Invoice (live)'), 300);
+    expect(find.text('INVOICE'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Nama perusahaan'), -300);
+    await tester.enterText(
+        find.byType(CupertinoTextField).first, 'PT CONTOH BARU');
+    await tester.pump();
+    await tester.scrollUntilVisible(find.textContaining('PT CONTOH BARU'), 300);
+    expect(find.textContaining('PT CONTOH BARU'), findsWidgets);
   });
 }

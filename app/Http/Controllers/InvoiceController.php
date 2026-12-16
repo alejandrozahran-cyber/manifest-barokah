@@ -21,6 +21,9 @@ class InvoiceController extends Controller
             'participant' => $participant,
             'setting' => InvoiceSetting::current(),
             'signers' => InvoiceSigner::orderByDesc('is_default')->orderBy('name')->get(),
+            // Mode pratinjau di modal manifest: hanya lembar invoice persis
+            // tampilannya, tanpa tombol aksi & form custom.
+            'embed' => $request->boolean('embed'),
         ]);
     }
 

@@ -12,15 +12,15 @@ class ReminderController extends Controller
 
     /**
      * GET /api/reminders
-     * Peserta belum lunas pada trip berangkat dalam 7 hari ke depan,
-     * dikelompokkan H-3 / H-7 — logika sama dengan halaman web.
+     * Peserta belum lunas pada trip berangkat dalam 5 hari ke depan,
+     * badge hitung mundur H-5 sampai H-0 — logika sama dengan halaman web.
      */
     public function index(): JsonResponse
     {
         $today = now()->startOfDay();
         $trips = Trip::with('participants.payments', 'participants.trip')
             ->whereDate('departure_date', '>=', $today)
-            ->whereDate('departure_date', '<=', $today->copy()->addDays(7))
+            ->whereDate('departure_date', '<=', $today->copy()->addDays(5))
             ->orderBy('departure_date')
             ->get();
 
@@ -32,7 +32,7 @@ class ReminderController extends Controller
                     continue;
                 }
                 $items->push([
-                    'bucket' => $days <= 3 ? 'H-3' : 'H-7',
+                    'bucket' => 'H-'.$days,
                     'days_left' => $days,
                     'trip' => [
                         'id' => $trip->id,
@@ -41,7 +41,7 @@ class ReminderController extends Controller
                     ],
                     'participant' => $this->participantArray($participant),
                     'balance' => $participant->balance(),
-                    'billing_link' => $participant->billingLink(),
+                    'billing_link' => $participant->billingLink($days),
                 ]);
             }
         }

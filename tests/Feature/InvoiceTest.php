@@ -178,4 +178,29 @@ class InvoiceTest extends TestCase
             ->assertJsonPath('data.invoice_issued_by', 'Admin API')
             ->assertJsonPath('data.invoice_signer_name', 'Syifa Indah');
     }
+    public function test_live_preview_beside_invoice_edit_forms(): void
+    {
+        [$admin, , $p] = $this->scenario();
+
+        // Pengaturan Invoice: form edit + preview live di sampingnya.
+        $this->actingAs($admin)->get(route('invoice-settings.edit'))->assertOk()
+            ->assertSee('Preview Invoice (live)')
+            ->assertSee('data-invoice-sheet', false)
+            ->assertSee('data-pv="company_name"', false)
+            ->assertSee('data-pv="bank_line"', false)
+            ->assertSee('data-pv="terms"', false)
+            ->assertSee('data-pv="signer_name"', false)
+            ->assertSee('Open Trip Dufan Ancol (3 pax) an Contoh Peserta')
+            ->assertSee('berubah langsung mengikuti editan');
+
+        // Custom per invoice: form edit + lembar invoice preview live,
+        // opsi profil membawa nama + gambar TTD untuk JS.
+        $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
+            ->assertSee('Edit / Custom invoice ini')
+            ->assertSee('Preview invoice di samping berubah langsung')
+            ->assertSee('data-invoice-sheet', false)
+            ->assertSee('data-name="Syifa Indah"', false)
+            ->assertSee('name="invoice_issued_by"', false)
+            ->assertSee('name="invoice_signer_name"', false);
+    }
 }

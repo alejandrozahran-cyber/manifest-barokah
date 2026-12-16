@@ -142,6 +142,31 @@ class SeatMapController extends Controller
         return response()->json(['data' => $this->seatMapArray($seatMap)]);
     }
 
+    /**
+     * POST /api/participants/{participant}/seats {seat_numbers:[5,6]}
+     * Pilih kursi peserta setelah deposit; kursi peserta lain ditolak 422,
+     * peserta belum DP tetap bisa tapi respons membawa warning.
+     */
+    public function pickForParticipant(Request $request, Participant $participant): JsonResponse
+    {
+        $data = $request->validate([
+            'seat_numbers' => ['nullable', 'array'],
+            'seat_numbers.*' => ['integer', 'min:1', 'max:'.SeatMap::MAX_SEATS],
+        ]);
+        $participant->load('trip', 'payments');
+        SeatMap::forTrip($participant->trip)
+            ->pickSeatsForParticipant($participant, $data['seat_numbers'] ?? []);
+        $participant->load('seatAssignments');
+
+        return response()->json([
+            'data' => $this->participantArray($participant),
+            'seat_numbers' => $participant->seatNumbers(),
+            'warning' => $participant->status() === 'Belum DP'
+                ? $participant->name.' belum DP — alurnya deposit dulu baru kunci kursi.'
+                : null,
+        ]);
+    }
+
     /** POST /api/trips/{trip}/seat-map/auto-fill */
     public function autoFill(Trip $trip): JsonResponse
     {

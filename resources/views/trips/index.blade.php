@@ -43,6 +43,9 @@
 
 @forelse ($trips as $trip)
     <div class="card trip-card">
+        @if ($trip->photoUrl())
+            <img class="trip-photo" src="{{ $trip->photoUrl() }}" alt="Foto {{ $trip->name }}" loading="lazy">
+        @endif
         <div class="row between">
             <div>
                 <strong style="font-size:17px">{{ $trip->name }}</strong>

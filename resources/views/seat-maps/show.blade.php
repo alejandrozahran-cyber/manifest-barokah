@@ -1,4 +1,6 @@
 @php
+    $pick = $pickParticipant ?? null;
+    $pickSeats = $pick ? $pick->seatAssignments->pluck('seat_number')->map(fn ($n) => (int) $n)->all() : [];
     $map = $seatMap->assignmentMap();
     $rows = $seatMap->rows();
     $half = (int) ceil($seatMap->total_seats / 2);
@@ -72,6 +74,12 @@
   button.seat{cursor:pointer}
   button.seat:hover{outline:2.5px solid #00AAFF;outline-offset:-1px}
   .seat.selected{outline:3px solid #f28c13;outline-offset:-1px}
+  .seat.pick-selected{outline:3.5px solid #f28c13;outline-offset:-1px;background:#FFBC11 !important;font-weight:800}
+  .seat.occupied-other{opacity:.42;cursor:not-allowed}
+  .pick-card{max-width:980px;margin:14px auto 0;padding:0 14px}
+  .pick-card .inner{background:#fff;border:2px solid #FFBC11;border-radius:16px;padding:16px 18px;box-shadow:0 4px 18px rgba(0,60,100,.14)}
+  .pick-card h2{margin:0 0 4px;font-size:19px}
+  .pick-warn{background:#fff4d6;border:1px solid #FFBC11;color:#7a5600;border-radius:10px;padding:9px 12px;font-weight:600;margin-top:10px}
   .srow.back{margin-top:16px}
   .names{flex:1;border-collapse:collapse;font-size:13.5px;background:rgba(255,255,255,.95)}
   .names th{background:#00a3e0;color:#fff;padding:5px 8px;text-align:left;font-weight:700}
@@ -115,7 +123,7 @@
   <a class="btn ghost small" href="{{ route('trips.show', $trip) }}">← Manifest {{ $trip->name }}</a>
   <button class="btn small" onclick="window.print()">Cetak / Simpan PDF</button>
   <a class="btn wa small" target="_blank" rel="noopener" href="{{ $seatMap->shareWaLink() }}">Bagikan via WA</a>
-  <span class="muted">{{ $seatMap->occupiedCount() }}/{{ $seatMap->total_seats }} kursi terisi • klik kursi untuk mengatur penghuninya</span>
+  <span class="muted">{{ $seatMap->occupiedCount() }}/{{ $seatMap->total_seats }} kursi terisi • {{ $pick ? 'klik kursi kosong untuk '.$pick->name : 'klik kursi untuk mengatur penghuninya' }}</span>
 </div>
 @if (session('success') || $errors->any())
 <div class="flash no-print">
@@ -127,6 +135,28 @@
 <div class="toolbar no-print">
   <button class="btn small" onclick="window.print()">Cetak / Simpan PDF</button>
   <span class="muted">Denah duduk {{ $seatMap->tripTitleText() }} • {{ $dateText }}</span>
+</div>
+@endif
+
+@if ($pick)
+<div class="pick-card no-print">
+  <div class="inner">
+    <h2>Pilih Kursi untuk {{ $pick->name }}</h2>
+    <div class="muted">{{ $pick->pax }} orang • Status: <b>{{ $pick->status() }}</b> • Kursi terpilih: <b id="pick-summary">{{ $pick->seatNumbers() ?: 'belum ada' }}</b> (<span id="pick-count">{{ count($pickSeats) }}</span>/{{ $pick->pax }})</div>
+    <div class="muted" style="margin-top:4px">Klik kursi kosong di denah untuk memilih (maksimal {{ $pick->pax }} kursi), klik lagi untuk melepas. Kursi yang sudah dipilih peserta lain tidak bisa dipilih.</div>
+    @if ($pick->status() === 'Belum DP')
+      <div class="pick-warn">⚠ {{ $pick->name }} belum DP — alurnya deposit dulu, baru kursi dikunci. Pilihan tetap bisa disimpan, tapi ingatkan peserta untuk DP.</div>
+    @endif
+    <form method="POST" id="pick-form" action="{{ route('participants.seats.store', $pick) }}">
+      @csrf
+      <span id="pick-inputs"></span>
+      <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <button class="btn yellow" type="submit">Simpan Kursi {{ $pick->name }}</button>
+        <button class="btn danger" type="button" id="pick-clear">Lepas Semua Kursi</button>
+        <a class="btn ghost" href="{{ route('trips.show', $trip) }}">Kembali ke Manifest</a>
+      </div>
+    </form>
+  </div>
 </div>
 @endif
 
@@ -163,8 +193,7 @@
                 @if ($public)
                   <div class="seat" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</div>
                 @else
-                  <button type="button" class="seat" data-seat="{{ $n }}" title="{{ $a?->displayName() ?? 'Kursi kosong' }}"
-                    @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</button>
+                  <button type="button" class="seat{{ $pick && in_array($n, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" data-seat="{{ $n }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" title="{{ $a?->displayName() ?? 'Kursi kosong' }}" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</button>
                 @endif
               @endforeach
             </div>
@@ -176,8 +205,7 @@
                   @if ($public)
                     <div class="seat" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</div>
                   @else
-                    <button type="button" class="seat" data-seat="{{ $n }}" title="{{ $a?->displayName() ?? 'Kursi kosong' }}"
-                      @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</button>
+                    <button type="button" class="seat{{ $pick && in_array($n, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" data-seat="{{ $n }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" title="{{ $a?->displayName() ?? 'Kursi kosong' }}" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</button>
                   @endif
                 @endforeach
               </div>
@@ -213,7 +241,7 @@
   </div>
 </div>
 
-@if (! $public)
+@if (! $public && ! $pick)
 <div class="panel no-print">
   <div class="card" id="editor-kursi">
     <h2>Atur Kursi <span id="seat-title">— klik kursi di denah</span></h2>
@@ -332,6 +360,35 @@
 </div>
 
 <script>
+  const pickMode = @json((bool) $pick);
+  if (pickMode) {
+    const maks = {{ $pick->pax ?? 0 }};
+    const terpilih = new Set(@json($pickSeats));
+    const inputs = document.getElementById('pick-inputs');
+    function gambarPilihan() {
+      document.querySelectorAll('button.seat').forEach(b =>
+        b.classList.toggle('pick-selected', terpilih.has(+b.dataset.seat)));
+      inputs.innerHTML = [...terpilih].sort((a,b)=>a-b)
+        .map(n => '<input type="hidden" name="seats[]" value="'+n+'">').join('');
+      document.getElementById('pick-count').textContent = terpilih.size;
+      document.getElementById('pick-summary').textContent =
+        terpilih.size ? [...terpilih].sort((a,b)=>a-b).join(', ') : 'belum ada';
+    }
+    document.querySelectorAll('button.seat').forEach(b =>
+      b.addEventListener('click', () => {
+        const n = +b.dataset.seat;
+        if (b.dataset.occupiedOther) { alert('Kursi ' + n + ' sudah dipilih peserta lain.'); return; }
+        if (terpilih.has(n)) terpilih.delete(n);
+        else if (terpilih.size >= maks) { alert('Maksimal ' + maks + ' kursi untuk peserta ini. Lepas kursi lain dulu.'); return; }
+        else terpilih.add(n);
+        gambarPilihan();
+      }));
+    document.getElementById('pick-clear').addEventListener('click', () => {
+      terpilih.clear(); gambarPilihan();
+      document.getElementById('pick-form').submit();
+    });
+    gambarPilihan();
+  } else {
   const seats = @json($seatJson);
   const assignBase = @json(url('/trips/'.$trip->id.'/denah-duduk/kursi'));
   let selected = null;
@@ -378,6 +435,7 @@
   ['in-total','in-left','in-right','in-back'].forEach(id =>
     document.getElementById(id).addEventListener('input', () => preset.value = 'custom'));
   pickSeat(1);
+  }
 </script>
 @endif
 </body>

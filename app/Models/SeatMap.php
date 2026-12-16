@@ -5,7 +5,9 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Denah duduk satu trip, full custom seperti contoh denah Barokah:
@@ -197,6 +199,64 @@ class SeatMap extends Model
         }
 
         return $assignment->fresh('participant');
+    }
+
+    /**
+     * Pilih kursi untuk satu peserta (alur deposit -> pilih kursi):
+     * admin menandai kursi kosong di denah untuk peserta itu, sejumlah
+     * pax-nya. Kursi peserta lain / nama manual tidak bisa dipilih dobel.
+     * Pilihan baru menggantikan pilihan lama (ganti/lepas kursi).
+     */
+    public function pickSeatsForParticipant(Participant $participant, array $seatNumbers): void
+    {
+        if ((int) $participant->trip_id !== (int) $this->trip_id) {
+            throw ValidationException::withMessages(['seats' => 'Peserta bukan dari trip ini.']);
+        }
+        if ($participant->isRefunded()) {
+            throw ValidationException::withMessages(['seats' => 'Peserta refund tidak bisa memilih kursi.']);
+        }
+        $seats = collect($seatNumbers)->map(fn ($n) => (int) $n)->unique()->sort()->values();
+        if ($seats->count() > (int) $participant->pax) {
+            throw ValidationException::withMessages([
+                'seats' => $participant->name.' hanya '.$participant->pax.' orang, kursi yang dipilih tidak boleh lebih dari itu.',
+            ]);
+        }
+        foreach ($seats as $seat) {
+            if ($seat < 1 || $seat > (int) $this->total_seats) {
+                throw ValidationException::withMessages(['seats' => 'Kursi '.$seat.' di luar denah (1-'.$this->total_seats.').']);
+            }
+        }
+        DB::transaction(function () use ($participant, $seats) {
+            $existing = $this->assignments()->lockForUpdate()->get()->keyBy('seat_number');
+            foreach ($seats as $seat) {
+                $a = $existing->get($seat);
+                if ($a && $a->isOccupied() && (int) $a->participant_id !== (int) $participant->id) {
+                    throw ValidationException::withMessages([
+                        'seats' => 'Kursi '.$seat.' sudah dipilih '.($a->displayName() ?? 'peserta lain').', pilih kursi kosong lain.',
+                    ]);
+                }
+            }
+            // Lepas kursi lama peserta ini yang tidak dipilih lagi.
+            foreach ($existing->where('participant_id', $participant->id) as $old) {
+                if (! $seats->contains((int) $old->seat_number)) {
+                    $this->clearSeat((int) $old->seat_number);
+                }
+            }
+            foreach ($seats->values() as $i => $seat) {
+                $a = $existing->get($seat);
+                $this->assignments()->updateOrCreate(
+                    ['seat_number' => $seat],
+                    [
+                        'label' => $a?->label,
+                        'participant_id' => $participant->id,
+                        'occupant_name' => $i > 0 ? $participant->name.' ('.($i + 1).')' : null,
+                        'color' => $a?->color ?: self::colorForParticipant($participant->id),
+                    ]
+                );
+            }
+        });
+        $this->load('assignments.participant');
+        $participant->load('seatAssignments');
     }
 
     /** Kosongkan penghuni kursi (label nomor custom tetap dipertahankan bila ada). */

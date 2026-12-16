@@ -33,8 +33,11 @@
             font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
             background:
                 radial-gradient(1100px 620px at 88% -10%,rgba(90,200,250,.55),transparent 60%),
-                radial-gradient(900px 560px at -12% 108%,rgba(0,170,255,.42),transparent 62%),
-                radial-gradient(720px 460px at 108% 88%,rgba(255,188,17,.20),transparent 60%),
+                radial-gradient(820px 520px at 6% 18%,rgba(255,110,199,.34),transparent 62%),
+                radial-gradient(760px 500px at 96% 42%,rgba(124,93,250,.36),transparent 64%),
+                radial-gradient(700px 460px at 22% 96%,rgba(46,230,168,.30),transparent 62%),
+                radial-gradient(720px 460px at 108% 88%,rgba(255,188,17,.24),transparent 60%),
+                radial-gradient(560px 380px at 58% 8%,rgba(255,138,101,.22),transparent 62%),
                 linear-gradient(148deg,#00AAFF 0%,#0086D6 34%,#005F99 58%,#06334F 82%,#041E30 100%);
             background-attachment:fixed;
         }
@@ -72,6 +75,8 @@
         header .brand-text{font-weight:800;font-size:22px;line-height:1.12;letter-spacing:-.028em;white-space:nowrap}
         header .brand-text small{display:block;font-weight:500;font-size:11.5px;color:var(--muted);letter-spacing:.14em;text-transform:uppercase;margin-top:3px}
         header .brand .dot{color:var(--yellow)}
+        header .brand-logo{height:30px;width:auto;max-width:118px;object-fit:contain;flex:0 0 auto;
+            filter:drop-shadow(0 4px 10px rgba(0,20,40,.35))}
         main{max-width:1040px;margin:0 auto;padding:26px 16px 72px}
         main>*{animation:fadeUp .65s var(--ease) both}
         main>*:nth-child(2){animation-delay:.05s}main>*:nth-child(3){animation-delay:.1s}
@@ -223,6 +228,7 @@
             header{padding:15px 17px;border-radius:24px}
             header .brand-text{font-size:18px;white-space:normal}
             header .mark{width:40px;height:40px;border-radius:13px}
+            header .brand-logo{height:24px;max-width:96px}
             main{padding:20px 12px 60px}
             .card,.stat{padding:19px;border-radius:24px}
             nav.mainnav{border-radius:26px;width:100%}
@@ -232,8 +238,49 @@
         @media (prefers-reduced-motion:reduce){
             *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
         }
+        /* Kombinasi warna artistik: aurora ribbon + aksen multiwarna elegan */
+        .aurora{position:fixed;inset:-22% -12% auto;height:62vh;z-index:0;pointer-events:none;opacity:.55;filter:blur(56px) saturate(150%);
+            background:conic-gradient(from 210deg at 62% 38%,transparent 0deg,rgba(0,229,255,.5) 52deg,rgba(124,93,250,.46) 118deg,rgba(255,110,199,.42) 178deg,rgba(255,188,17,.4) 238deg,rgba(46,230,168,.42) 300deg,transparent 352deg);
+            animation:auroraDrift 26s var(--ease) infinite alternate}
+        @keyframes auroraDrift{from{transform:translate3d(-2.5%,-1.5%,0) rotate(-2deg) scale(1)}to{transform:translate3d(2.5%,2%,0) rotate(2.5deg) scale(1.07)}}
+        header.glass-surface{border-image:linear-gradient(120deg,rgba(0,229,255,.85),rgba(124,93,250,.65),rgba(255,110,199,.6),rgba(255,188,17,.8)) 1}
+        .eyebrow{background:linear-gradient(92deg,#FFD34D,#FF8A65 38%,#FF6EC7 68%,#5AC8FA);-webkit-background-clip:text;background-clip:text;color:transparent}
+        .eyebrow::before{background:linear-gradient(90deg,#FFBC11,#FF6EC7,#7C5DFA,transparent)}
+        .stat{position:relative;overflow:hidden}
+        .stat::before{content:"";position:absolute;inset:0 0 auto;height:4px;
+            background:linear-gradient(90deg,#00E5FF,#2EE6A8,#FFBC11,#FF8A65,#FF6EC7,#7C5DFA)}
+        .grid .stat:nth-child(2)::before{background:linear-gradient(90deg,#FF6EC7,#7C5DFA,#00AAFF,#2EE6A8)}
+        .grid .stat:nth-child(3)::before{background:linear-gradient(90deg,#FFBC11,#FF8A65,#FF6EC7,#7C5DFA)}
+        .grid .stat:nth-child(4)::before{background:linear-gradient(90deg,#2EE6A8,#00E5FF,#00AAFF,#7C5DFA)}
+        .grid .stat:nth-child(5)::before{background:linear-gradient(90deg,#7C5DFA,#FF6EC7,#FFBC11,#2EE6A8)}
+        .trip-card{position:relative;overflow:hidden}
+        .trip-photo{display:block;width:calc(100% + 44px);height:190px;object-fit:cover;margin:-22px -22px 18px;
+            border-bottom:1px solid rgba(255,255,255,.4)}
+        .trip-hero{position:relative;border-radius:var(--radius);overflow:hidden;margin:14px 0;border:1px solid var(--line);
+            box-shadow:var(--shadow),var(--spec)}
+        .trip-hero img{display:block;width:100%;height:280px;object-fit:cover}
+        .trip-hero::after{content:"";position:absolute;inset:auto 0 0;height:46%;
+            background:linear-gradient(180deg,transparent,rgba(4,30,48,.72))}
+        .trip-hero .hero-caption{position:absolute;left:22px;bottom:16px;z-index:1;font-weight:800;font-size:21px;letter-spacing:-.02em;
+            text-shadow:0 2px 18px rgba(0,16,34,.75)}
+        .photo-preview{display:block;max-width:340px;width:100%;height:190px;object-fit:cover;border-radius:18px;
+            border:1px solid var(--line);box-shadow:var(--shadow)}
+        input[type="file"]{padding:11px 14px}
+        input[type="file"]::file-selector-button{font-family:inherit;font-weight:700;font-size:13px;color:#4a3500;cursor:pointer;
+            border:1px solid rgba(255,255,255,.6);border-radius:999px;padding:8px 16px;margin-right:12px;
+            background:linear-gradient(145deg,#FFE29A,#FFBC11 52%,#F5A400)}
+        /* Modal pratinjau invoice */
+        dialog.invoice-preview{border:1px solid var(--line);border-radius:28px;padding:0;width:min(920px,94vw);
+            max-height:92vh;background:linear-gradient(160deg,rgba(10,64,102,.92),rgba(4,30,48,.96));color:#fff;
+            box-shadow:var(--shadow),var(--spec)}
+        dialog.invoice-preview::backdrop{background:rgba(2,18,32,.66);backdrop-filter:blur(8px)}
+        .invoice-preview-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px 12px}
+        .invoice-preview-head strong{font-size:18px;letter-spacing:-.02em}
+        .invoice-preview-frame{display:block;width:calc(100% - 28px);height:min(68vh,760px);margin:0 14px;border:0;
+            border-radius:18px;background:#fff}
+        .invoice-preview-actions{display:flex;gap:10px;flex-wrap:wrap;padding:14px 22px 20px}
         @media print{
-            header,nav.mainnav,.no-print,.grain{display:none!important}
+            header,nav.mainnav,.no-print,.grain,.aurora{display:none!important}
             body{background:#fff;color:#12303f}
             body::before,body::after{display:none}
             main{max-width:100%;padding:0}
@@ -247,12 +294,11 @@
     </style>
 </head>
 <body>
+<div class="aurora" aria-hidden="true"></div>
 <div class="grain" aria-hidden="true"></div>
 <header class="glass-surface">
     <div class="brand">
-        <span class="mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.5 5.6 7.8A2 2 0 0 1 7.6 6.2h8.8a2 2 0 0 1 2 1.6L20 16.5"/><path d="M3.5 16.5h17v2.2a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3Z"/><circle cx="7.4" cy="13.2" r="1.15" fill="currentColor" stroke="none"/><circle cx="16.6" cy="13.2" r="1.15" fill="currentColor" stroke="none"/><path d="M9.5 9.6h5"/></svg>
-        </span>
+        <img class="brand-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel">
         <span class="brand-text">Barokah Manifest<span class="dot">.</span><small>Barokah Tour Indonesia</small></span>
     </div>
     @auth
@@ -284,7 +330,7 @@
         </a>
         <a href="{{ route('reminders.index') }}" class="{{ request()->routeIs('reminders.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
-            Reminder H-7/H-3
+            Reminder H-5
         </a>
         <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8v-13"/><path d="M4.5 12c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8"/></svg>

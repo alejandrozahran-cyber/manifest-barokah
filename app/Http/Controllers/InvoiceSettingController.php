@@ -11,9 +11,41 @@ class InvoiceSettingController extends Controller
 {
     public function edit(): View
     {
+        $setting = InvoiceSetting::current();
+        $signers = \App\Models\InvoiceSigner::orderByDesc('is_default')->orderBy('name')->get();
+        $defaultSigner = $signers->firstWhere('is_default', true) ?? $signers->first();
+
         return view('settings.invoice', [
-            'setting' => InvoiceSetting::current(),
-            'signers' => \App\Models\InvoiceSigner::orderByDesc('is_default')->orderBy('name')->get(),
+            'setting' => $setting,
+            'signers' => $signers,
+            // Contoh invoice untuk preview LIVE di samping form edit:
+            // berubah langsung mengikuti editan sebelum disimpan.
+            'previewInv' => [
+                'company_name' => $setting->company_name,
+                'brand_name' => $setting->brand_name,
+                'address' => $setting->address,
+                'mobile' => $setting->mobile,
+                'telephone' => $setting->telephone,
+                'email' => $setting->email,
+                'website' => $setting->website,
+                'bill_to' => 'Open Trip Dufan Ancol (3 pax) an Contoh Peserta',
+                'invoice_no' => '01100502028',
+                'invoice_date' => now()->translatedFormat('d-M-Y'),
+                'description' => 'Open Trip Dufan Ancol (17 Januari 2027)',
+                'qty' => 3,
+                'rate' => 345000,
+                'total' => 1035000,
+                'paid' => 500000,
+                'paid_date' => now()->translatedFormat('d-M-Y'),
+                'balance' => 535000,
+                'bank_name' => $setting->bank_name,
+                'bank_account_number' => $setting->bank_account_number,
+                'bank_account_name' => $setting->bank_account_name,
+                'terms' => $setting->termLines(),
+                'signer_name' => $defaultSigner?->name ?? $setting->signer_name,
+                'signature_url' => $defaultSigner?->signatureUrl(),
+                'issued_by' => auth()->user()?->name,
+            ],
         ]);
     }
 

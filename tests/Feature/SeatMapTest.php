@@ -291,4 +291,91 @@ class SeatMapTest extends TestCase
         ])->assertOk()->assertJsonPath('data.trip_title_line1', 'Open Trip')
             ->assertJsonPath('data.custom_trip_title', null);
     }
+
+    public function test_pilih_kursi_setelah_deposit_anti_dobel_dan_peringatan_belum_dp(): void
+    {
+        [$admin, $trip, $zahran, $pesertaB] = $this->scenario();
+        // Zahran deposit/DP dulu, baru pilih kursi nomor 5 (+ rombongannya).
+        $zahran->payments()->create(['amount' => 500000, 'paid_at' => '2026-12-16', 'method' => 'Transfer']);
+        $this->assertSame('Sudah DP', $zahran->fresh()->status());
+
+        // Tombol Pilih Kursi tampil di manifest.
+        $this->actingAs($admin)->get(route('trips.show', $trip))
+            ->assertOk()->assertSee('Pilih Kursi');
+
+        // Halaman pilih kursi untuk Zahran.
+        $this->actingAs($admin)->get(route('participants.seats.pick', $zahran))
+            ->assertOk()->assertSee('Pilih Kursi untuk Zahran')->assertSee('Sudah DP');
+
+        // Admin isi denah: Zahran kursi 5, 6, 7 (3 orang).
+        $this->actingAs($admin)->post(route('participants.seats.store', $zahran), ['seats' => [5, 6, 7]])
+            ->assertRedirect(route('participants.seats.pick', $zahran))
+            ->assertSessionHas('success', 'Kursi Zahran tersimpan: nomor 5, 6, 7.');
+        $this->assertSame('5, 6, 7', $zahran->fresh()->seatNumbers());
+        $map = SeatMap::forTrip($trip);
+        $this->assertSame('Zahran', $map->assignmentFor(5)->displayName());
+        $this->assertSame('Zahran (2)', $map->assignmentFor(6)->displayName());
+
+        // Nomor kursi tampil di manifest + teks invoice WA.
+        $this->actingAs($admin)->get(route('trips.show', $trip))
+            ->assertOk()->assertSee('Kursi 5, 6, 7');
+        $this->assertStringContainsString('Nomor kursi: 5, 6, 7', $zahran->fresh()->invoiceText());
+
+        // Kursi Zahran tidak bisa dipilih peserta lain (anti dobel).
+        $this->actingAs($admin)->post(route('participants.seats.store', $pesertaB), ['seats' => [5]])
+            ->assertSessionHasErrors('seats');
+        $this->assertSame('', $pesertaB->fresh()->seatNumbers());
+
+        // Melebihi jumlah orang ditolak.
+        $this->actingAs($admin)->post(route('participants.seats.store', $zahran), ['seats' => [5, 6, 7, 8]])
+            ->assertSessionHasErrors('seats');
+
+        // Ganti kursi: 5,6,7 -> 9 saja, kursi lama lepas.
+        $this->actingAs($admin)->post(route('participants.seats.store', $zahran), ['seats' => [9]])
+            ->assertSessionHas('success', 'Kursi Zahran tersimpan: nomor 9.');
+        $this->assertSame('9', $zahran->fresh()->seatNumbers());
+        $this->assertNull(SeatMap::forTrip($trip)->assignmentFor(5)?->displayName());
+
+        // Peserta belum DP: halaman + simpan membawa peringatan deposit dulu.
+        $this->actingAs($admin)->get(route('participants.seats.pick', $pesertaB))
+            ->assertOk()->assertSee('belum DP');
+        $this->actingAs($admin)->post(route('participants.seats.store', $pesertaB), ['seats' => [10, 11]])
+            ->assertSessionHas('success', 'Kursi Peserta B tersimpan: nomor 10, 11. Peringatan: Peserta B belum DP — alurnya deposit dulu baru kunci kursi.');
+
+        // API Flutter: pilih kursi + warning + anti dobel 422.
+        [, $token] = ApiToken::issue($admin);
+        $headers = ['Authorization' => 'Bearer '.$token];
+        $this->withHeaders($headers)->postJson('/api/participants/'.$zahran->id.'/seats', ['seat_numbers' => [5]])
+            ->assertOk()->assertJsonPath('seat_numbers', '5')
+            ->assertJsonPath('data.seat_numbers', '5')
+            ->assertJsonPath('warning', null);
+        $this->withHeaders($headers)->postJson('/api/participants/'.$pesertaB->id.'/seats', ['seat_numbers' => [5]])
+            ->assertStatus(422);
+        $this->withHeaders($headers)->postJson('/api/participants/'.$pesertaB->id.'/seats', ['seat_numbers' => [12]])
+            ->assertOk()->assertJsonPath('seat_numbers', '12')
+            ->assertJsonPath('warning', 'Peserta B belum DP — alurnya deposit dulu baru kunci kursi.');
+
+        // Lepas semua kursi lewat API (array kosong).
+        $this->withHeaders($headers)->postJson('/api/participants/'.$zahran->id.'/seats', ['seat_numbers' => []])
+            ->assertOk()->assertJsonPath('seat_numbers', '');
+    }
+
+    public function test_header_logo_kecil_tanpa_maskot_dan_login_maskot_bergerak(): void
+    {
+        [$admin, $trip] = $this->scenario();
+        $this->actingAs($admin)->get(route('trips.index'))
+            ->assertOk()
+            ->assertSee('images/logo-barokah.png')
+            ->assertSee('header .brand-logo{height:30px', false)
+            ->assertDontSee('brand-maskot')
+            ->assertDontSee('images/maskot-barokah.png');
+        $this->assertFileExists(public_path('images/logo-barokah.png'));
+        $this->assertFileExists(public_path('images/maskot-barokah.png'));
+        // Login ala onboarding: maskot besar bergerak mengikuti kursor.
+        auth()->logout();
+        $this->get(route('login'))->assertOk()
+            ->assertSee('id="login-maskot"', false)
+            ->assertSee('mousemove')
+            ->assertSee('Masuk sebagai Admin');
+    }
 }

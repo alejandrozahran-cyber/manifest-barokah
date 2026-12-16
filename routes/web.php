@@ -59,6 +59,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/participants/{participant}/check-in', [ParticipantController::class, 'checkIn'])->name('participants.checkIn');
     Route::post('/participants/{participant}/refund', [ParticipantController::class, 'refund'])->name('participants.refund');
     Route::post('/participants/{participant}/reschedule', [ParticipantController::class, 'reschedule'])->name('participants.reschedule');
+    Route::get('/participants/{participant}/pilih-kursi', [SeatMapController::class, 'pick'])->name('participants.seats.pick');
+    Route::post('/participants/{participant}/pilih-kursi', [SeatMapController::class, 'storePick'])->name('participants.seats.store');
     Route::get('/trips/{trip}/denah-duduk', [SeatMapController::class, 'show'])->name('seat-maps.show');
     Route::put('/trips/{trip}/denah-duduk', [SeatMapController::class, 'update'])->name('seat-maps.update');
     Route::put('/trips/{trip}/denah-duduk/kursi/{seat}', [SeatMapController::class, 'assign'])->whereNumber('seat')->name('seat-maps.assign');

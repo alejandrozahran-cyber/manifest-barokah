@@ -8,7 +8,7 @@ premium mewah, aksen Vivid Azure #00AAFF + kuning #FFBC11, ikon Barokah.
 Login admin • Dashboard (uang masuk, trip aktif, peserta, sisa kursi) •
 Daftar Trip (template Dufan 17 & 31 Jan 2027, Bromo–Yogyakarta 29–31 Jan 2027) •
 Manifest Peserta (filter Belum DP/Sudah DP/Lunas, Tagih WA, Catat Bayar, Check-in) •
-Reminder H-7/H-3 • Lainnya: Laporan per Sumber Lead, Check-in Hari H,
+Reminder H-5 • Lainnya: Laporan per Sumber Lead, Check-in Hari H,
 Import CSV/Excel, Refund & Reschedule, Backup, Pengaturan API Server.
 Navigasi bawah kaca melayang ala iOS.
 

@@ -4,7 +4,7 @@
 @php use App\Support\Rupiah; @endphp
 <h1>{{ $trip->exists ? 'Edit Trip' : 'Trip Baru' }}</h1>
 <div class="card">
-    <form method="POST" action="{{ $trip->exists ? route('trips.update', $trip) : route('trips.store') }}">
+    <form method="POST" enctype="multipart/form-data" action="{{ $trip->exists ? route('trips.update', $trip) : route('trips.store') }}">
         @csrf
         @if ($trip->exists) @method('PUT') @endif
 
@@ -23,6 +23,17 @@
 
         <label for="meeting_points">Meeting points (satu per baris)</label>
         <textarea id="meeting_points" name="meeting_points" rows="4">{{ old('meeting_points', $trip->meeting_points) }}</textarea>
+
+        <label for="photo">Foto event / trip</label>
+        @if ($trip->photoUrl())
+            <img class="photo-preview" src="{{ $trip->photoUrl() }}" alt="Foto {{ $trip->name }}">
+            <label style="display:flex;align-items:center;gap:9px;font-weight:500">
+                <input type="checkbox" name="remove_photo" value="1" style="width:auto"> Hapus foto ini
+            </label>
+            <p class="muted">Upload foto baru di bawah untuk mengganti foto di atas.</p>
+        @endif
+        <input id="photo" type="file" name="photo" accept="image/jpeg,image/png,image/webp">
+        <p class="muted">JPG, PNG, atau WebP, maksimal 5 MB. Foto tampil di kartu trip dan halaman manifest.</p>
 
         <label for="notes">Catatan</label>
         <textarea id="notes" name="notes" rows="2">{{ old('notes', $trip->notes) }}</textarea>

@@ -35,12 +35,43 @@ class TripController extends Controller
             'seat_quota' => ['nullable', 'integer', 'min:0'],
             'meeting_points' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
         $data['seat_quota'] = $data['seat_quota'] ?? 0;
+        if ($request->hasFile('photo')) {
+            $data['photo_path'] = Trip::storePhoto($request->file('photo'));
+        }
+        unset($data['photo']);
 
         $trip = Trip::create($data);
 
         return response()->json(['data' => $this->tripArray($trip)], 201);
+    }
+
+    /** PUT /api/trips/{trip} — edit trip + ganti/hapus foto event. */
+    public function update(Request $request, Trip $trip): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['sometimes', 'string', 'max:255'],
+            'departure_date' => ['sometimes', 'date'],
+            'price_per_person' => ['sometimes', 'integer', 'min:0'],
+            'seat_quota' => ['sometimes', 'integer', 'min:0'],
+            'meeting_points' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string'],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'remove_photo' => ['nullable', 'boolean'],
+        ]);
+        if ($request->hasFile('photo')) {
+            $trip->deletePhotoFile();
+            $data['photo_path'] = Trip::storePhoto($request->file('photo'));
+        } elseif ($request->boolean('remove_photo')) {
+            $trip->deletePhotoFile();
+            $data['photo_path'] = null;
+        }
+        unset($data['photo'], $data['remove_photo']);
+        $trip->update($data);
+
+        return response()->json(['data' => $this->tripArray($trip->fresh())]);
     }
 
     /** GET /api/trips/{trip}/participants */

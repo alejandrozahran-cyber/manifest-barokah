@@ -32,6 +32,8 @@ class Participant extends Model
     /** Nomor kursi peserta ini, mis. "3, 4" (kosong bila belum ditempatkan). */
     public function seatNumbers(): string
     {
+        $this->loadMissing('seatAssignments');
+
         return $this->seatAssignments
             ->map(fn (SeatAssignment $a) => $a->displayLabel())
             ->implode(', ');
@@ -86,9 +88,13 @@ class Participant extends Model
         return $this->trip->name.' ('.$this->trip->departure_date->translatedFormat('d F Y').')';
     }
 
-    public function billingLink(): string
+    public function billingLink(?int $daysLeft = null): string
     {
+        $kapan = $daysLeft === null ? '' : ($daysLeft <= 0
+            ? "Keberangkatan hari ini (H-0), mohon pelunasannya hari ini juga ya Kak.\n\n"
+            : "Keberangkatan tinggal {$daysLeft} hari lagi (H-{$daysLeft}).\n\n");
         $text = "Halo Kak {$this->name}, kami dari Barokah Tour Indonesia.\n\n"
+            .$kapan
             ."Mengingatkan pembayaran untuk {$this->tripLabel()} sebanyak {$this->pax} orang:\n"
             .'Total tagihan: '.Rupiah::format($this->totalDue())."\n"
             .'Sudah dibayar: '.Rupiah::format($this->totalPaid())."\n"
@@ -215,6 +221,7 @@ class Participant extends Model
             'Trip: '.$this->trip->name,
             'Tanggal keberangkatan: '.$this->trip->departure_date->translatedFormat('l, d F Y'),
             "Jumlah peserta: {$this->pax} orang",
+            ...($this->seatNumbers() !== '' ? ['Nomor kursi: '.$this->seatNumbers()] : []),
         ];
         if ($this->meeting_point) {
             $lines[] = 'Titik kumpul: '.$this->meeting_point;

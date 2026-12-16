@@ -3,7 +3,17 @@
 @section('content')
 <h1>Pengaturan Invoice</h1>
 <p class="muted">Semua yang di sini bisa di-custom admin dan tersimpan — dipakai di semua invoice berikutnya.
-Kosongkan kolom yang tidak mau ditampilkan (mis. website atau telephone).</p>
+Kosongkan kolom yang tidak mau ditampilkan (mis. website atau telephone).
+<b>Preview invoice di samping berubah langsung mengikuti editan</b>, sebelum disimpan.</p>
+@include('invoices._sheet-style')
+<style>
+  .invoice-edit-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(340px,560px);gap:22px;align-items:start}
+  .invoice-preview{position:sticky;top:18px}
+  .invoice-preview .sheet{margin:0;max-width:none;min-height:auto;zoom:.66;border-radius:6px}
+  @media (max-width:1000px){.invoice-edit-grid{grid-template-columns:1fr}.invoice-preview{position:static}}
+</style>
+<div class="invoice-edit-grid">
+<div>
 
 <form method="POST" action="{{ route('invoice-settings.update') }}">
     @csrf @method('PUT')
@@ -54,7 +64,7 @@ Kosongkan kolom yang tidak mau ditampilkan (mis. website atau telephone).</p>
 di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.</p>
 
 @foreach ($signers as $signer)
-    <div class="card">
+    <div class="card" data-signer-profile="{{ $signer->is_default ? 'default' : 'profile' }}">
         <div class="row between">
             <div>
                 <b>{{ $signer->name }}</b>
@@ -93,7 +103,7 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
     </div>
 @endforeach
 
-<div class="card">
+<div class="card" data-signer-profile="new">
     <h2 style="margin-top:0">Tambah Profil Penanda Tangan</h2>
     <form method="POST" action="{{ route('invoice-signers.store') }}" enctype="multipart/form-data">
         @csrf
@@ -107,4 +117,14 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
         <button class="btn block" type="submit" style="margin-top:12px">Simpan Profil Penanda Tangan</button>
     </form>
 </div>
+</div>
+<aside class="invoice-preview">
+    <div class="card" style="padding:12px">
+        <b>Preview Invoice (live)</b>
+        <span class="muted">— contoh peserta, berubah langsung saat kamu edit di kiri.</span>
+    </div>
+    @include('invoices._sheet', ['inv' => $previewInv])
+</aside>
+</div>
+@include('invoices._live-preview-js')
 @endsection

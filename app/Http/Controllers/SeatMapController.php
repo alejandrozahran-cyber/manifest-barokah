@@ -32,6 +32,7 @@ class SeatMapController extends Controller
             'participants' => $trip->participants->where('booking_status', '!=', 'refund')->values(),
             'unseated' => $seatMap->unseatedParticipants(),
             'public' => false,
+            'pickParticipant' => null,
         ]);
     }
 
@@ -49,7 +50,54 @@ class SeatMapController extends Controller
             'participants' => collect(),
             'unseated' => collect(),
             'public' => true,
+            'pickParticipant' => null,
         ]);
+    }
+
+    /**
+     * Mode Pilih Kursi untuk satu peserta (setelah deposit/DP):
+     * admin klik kursi kosong di denah untuk peserta itu.
+     */
+    public function pick(Participant $participant): View
+    {
+        $trip = $participant->trip;
+        $seatMap = SeatMap::forTrip($trip);
+        $seatMap->load('assignments.participant');
+        $trip->load('participants.seatAssignments', 'participants.payments');
+        $participant->load('payments', 'seatAssignments');
+
+        return view('seat-maps.show', [
+            'trip' => $trip,
+            'seatMap' => $seatMap,
+            'presets' => SeatMap::presets(),
+            'palette' => SeatMap::PALETTE,
+            'participants' => $trip->participants->where('booking_status', '!=', 'refund')->values(),
+            'unseated' => $seatMap->unseatedParticipants(),
+            'public' => false,
+            'pickParticipant' => $participant,
+        ]);
+    }
+
+    /** Simpan pilihan kursi peserta (ganti/lepas sekaligus). */
+    public function storePick(Request $request, Participant $participant): RedirectResponse
+    {
+        $data = $request->validate([
+            'seats' => ['nullable', 'array'],
+            'seats.*' => ['integer', 'min:1', 'max:'.SeatMap::MAX_SEATS],
+        ]);
+        $participant->load('payments');
+        SeatMap::forTrip($participant->trip)
+            ->pickSeatsForParticipant($participant, $data['seats'] ?? []);
+        $participant->load('seatAssignments');
+        $kursi = $participant->seatNumbers();
+        $pesan = $kursi !== ''
+            ? 'Kursi '.$participant->name.' tersimpan: nomor '.$kursi.'.'
+            : 'Kursi '.$participant->name.' dilepas semua.';
+        if ($participant->status() === 'Belum DP') {
+            $pesan .= ' Peringatan: '.$participant->name.' belum DP — alurnya deposit dulu baru kunci kursi.';
+        }
+
+        return redirect()->route('participants.seats.pick', $participant)->with('success', $pesan);
     }
 
     /** Simpan layout/fasilitas. Preset mengisi susunan, custom bebas. */

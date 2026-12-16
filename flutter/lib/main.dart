@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,15 @@ const azure = Color(0xFF00AAFF);
 const azureDeep = Color(0xFF0077CC);
 const navy = Color(0xFF06283D);
 const gold = Color(0xFFFFBC11);
+// Kombinasi warna artistik (aurora art) di atas dasar biru glass premium.
+const artPink = Color(0xFFFF6EC7);
+const artViolet = Color(0xFF7C5DFA);
+const artCoral = Color(0xFFFF8A65);
+const artTeal = Color(0xFF2EE6A8);
+const artCyan = Color(0xFF00E5FF);
+const auroraGradient = LinearGradient(
+  begin: Alignment.topLeft, end: Alignment.bottomRight,
+  colors: [artCyan, azure, artViolet, artPink, artCoral, gold, artTeal]);
 
 void main() => runApp(const BarokahManifestApp());
 
@@ -41,6 +51,7 @@ class BarokahManifestApp extends StatelessWidget {
 /// POST /api/participants/{id}/check-in, GET /api/participants/{id}/invoice,
 /// GET/PUT /api/trips/{id}/seat-map, PUT/DELETE /api/trips/{id}/seat-map/seats/{no},
 /// POST /api/trips/{id}/seat-map/swap, POST /api/trips/{id}/seat-map/auto-fill,
+/// POST /api/participants/{id}/seats (pilih kursi setelah deposit),
 /// GET /api/reminders,
 /// GET /api/reports/lead-sources, POST /api/import, POST /api/backup,
 /// GET /api/marketing/dashboard, GET/POST/PUT/DELETE /api/marketing/contents,
@@ -73,6 +84,22 @@ class ApiClient {
     if (r.statusCode >= 400) throw Exception('Server ${r.statusCode}');
     return jsonDecode(r.body);
   }
+  /// Upload foto event/trip (multipart) ke POST /api/trips atau
+  /// PUT /api/trips/{id} (dikirim POST + _method=PUT untuk PHP).
+  static Future<dynamic> uploadTripPhoto(String path, String filePath,
+      {Map<String, String> fields = const {}, bool put = false}) async {
+    final req = http.MultipartRequest('POST', Uri.parse('${await baseUrl()}$path'));
+    req.headers['Accept'] = 'application/json';
+    if ((await token()).isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer ${await token()}';
+    }
+    req.fields.addAll(fields);
+    if (put) req.fields['_method'] = 'PUT';
+    req.files.add(await http.MultipartFile.fromPath('photo', filePath));
+    final r = await http.Response.fromStream(await req.send());
+    if (r.statusCode >= 400) throw Exception('Server ${r.statusCode}');
+    return jsonDecode(r.body);
+  }
   static Future<dynamic> post(String path, Map<String, dynamic> body) async {
     final r = await http.post(Uri.parse('${await baseUrl()}$path'),
         headers: await _headers(), body: jsonEncode(body));
@@ -85,13 +112,15 @@ class ApiClient {
 class Trip {
   final String nama, tanggal, tujuan;
   final int harga, kuota, terisi, uangMasuk;
-  const Trip(this.nama, this.tanggal, this.tujuan, this.harga, this.kuota, this.terisi, this.uangMasuk);
+  final String? photoUrl; // foto event/trip dari server (photo_url API)
+  const Trip(this.nama, this.tanggal, this.tujuan, this.harga, this.kuota, this.terisi, this.uangMasuk, {this.photoUrl});
   int get sisa => kuota - terisi;
 }
 class Peserta {
   final String nama, wa, titik, sumber;
   final int jumlah, dibayar, total;
   bool checkIn;
+  List<int> kursi = [];
   Peserta(this.nama, this.wa, this.titik, this.sumber, this.jumlah, this.dibayar, this.total, {this.checkIn = false});
   String get status => dibayar <= 0 ? 'Belum DP' : (dibayar >= total ? 'Lunas' : 'Sudah DP');
   Color get statusColor => status == 'Lunas' ? const Color(0xFF2EE6A8) : (status == 'Sudah DP' ? gold : const Color(0xFFFF7A90));
@@ -122,9 +151,11 @@ class GlassBg extends StatelessWidget {
         ),
         child: Stack(children: [
           const Positioned(top: -90, right: -60, child: _Orb(240, Color(0x59FFBC11))),
-          const Positioned(top: 180, left: -120, child: _Orb(280, Color(0x3D5AC8FA))),
-          const Positioned(bottom: 60, left: -80, child: _Orb(300, Color(0x4700E5FF))),
-          const Positioned(bottom: -70, right: -50, child: _Orb(210, Color(0x2EFFBC11))),
+          const Positioned(top: 120, left: -130, child: _Orb(280, Color(0x47FF6EC7))),
+          const Positioned(top: 340, right: -140, child: _Orb(300, Color(0x407C5DFA))),
+          const Positioned(bottom: 180, left: -110, child: _Orb(260, Color(0x382EE6A8))),
+          const Positioned(bottom: 40, right: -90, child: _Orb(240, Color(0x33FF8A65))),
+          const Positioned(bottom: -70, left: 60, child: _Orb(210, Color(0x4700E5FF))),
           SafeArea(child: child),
         ]),
       );
@@ -194,9 +225,28 @@ class LoginScreen extends StatefulWidget {
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends State<LoginScreen>
+    with SingleTickerProviderStateMixin {
   final email = TextEditingController(), pass = TextEditingController();
   bool sibuk = false;
+  // Maskot bergerak: melayang idle + pandangannya mengikuti kursor/sentuhan.
+  late final AnimationController _layang = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 3400))
+    ..repeat(reverse: true);
+  Offset _arah = Offset.zero;
+  final _maskotKey = GlobalKey();
+  @override
+  void dispose() { _layang.dispose(); super.dispose(); }
+  void _ikuti(Offset posisi) {
+    final box = _maskotKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final tengah = box.localToGlobal(Offset(box.size.width / 2, box.size.height * 0.34));
+    final layar = MediaQuery.of(context).size;
+    setState(() => _arah = Offset(
+          ((posisi.dx - tengah.dx) / (layar.width / 2)).clamp(-1, 1),
+          ((posisi.dy - tengah.dy) / (layar.height / 2)).clamp(-1, 1),
+        ));
+  }
   Future<void> masuk() async {
     setState(() => sibuk = true);
     try {
@@ -218,17 +268,70 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: GlassBg(
-          child: Center(
+          child: Listener(
+            onPointerMove: (e) => _ikuti(e.position),
+            onPointerHover: (e) => _ikuti(e.position),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                ClipRRect(borderRadius: BorderRadius.circular(28),
-                    child: Image.asset('assets/icon-512.png', width: 104, height: 104)),
-                const SizedBox(height: 18),
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+              child: Column(children: [
+                // Panel pembuka ala referensi: awan, maskot besar bergerak,
+                // logo Barokah — tetap biru Vivid Azure glass premium.
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(34),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft, end: Alignment.bottomRight,
+                      colors: [Color(0xFF33BEFF), azure, Color(0xFF0077CC), Color(0xFF005F99)]),
+                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.3),
+                        blurRadius: 34, offset: const Offset(0, 18))],
+                  ),
+                  child: Stack(children: [
+                    Positioned(top: 6, left: -34, child: _awan(170)),
+                    Positioned(top: 54, right: -44, child: _awan(200)),
+                    const Positioned(top: 34, left: 150,
+                        child: Text('✦', style: TextStyle(color: Color(0xFFFFF3C4), fontSize: 20))),
+                    const Positioned(top: 118, right: 42,
+                        child: Text('✦', style: TextStyle(color: Color(0xFFFFF3C4), fontSize: 15))),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Image.asset('assets/logo-barokah.png', height: 46),
+                      Center(child: AnimatedBuilder(
+                        animation: _layang,
+                        builder: (_, child) => Transform.translate(
+                          offset: Offset(0, -11 * Curves.easeInOut.transform(_layang.value)),
+                          child: child),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutCubic,
+                          transform: Matrix4.identity()
+                            ..translateByDouble(_arah.dx * 16, _arah.dy * 9, 0, 1)
+                            ..rotateZ(_arah.dx * 6 * math.pi / 180),
+                          transformAlignment: Alignment.center,
+                          child: Image.asset('assets/maskot-barokah.png',
+                              key: _maskotKey, height: 252),
+                        ),
+                      )),
+                      const Text('Manifest, kursi, dan invoice dalam satu tempat.',
+                          style: TextStyle(fontSize: 27, height: 1.16,
+                              fontWeight: FontWeight.w800, color: Colors.white,
+                              letterSpacing: -0.6)),
+                      const SizedBox(height: 6),
+                      Text('Geser jarimu — maskot Barokah ngikutin pandanganmu.',
+                          style: TextStyle(fontSize: 13.5, height: 1.45,
+                              color: Colors.white.withValues(alpha: 0.9))),
+                    ]),
+                  ]),
+                ),
+                const SizedBox(height: 20),
                 Text('Barokah Manifest', style: h1),
                 Text('Manifest peserta • DP • Lunas • Tagih WA', style: sub),
-                const SizedBox(height: 26),
-                Glass(child: Column(children: [
+                const SizedBox(height: 18),
+                Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Log in', style: cardTitle),
+                  const SizedBox(height: 4),
+                  Text('Masuk sebagai admin Barokah Tour Indonesia.', style: sub),
+                  const SizedBox(height: 14),
                   _field(email, 'Email admin', CupertinoIcons.mail),
                   const SizedBox(height: 12),
                   _field(pass, 'Password', CupertinoIcons.lock, obscure: true),
@@ -248,6 +351,12 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ),
+      );
+  Widget _awan(double lebar) => Container(
+        width: lebar, height: lebar * 0.3,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.3),
+          borderRadius: BorderRadius.circular(999)),
       );
   Widget _field(TextEditingController c, String label, IconData icon, {bool obscure = false}) =>
       CupertinoTextField(
@@ -326,8 +435,18 @@ class _ShellState extends State<Shell> {
       );
 }
 
-Widget pageHeader(String judul, String keterangan) => Padding(
-      padding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
+Widget brandHeader() => Padding(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+      child: Row(children: [
+        Image.asset('assets/logo-barokah.png', height: 26),
+      ]),
+    );
+Widget pageHeader(String judul, String keterangan) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        brandHeader(),
+        Padding(
+      padding: const EdgeInsets.fromLTRB(22, 10, 22, 8),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Container(width: 30, height: 3, margin: const EdgeInsets.only(bottom: 10),
@@ -340,6 +459,8 @@ Widget pageHeader(String judul, String keterangan) => Padding(
         ])),
         demoBadge(),
       ]),
+        ),
+      ],
     );
 
 // ---------- Dashboard ----------
@@ -400,6 +521,16 @@ class TripCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Glass(child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
+          // Foto event/trip; tanpa foto tampil banner aurora artistik.
+          ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: t.photoUrl != null && t.photoUrl!.isNotEmpty
+                ? Image.network(t.photoUrl!, height: 132, width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const _ArtBanner())
+                : const _ArtBanner(),
+          ),
+          const SizedBox(height: 14),
           Row(children: [
             Expanded(child: Text(t.nama, style: cardTitle)),
             Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
@@ -432,6 +563,21 @@ class TripCard extends StatelessWidget {
         ]));
 }
 
+/// Banner aurora artistik pengganti foto event yang belum di-upload.
+class _ArtBanner extends StatelessWidget {
+  const _ArtBanner();
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 132, width: double.infinity,
+        decoration: const BoxDecoration(gradient: auroraGradient),
+        child: Stack(children: [
+          Positioned(top: -34, right: -20, child: _Orb(120, Colors.white.withValues(alpha: 0.28))),
+          Positioned(bottom: -44, left: 30, child: _Orb(130, artPink.withValues(alpha: 0.4))),
+          const Center(child: Icon(CupertinoIcons.photo_fill, color: Colors.white, size: 40)),
+        ]),
+      );
+}
+
 // ---------- Trip ----------
 class TripPage extends StatelessWidget {
   const TripPage({super.key});
@@ -444,7 +590,7 @@ class TripPage extends StatelessWidget {
         Padding(padding: const EdgeInsets.symmetric(horizontal: 18),
           child: SizedBox(height: 52, child: CupertinoButton(
             color: azure, borderRadius: BorderRadius.circular(18),
-            onPressed: () => _info(context, 'Buat trip baru tersambung ke POST /api/trips setelah server diatur.'),
+            onPressed: () => _info(context, 'Buat trip baru + upload foto event tersambung ke POST /api/trips (multipart photo) setelah server diatur.'),
             child: const Text('+ Buat Trip Baru', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white))))),
       ]);
 }
@@ -485,7 +631,7 @@ class _ManifestPageState extends State<ManifestPage> {
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(p.nama, style: cardTitle),
-                Text('${p.jumlah} orang • ${p.titik} • dari ${p.sumber}', style: sub),
+                Text('${p.jumlah} orang • ${p.titik} • dari ${p.sumber}${p.kursi.isEmpty ? '' : ' • Kursi ${p.kursi.join(', ')}'}', style: sub),
               ])),
               Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(color: p.statusColor.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(99),
@@ -506,12 +652,22 @@ class _ManifestPageState extends State<ManifestPage> {
                   p.checkIn ? 'Sudah naik' : 'Check-in',
                   () => setState(() => p.checkIn = !p.checkIn)),
             ]),
-            if (p.dibayar > 0) ...[
-              const SizedBox(height: 8),
-              Row(children: [
+            const SizedBox(height: 8),
+            Row(children: [
+              _aksi(CupertinoIcons.bus, p.kursi.isEmpty
+                  ? 'Pilih Kursi${p.dibayar <= 0 ? ' ⚠ Belum DP' : ''}'
+                  : 'Kursi ${p.kursi.join(', ')} • Ganti', () async {
+                await Navigator.push(context,
+                    CupertinoPageRoute(builder: (_) => DenahPage(pilihUntuk: p)));
+                if (mounted) setState(() {});
+              }),
+              const SizedBox(width: 8),
+              _aksi(CupertinoIcons.eye_fill, 'Preview Invoice', () => _previewInvoice(p)),
+              if (p.dibayar > 0) ...[
+                const SizedBox(width: 8),
                 _aksi(CupertinoIcons.doc_text_fill, 'Kirim Invoice WA', () => _invoiceWa(p)),
-              ]),
-            ],
+              ],
+            ]),
           ]))),
     ]);
   }
@@ -525,6 +681,59 @@ class _ManifestPageState extends State<ManifestPage> {
             Flexible(child: Text(label, overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w700))),
           ])));
+  /// Pratinjau invoice persis format contoh asli sebelum kirim WA/cetak.
+  /// Nilai diambil langsung dari data peserta saat dibuka (update langsung).
+  void _previewInvoice(Peserta p) {
+    final sisa = p.total - p.dibayar;
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => Container(
+        height: MediaQuery.of(ctx).size.height * 0.92,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: [azure, navy]),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 14, 10),
+              child: Row(children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Preview Invoice',
+                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Colors.white)),
+                  Text(p.nama, style: sub),
+                ])),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(99),
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Tutup', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                ),
+              ]),
+            ),
+            Expanded(child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: _InvoiceSheet(p: p, sisa: sisa < 0 ? 0 : sisa),
+            )),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+              child: Row(children: [
+                Expanded(child: CupertinoButton(
+                  color: const Color(0xFF25D366), borderRadius: BorderRadius.circular(16),
+                  onPressed: () { Navigator.pop(ctx); _invoiceWa(p); },
+                  child: const Text('Kirim Invoice via WA',
+                      style: TextStyle(color: Color(0xFF04351B), fontWeight: FontWeight.w800)),
+                )),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
   Future<void> _invoiceWa(Peserta p) async {
     // Teks sama dengan invoice Laravel (Participant::invoiceText).
     // Saat tersambung server, ambil invoice_text dari
@@ -537,7 +746,8 @@ class _ManifestPageState extends State<ManifestPage> {
         'Trip: Open Trip Dufan Ancol\n'
         'Tanggal keberangkatan: 17 Januari 2027\n'
         'Jumlah peserta: ${p.jumlah} orang\n'
-        'Titik kumpul: ${p.titik}\n\n'
+        'Titik kumpul: ${p.titik}\n'
+        '${p.kursi.isEmpty ? '' : 'Nomor kursi: ${p.kursi.join(', ')}\n'}\n'
         'Total tagihan: ${rp(p.total)}\n'
         'Sudah dibayar: ${rp(p.dibayar)}\n'
         'Sisa pelunasan: ${rp(sisa < 0 ? 0 : sisa)}\n'
@@ -559,24 +769,236 @@ void _info(BuildContext c, String pesan) => showCupertinoDialog(
         title: const Text('Barokah Manifest'), content: Text(pesan),
         actions: [CupertinoDialogAction(child: const Text('Oke'), onPressed: () => Navigator.pop(c))]));
 
-// ---------- Reminder H-7 / H-3 ----------
+/// Lembar invoice pratinjau: format sama seperti contoh asli Barokah
+/// (judul INVOICE hijau, kop PT, Bill To, tabel hijau, total, terms, TTD).
+class _InvoiceSheet extends StatelessWidget {
+  final Peserta p; final int sisa;
+  // Nilai editan live (Pengaturan Invoice); default = pengaturan Barokah.
+  final String companyName, brandName, address, mobile, telephone, email,
+      website, bankLine, bankAccountName, terms, signerName, issuedBy;
+  const _InvoiceSheet({required this.p, required this.sisa,
+    this.companyName = 'PT BINA BAROKAH SEJAHTERA',
+    this.brandName = 'BAROKAH TOUR & TRAVEL',
+    this.address = 'Jl. Bhayangkara Gotong Royong, Gg. Kencana No. 30, Sukabumi',
+    this.mobile = '085930005544', this.telephone = '0266-230408',
+    this.email = 'admbarokahtour@gmail.com', this.website = 'www.barokahtour.com',
+    this.bankLine = 'BANK MANDIRI 1820001197300',
+    this.bankAccountName = 'PT BINA BAROKAH SEJAHTERA',
+    this.terms = 'DP minimal 30%\nPelunasan maksimal 5 hari sebelum pemberangkatan\n'
+        'Pembatalan, uang muka hangus\nHarga belum termasuk pajak',
+    this.signerName = 'Syifa Indah', this.issuedBy = ''});
+  static const green = Color(0xFF0A8A5F);
+  String _fmt(int v) => '${rp(v).substring(2)},00';
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Center(child: Text('INVOICE',
+              style: TextStyle(color: green, fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: 0.5))),
+          const SizedBox(height: 14),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Text(
+              [companyName,
+               if (brandName.trim().isNotEmpty) brandName,
+               address,
+               if (mobile.trim().isNotEmpty) 'Mobile: $mobile',
+               if (telephone.trim().isNotEmpty) 'Telephone: $telephone',
+               if (email.trim().isNotEmpty) 'Email: $email',
+               if (website.trim().isNotEmpty) website].join('\n'),
+              style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, height: 1.45))),
+            Image.asset('assets/logo-barokah.png', width: 118),
+          ]),
+          const Divider(color: green, thickness: 1.5, height: 30),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Text('Bill To\nOpen Trip Dufan Ancol (${p.jumlah} pax) an ${p.nama}',
+                style: const TextStyle(color: Color(0xFF111111), fontSize: 13, height: 1.45))),
+            const Text('Invoice No :\nInvoice Date :',
+                textAlign: TextAlign.right,
+                style: TextStyle(color: green, fontSize: 13, fontWeight: FontWeight.w700, height: 1.5)),
+          ]),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            color: green,
+            child: const Row(children: [
+              Expanded(child: Text('Description', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5))),
+              Text('Qty', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5)),
+              SizedBox(width: 34),
+              Text('Amount', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5)),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            child: Row(children: [
+              const Expanded(child: Text('Open Trip Dufan Ancol (17 Januari 2027)',
+                  style: TextStyle(color: Color(0xFF111111), fontSize: 12.5))),
+              Text('${p.jumlah}', style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5)),
+              const SizedBox(width: 34),
+              Text(_fmt(p.total), style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5)),
+            ]),
+          ),
+          const Divider(color: Color(0xFFE3F2EC)),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Text(
+              'Payment Instructions\nSend to bank\n$bankLine'
+              '${bankAccountName.trim().isEmpty ? '' : '\na.n $bankAccountName'}',
+              style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, height: 1.5))),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text('Subtotal  Rp ${_fmt(p.total)}', style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, fontWeight: FontWeight.w700)),
+              Text('Total  Rp ${_fmt(p.total)}', style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, fontWeight: FontWeight.w700)),
+              Text('Paid  Rp ${_fmt(p.dibayar)}', style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5)),
+              Text('Balance Due  Rp ${_fmt(sisa)}',
+                  style: const TextStyle(color: green, fontSize: 13, fontWeight: FontWeight.w800)),
+            ]),
+          ]),
+          const SizedBox(height: 18),
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(child: Text('Terms\n$terms',
+              style: const TextStyle(color: Color(0xFF111111), fontSize: 12, height: 1.5))),
+            Column(children: [
+              const SizedBox(height: 44),
+              Text(signerName, style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, fontWeight: FontWeight.w700)),
+              if (issuedBy.trim().isNotEmpty)
+                Text('Dibuat oleh: $issuedBy',
+                    style: const TextStyle(color: Color(0xFF555555), fontSize: 11)),
+            ]),
+          ]),
+          const SizedBox(height: 10),
+          const Align(alignment: Alignment.centerRight,
+              child: Text('Page 1 of 1', style: TextStyle(color: Color(0xFF555555), fontSize: 11.5))),
+        ]),
+      );
+}
+
+// ---------- Edit Invoice + Preview Live ----------
+// Saat admin mengedit invoice (kop, alamat, bank, terms, penanda tangan,
+// admin pembuat), preview invoice di bawah form berubah langsung mengikuti
+// editan sebelum disimpan. Simpan tersambung ke API invoice-settings.
+class InvoiceSettingsPage extends StatefulWidget {
+  const InvoiceSettingsPage({super.key});
+  @override
+  State<InvoiceSettingsPage> createState() => _InvoiceSettingsPageState();
+}
+class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
+  final _c = <String, TextEditingController>{
+    'company_name': TextEditingController(text: 'PT BINA BAROKAH SEJAHTERA'),
+    'brand_name': TextEditingController(text: 'BAROKAH TOUR & TRAVEL'),
+    'address': TextEditingController(
+        text: 'Jl. Bhayangkara Gotong Royong, Gg. Kencana No. 30, Sukabumi'),
+    'mobile': TextEditingController(text: '085930005544'),
+    'telephone': TextEditingController(text: '0266-230408'),
+    'email': TextEditingController(text: 'admbarokahtour@gmail.com'),
+    'website': TextEditingController(text: 'www.barokahtour.com'),
+    'bank_name': TextEditingController(text: 'BANK MANDIRI'),
+    'bank_account_number': TextEditingController(text: '1820001197300'),
+    'bank_account_name': TextEditingController(text: 'PT BINA BAROKAH SEJAHTERA'),
+    'terms': TextEditingController(text: 'DP minimal 30%\n'
+        'Pelunasan maksimal 5 hari sebelum pemberangkatan\n'
+        'Pembatalan, uang muka hangus\nHarga belum termasuk pajak'),
+    'signer_name': TextEditingController(text: 'Syifa Indah'),
+    'issued_by': TextEditingController(text: 'Admin Barokah'),
+  };
+  @override
+  void dispose() { for (final c in _c.values) { c.dispose(); } super.dispose(); }
+  Widget _field(String key, String label, {int lines = 1}) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(color: Colors.white,
+              fontSize: 12.5, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 5),
+          CupertinoTextField(controller: _c[key], maxLines: lines,
+              onChanged: (_) => setState(() {}),
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+              decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.3)))),
+        ]));
+  @override
+  Widget build(BuildContext context) {
+    final contoh = demoPeserta.first;
+    final sisa = contoh.total - contoh.dibayar;
+    return Scaffold(
+      backgroundColor: navy,
+      body: GlassBg(child: SafeArea(child: ListView(
+        padding: const EdgeInsets.only(bottom: 40),
+        children: [
+          Padding(padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+            child: Row(children: [
+              CupertinoButton(padding: EdgeInsets.zero,
+                  onPressed: () => Navigator.pop(context),
+                  child: const Icon(CupertinoIcons.chevron_back, color: Colors.white)),
+              const Expanded(child: Text('Edit Invoice',
+                  style: TextStyle(color: Colors.white, fontSize: 22,
+                      fontWeight: FontWeight.w800))),
+            ])),
+          Padding(padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
+            child: Text('Preview invoice di bawah berubah langsung mengikuti '
+                'editan, sebelum disimpan.', style: sub)),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Glass(child: Column(children: [
+              _field('company_name', 'Nama perusahaan'),
+              _field('brand_name', 'Nama brand'),
+              _field('address', 'Alamat'),
+              _field('mobile', 'Mobile / WhatsApp'),
+              _field('telephone', 'Telephone'),
+              _field('email', 'Email'),
+              _field('website', 'Website'),
+              _field('bank_name', 'Bank'),
+              _field('bank_account_number', 'Nomor rekening'),
+              _field('bank_account_name', 'Atas nama'),
+              _field('terms', 'Terms (satu baris per poin)', lines: 4),
+              _field('signer_name', 'Nama penanda tangan'),
+              _field('issued_by', 'Dibuat oleh (admin)'),
+            ]))),
+          Padding(padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
+            child: Text('Preview Invoice (live)', style: cardTitle)),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: _InvoiceSheet(p: contoh, sisa: sisa < 0 ? 0 : sisa,
+              companyName: _c['company_name']!.text,
+              brandName: _c['brand_name']!.text,
+              address: _c['address']!.text,
+              mobile: _c['mobile']!.text,
+              telephone: _c['telephone']!.text,
+              email: _c['email']!.text,
+              website: _c['website']!.text,
+              bankLine: '${_c['bank_name']!.text} ${_c['bank_account_number']!.text}'.trim(),
+              bankAccountName: _c['bank_account_name']!.text,
+              terms: _c['terms']!.text,
+              signerName: _c['signer_name']!.text,
+              issuedBy: _c['issued_by']!.text)),
+          Padding(padding: const EdgeInsets.fromLTRB(18, 18, 18, 0),
+            child: CupertinoButton(color: azure,
+                borderRadius: BorderRadius.circular(16),
+                onPressed: () => _info(context,
+                    'Pengaturan invoice tersambung ke API invoice-settings '
+                    'setelah server diatur.'),
+                child: const Text('Simpan Pengaturan Invoice',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)))),
+        ]))),
+    );
+  }
+}
+
+// ---------- Reminder H-5 ----------
 class ReminderPage extends StatelessWidget {
   const ReminderPage({super.key});
   @override
   Widget build(BuildContext context) {
     final belum = demoPeserta.where((p) => p.status != 'Lunas').toList();
     return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
-      pageHeader('Reminder', 'Belum lunas H-7 & H-3 keberangkatan'),
+      pageHeader('Reminder', 'Belum lunas H-5 keberangkatan'),
       const SizedBox(height: 10),
       for (var i = 0; i < belum.length; i++)
         Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
           child: Glass(child: Row(children: [
             Container(width: 52, height: 52, alignment: Alignment.center,
               decoration: BoxDecoration(shape: BoxShape.circle,
-                  color: (i == 0 ? const Color(0xFFFF7A90) : gold).withValues(alpha: 0.25),
-                  border: Border.all(color: i == 0 ? const Color(0xFFFF7A90) : gold)),
-              child: Text(i == 0 ? 'H-3' : 'H-7',
-                  style: TextStyle(fontWeight: FontWeight.w800, color: i == 0 ? const Color(0xFFFF7A90) : gold))),
+                  color: (i <= 2 ? const Color(0xFFFF7A90) : gold).withValues(alpha: 0.25),
+                  border: Border.all(color: i <= 2 ? const Color(0xFFFF7A90) : gold)),
+              child: Text('H-${5 - i < 0 ? 0 : 5 - i}',
+                  style: TextStyle(fontWeight: FontWeight.w800, color: i <= 2 ? const Color(0xFFFF7A90) : gold))),
             const SizedBox(width: 14),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(belum[i].nama, style: cardTitle),
@@ -584,7 +1006,7 @@ class ReminderPage extends StatelessWidget {
             ])),
             CupertinoButton(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               color: const Color(0xFF25D366), borderRadius: BorderRadius.circular(14),
-              onPressed: () => launchUrl(Uri.parse('https://wa.me/${belum[i].wa}'),
+              onPressed: () => launchUrl(Uri.parse('https://wa.me/${belum[i].wa}?text=${Uri.encodeComponent('Halo Kak ${belum[i].nama}, kami dari Barokah Tour Indonesia. Keberangkatan tinggal ${5 - i < 0 ? 0 : 5 - i} hari lagi (H-${5 - i < 0 ? 0 : 5 - i}). Mengingatkan sisa pembayaran ${rp(belum[i].total - belum[i].dibayar)}. Mohon konfirmasi setelah transfer ya Kak. Terima kasih')}'),
                   mode: LaunchMode.externalApplication),
               child: const Text('Tagih WA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))),
           ]))),
@@ -611,7 +1033,8 @@ const paletKursi = [
 ];
 class DenahPage extends StatefulWidget {
   final Trip trip;
-  const DenahPage({super.key, this.trip = const Trip('Open Trip Ancol – Dufan', '20 Des 2026', 'Ancol, Jakarta', 335000, 50, 48, 0)});
+  final Peserta? pilihUntuk;
+  const DenahPage({super.key, this.pilihUntuk, this.trip = const Trip('Open Trip Ancol – Dufan', '20 Des 2026', 'Ancol, Jakarta', 335000, 50, 48, 0)});
   @override
   State<DenahPage> createState() => _DenahPageState();
 }
@@ -619,6 +1042,7 @@ class _DenahPageState extends State<DenahPage> {
   int total = 50, kiri = 2, kanan = 2, belakang = 6;
   String preset = 'Bus Besar 50';
   int? tukarDari;
+  final terpilih = <int>{};
   bool tabelKanan = false, tampilFasilitas = true;
   String judul = 'DENAH DUDUK', labelDashboard = 'DASHBOARD';
   // Judul trip + tanggal/kapan + fasilitas: teks bebas, bisa di-custom admin.
@@ -642,6 +1066,13 @@ class _DenahPageState extends State<DenahPage> {
     const contoh = ['Contoh 1','Contoh 2','Contoh 3','Contoh 4','Contoh 5','Contoh 6','Contoh 7','Contoh 8','Contoh 9','Contoh 10','Contoh 11','Contoh 12'];
     for (var i = 0; i < contoh.length; i++) {
       isi[i + 1] = KursiIsi(contoh[i], paletKursi[(i ~/ 2) % paletKursi.length]);
+    }
+    final p = widget.pilihUntuk;
+    if (p != null) {
+      terpilih.addAll(p.kursi);
+      for (var i = 0; i < p.kursi.length; i++) {
+        isi[p.kursi[i]] = KursiIsi(i == 0 ? p.nama : '${p.nama} (${i + 1})', paletKursi[5]);
+      }
     }
   }
   // Baris kursi kiri-ke-kanan; penomoran kanan ke kiri seperti contoh,
@@ -734,6 +1165,25 @@ class _DenahPageState extends State<DenahPage> {
     await launchUrl(Uri.parse('https://wa.me/?text=$teks'), mode: LaunchMode.externalApplication);
   }
   void ketukKursi(int no) {
+    final p = widget.pilihUntuk;
+    if (p != null) {
+      final penghuni = isi[no];
+      final milikSendiri = terpilih.contains(no);
+      if (penghuni != null && !milikSendiri) {
+        _info(context, 'Kursi $no sudah dipilih ${penghuni.nama}. Pilih kursi kosong lain.');
+        return;
+      }
+      setState(() {
+        if (milikSendiri) {
+          terpilih.remove(no);
+        } else if (terpilih.length >= p.jumlah) {
+          _info(context, 'Maksimal ${p.jumlah} kursi untuk ${p.nama}. Lepas kursi lain dulu.');
+        } else {
+          terpilih.add(no);
+        }
+      });
+      return;
+    }
     if (tukarDari != null && tukarDari != no) {
       setState(() {
         final a = isi.remove(tukarDari), b = isi.remove(no);
@@ -834,7 +1284,8 @@ class _DenahPageState extends State<DenahPage> {
     final setengah = (total / 2).ceil();
     return Scaffold(
       body: GlassBg(child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
-        Padding(padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+        brandHeader(),
+        Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
           child: Row(children: [
             CupertinoButton(padding: EdgeInsets.zero, onPressed: () => Navigator.pop(context),
               child: const Icon(CupertinoIcons.chevron_left, color: Colors.white, size: 26)),
@@ -844,6 +1295,42 @@ class _DenahPageState extends State<DenahPage> {
             ])),
             demoBadge(),
           ])),
+        if (widget.pilihUntuk != null)
+          Padding(padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+            child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Pilih Kursi untuk ${widget.pilihUntuk!.nama}', style: cardTitle),
+              const SizedBox(height: 4),
+              Text('${widget.pilihUntuk!.jumlah} orang • Status: ${widget.pilihUntuk!.status} • '
+                  'Terpilih: ${terpilih.isEmpty ? 'belum ada' : (terpilih.toList()..sort()).join(', ')} '
+                  '(${terpilih.length}/${widget.pilihUntuk!.jumlah})\n'
+                  'Ketuk kursi kosong untuk memilih, ketuk lagi untuk melepas. '
+                  'Kursi peserta lain tidak bisa dipilih.',
+                  style: sub),
+              if (widget.pilihUntuk!.dibayar <= 0) ...[
+                const SizedBox(height: 8),
+                Text('⚠ ${widget.pilihUntuk!.nama} belum DP — alurnya deposit dulu, baru kursi dikunci.',
+                    style: const TextStyle(color: gold, fontWeight: FontWeight.w700, fontSize: 13)),
+              ],
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: CupertinoButton(color: gold, borderRadius: BorderRadius.circular(14),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  onPressed: () {
+                    final p = widget.pilihUntuk!;
+                    p.kursi = terpilih.toList()..sort();
+                    Navigator.pop(context);
+                  },
+                  child: Text('Simpan Kursi ${widget.pilihUntuk!.nama}',
+                      style: const TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13)))),
+                const SizedBox(width: 8),
+                Expanded(child: CupertinoButton(color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(14),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  onPressed: () => setState(terpilih.clear),
+                  child: const Text('Lepas Semua',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)))),
+              ]),
+            ]))),
         Padding(padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
           child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -1032,9 +1519,11 @@ class _DenahPageState extends State<DenahPage> {
       onTap: () => ketukKursi(no),
       child: Container(padding: const EdgeInsets.symmetric(vertical: 7),
         decoration: BoxDecoration(
-          color: k?.warna ?? Colors.white,
-          border: Border.all(color: tukarDari == no ? const Color(0xFFF28C13) : const Color(0xFF5B7A8A),
-              width: tukarDari == no ? 2.5 : 1.2)),
+          color: terpilih.contains(no) ? gold : (k?.warna ?? Colors.white),
+          border: Border.all(
+              color: (tukarDari == no || terpilih.contains(no))
+                  ? const Color(0xFFF28C13) : const Color(0xFF5B7A8A),
+              width: (tukarDari == no || terpilih.contains(no)) ? 2.5 : 1.2)),
         child: Text(k != null && k.label.isNotEmpty ? k.label : '$no',
           textAlign: TextAlign.center,
           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: navy)))));
@@ -1097,7 +1586,8 @@ class _MarketingPageState extends State<MarketingPage> {
     final terlewat = demoKonten.where(_terlewat).toList();
     return Scaffold(
       body: GlassBg(child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
-        Padding(padding: const EdgeInsets.fromLTRB(22, 18, 22, 6),
+        brandHeader(),
+        Padding(padding: const EdgeInsets.fromLTRB(22, 8, 22, 6),
           child: Row(children: [
             GestureDetector(onTap: () => Navigator.pop(context),
                 child: const Icon(CupertinoIcons.chevron_back, color: Colors.white, size: 26)),
@@ -1319,7 +1809,9 @@ class LainnyaPage extends StatelessWidget {
           'Pusat konten & KPI 20–25, pengingat posting, bank ide/hook, laporan bulanan',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const MarketingPage()))),
       _menu(context, CupertinoIcons.doc_text_fill, 'Pengaturan Invoice',
-          'Custom kop, alamat, bank, terms & profil penanda tangan (upload TTD) — tersambung ke API invoice-settings & invoice-signers'),
+          'Edit kop, alamat, bank, terms & penanda tangan dengan preview invoice live',
+          onTap: () => Navigator.push(context,
+              CupertinoPageRoute(builder: (_) => const InvoiceSettingsPage()))),
       _menu(context, CupertinoIcons.gear_solid, 'Pengaturan API Server',
           'Atur URL server Laravel & token login admin', onTap: () => _pengaturanApi(context)),
       Padding(padding: const EdgeInsets.all(18),

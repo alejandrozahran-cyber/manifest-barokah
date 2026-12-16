@@ -1,0 +1,36 @@
+{{-- CSS lembar invoice contoh asli; dipakai halaman invoice + preview live edit. --}}
+<style>
+  .sheet{background:#fff;max-width:820px;margin:18px auto;padding:42px 46px 30px;min-height:1060px;position:relative;box-shadow:0 2px 14px rgba(0,0,0,.15);font-family:Arial,Helvetica,sans-serif;color:#111;font-size:15px}
+  .sheet .green{color:#0a8a5f}
+  .sheet h1{color:#0a8a5f;text-align:center;font-size:32px;margin:0 0 18px;letter-spacing:.5px}
+  .sheet .top{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}
+  .sheet .company{font-size:14.5px;line-height:1.45;max-width:520px}
+  .sheet .company b{color:#0a8a5f;font-size:17px}
+  .sheet .logo{width:205px}
+  .sheet hr.line{border:0;border-top:1.5px solid #0a8a5f;margin:20px 0 16px}
+  .sheet .billrow{display:flex;justify-content:space-between;gap:20px}
+  .sheet .billto b{color:#0a8a5f;font-size:16px}
+  .sheet .invmeta{text-align:right;min-width:300px}
+  .sheet .invmeta .no{color:#0a8a5f;font-weight:700;font-size:19px}
+  .sheet .invmeta .nolabel{color:#0a8a5f;font-weight:700;font-size:16px;margin-right:64px}
+  .sheet table.items{width:100%;border-collapse:collapse;margin:24px 0 8px}
+  .sheet table.items th{background:#0a8a5f;color:#fff;text-align:left;padding:7px 9px;font-size:14.5px}
+  .sheet table.items th.num,.sheet table.items td.num{text-align:right}
+  .sheet table.items td{padding:10px 9px;vertical-align:top;border-bottom:1px solid #e3f2ec}
+  .sheet .mid{display:flex;justify-content:space-between;gap:30px;margin-top:18px}
+  .sheet .pay{font-size:14.5px;line-height:1.5}
+  .sheet .pay b{color:#0a8a5f;font-size:16px}
+  .sheet .pay .send{color:#666;margin-top:8px}
+  .sheet table.totals{min-width:340px;border-collapse:collapse}
+  .sheet table.totals td{padding:6px 0;text-align:right}
+  .sheet table.totals td.lbl{font-weight:700;padding-right:70px}
+  .sheet table.totals tr.rule td{border-top:1.5px solid #0a8a5f}
+  .sheet table.totals .balance{color:#0a8a5f;font-weight:700}
+  .sheet .bottom{display:flex;justify-content:space-between;gap:30px;margin-top:30px}
+  .sheet .terms{font-size:14px;line-height:1.55}
+  .sheet .terms b{color:#0a8a5f;font-size:16px}
+  .sheet .sign{text-align:center;min-width:180px}
+  .sheet .sign img{width:150px}
+  .sheet .sign .name{font-weight:700;margin-top:2px}
+  .sheet .page{position:absolute;right:46px;bottom:26px;font-size:13px}
+</style>

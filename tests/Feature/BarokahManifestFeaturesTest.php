@@ -31,9 +31,16 @@ class BarokahManifestFeaturesTest extends TestCase {
         $this->assertSame('TikTok', Participant::where('name','Baru Satu')->value('lead_source'));
         $this->actingAs($this->admin)->get(route('participants.import.template',$this->trip))->assertOk();
     }
-    public function test_reminder_h3_dan_sumber_lead_di_laporan(): void {
+    public function test_reminder_h5_dan_sumber_lead_di_laporan(): void {
         $p=$this->participant(); $p->payments()->create(['amount'=>50000,'paid_at'=>now()->toDateString()]);
-        $this->actingAs($this->admin)->get(route('reminders.index'))->assertOk()->assertSee('H-3')->assertSee('Peserta Uji')->assertSee('Tagih via WA');
+        $tripH5=Trip::create(['name'=>'Trip H5','departure_date'=>now()->addDays(5)->toDateString(),'price_per_person'=>100000,'seat_quota'=>10]);
+        $tripH5->participants()->create(['name'=>'Peserta H5','whatsapp'=>'083333333333','pax'=>1,'lead_source'=>'TikTok']);
+        $tripH6=Trip::create(['name'=>'Trip H6','departure_date'=>now()->addDays(6)->toDateString(),'price_per_person'=>100000,'seat_quota'=>10]);
+        $tripH6->participants()->create(['name'=>'Peserta H6','whatsapp'=>'084444444444','pax'=>1,'lead_source'=>'TikTok']);
+        $this->actingAs($this->admin)->get(route('reminders.index'))->assertOk()
+            ->assertSee('Reminder Belum Lunas H-5')->assertSee('H-3')->assertSee('H-5')
+            ->assertSee('Peserta Uji')->assertSee('Peserta H5')->assertDontSee('Peserta H6')
+            ->assertSee('Tagih via WA')->assertSee(urlencode('Keberangkatan tinggal 5 hari lagi (H-5)'), false);
         $this->actingAs($this->admin)->get(route('trips.report',$this->trip))->assertOk()
             ->assertSee('Per sumber lead:')->assertSee('Instagram: 1 nama')->assertSee('uang masuk Rp50.000');
     }

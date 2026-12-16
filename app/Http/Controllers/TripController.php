@@ -41,7 +41,11 @@ class TripController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $trip = Trip::create($this->validated($request));
+        $data = $this->validated($request);
+        if ($request->hasFile('photo')) {
+            $data['photo_path'] = Trip::storePhoto($request->file('photo'));
+        }
+        $trip = Trip::create($data);
         return redirect()->route('trips.show', $trip)
             ->with('success', 'Trip berhasil dibuat.');
     }
@@ -59,13 +63,22 @@ class TripController extends Controller
 
     public function update(Request $request, Trip $trip): RedirectResponse
     {
-        $trip->update($this->validated($request));
+        $data = $this->validated($request);
+        if ($request->hasFile('photo')) {
+            $trip->deletePhotoFile();
+            $data['photo_path'] = Trip::storePhoto($request->file('photo'));
+        } elseif ($request->boolean('remove_photo')) {
+            $trip->deletePhotoFile();
+            $data['photo_path'] = null;
+        }
+        $trip->update($data);
         return redirect()->route('trips.show', $trip)
             ->with('success', 'Trip berhasil diperbarui.');
     }
 
     public function destroy(Trip $trip): RedirectResponse
     {
+        $trip->deletePhotoFile();
         $trip->delete();
         return redirect()->route('trips.index')
             ->with('success', 'Trip beserta manifestnya dihapus.');
@@ -73,13 +86,17 @@ class TripController extends Controller
 
     private function validated(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'departure_date' => ['required', 'date'],
             'price_per_person' => ['required', 'integer', 'min:0'],
             'seat_quota' => ['required', 'integer', 'min:0'],
             'meeting_points' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'remove_photo' => ['nullable', 'boolean'],
         ]);
+        unset($data['photo'], $data['remove_photo']);
+        return $data;
     }
 }
