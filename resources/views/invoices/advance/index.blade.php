@@ -15,6 +15,7 @@
     </div>
 </div>
 
+@include('invoices.advance.modules._tabs', ['activeTab' => 'invoices'])
 <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
     <span class="badge lunas">Lunas {{ $summary['lunas_count'] }} invoice</span>
     <span class="badge belum">Belum Lunas {{ $summary['belum_count'] }} invoice</span>

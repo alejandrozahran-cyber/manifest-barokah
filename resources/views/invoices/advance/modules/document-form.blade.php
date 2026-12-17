@@ -1,0 +1,181 @@
+@extends('layouts.app')
+@php
+    $isEstimate = $kind === 'estimate';
+    $title = $isEstimate ? 'Estimate / Penawaran' : 'Purchase Order';
+    $party = $isEstimate ? 'client' : 'vendor';
+    $partyLabel = $isEstimate ? 'Nama klien' : 'Nama vendor';
+    $dateField = $isEstimate ? 'estimate_date' : 'order_date';
+    $dueField = $isEstimate ? 'expiry_date' : 'expected_date';
+    $dueLabel = $isEstimate ? 'Berlaku sampai' : 'Diharapkan tiba';
+    $action = $doc
+        ? route($isEstimate ? 'invoices.advance.estimates.update' : 'invoices.advance.purchase-orders.update', $doc)
+        : route($isEstimate ? 'invoices.advance.estimates.store' : 'invoices.advance.purchase-orders.store');
+    $oldItems = old('items', $doc ? $doc->items->map(fn ($i) => [
+        'description' => $i->description, 'qty' => $i->qtyValue(), 'rate' => $i->rate,
+        'inventory_item_id' => $i->inventory_item_id ?? null,
+    ])->all() : [['description' => '', 'qty' => 1, 'rate' => 0, 'inventory_item_id' => null]]);
+@endphp
+@section('title', ($doc ? 'Edit ' : 'Buat ').$title)
+@section('content')
+<span class="eyebrow">Keuangan • Advance • {{ $isEstimate ? 'Estimates' : 'Purchase Orders' }}</span>
+<h1 style="margin-bottom:4px">{{ $doc ? 'Edit' : 'Buat' }} {{ $title }}</h1>
+<p class="muted" style="margin-top:0">Item bebas, matematika sama InvoiceTemple: amount = qty × rate, subtotal, diskon, pajak setelah diskon, total{{ $isEstimate ? '' : ', sisa = total − sudah dibayar' }}.</p>
+@include('invoices.advance.modules._tabs', ['activeTab' => $isEstimate ? 'estimates' : 'purchase-orders'])
+
+<form method="POST" action="{{ $action }}" class="card" id="doc-form">
+    @csrf
+    @if ($doc) @method('PUT') @endif
+    <div class="grid">
+        <div><label style="margin-top:0">{{ $partyLabel }} *</label>
+            <input name="{{ $party }}_name" required maxlength="150"
+                   value="{{ old($party.'_name', $doc?->{$party.'_name'}) }}"></div>
+        <div><label style="margin-top:0">WhatsApp</label>
+            <input name="{{ $party }}_whatsapp" maxlength="20" placeholder="08xxxxxxxxxx"
+                   value="{{ old($party.'_whatsapp', $doc?->{$party.'_whatsapp'}) }}"></div>
+        <div><label style="margin-top:0">Kategori / jenis</label>
+            <input name="category" maxlength="100" list="kategori-list"
+                   value="{{ old('category', $doc?->category) }}">
+            <datalist id="kategori-list">
+                @foreach (\App\Models\ManualInvoice::CATEGORIES as $cat)<option value="{{ $cat }}">@endforeach
+            </datalist></div>
+        <div><label style="margin-top:0">Tanggal</label>
+            <input type="date" name="{{ $dateField }}"
+                   value="{{ old($dateField, $doc?->{$dateField}?->toDateString() ?? now()->toDateString()) }}"></div>
+        <div><label style="margin-top:0">{{ $dueLabel }}</label>
+            <input type="date" name="{{ $dueField }}"
+                   value="{{ old($dueField, $doc?->{$dueField}?->toDateString()) }}"></div>
+        <div><label style="margin-top:0">Status</label>
+            <select name="status">
+                @if ($isEstimate)
+                    <option value="open" @selected(old('status', $doc?->status ?? 'open') === 'open')>Open</option>
+                    <option value="closed" @selected(old('status', $doc?->status) === 'closed')>Closed</option>
+                @else
+                    <option value="draft" @selected(old('status', $doc?->status ?? 'draft') === 'draft')>Draft</option>
+                    <option value="sent" @selected(old('status', $doc?->status) === 'sent')>Sent</option>
+                    <option value="received" @selected(old('status', $doc?->status) === 'received')>Received (Purchase Record)</option>
+                @endif
+            </select></div>
+    </div>
+
+    <h3 style="margin:20px 0 8px">Item</h3>
+    <div id="items">
+        @foreach ($oldItems as $i => $item)
+        <div class="item-row grid" style="align-items:end;margin-bottom:10px">
+            <div><label style="margin-top:0">Deskripsi *</label>
+                <input name="items[{{ $i }}][description]" required maxlength="500" value="{{ $item['description'] ?? '' }}"></div>
+            <div><label style="margin-top:0">Qty *</label>
+                <input name="items[{{ $i }}][qty]" type="number" step="0.01" min="0.01" required class="qty" value="{{ $item['qty'] ?? 1 }}"></div>
+            <div><label style="margin-top:0">Rate (Rp) *</label>
+                <input name="items[{{ $i }}][rate]" type="number" min="0" required class="rate" value="{{ $item['rate'] ?? 0 }}"></div>
+            @unless ($isEstimate)
+            <div><label style="margin-top:0">Inventory (opsional)</label>
+                <select name="items[{{ $i }}][inventory_item_id]">
+                    <option value="">— tidak terhubung —</option>
+                    @foreach ($inventoryItems as $stock)
+                        <option value="{{ $stock->id }}" @selected((string) ($item['inventory_item_id'] ?? '') === (string) $stock->id)>{{ $stock->name }} (stok {{ $stock->stockValue() }} {{ $stock->unit }})</option>
+                    @endforeach
+                </select></div>
+            @endunless
+            <div><label style="margin-top:0">Amount</label>
+                <input class="amount" readonly tabindex="-1" value="Rp0"></div>
+            <div><button type="button" class="btn danger small remove-item">Hapus baris</button></div>
+        </div>
+        @endforeach
+    </div>
+    <button type="button" class="btn ghost small" id="add-item">＋ Tambah Item</button>
+
+    <div class="grid" style="margin-top:18px">
+        <div><label style="margin-top:0">Diskon %</label>
+            <input name="discount_percent" type="number" step="0.01" min="0" max="100" id="discount-percent"
+                   value="{{ old('discount_percent', $doc ? \App\Models\ManualInvoice::percentValue($doc->discount_percent) : null) }}"></div>
+        <div><label style="margin-top:0">atau Diskon Rp</label>
+            <input name="discount_amount" type="number" min="0" id="discount-amount"
+                   value="{{ old('discount_amount', $doc?->discount_amount) }}"></div>
+        <div><label style="margin-top:0">Pajak %</label>
+            <input name="tax_percent" type="number" step="0.01" min="0" max="100" id="tax-percent"
+                   value="{{ old('tax_percent', $doc ? \App\Models\ManualInvoice::percentValue($doc->tax_percent) : null) }}"></div>
+        <div><label style="margin-top:0">atau Pajak Rp</label>
+            <input name="tax_amount" type="number" min="0" id="tax-amount"
+                   value="{{ old('tax_amount', $doc?->tax_amount) }}"></div>
+        @unless ($isEstimate)
+        <div><label style="margin-top:0">Sudah dibayar (Rp)</label>
+            <input name="paid" type="number" min="0" id="paid" value="{{ old('paid', $doc?->paid_amount ?? 0) }}"></div>
+        <div><label style="margin-top:0">Tanggal bayar</label>
+            <input type="date" name="paid_date" value="{{ old('paid_date', $doc?->paid_date?->toDateString()) }}"></div>
+        @endunless
+    </div>
+
+    <div class="card" style="margin-top:18px;background:#F7FBFE">
+        <div class="row between"><span>Subtotal</span><strong id="sum-subtotal">Rp0</strong></div>
+        <div class="row between"><span>Diskon</span><strong id="sum-discount">−Rp0</strong></div>
+        <div class="row between"><span>Pajak</span><strong id="sum-tax">Rp0</strong></div>
+        <div class="row between" style="font-size:19px"><span>Total</span><strong id="sum-total">Rp0</strong></div>
+        @unless ($isEstimate)
+        <div class="row between"><span>Sisa (total − sudah dibayar)</span><strong id="sum-balance">Rp0</strong></div>
+        @endunless
+    </div>
+
+    <label>Catatan</label>
+    <textarea name="notes" rows="3" maxlength="2000">{{ old('notes', $doc?->notes) }}</textarea>
+    <div class="row" style="margin-top:16px">
+        <button class="btn yellow" type="submit">{{ $doc ? 'Simpan Perubahan' : 'Buat '.$title }}</button>
+        <a class="btn ghost" href="{{ route($isEstimate ? 'invoices.advance.estimates.index' : 'invoices.advance.purchase-orders.index') }}">Batal</a>
+    </div>
+</form>
+
+<script>
+(function () {
+    var items = document.getElementById('items');
+    function rp(n) { return 'Rp' + Math.round(n).toLocaleString('id-ID'); }
+    function num(id) { var el = document.getElementById(id); return el ? (parseFloat(el.value) || 0) : 0; }
+    function has(id) { var el = document.getElementById(id); return el && el.value !== ''; }
+    function recalc() {
+        var subtotal = 0;
+        items.querySelectorAll('.item-row').forEach(function (row) {
+            var qty = parseFloat(row.querySelector('.qty').value) || 0;
+            var rate = parseFloat(row.querySelector('.rate').value) || 0;
+            var amount = Math.round(qty * rate);
+            subtotal += amount;
+            row.querySelector('.amount').value = rp(amount);
+        });
+        var discount = has('discount-percent')
+            ? Math.round(subtotal * num('discount-percent') / 100) : num('discount-amount');
+        var taxBase = subtotal - discount;
+        var tax = has('tax-percent')
+            ? Math.round(taxBase * num('tax-percent') / 100) : num('tax-amount');
+        var total = taxBase + tax;
+        document.getElementById('sum-subtotal').textContent = rp(subtotal);
+        document.getElementById('sum-discount').textContent = '−' + rp(discount);
+        document.getElementById('sum-tax').textContent = rp(tax);
+        document.getElementById('sum-total').textContent = rp(total);
+        var balance = document.getElementById('sum-balance');
+        if (balance) balance.textContent = rp(Math.max(0, total - num('paid')));
+    }
+    function reindex() {
+        items.querySelectorAll('.item-row').forEach(function (row, i) {
+            row.querySelectorAll('input, select').forEach(function (el) {
+                if (el.name) el.name = el.name.replace(/items\[\d+\]/, 'items[' + i + ']');
+            });
+        });
+    }
+    document.getElementById('doc-form').addEventListener('input', recalc);
+    document.getElementById('add-item').addEventListener('click', function () {
+        var row = items.querySelector('.item-row').cloneNode(true);
+        row.querySelectorAll('input').forEach(function (el) {
+            el.value = el.classList.contains('qty') ? 1 : (el.classList.contains('amount') ? 'Rp0' : '');
+        });
+        row.querySelectorAll('select').forEach(function (el) { el.selectedIndex = 0; });
+        items.appendChild(row);
+        reindex(); recalc();
+    });
+    items.addEventListener('click', function (e) {
+        if (e.target.classList.contains('remove-item')
+            && items.querySelectorAll('.item-row').length > 1) {
+            e.target.closest('.item-row').remove();
+            reindex(); recalc();
+        }
+    });
+    recalc();
+})();
+</script>
+@endsection

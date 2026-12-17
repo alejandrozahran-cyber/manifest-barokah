@@ -23,6 +23,10 @@
         <div class="row">
             <a class="btn yellow" href="{{ route('invoices.advance.create') }}">＋ Buat Invoice</a>
             <a class="btn ghost" href="{{ route('invoices.advance.index') }}">Lihat Invoice Advance</a>
+            <a class="btn ghost" href="{{ route('invoices.advance.estimates.index') }}">Estimates</a>
+            <a class="btn ghost" href="{{ route('invoices.advance.purchase-orders.index') }}">Purchase Orders</a>
+            <a class="btn ghost" href="{{ route('invoices.advance.inventory.index') }}">Inventory</a>
+            <a class="btn ghost" href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
         </div>
     </div>
 </div>

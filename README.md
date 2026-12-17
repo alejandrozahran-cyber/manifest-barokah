@@ -47,6 +47,16 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
   balance due = total − paid (server menghitung ulang, angka klien
   diabaikan). API: `GET/POST /api/manual-invoices`,
   `GET/PUT/DELETE /api/manual-invoices/{id}`.
+- **Modul InvoiceTemple di Advance** (tab Invoices / Estimates /
+  Purchase Orders / Inventory / Receipts, web + APK): **Estimates**
+  penawaran open/closed, satu klik convert jadi invoice Advance;
+  **Purchase Orders** ke vendor draft/sent/received, convert jadi
+  purchase record dan stok inventory terhubung bertambah;
+  **Inventory** item/SKU/satuan, stok masuk/keluar/penyesuaian,
+  peringatan stok menipis; **Receipts** kwitansi pembayaran,
+  terhubung ke invoice Advance langsung mengurangi sisa
+  (hapus kwitansi membalikkan nominalnya). Matematika dokumen
+  sama persis invoice, server menghitung ulang.
 - **Preview invoice**: tombol **Preview Invoice** di manifest peserta
   membuka modal pratinjau invoice persis tampilannya sebelum kirim
   WA/cetak (muat ulang untuk data/custom terbaru); di Flutter sheet
@@ -313,6 +323,10 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `GET /api/manual-invoices` | Invoice Advance: `{data:{summary,invoices}}`, filter `q`/`status` (lunas/belum/overdue)/`category` |
 | `POST /api/manual-invoices` | Buat invoice Advance bebas (klien, kategori, item qty×rate, discount/tax persen atau nominal, paid) → 201 |
 | `GET/PUT/DELETE /api/manual-invoices/{id}` | Lihat / edit (partial) / hapus soft-delete invoice Advance |
+| `GET/POST /api/estimates`, `GET/PUT/DELETE /api/estimates/{id}`, `POST /api/estimates/{id}/convert` | Estimates open/closed; convert jadi invoice Advance (idempoten) |
+| `GET/POST /api/purchase-orders`, `GET/PUT/DELETE /api/purchase-orders/{id}`, `POST /api/purchase-orders/{id}/convert` | Purchase Orders draft/sent/received; convert jadi purchase record + stok inventory bertambah |
+| `GET/POST /api/inventory-items`, `PUT/DELETE /api/inventory-items/{id}`, `POST /api/inventory-items/{id}/movements` | Inventory + stok masuk/keluar/adjust, `low_stock` |
+| `GET/POST /api/receipts`, `GET/DELETE /api/receipts/{id}` | Kwitansi pembayaran; terhubung invoice mengurangi sisa |
 | `GET/PUT /api/invoice-settings` | Pengaturan invoice (kop, bank, terms, penanda tangan) |
 | `GET/POST /api/invoice-signers` | Profil penanda tangan invoice (nama + gambar TTD) |
 | `PUT /api/invoice-signers/{id}` | Edit profil penanda tangan (upload TTD: multipart POST + `_method=PUT`; `remove_signature: true` menghapus gambar TTD) |

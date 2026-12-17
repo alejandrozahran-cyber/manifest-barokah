@@ -255,6 +255,13 @@ Future<void> paksaKeLogin() async {
 /// POST /api/participants/{id}/invoice/issue,
 /// GET/PUT /api/invoice-settings, GET/POST /api/invoice-signers,
 /// GET/POST /api/manual-invoices, GET/PUT/DELETE /api/manual-invoices/{id},
+/// GET/POST /api/estimates, PUT/DELETE /api/estimates/{id},
+/// POST /api/estimates/{id}/convert,
+/// GET/POST /api/purchase-orders, PUT/DELETE /api/purchase-orders/{id},
+/// POST /api/purchase-orders/{id}/convert,
+/// GET/POST /api/inventory-items, PUT/DELETE /api/inventory-items/{id},
+/// POST /api/inventory-items/{id}/movements,
+/// GET/POST /api/receipts, DELETE /api/receipts/{id},
 /// PUT/DELETE /api/invoice-signers/{id}, POST /api/invoice-signers/{id}/default,
 /// GET/PUT /api/trips/{id}/seat-map, PUT/DELETE .../seat-map/seats/{no},
 /// POST .../seat-map/swap, POST .../seat-map/auto-fill,
@@ -2879,7 +2886,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                       color: gold,
                       borderRadius: BorderRadius.circular(99),
                       onPressed: () => Navigator.push(context,
-                          CupertinoPageRoute(builder: (_) => const InvoiceAdvancePage())),
+                          CupertinoPageRoute(builder: (_) => const InvoiceTempleHubPage())),
                       child: const Row(mainAxisSize: MainAxisSize.min, children: [
                         Icon(CupertinoIcons.bolt_fill, color: navy, size: 15),
                         SizedBox(width: 4),
@@ -3597,10 +3604,14 @@ Color _warnaStatusManual(String status) => switch (status) {
 
 /// Halaman Advance: daftar invoice buatan sendiri + Buat Invoice.
 /// [dataAwal]/[ringkasanAwal] hanya untuk widget test (tanpa network).
+/// [tertanam] true bila tampil sebagai tab Invoice di hub InvoiceTemple
+/// (tanpa kerangka halaman sendiri).
 class InvoiceAdvancePage extends StatefulWidget {
   final List<ManualInvoice>? dataAwal;
   final Map<String, dynamic>? ringkasanAwal;
-  const InvoiceAdvancePage({super.key, this.dataAwal, this.ringkasanAwal});
+  final bool tertanam;
+  const InvoiceAdvancePage(
+      {super.key, this.dataAwal, this.ringkasanAwal, this.tertanam = false});
   @override
   State<InvoiceAdvancePage> createState() => _InvoiceAdvancePageState();
 }
@@ -3729,6 +3740,19 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
     if (tersimpan == true && mounted) {
       await _muat();
       if (mounted) _info(context, 'Invoice Advance tersimpan di server.');
+    }
+  }
+
+  /// Buat receipt dari invoice ini (nominal otomatis sisa invoice).
+  Future<void> _buatReceipt(ManualInvoice inv) async {
+    final tersimpan = await Navigator.push<bool>(
+      context,
+      CupertinoPageRoute(
+          builder: (_) => ReceiptFormPage(invoiceAwal: inv)),
+    );
+    if (tersimpan == true && mounted) {
+      await _muat();
+      if (mounted) _info(context, 'Receipt tersimpan di server.');
     }
   }
 
@@ -4135,6 +4159,12 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
                 ),
                 const SizedBox(width: 8),
                 _aksiKecil(
+                  Icons.receipt_long,
+                  'Receipt',
+                  () => _buatReceipt(inv),
+                ),
+                const SizedBox(width: 8),
+                _aksiKecil(
                   CupertinoIcons.trash_fill,
                   'Hapus',
                   () => _hapus(inv),
@@ -4151,12 +4181,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
   @override
   Widget build(BuildContext context) {
     final tampil = _tampil;
-    return halamanTurunan(
-      context,
-      'Invoice Advance',
-      'Buat invoice satu per satu untuk layanan apa saja: open trip, '
-          'sewa bus, gathering, study tour, event, dan jasa lain.',
-      RefreshIndicator(
+    final isi = RefreshIndicator(
         color: azure,
         onRefresh: _muat,
         child: ListView.builder(
@@ -4310,7 +4335,14 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
             );
           },
         ),
-      ),
+    );
+    if (widget.tertanam) return isi;
+    return halamanTurunan(
+      context,
+      'Invoice Advance',
+      'Buat invoice satu per satu untuk layanan apa saja: open trip, '
+          'sewa bus, gathering, study tour, event, dan jasa lain.',
+      isi,
     );
   }
 }
@@ -5359,6 +5391,4138 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
             _menyimpan ? null : () => Navigator.pop(context, false),
             warna: azure.withValues(alpha: 0.10),
             teks: ink,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------- InvoiceTemple: Estimates, Purchase Orders, Inventory, Receipts ----------
+// Hub modul ala InvoiceTemple di dalam halaman Invoice Advance:
+// tab Invoice (Advance lama) / Estimates / Purchase Orders / Inventory /
+// Receipts. API: GET/POST /api/estimates, PUT/DELETE /api/estimates/{id},
+// POST /api/estimates/{id}/convert; GET/POST /api/purchase-orders,
+// PUT/DELETE /api/purchase-orders/{id}, POST .../{id}/convert;
+// GET/POST /api/inventory-items, PUT/DELETE /api/inventory-items/{id},
+// POST /api/inventory-items/{id}/movements; GET/POST /api/receipts,
+// DELETE /api/receipts/{id}. Matematika sama dengan invoice Advance
+// (hitungInvoiceManual): amount = qty x rate, discount dari subtotal,
+// tax setelah discount, sisa = total - paid.
+
+List<ManualInvoiceItem> _itemsTemple(dynamic v) => <ManualInvoiceItem>[
+      for (final e in _daftar(v))
+        if (e is Map) ManualInvoiceItem.dariJson(Map<String, dynamic>.from(e)),
+    ];
+
+/// Subtotal/discount/tax/total dari JSON server; bila field tidak dikirim
+/// server, dihitung lokal dengan rumus yang sama (bukan karangan).
+({int subtotal, int discountAmount, int taxAmount, int total}) _totalTemple(
+    Map<String, dynamic> j, List<ManualInvoiceItem> items) {
+  final subtotal = j['subtotal'] == null
+      ? items.fold(0, (a, e) => a + e.amount)
+      : _angka(j['subtotal']);
+  final hitung = hitungInvoiceManual(
+    subtotal: subtotal,
+    discountPercent: persenDari(j['discount_percent']),
+    taxPercent: persenDari(j['tax_percent']),
+  );
+  final discountAmount = j['discount_amount'] == null
+      ? hitung.discountAmount
+      : _angka(j['discount_amount']);
+  final taxAmount =
+      j['tax_amount'] == null ? hitung.taxAmount : _angka(j['tax_amount']);
+  final total = j['total'] == null
+      ? subtotal - discountAmount + taxAmount
+      : _angka(j['total']);
+  return (
+    subtotal: subtotal,
+    discountAmount: discountAmount,
+    taxAmount: taxAmount,
+    total: total,
+  );
+}
+
+class Estimate {
+  final int id, subtotal, discountAmount, taxAmount, total;
+  final double discountPercent, taxPercent;
+  final int? convertedInvoiceId;
+  final String estimateNo, clientName, clientWhatsapp, category;
+  final String estimateDate, expiryDate, status, statusLabel;
+  final String notes, issuedBy, estimateText, estimateLink;
+  final List<ManualInvoiceItem> items;
+  const Estimate({
+    this.id = 0,
+    this.estimateNo = '',
+    required this.clientName,
+    this.clientWhatsapp = '',
+    this.category = '',
+    this.estimateDate = '',
+    this.expiryDate = '',
+    this.items = const [],
+    this.subtotal = 0,
+    this.discountPercent = 0,
+    this.discountAmount = 0,
+    this.taxPercent = 0,
+    this.taxAmount = 0,
+    this.total = 0,
+    this.status = 'open',
+    this.statusLabel = '',
+    this.notes = '',
+    this.issuedBy = '',
+    this.convertedInvoiceId,
+    this.estimateText = '',
+    this.estimateLink = '',
+  });
+  factory Estimate.dariJson(Map<String, dynamic> j) {
+    final items = _itemsTemple(j['items']);
+    final t = _totalTemple(j, items);
+    final status = _teks(j['status']).isEmpty ? 'open' : _teks(j['status']);
+    return Estimate(
+      id: _angka(j['id']),
+      estimateNo: _teks(j['estimate_no']),
+      clientName: _teks(j['client_name']),
+      clientWhatsapp: _teks(j['client_whatsapp']),
+      category: _teks(j['category']),
+      estimateDate: _teks(j['estimate_date']),
+      expiryDate: _teks(j['expiry_date']),
+      items: items,
+      subtotal: t.subtotal,
+      discountPercent: persenDari(j['discount_percent']),
+      discountAmount: t.discountAmount,
+      taxPercent: persenDari(j['tax_percent']),
+      taxAmount: t.taxAmount,
+      total: t.total,
+      status: status,
+      statusLabel: _teks(j['status_label']).isEmpty
+          ? (status == 'closed' ? 'Closed' : 'Open')
+          : _teks(j['status_label']),
+      notes: _teks(j['notes']),
+      issuedBy: _teks(j['issued_by']),
+      convertedInvoiceId: j['converted_invoice_id'] == null
+          ? null
+          : _angka(j['converted_invoice_id']),
+      estimateText: _teks(j['estimate_text']),
+      estimateLink: _teks(j['estimate_link']),
+    );
+  }
+  bool get sudahJadiInvoice =>
+      convertedInvoiceId != null && convertedInvoiceId! > 0;
+}
+
+/// Respons GET /api/estimates: {data:{summary, estimates:[...]}}.
+({Map<String, dynamic> ringkasan, List<Estimate> daftar}) parseDaftarEstimate(
+    dynamic r) {
+  final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
+  return (
+    ringkasan: _peta(data['summary']),
+    daftar: <Estimate>[
+      for (final e in _daftar(data['estimates']))
+        if (e is Map) Estimate.dariJson(Map<String, dynamic>.from(e)),
+    ],
+  );
+}
+
+class PurchaseOrder {
+  final int id, subtotal, discountAmount, taxAmount, total, paid, balanceDue;
+  final double discountPercent, taxPercent;
+  final String poNo, vendorName, vendorWhatsapp, category;
+  final String orderDate, expectedDate, status, statusLabel;
+  final String notes, issuedBy, convertedAt, poText, poLink;
+  final List<ManualInvoiceItem> items;
+  const PurchaseOrder({
+    this.id = 0,
+    this.poNo = '',
+    required this.vendorName,
+    this.vendorWhatsapp = '',
+    this.category = '',
+    this.orderDate = '',
+    this.expectedDate = '',
+    this.items = const [],
+    this.subtotal = 0,
+    this.discountPercent = 0,
+    this.discountAmount = 0,
+    this.taxPercent = 0,
+    this.taxAmount = 0,
+    this.total = 0,
+    this.paid = 0,
+    this.balanceDue = 0,
+    this.status = 'draft',
+    this.statusLabel = '',
+    this.notes = '',
+    this.issuedBy = '',
+    this.convertedAt = '',
+    this.poText = '',
+    this.poLink = '',
+  });
+  factory PurchaseOrder.dariJson(Map<String, dynamic> j) {
+    final items = _itemsTemple(j['items']);
+    final t = _totalTemple(j, items);
+    final paid = _angka(j['paid']);
+    final status = _teks(j['status']).isEmpty ? 'draft' : _teks(j['status']);
+    return PurchaseOrder(
+      id: _angka(j['id']),
+      poNo: _teks(j['po_no']),
+      vendorName: _teks(j['vendor_name']),
+      vendorWhatsapp: _teks(j['vendor_whatsapp']),
+      category: _teks(j['category']),
+      orderDate: _teks(j['order_date']),
+      expectedDate: _teks(j['expected_date']),
+      items: items,
+      subtotal: t.subtotal,
+      discountPercent: persenDari(j['discount_percent']),
+      discountAmount: t.discountAmount,
+      taxPercent: persenDari(j['tax_percent']),
+      taxAmount: t.taxAmount,
+      total: t.total,
+      paid: paid,
+      balanceDue: j['balance_due'] == null
+          ? (t.total - paid < 0 ? 0 : t.total - paid)
+          : _angka(j['balance_due']),
+      status: status,
+      statusLabel: _teks(j['status_label']).isEmpty
+          ? switch (status) {
+              'sent' => 'Sent',
+              'received' => 'Received',
+              _ => 'Draft',
+            }
+          : _teks(j['status_label']),
+      notes: _teks(j['notes']),
+      issuedBy: _teks(j['issued_by']),
+      convertedAt: _teks(j['converted_at']),
+      poText: _teks(j['po_text']),
+      poLink: _teks(j['po_link']),
+    );
+  }
+  int get sisa => balanceDue < 0 ? 0 : balanceDue;
+  bool get sudahDikonversi => convertedAt.isNotEmpty;
+}
+
+/// Respons GET /api/purchase-orders: {data:{summary, purchase_orders:[...]}}.
+({Map<String, dynamic> ringkasan, List<PurchaseOrder> daftar})
+    parseDaftarPurchaseOrder(dynamic r) {
+  final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
+  return (
+    ringkasan: _peta(data['summary']),
+    daftar: <PurchaseOrder>[
+      for (final e in _daftar(data['purchase_orders']))
+        if (e is Map) PurchaseOrder.dariJson(Map<String, dynamic>.from(e)),
+    ],
+  );
+}
+
+class InventoryMovement {
+  final int id, qty, stockAfter;
+  final String type, note, createdBy, createdAt;
+  const InventoryMovement({
+    this.id = 0,
+    this.type = 'in',
+    this.qty = 0,
+    this.stockAfter = 0,
+    this.note = '',
+    this.createdBy = '',
+    this.createdAt = '',
+  });
+  factory InventoryMovement.dariJson(Map<String, dynamic> j) =>
+      InventoryMovement(
+        id: _angka(j['id']),
+        type: _teks(j['type']).isEmpty ? 'in' : _teks(j['type']),
+        qty: _angka(j['qty']),
+        stockAfter: _angka(j['stock_after']),
+        note: _teks(j['note']),
+        createdBy: _teks(j['created_by']),
+        createdAt: _teks(j['created_at']),
+      );
+  String get label => switch (type) {
+        'out' => 'Stok Keluar',
+        'adjust' => 'Penyesuaian Stok',
+        _ => 'Stok Masuk',
+      };
+}
+
+class InventoryItem {
+  final int id, stock, minStock, purchasePrice, sellingPrice;
+  final String name, sku, unit, notes;
+  final bool lowStock;
+  final List<InventoryMovement> movements;
+  const InventoryItem({
+    this.id = 0,
+    required this.name,
+    this.sku = '',
+    this.unit = '',
+    this.stock = 0,
+    this.minStock = 0,
+    this.purchasePrice = 0,
+    this.sellingPrice = 0,
+    this.lowStock = false,
+    this.notes = '',
+    this.movements = const [],
+  });
+  factory InventoryItem.dariJson(Map<String, dynamic> j) {
+    final stock = _angka(j['stock']);
+    final minStock = _angka(j['min_stock']);
+    return InventoryItem(
+      id: _angka(j['id']),
+      name: _teks(j['name']),
+      sku: _teks(j['sku']),
+      unit: _teks(j['unit']),
+      stock: stock,
+      minStock: minStock,
+      purchasePrice: _angka(j['purchase_price']),
+      sellingPrice: _angka(j['selling_price']),
+      // low_stock dari server; bila tidak dikirim, stok <= batas minimum.
+      lowStock: j['low_stock'] is bool
+          ? j['low_stock'] as bool
+          : (minStock > 0 && stock <= minStock),
+      notes: _teks(j['notes']),
+      movements: <InventoryMovement>[
+        for (final e in _daftar(j['movements']))
+          if (e is Map)
+            InventoryMovement.dariJson(Map<String, dynamic>.from(e)),
+      ],
+    );
+  }
+  int get nilaiStok => stock * purchasePrice;
+}
+
+/// Respons GET /api/inventory-items: {data:{summary, items:[...]}}.
+({Map<String, dynamic> ringkasan, List<InventoryItem> daftar})
+    parseDaftarInventory(dynamic r) {
+  final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
+  return (
+    ringkasan: _peta(data['summary']),
+    daftar: <InventoryItem>[
+      for (final e in _daftar(data['items']))
+        if (e is Map) InventoryItem.dariJson(Map<String, dynamic>.from(e)),
+    ],
+  );
+}
+
+class Receipt {
+  final int id, amount;
+  final int? manualInvoiceId;
+  final String receiptNo, clientName, clientWhatsapp, invoiceNo;
+  final String method, receiptDate, notes, issuedBy;
+  final String receiptText, receiptLink;
+  const Receipt({
+    this.id = 0,
+    this.receiptNo = '',
+    required this.clientName,
+    this.clientWhatsapp = '',
+    this.manualInvoiceId,
+    this.invoiceNo = '',
+    this.amount = 0,
+    this.method = '',
+    this.receiptDate = '',
+    this.notes = '',
+    this.issuedBy = '',
+    this.receiptText = '',
+    this.receiptLink = '',
+  });
+  factory Receipt.dariJson(Map<String, dynamic> j) => Receipt(
+        id: _angka(j['id']),
+        receiptNo: _teks(j['receipt_no']),
+        clientName: _teks(j['client_name']),
+        clientWhatsapp: _teks(j['client_whatsapp']),
+        manualInvoiceId: j['manual_invoice_id'] == null
+            ? null
+            : _angka(j['manual_invoice_id']),
+        invoiceNo: _teks(j['invoice_no']),
+        amount: _angka(j['amount']),
+        method: _teks(j['method']),
+        receiptDate: _teks(j['receipt_date']),
+        notes: _teks(j['notes']),
+        issuedBy: _teks(j['issued_by']),
+        receiptText: _teks(j['receipt_text']),
+        receiptLink: _teks(j['receipt_link']),
+      );
+}
+
+/// Respons GET /api/receipts: {data:{summary, receipts:[...]}}.
+({Map<String, dynamic> ringkasan, List<Receipt> daftar}) parseDaftarReceipt(
+    dynamic r) {
+  final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
+  return (
+    ringkasan: _peta(data['summary']),
+    daftar: <Receipt>[
+      for (final e in _daftar(data['receipts']))
+        if (e is Map) Receipt.dariJson(Map<String, dynamic>.from(e)),
+    ],
+  );
+}
+
+/// Angka ringkasan dari server; [cadangan] dihitung dari daftar tampil
+/// hanya bila server tidak mengirim kuncinya.
+int angkaRingkasanTemple(
+    Map<String, dynamic> ringkasan, List<String> kunci, int Function() cadangan) {
+  for (final k in kunci) {
+    if (ringkasan[k] != null) return _angka(ringkasan[k]);
+  }
+  return cadangan();
+}
+
+// ---------- Komponen UI bersama modul InvoiceTemple ----------
+
+Widget chipTemple(String label, bool aktif, VoidCallback onTap) =>
+    GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: aktif
+              ? azure.withValues(alpha: 0.20)
+              : azure.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: aktif ? azure : lineSoft),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+              fontSize: 12.5, fontWeight: FontWeight.w700, color: ink),
+        ),
+      ),
+    );
+
+Widget badgeTemple(String label, Color warna) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+      decoration: BoxDecoration(
+        color: warna.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: warna.withValues(alpha: 0.7)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+            fontSize: 11.5, fontWeight: FontWeight.w800, color: ink),
+      ),
+    );
+
+Widget badgeKategoriTemple(String kategori) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: gold.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: gold),
+      ),
+      child: Text(
+        kategori,
+        style: const TextStyle(
+            fontSize: 11.5, fontWeight: FontWeight.w800, color: navy),
+      ),
+    );
+
+Widget aksiTemple(IconData icon, String label, VoidCallback onTap,
+        {Color? warna}) =>
+    Expanded(
+      child: CupertinoButton(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        color: (warna ?? azure).withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        onPressed: onTap,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 15, color: warna ?? ink),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 12,
+                    color: warna ?? ink,
+                    fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+Widget cariTemple(
+  TextEditingController controller,
+  String placeholder, {
+  required ValueChanged<String> onChanged,
+  required VoidCallback onSubmitted,
+}) =>
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: CupertinoTextField(
+        controller: controller,
+        placeholder: placeholder,
+        placeholderStyle: TextStyle(color: ink.withValues(alpha: 0.55)),
+        style: const TextStyle(color: ink),
+        prefix: const Padding(
+          padding: EdgeInsets.only(left: 12),
+          child: Icon(CupertinoIcons.search, color: inkSoft, size: 19),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+        decoration: BoxDecoration(
+          color: azure.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: lineSoft),
+        ),
+        onChanged: onChanged,
+        onSubmitted: (_) => onSubmitted(),
+      ),
+    );
+
+Widget ringkasanTemple(String teks) => Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+      child: Glass(
+        child: Text(
+          teks,
+          style: const TextStyle(
+              fontSize: 13.5, fontWeight: FontWeight.w700, color: ink),
+        ),
+      ),
+    );
+
+Widget pesanTemple(String teks) => Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+      child: Glass(child: Text(teks, style: sub)),
+    );
+
+Widget tombolBuatTemple(String label, VoidCallback onTap) => Padding(
+      padding: const EdgeInsets.fromLTRB(18, 2, 18, 14),
+      child: SizedBox(
+        width: double.infinity,
+        child: CupertinoButton(
+          color: gold,
+          borderRadius: BorderRadius.circular(18),
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          onPressed: onTap,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(CupertinoIcons.add_circled_solid,
+                  color: navy, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: const TextStyle(
+                    color: navy, fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+/// Baris item dokumen (estimate/PO) di lembar detail.
+Widget daftarItemTemple(List<ManualInvoiceItem> items) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (items.isEmpty)
+          const Text('Belum ada item.', style: sub)
+        else
+          for (final it in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(it.description,
+                            style: const TextStyle(
+                                color: ink,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700)),
+                        Text('${it.qty} x ${rp(it.rate)}', style: sub),
+                      ],
+                    ),
+                  ),
+                  Text(rp(it.qty * it.rate),
+                      style: const TextStyle(
+                          color: ink,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800)),
+                ],
+              ),
+            ),
+      ],
+    );
+
+Widget barisTotalTemple(String label, String nilai,
+        {bool tebal = false, Color warna = ink}) =>
+    Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: sub)),
+          Text(
+            nilai,
+            style: TextStyle(
+              color: warna,
+              fontSize: tebal ? 16 : 13.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+
+/// Rincian subtotal/discount/tax/total (+ dibayar/sisa untuk PO).
+Widget totalDokumenTemple({
+  required int subtotal,
+  required double discountPercent,
+  required int discountAmount,
+  required double taxPercent,
+  required int taxAmount,
+  required int total,
+  int? paid,
+  int? sisa,
+}) =>
+    Column(
+      children: [
+        barisTotalTemple('Subtotal', rp(subtotal)),
+        if (discountAmount > 0)
+          barisTotalTemple(
+              'Discount (${formatPersenManual(discountPercent)}%)',
+              '-${rp(discountAmount)}'),
+        if (taxAmount > 0)
+          barisTotalTemple(
+              'Tax (${formatPersenManual(taxPercent)}%)', rp(taxAmount)),
+        barisTotalTemple('Total', rp(total), tebal: true),
+        if (paid != null) barisTotalTemple('Sudah dibayar', rp(paid)),
+        if (sisa != null)
+          barisTotalTemple('Sisa (Total − Dibayar)', rp(sisa),
+              tebal: true, warna: sisa > 0 ? goldText : artTeal),
+      ],
+    );
+
+/// Kirim dokumen via WA: link server didahulukan, lalu nomor + teks server.
+/// Tanpa keduanya, pesan jujur (tidak mengarang teks).
+Future<void> kirimWaTemple(
+  BuildContext context, {
+  required String link,
+  required String nomor,
+  required String teks,
+  required String namaDokumen,
+}) async {
+  if (link.isNotEmpty) {
+    if (!await bukaLinkEksternal(link) && context.mounted) {
+      _info(context, 'Tidak bisa membuka WhatsApp.');
+    }
+    return;
+  }
+  if (nomor.isNotEmpty && teks.isNotEmpty) {
+    if (!await bukaWa(nomor, teks) && context.mounted) {
+      _info(context, 'Tidak bisa membuka WhatsApp.');
+    }
+    return;
+  }
+  if (context.mounted) {
+    _info(
+      context,
+      nomor.isEmpty
+          ? 'Nomor WhatsApp belum diisi di $namaDokumen ini. '
+              'Edit untuk menambahkannya.'
+          : 'Teks/link $namaDokumen dari server belum tersedia. '
+              'Tarik layar untuk refresh, lalu coba lagi.',
+    );
+  }
+}
+
+/// Hapus dengan konfirmasi wajib + guard double-tap. true = terhapus.
+Future<bool> hapusTemple(
+  BuildContext context, {
+  required String judul,
+  required String isi,
+  required String labelYa,
+  required String kunci,
+  required String path,
+  required String labelGagal,
+}) async {
+  final yakin = await konfirmasi(context, judul, isi, labelYa: labelYa);
+  if (!yakin || !context.mounted) return false;
+  final hasil = await jagaSekali<bool>(kunci, () async {
+    try {
+      await ApiClient.delete(path);
+      return true;
+    } catch (e) {
+      if (context.mounted) _info(context, '$labelGagal: $e');
+      return false;
+    }
+  });
+  return hasil == true;
+}
+
+/// Lembar detail bawah (putih, sudut atas membulat) untuk modul Temple.
+void lembarTemple(
+  BuildContext context, {
+  required String judul,
+  required String subjudul,
+  required Widget isi,
+  required List<Widget> aksi,
+}) {
+  showCupertinoModalPopup<void>(
+    context: context,
+    builder: (ctx) => Container(
+      height: MediaQuery.of(ctx).size.height * 0.88,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 14, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          judul,
+                          style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: ink),
+                        ),
+                        Text(subjudul, style: sub),
+                      ],
+                    ),
+                  ),
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Icon(CupertinoIcons.xmark_circle_fill,
+                        color: inkSoft, size: 26),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 16),
+                child: isi,
+              ),
+            ),
+            if (aksi.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < aksi.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      aksi[i],
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Tombol aksi di lembar detail; [tutupDulu] menutup lembar sebelum aksi
+/// (untuk aksi yang membuka halaman/dialog lain).
+Widget tombolLembarTemple(
+  BuildContext ctx,
+  String label,
+  VoidCallback aksi, {
+  Color? warna,
+  Color warnaTeks = ink,
+  bool tutupDulu = true,
+}) =>
+    Expanded(
+      child: CupertinoButton(
+        color: warna ?? azure.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(16),
+        onPressed: () {
+          if (tutupDulu) Navigator.pop(ctx);
+          aksi();
+        },
+        child: Text(
+          label,
+          style: TextStyle(color: warnaTeks, fontWeight: FontWeight.w800),
+        ),
+      ),
+    );
+
+/// Pemilih tanggal gaya Advance (CupertinoDatePicker di lembar bawah).
+Future<DateTime?> pilihTanggalTemple(
+    BuildContext context, String judul, DateTime awal) async {
+  var sementara = awal;
+  return showCupertinoModalPopup<DateTime>(
+    context: context,
+    builder: (ctx) => Container(
+      height: 320,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 16, 14, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      judul,
+                      style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: ink),
+                    ),
+                  ),
+                  CupertinoButton(
+                    onPressed: () => Navigator.pop(ctx, sementara),
+                    child: const Text(
+                      'Pilih',
+                      style: TextStyle(
+                          color: goldText, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: CupertinoTheme(
+                data: const CupertinoThemeData(
+                  brightness: Brightness.light,
+                  primaryColor: azureDeep,
+                ),
+                child: CupertinoDatePicker(
+                  mode: CupertinoDatePickerMode.date,
+                  initialDateTime: awal,
+                  minimumYear: 2024,
+                  maximumYear: 2035,
+                  onDateTimeChanged: (d) => sementara = d,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Kolom tanggal ketuk-untuk-ganti (boleh dikosongkan bila [bolehKosong]).
+Widget kolomTanggalTemple(
+  BuildContext context, {
+  required String label,
+  required DateTime? nilai,
+  required ValueChanged<DateTime?> onPilih,
+  bool bolehKosong = false,
+}) =>
+    Padding(
+      padding: const EdgeInsets.only(bottom: 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+                color: ink, fontSize: 12.5, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 5),
+          GestureDetector(
+            onTap: () async {
+              final dipilih = await pilihTanggalTemple(
+                  context, label, nilai ?? DateTime.now());
+              if (dipilih != null) onPilih(dipilih);
+            },
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
+              decoration: BoxDecoration(
+                color: azure.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: lineSoft),
+              ),
+              child: Row(
+                children: [
+                  const Icon(CupertinoIcons.calendar,
+                      color: goldText, size: 18),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      nilai == null
+                          ? 'Belum dipilih'
+                          : _tanggalId(tanggalIso(nilai)),
+                      style: const TextStyle(
+                          color: ink,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (bolehKosong && nilai != null)
+                    GestureDetector(
+                      onTap: () => onPilih(null),
+                      child: const Icon(CupertinoIcons.xmark_circle_fill,
+                          color: inkSoft, size: 18),
+                    )
+                  else
+                    const Text('Ketuk untuk ganti',
+                        style: TextStyle(color: inkSoft, fontSize: 12)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+// ---------- Form dokumen bersama (Estimate & Purchase Order) ----------
+// Item dinamis qty x rate dengan hitung live yang sama persis dengan
+// form Invoice Advance. [onSimpan] menerima peta generik lalu wrapper
+// (Estimate/Purchase Order) memetakannya ke field API masing-masing.
+
+class _FormDokumenTemple extends StatefulWidget {
+  final String judul;
+  final String keterangan;
+  final String labelPihak;
+  final String placeholderPihak;
+  final String labelWa;
+  final String labelTanggal1;
+  final String labelTanggal2;
+  final bool pakaiPaid;
+  final List<(String, String)> statusOpsi; // (nilai API, label)
+  final String pihakAwal;
+  final String waAwal;
+  final String kategoriAwal;
+  final DateTime tanggal1Awal;
+  final DateTime? tanggal2Awal;
+  final List<ManualInvoiceItem> itemsAwal;
+  final double discountAwal;
+  final double taxAwal;
+  final int paidAwal;
+  final String statusAwal;
+  final String catatanAwal;
+  final String adminAwal;
+  final String labelSimpan;
+  final Future<bool> Function(Map<String, dynamic> generik) onSimpan;
+  const _FormDokumenTemple({
+    required this.judul,
+    required this.keterangan,
+    required this.labelPihak,
+    required this.placeholderPihak,
+    required this.labelWa,
+    required this.labelTanggal1,
+    required this.labelTanggal2,
+    required this.pakaiPaid,
+    required this.statusOpsi,
+    required this.pihakAwal,
+    required this.waAwal,
+    required this.kategoriAwal,
+    required this.tanggal1Awal,
+    required this.tanggal2Awal,
+    required this.itemsAwal,
+    required this.discountAwal,
+    required this.taxAwal,
+    required this.paidAwal,
+    required this.statusAwal,
+    required this.catatanAwal,
+    required this.adminAwal,
+    required this.labelSimpan,
+    required this.onSimpan,
+  });
+  @override
+  State<_FormDokumenTemple> createState() => _FormDokumenTempleState();
+}
+
+class _FormDokumenTempleState extends State<_FormDokumenTemple> {
+  final _pihak = TextEditingController();
+  final _wa = TextEditingController();
+  final _kategoriBebas = TextEditingController();
+  final _dibayar = TextEditingController();
+  final _discountPersen = TextEditingController();
+  final _taxPersen = TextEditingController();
+  final _catatan = TextEditingController();
+  final _admin = TextEditingController();
+  final _items = <_ItemFormManual>[];
+  String _kategori = 'Lainnya';
+  String _status = '';
+  late DateTime _tanggal1;
+  DateTime? _tanggal2;
+  bool _menyimpan = false;
+
+  int get _subtotal => _items.fold(0, (a, e) => a + e.amount);
+  int get _paid => widget.pakaiPaid ? angkaDari(_dibayar.text) : 0;
+  double get _discount => persenDari(_discountPersen.text);
+  double get _tax => persenDari(_taxPersen.text);
+  ({int discountAmount, int taxAmount, int total, int sisa}) get _hitung =>
+      hitungInvoiceManual(
+        subtotal: _subtotal,
+        discountPercent: _discount,
+        taxPercent: _tax,
+        paid: _paid,
+      );
+  String get _kategoriKirim =>
+      _kategori == 'Lainnya' ? _kategoriBebas.text.trim() : _kategori;
+
+  @override
+  void initState() {
+    super.initState();
+    _pihak.text = widget.pihakAwal;
+    _wa.text = widget.waAwal;
+    if (kategoriInvoiceAdvance.contains(widget.kategoriAwal)) {
+      _kategori = widget.kategoriAwal;
+    } else if (widget.kategoriAwal.isNotEmpty) {
+      _kategori = 'Lainnya';
+      _kategoriBebas.text = widget.kategoriAwal;
+    }
+    _tanggal1 = widget.tanggal1Awal;
+    _tanggal2 = widget.tanggal2Awal;
+    _items.addAll(
+      widget.itemsAwal.isEmpty
+          ? [_ItemFormManual()]
+          : [for (final e in widget.itemsAwal) _ItemFormManual(e)],
+    );
+    _discountPersen.text = widget.discountAwal > 0
+        ? formatPersenManual(widget.discountAwal)
+        : '';
+    _taxPersen.text =
+        widget.taxAwal > 0 ? formatPersenManual(widget.taxAwal) : '';
+    _dibayar.text = widget.paidAwal > 0 ? '${widget.paidAwal}' : '';
+    _status = widget.statusOpsi.any((o) => o.$1 == widget.statusAwal)
+        ? widget.statusAwal
+        : widget.statusOpsi.first.$1;
+    _catatan.text = widget.catatanAwal;
+    _admin.text = widget.adminAwal;
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _pihak, _wa, _kategoriBebas, _dibayar, _discountPersen, _taxPersen,
+      _catatan, _admin,
+    ]) {
+      c.dispose();
+    }
+    for (final e in _items) {
+      e.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _simpan() async {
+    if (_menyimpan) return;
+    if (_pihak.text.trim().isEmpty) {
+      _info(context, '${widget.labelPihak} wajib diisi.');
+      return;
+    }
+    if (_kategori == 'Lainnya' && _kategoriBebas.text.trim().isEmpty) {
+      _info(
+        context,
+        'Isi jenis layanan bebasnya, atau pilih salah satu '
+        'jenis layanan di atas.',
+      );
+      return;
+    }
+    final items = [for (final e in _items) e.item];
+    if (items.isEmpty ||
+        items.any((e) => e.description.isEmpty || e.qty <= 0)) {
+      _info(context, 'Setiap item wajib ada deskripsi dan qty minimal 1.');
+      return;
+    }
+    if (_subtotal <= 0) {
+      _info(context, 'Total masih Rp0. Isi harga (rate) item dulu.');
+      return;
+    }
+    if (_discount < 0 || _discount > 100 || _tax < 0 || _tax > 100) {
+      _info(context, 'Discount dan tax harus antara 0 sampai 100 persen.');
+      return;
+    }
+    if (widget.pakaiPaid && _paid > _hitung.total) {
+      _info(
+        context,
+        'Sudah dibayar (${rp(_paid)}) melebihi total '
+        '(${rp(_hitung.total)}). Periksa lagi nominalnya.',
+      );
+      return;
+    }
+    if (_tanggal2 != null &&
+        _tanggal2!.isBefore(
+            DateTime(_tanggal1.year, _tanggal1.month, _tanggal1.day))) {
+      _info(
+          context, '${widget.labelTanggal2} tidak boleh sebelum '
+          '${widget.labelTanggal1.toLowerCase()}.');
+      return;
+    }
+    final wa = _wa.text.trim();
+    if (wa.isNotEmpty && normalisasiWa(wa).length < 9) {
+      _info(context, 'Nomor WhatsApp sepertinya tidak valid.');
+      return;
+    }
+    setState(() => _menyimpan = true);
+    final berhasil = await widget.onSimpan({
+      'pihak': _pihak.text.trim(),
+      'whatsapp': wa.isEmpty ? null : wa,
+      'category': _kategoriKirim,
+      'tanggal1': tanggalIso(_tanggal1),
+      'tanggal2': _tanggal2 == null ? null : tanggalIso(_tanggal2!),
+      'items': [for (final e in items) e.keJson()],
+      'discount_percent': _discount,
+      'tax_percent': _tax,
+      'paid': _paid,
+      'status': _status,
+      'notes': _catatan.text.trim().isEmpty ? null : _catatan.text.trim(),
+      'issued_by': _admin.text.trim().isEmpty ? null : _admin.text.trim(),
+    });
+    if (mounted && !berhasil) setState(() => _menyimpan = false);
+  }
+
+  Widget _kolomItem(int i) {
+    final e = _items[i];
+    Widget kolomKecil(
+      String label,
+      TextEditingController c,
+      Key kunci, {
+      TextInputType? keyboard,
+      String placeholder = '',
+    }) =>
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                  color: ink, fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            CupertinoTextField(
+              key: kunci,
+              controller: c,
+              keyboardType: keyboard,
+              placeholder: placeholder,
+              onChanged: (_) => setState(() {}),
+              style: const TextStyle(color: ink, fontSize: 14),
+              placeholderStyle: const TextStyle(color: inkSoft),
+              decoration: BoxDecoration(
+                color: azure.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: lineSoft),
+              ),
+            ),
+          ],
+        );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: azure.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: lineSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Item ${i + 1}',
+                  style: const TextStyle(
+                      color: ink, fontSize: 13, fontWeight: FontWeight.w800),
+                ),
+              ),
+              if (_items.length > 1)
+                GestureDetector(
+                  key: ValueKey('temple-hapus-item-$i'),
+                  onTap: () => setState(() {
+                    _items.removeAt(i).dispose();
+                  }),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(CupertinoIcons.trash_fill,
+                          color: Color(0xFFD63A55), size: 16),
+                      SizedBox(width: 4),
+                      Text(
+                        'Hapus item',
+                        style: TextStyle(
+                            color: Color(0xFFD63A55),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          kolomKecil(
+            'Deskripsi item',
+            e.deskripsi,
+            ValueKey('temple-item-deskripsi-$i'),
+            placeholder: 'Contoh: Sewa bus 50 seat Sukabumi–Jakarta',
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 2,
+                child: kolomKecil(
+                  'Qty',
+                  e.qty,
+                  ValueKey('temple-item-qty-$i'),
+                  keyboard: TextInputType.number,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 4,
+                child: kolomKecil(
+                  'Harga (rate)',
+                  e.rate,
+                  ValueKey('temple-item-rate-$i'),
+                  keyboard: TextInputType.number,
+                  placeholder: 'Contoh: 2500000',
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 4,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Amount',
+                      style: TextStyle(
+                          color: ink,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 11),
+                      decoration: BoxDecoration(
+                        color: gold.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: gold),
+                      ),
+                      child: Text(
+                        rp(e.amount),
+                        style: const TextStyle(
+                            color: ink,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hitung = _hitung;
+    return halamanTurunan(
+      context,
+      widget.judul,
+      widget.keterangan,
+      ListView(
+        padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
+        children: [
+          Glass(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                kolomForm(
+                  widget.labelPihak,
+                  _pihak,
+                  kunci: const ValueKey('temple-pihak'),
+                  placeholder: widget.placeholderPihak,
+                  onChanged: (_) => setState(() {}),
+                ),
+                kolomForm(
+                  widget.labelWa,
+                  _wa,
+                  kunci: const ValueKey('temple-wa'),
+                  placeholder: 'Contoh: 0859-3000-5544',
+                  keyboard: TextInputType.phone,
+                ),
+                const Text(
+                  'Jenis layanan',
+                  style: TextStyle(
+                      color: ink, fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 7),
+                pilihanChip(
+                  [for (final k in kategoriInvoiceAdvance) (k, k == _kategori)],
+                  (i) => setState(() => _kategori = kategoriInvoiceAdvance[i]),
+                ),
+                const SizedBox(height: 13),
+                if (_kategori == 'Lainnya')
+                  kolomForm(
+                    'Jenis layanan bebas',
+                    _kategoriBebas,
+                    kunci: const ValueKey('temple-kategori-bebas'),
+                    placeholder: 'Contoh: Catering / Dekorasi / Jasa EO',
+                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: kolomTanggalTemple(
+                        context,
+                        label: widget.labelTanggal1,
+                        nilai: _tanggal1,
+                        onPilih: (d) => setState(() => _tanggal1 = d!),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: kolomTanggalTemple(
+                        context,
+                        label: widget.labelTanggal2,
+                        nilai: _tanggal2,
+                        onPilih: (d) => setState(() => _tanggal2 = d),
+                        bolehKosong: true,
+                      ),
+                    ),
+                  ],
+                ),
+                const Text(
+                  'Status',
+                  style: TextStyle(
+                      color: ink, fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 7),
+                pilihanChip(
+                  [for (final o in widget.statusOpsi) (o.$2, o.$1 == _status)],
+                  (i) => setState(() => _status = widget.statusOpsi[i].$1),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Padding(
+            padding: EdgeInsets.only(left: 4, bottom: 10),
+            child: Text('Item', style: cardTitle),
+          ),
+          for (var i = 0; i < _items.length; i++) _kolomItem(i),
+          tombolUtama(
+            'Tambah Item',
+            () => setState(() => _items.add(_ItemFormManual())),
+            warna: azure.withValues(alpha: 0.12),
+            teks: ink,
+          ),
+          const SizedBox(height: 16),
+          Glass(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                barisTotalTemple('Subtotal', rp(_subtotal)),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: kolomForm(
+                        'Discount (%)',
+                        _discountPersen,
+                        kunci: const ValueKey('temple-discount'),
+                        placeholder: 'Contoh: 10',
+                        keyboard: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: kolomForm(
+                        'Tax / Pajak (%)',
+                        _taxPersen,
+                        kunci: const ValueKey('temple-tax'),
+                        placeholder: 'Contoh: 11',
+                        keyboard: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                  ],
+                ),
+                if (hitung.discountAmount > 0)
+                  barisTotalTemple(
+                    'Discount (${formatPersenManual(_discount)}% '
+                    'dari subtotal)',
+                    '-${rp(hitung.discountAmount)}',
+                  ),
+                if (hitung.taxAmount > 0)
+                  barisTotalTemple(
+                    'Tax (${formatPersenManual(_tax)}% setelah discount)',
+                    rp(hitung.taxAmount),
+                  ),
+                barisTotalTemple('Total', rp(hitung.total), tebal: true),
+                if (widget.pakaiPaid) ...[
+                  const SizedBox(height: 6),
+                  kolomForm(
+                    'Sudah dibayar (Rp)',
+                    _dibayar,
+                    kunci: const ValueKey('temple-dibayar'),
+                    placeholder: 'Contoh: 500000',
+                    keyboard: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  barisTotalTemple(
+                    'Sisa (Total − Dibayar)',
+                    rp(hitung.sisa < 0 ? 0 : hitung.sisa),
+                    tebal: true,
+                    warna: hitung.sisa > 0 ? goldText : artTeal,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Glass(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                kolomForm(
+                  'Catatan (opsional)',
+                  _catatan,
+                  kunci: const ValueKey('temple-catatan'),
+                  placeholder: 'Catatan untuk dokumen ini',
+                  lines: 2,
+                ),
+                kolomForm(
+                  'Dibuat oleh / admin (opsional)',
+                  _admin,
+                  kunci: const ValueKey('temple-admin'),
+                  placeholder: 'Nama admin pembuat',
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          tombolUtama(
+            _menyimpan ? 'Menyimpan…' : widget.labelSimpan,
+            _menyimpan ? null : _simpan,
+            warna: gold,
+            teks: navy,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Form Buat/Edit Estimate. Simpan -> POST/PUT /api/estimates.
+class EstimateFormPage extends StatelessWidget {
+  final Estimate? estimate;
+  const EstimateFormPage({super.key, this.estimate});
+  bool get _edit => estimate != null && estimate!.id > 0;
+  @override
+  Widget build(BuildContext context) {
+    final est = estimate;
+    final kini = DateTime.now();
+    return _FormDokumenTemple(
+      judul: _edit ? 'Edit Estimate' : 'Buat Estimate',
+      keterangan:
+          'Penawaran harga untuk klien. Estimate yang disetujui bisa '
+          'diubah jadi Invoice Advance lewat tombol Convert.',
+      labelPihak: 'Nama klien',
+      placeholderPihak: 'Contoh: PT Maju Bersama / Bapak Andi',
+      labelWa: 'WhatsApp klien (opsional)',
+      labelTanggal1: 'Tanggal estimate',
+      labelTanggal2: 'Berlaku sampai',
+      pakaiPaid: false,
+      statusOpsi: const [('open', 'Open'), ('closed', 'Closed')],
+      pihakAwal: est?.clientName ?? '',
+      waAwal: est?.clientWhatsapp ?? '',
+      kategoriAwal: est?.category ?? '',
+      tanggal1Awal: DateTime.tryParse(est?.estimateDate ?? '') ?? kini,
+      tanggal2Awal: est == null
+          ? kini.add(const Duration(days: 14))
+          : DateTime.tryParse(est.expiryDate),
+      itemsAwal: est?.items ?? const [],
+      discountAwal: est?.discountPercent ?? 0,
+      taxAwal: est?.taxPercent ?? 0,
+      paidAwal: 0,
+      statusAwal: est?.status ?? 'open',
+      catatanAwal: est?.notes ?? '',
+      adminAwal: est?.issuedBy ?? '',
+      labelSimpan: _edit ? 'Simpan Estimate' : 'Buat Estimate',
+      onSimpan: (g) async {
+        final body = <String, dynamic>{
+          'client_name': g['pihak'],
+          'client_whatsapp': g['whatsapp'],
+          'category': g['category'],
+          'estimate_date': g['tanggal1'],
+          'expiry_date': g['tanggal2'],
+          'items': g['items'],
+          'discount_percent': g['discount_percent'],
+          'tax_percent': g['tax_percent'],
+          'status': g['status'],
+          'notes': g['notes'],
+          'issued_by': g['issued_by'],
+        };
+        final hasil = await jagaSekali<bool>(
+          'estimate-simpan-${est?.id ?? 0}',
+          () async {
+            try {
+              if (_edit) {
+                await ApiClient.put('/api/estimates/${est!.id}', body);
+              } else {
+                await ApiClient.post('/api/estimates', body);
+              }
+              return true;
+            } catch (e) {
+              if (context.mounted) {
+                _info(
+                  context,
+                  _edit
+                      ? 'Gagal menyimpan estimate: $e'
+                      : 'Gagal membuat estimate: $e',
+                );
+              }
+              return false;
+            }
+          },
+        );
+        if (hasil == true && context.mounted) Navigator.pop(context, true);
+        return hasil == true;
+      },
+    );
+  }
+}
+
+/// Form Buat/Edit Purchase Order. Simpan -> POST/PUT /api/purchase-orders.
+class PurchaseOrderFormPage extends StatelessWidget {
+  final PurchaseOrder? purchaseOrder;
+  const PurchaseOrderFormPage({super.key, this.purchaseOrder});
+  bool get _edit => purchaseOrder != null && purchaseOrder!.id > 0;
+  @override
+  Widget build(BuildContext context) {
+    final po = purchaseOrder;
+    final kini = DateTime.now();
+    return _FormDokumenTemple(
+      judul: _edit ? 'Edit Purchase Order' : 'Buat Purchase Order',
+      keterangan:
+          'Pesanan pembelian ke vendor (bus, hotel, catering, dll). '
+          'PO yang diterima bisa diubah jadi catatan pembelian '
+          'lewat tombol Convert.',
+      labelPihak: 'Nama vendor',
+      placeholderPihak: 'Contoh: PO Bus Contoh / Hotel Contoh',
+      labelWa: 'WhatsApp vendor (opsional)',
+      labelTanggal1: 'Tanggal order',
+      labelTanggal2: 'Perkiraan diterima',
+      pakaiPaid: true,
+      statusOpsi: const [
+        ('draft', 'Draft'),
+        ('sent', 'Sent'),
+        ('received', 'Received'),
+      ],
+      pihakAwal: po?.vendorName ?? '',
+      waAwal: po?.vendorWhatsapp ?? '',
+      kategoriAwal: po?.category ?? '',
+      tanggal1Awal: DateTime.tryParse(po?.orderDate ?? '') ?? kini,
+      tanggal2Awal: po == null
+          ? kini.add(const Duration(days: 7))
+          : DateTime.tryParse(po.expectedDate),
+      itemsAwal: po?.items ?? const [],
+      discountAwal: po?.discountPercent ?? 0,
+      taxAwal: po?.taxPercent ?? 0,
+      paidAwal: po?.paid ?? 0,
+      statusAwal: po?.status ?? 'draft',
+      catatanAwal: po?.notes ?? '',
+      adminAwal: po?.issuedBy ?? '',
+      labelSimpan: _edit ? 'Simpan Purchase Order' : 'Buat Purchase Order',
+      onSimpan: (g) async {
+        final body = <String, dynamic>{
+          'vendor_name': g['pihak'],
+          'vendor_whatsapp': g['whatsapp'],
+          'category': g['category'],
+          'order_date': g['tanggal1'],
+          'expected_date': g['tanggal2'],
+          'items': g['items'],
+          'discount_percent': g['discount_percent'],
+          'tax_percent': g['tax_percent'],
+          'paid': g['paid'],
+          'status': g['status'],
+          'notes': g['notes'],
+          'issued_by': g['issued_by'],
+        };
+        final hasil = await jagaSekali<bool>(
+          'purchase-order-simpan-${po?.id ?? 0}',
+          () async {
+            try {
+              if (_edit) {
+                await ApiClient.put('/api/purchase-orders/${po!.id}', body);
+              } else {
+                await ApiClient.post('/api/purchase-orders', body);
+              }
+              return true;
+            } catch (e) {
+              if (context.mounted) {
+                _info(
+                  context,
+                  _edit
+                      ? 'Gagal menyimpan purchase order: $e'
+                      : 'Gagal membuat purchase order: $e',
+                );
+              }
+              return false;
+            }
+          },
+        );
+        if (hasil == true && context.mounted) Navigator.pop(context, true);
+        return hasil == true;
+      },
+    );
+  }
+}
+
+// ---------- Estimates ----------
+
+/// Daftar estimate + cari + filter status + ringkasan.
+/// [dataAwal]/[ringkasanAwal] hanya untuk widget test (tanpa network).
+/// [tertanam] true bila tampil sebagai tab di hub InvoiceTemple.
+class EstimatesPage extends StatefulWidget {
+  final List<Estimate>? dataAwal;
+  final Map<String, dynamic>? ringkasanAwal;
+  final bool tertanam;
+  const EstimatesPage(
+      {super.key, this.dataAwal, this.ringkasanAwal, this.tertanam = false});
+  @override
+  State<EstimatesPage> createState() => _EstimatesPageState();
+}
+
+class _EstimatesPageState extends State<EstimatesPage> {
+  List<Estimate> _daftar = [];
+  Map<String, dynamic> _ringkasan = {};
+  bool _memuat = true;
+  String _error = '';
+  String _status = ''; // '' | open | closed
+  final _cari = TextEditingController();
+  Timer? _tundaCari;
+  bool get _modeAwal => widget.dataAwal != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_modeAwal) {
+      _daftar = widget.dataAwal!;
+      _ringkasan = widget.ringkasanAwal ?? {};
+      _memuat = false;
+    } else {
+      _muat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _tundaCari?.cancel();
+    _cari.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    if (_modeAwal) {
+      if (mounted) setState(() {});
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _memuat = true;
+        _error = '';
+      });
+    }
+    try {
+      final q = Uri.encodeQueryComponent(_cari.text.trim());
+      final r = await ApiClient.get('/api/estimates?q=$q&status=$_status');
+      final hasil = parseDaftarEstimate(r);
+      if (!mounted) return;
+      setState(() {
+        _daftar = hasil.daftar;
+        _ringkasan = hasil.ringkasan;
+        _memuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _memuat = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  List<Estimate> get _tampil {
+    if (!_modeAwal) return _daftar;
+    final q = _cari.text.trim().toLowerCase();
+    return _daftar
+        .where(
+          (e) =>
+              (_status.isEmpty || e.status == _status) &&
+              (q.isEmpty ||
+                  e.clientName.toLowerCase().contains(q) ||
+                  e.estimateNo.toLowerCase().contains(q) ||
+                  e.category.toLowerCase().contains(q)),
+        )
+        .toList();
+  }
+
+  String get _teksRingkasan {
+    final total = angkaRingkasanTemple(
+        _ringkasan, ['total_count'], () => _daftar.length);
+    final open = angkaRingkasanTemple(_ringkasan, ['open_count'],
+        () => _daftar.where((e) => e.status == 'open').length);
+    final closed = angkaRingkasanTemple(_ringkasan, ['closed_count'],
+        () => _daftar.where((e) => e.status == 'closed').length);
+    final openAmount = angkaRingkasanTemple(
+        _ringkasan,
+        ['open_amount'],
+        () => _daftar
+            .where((e) => e.status == 'open')
+            .fold(0, (a, e) => a + e.total));
+    final totalAmount = angkaRingkasanTemple(_ringkasan, ['total_amount'],
+        () => _daftar.fold(0, (a, e) => a + e.total));
+    return 'Total $total estimate • Open $open • Closed $closed\n'
+        'Nilai open ${rp(openAmount)} • Total nilai ${rp(totalAmount)}';
+  }
+
+  Future<void> _bukaForm([Estimate? est]) async {
+    final tersimpan = await Navigator.push<bool>(
+      context,
+      CupertinoPageRoute(builder: (_) => EstimateFormPage(estimate: est)),
+    );
+    if (tersimpan == true && mounted) {
+      await _muat();
+      if (mounted) _info(context, 'Estimate tersimpan di server.');
+    }
+  }
+
+  Future<void> _hapus(Estimate est) async {
+    final terhapus = await hapusTemple(
+      context,
+      judul: 'Hapus estimate ini?',
+      isi: 'Estimate ${est.estimateNo.isEmpty ? '' : '${est.estimateNo} '}'
+          'untuk ${est.clientName} (${rp(est.total)}) akan dihapus '
+          'permanen dari server. Tindakan ini tidak bisa dibatalkan.',
+      labelYa: 'Hapus Estimate',
+      kunci: 'estimate-hapus-${est.id}',
+      path: '/api/estimates/${est.id}',
+      labelGagal: 'Gagal menghapus estimate',
+    );
+    if (terhapus && mounted) {
+      await _muat();
+      if (mounted) _info(context, 'Estimate ${est.clientName} terhapus.');
+    }
+  }
+
+  /// Convert estimate -> Invoice Advance (POST .../convert).
+  Future<void> _convert(Estimate est) async {
+    final yakin = await konfirmasi(
+      context,
+      'Ubah jadi Invoice?',
+      'Estimate ${est.estimateNo.isEmpty ? '' : '${est.estimateNo} '}'
+          'untuk ${est.clientName} (${rp(est.total)}) akan diubah '
+          'menjadi Invoice Advance baru. Estimate tetap tersimpan '
+          'sebagai riwayat penawaran.',
+      labelYa: 'Ya, Buat Invoice',
+      merusak: false,
+    );
+    if (!yakin || !mounted) return;
+    final hasil = await jagaSekali<String?>(
+      'estimate-convert-${est.id}',
+      () async {
+        try {
+          final r = await ApiClient.post(
+              '/api/estimates/${est.id}/convert', const {});
+          final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
+          final inv = ManualInvoice.dariJson(data);
+          return inv.invoiceNo;
+        } catch (e) {
+          if (mounted) _info(context, 'Gagal mengubah estimate: $e');
+          return null;
+        }
+      },
+    );
+    if (hasil != null && mounted) {
+      await _muat();
+      if (mounted) {
+        _info(
+          context,
+          hasil.isEmpty
+              ? 'Estimate berhasil diubah jadi Invoice Advance. '
+                  'Lihat di tab Invoice.'
+              : 'Estimate berhasil diubah jadi Invoice Advance $hasil. '
+                  'Lihat di tab Invoice.',
+        );
+      }
+    }
+  }
+
+  void _detail(Estimate est) {
+    lembarTemple(
+      context,
+      judul: est.clientName,
+      subjudul: '${est.category.isEmpty ? 'Estimate' : est.category}'
+          '${est.estimateNo.isEmpty ? '' : ' • ${est.estimateNo}'}'
+          ' • ${est.statusLabel}'
+          '${est.sudahJadiInvoice ? ' • Sudah jadi invoice' : ''}',
+      isi: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (est.estimateDate.isNotEmpty)
+            Text('Tanggal estimate: ${_tanggalId(est.estimateDate)}',
+                style: sub),
+          if (est.expiryDate.isNotEmpty)
+            Text('Berlaku sampai: ${_tanggalId(est.expiryDate)}', style: sub),
+          if (est.clientWhatsapp.isNotEmpty)
+            Text('WhatsApp: ${est.clientWhatsapp}', style: sub),
+          const SizedBox(height: 14),
+          const Text('Item', style: cardTitle),
+          const SizedBox(height: 8),
+          daftarItemTemple(est.items),
+          const SizedBox(height: 10),
+          totalDokumenTemple(
+            subtotal: est.subtotal,
+            discountPercent: est.discountPercent,
+            discountAmount: est.discountAmount,
+            taxPercent: est.taxPercent,
+            taxAmount: est.taxAmount,
+            total: est.total,
+          ),
+          if (est.notes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('Catatan: ${est.notes}', style: sub),
+          ],
+          if (est.issuedBy.isNotEmpty)
+            Text('Dibuat oleh: ${est.issuedBy}', style: sub),
+        ],
+      ),
+      aksi: [
+        Builder(
+          builder: (ctx) => Row(
+            children: [
+              tombolLembarTemple(
+                ctx,
+                'Kirim via WA',
+                () => kirimWaTemple(
+                  context,
+                  link: est.estimateLink,
+                  nomor: est.clientWhatsapp,
+                  teks: est.estimateText,
+                  namaDokumen: 'estimate',
+                ),
+                warna: const Color(0xFF25D366),
+                warnaTeks: const Color(0xFF04351B),
+              ),
+              const SizedBox(width: 8),
+              tombolLembarTemple(ctx, 'Edit Estimate', () => _bukaForm(est),
+                  warna: gold, warnaTeks: navy),
+            ],
+          ),
+        ),
+        Builder(
+          builder: (ctx) => Row(
+            children: [
+              if (!est.sudahJadiInvoice) ...[
+                tombolLembarTemple(
+                    ctx, 'Convert ke Invoice', () => _convert(est)),
+                const SizedBox(width: 8),
+              ],
+              tombolLembarTemple(ctx, 'Hapus Estimate', () => _hapus(est),
+                  warna: const Color(0xFFD63A55).withValues(alpha: 0.12),
+                  warnaTeks: const Color(0xFFD63A55)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kartu(Estimate est) {
+    final warna = est.status == 'closed' ? artTeal : goldText;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+      child: Glass(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: () => _detail(est),
+                        child: Text(
+                          est.clientName,
+                          style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                              color: ink),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${est.estimateNo.isEmpty ? 'Estimate' : 'Estimate No. ${est.estimateNo}'}'
+                        '${est.estimateDate.isEmpty ? '' : ' • ${_tanggalId(est.estimateDate)}'}'
+                        '${est.expiryDate.isEmpty ? '' : ' • Berlaku s.d. ${_tanggalId(est.expiryDate)}'}',
+                        style: sub,
+                      ),
+                      if (est.category.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        badgeKategoriTemple(est.category),
+                      ],
+                      if (est.sudahJadiInvoice) ...[
+                        const SizedBox(height: 6),
+                        badgeTemple('Sudah jadi invoice', azureDeep),
+                      ],
+                    ],
+                  ),
+                ),
+                badgeTemple(est.statusLabel, warna),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const Text('Total penawaran', style: sub),
+            Text(
+              rp(est.total),
+              style: const TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.w800, color: ink),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                aksiTemple(
+                    CupertinoIcons.eye_fill, 'Detail', () => _detail(est)),
+                const SizedBox(width: 8),
+                aksiTemple(
+                  CupertinoIcons.doc_text_fill,
+                  'Kirim WA',
+                  () => kirimWaTemple(
+                    context,
+                    link: est.estimateLink,
+                    nomor: est.clientWhatsapp,
+                    teks: est.estimateText,
+                    namaDokumen: 'estimate',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                aksiTemple(
+                    CupertinoIcons.pencil, 'Edit', () => _bukaForm(est)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                if (!est.sudahJadiInvoice) ...[
+                  aksiTemple(CupertinoIcons.arrow_right_circle_fill,
+                      'Convert ke Invoice', () => _convert(est)),
+                  const SizedBox(width: 8),
+                ],
+                aksiTemple(CupertinoIcons.trash_fill, 'Hapus',
+                    () => _hapus(est),
+                    warna: const Color(0xFFD63A55)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tampil = _tampil;
+    final isi = RefreshIndicator(
+      color: azure,
+      onRefresh: _muat,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(320),
+        padding: const EdgeInsets.only(bottom: 40),
+        itemCount: tampil.length + 1,
+        itemBuilder: (context, i) {
+          if (i > 0) return _kartu(tampil[i - 1]);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              tombolBuatTemple('Buat Estimate', () => _bukaForm()),
+              if (_memuat)
+                const Padding(
+                  padding: EdgeInsets.all(28),
+                  child: Center(
+                      child: CupertinoActivityIndicator(color: azureDeep)),
+                )
+              else ...[
+                if (_error.isNotEmpty)
+                  pesanTemple('Gagal memuat estimate: $_error\n'
+                      'Tarik layar untuk mencoba lagi.'),
+                ringkasanTemple(_teksRingkasan),
+                cariTemple(
+                  _cari,
+                  'Cari nama klien / nomor / jenis layanan',
+                  onChanged: (_) {
+                    if (_modeAwal) {
+                      setState(() {});
+                    } else {
+                      _tundaCari?.cancel();
+                      _tundaCari =
+                          Timer(const Duration(milliseconds: 450), _muat);
+                    }
+                  },
+                  onSubmitted: _muat,
+                ),
+                const SizedBox(height: 12),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Row(
+                    children: [
+                      chipTemple('Semua', _status.isEmpty, () {
+                        setState(() => _status = '');
+                        if (!_modeAwal) _muat();
+                      }),
+                      const SizedBox(width: 8),
+                      chipTemple('Open', _status == 'open', () {
+                        setState(() => _status = 'open');
+                        if (!_modeAwal) _muat();
+                      }),
+                      const SizedBox(width: 8),
+                      chipTemple('Closed', _status == 'closed', () {
+                        setState(() => _status = 'closed');
+                        if (!_modeAwal) _muat();
+                      }),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (tampil.isEmpty)
+                  pesanTemple(
+                    _daftar.isEmpty && _error.isEmpty
+                        ? 'Belum ada estimate. Ketuk Buat Estimate untuk '
+                            'membuat penawaran harga pertama.'
+                        : 'Tidak ada estimate yang cocok dengan '
+                            'pencarian/filter ini.',
+                  ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+    if (widget.tertanam) return isi;
+    return halamanTurunan(
+      context,
+      'Estimates',
+      'Penawaran harga untuk klien, bisa diubah jadi Invoice Advance.',
+      isi,
+    );
+  }
+}
+
+// ---------- Purchase Orders ----------
+
+/// Daftar purchase order + cari + filter status + ringkasan.
+/// [dataAwal]/[ringkasanAwal] hanya untuk widget test (tanpa network).
+class PurchaseOrdersPage extends StatefulWidget {
+  final List<PurchaseOrder>? dataAwal;
+  final Map<String, dynamic>? ringkasanAwal;
+  final bool tertanam;
+  const PurchaseOrdersPage(
+      {super.key, this.dataAwal, this.ringkasanAwal, this.tertanam = false});
+  @override
+  State<PurchaseOrdersPage> createState() => _PurchaseOrdersPageState();
+}
+
+class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
+  List<PurchaseOrder> _daftar = [];
+  Map<String, dynamic> _ringkasan = {};
+  bool _memuat = true;
+  String _error = '';
+  String _status = ''; // '' | draft | sent | received
+  final _cari = TextEditingController();
+  Timer? _tundaCari;
+  bool get _modeAwal => widget.dataAwal != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_modeAwal) {
+      _daftar = widget.dataAwal!;
+      _ringkasan = widget.ringkasanAwal ?? {};
+      _memuat = false;
+    } else {
+      _muat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _tundaCari?.cancel();
+    _cari.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    if (_modeAwal) {
+      if (mounted) setState(() {});
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _memuat = true;
+        _error = '';
+      });
+    }
+    try {
+      final q = Uri.encodeQueryComponent(_cari.text.trim());
+      final r =
+          await ApiClient.get('/api/purchase-orders?q=$q&status=$_status');
+      final hasil = parseDaftarPurchaseOrder(r);
+      if (!mounted) return;
+      setState(() {
+        _daftar = hasil.daftar;
+        _ringkasan = hasil.ringkasan;
+        _memuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _memuat = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  List<PurchaseOrder> get _tampil {
+    if (!_modeAwal) return _daftar;
+    final q = _cari.text.trim().toLowerCase();
+    return _daftar
+        .where(
+          (e) =>
+              (_status.isEmpty || e.status == _status) &&
+              (q.isEmpty ||
+                  e.vendorName.toLowerCase().contains(q) ||
+                  e.poNo.toLowerCase().contains(q) ||
+                  e.category.toLowerCase().contains(q)),
+        )
+        .toList();
+  }
+
+  String get _teksRingkasan {
+    final total = angkaRingkasanTemple(
+        _ringkasan, ['total_count'], () => _daftar.length);
+    final open = angkaRingkasanTemple(_ringkasan, ['open_count'],
+        () => _daftar.where((e) => e.status != 'received').length);
+    final received = angkaRingkasanTemple(_ringkasan, ['received_count'],
+        () => _daftar.where((e) => e.status == 'received').length);
+    final totalAmount = angkaRingkasanTemple(_ringkasan, ['total_amount'],
+        () => _daftar.fold(0, (a, e) => a + e.total));
+    final outstanding = angkaRingkasanTemple(_ringkasan, ['outstanding'],
+        () => _daftar.fold(0, (a, e) => a + e.sisa));
+    return 'Total $total purchase order • Belum diterima $open • '
+        'Received $received\n'
+        'Total nilai ${rp(totalAmount)} • Sisa belum dibayar '
+        '${rp(outstanding)}';
+  }
+
+  Future<void> _bukaForm([PurchaseOrder? po]) async {
+    final tersimpan = await Navigator.push<bool>(
+      context,
+      CupertinoPageRoute(
+          builder: (_) => PurchaseOrderFormPage(purchaseOrder: po)),
+    );
+    if (tersimpan == true && mounted) {
+      await _muat();
+      if (mounted) _info(context, 'Purchase order tersimpan di server.');
+    }
+  }
+
+  Future<void> _hapus(PurchaseOrder po) async {
+    final terhapus = await hapusTemple(
+      context,
+      judul: 'Hapus purchase order ini?',
+      isi: 'Purchase order ${po.poNo.isEmpty ? '' : '${po.poNo} '}'
+          'ke ${po.vendorName} (${rp(po.total)}) akan dihapus '
+          'permanen dari server. Tindakan ini tidak bisa dibatalkan.',
+      labelYa: 'Hapus Purchase Order',
+      kunci: 'purchase-order-hapus-${po.id}',
+      path: '/api/purchase-orders/${po.id}',
+      labelGagal: 'Gagal menghapus purchase order',
+    );
+    if (terhapus && mounted) {
+      await _muat();
+      if (mounted) {
+        _info(context, 'Purchase order ${po.vendorName} terhapus.');
+      }
+    }
+  }
+
+  /// Convert PO -> catatan pembelian (POST .../convert).
+  Future<void> _convert(PurchaseOrder po) async {
+    final yakin = await konfirmasi(
+      context,
+      'Ubah jadi Catatan Pembelian?',
+      'Purchase order ${po.poNo.isEmpty ? '' : '${po.poNo} '}'
+          'ke ${po.vendorName} (${rp(po.total)}) akan diubah '
+          'menjadi catatan pembelian. PO tetap tersimpan sebagai '
+          'riwayat pesanan.',
+      labelYa: 'Ya, Buat Catatan Pembelian',
+      merusak: false,
+    );
+    if (!yakin || !mounted) return;
+    final hasil = await jagaSekali<String?>(
+      'purchase-order-convert-${po.id}',
+      () async {
+        try {
+          final r = await ApiClient.post(
+              '/api/purchase-orders/${po.id}/convert', const {});
+          final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
+          final nomor = _teks(data['purchase_no'] ?? data['no'] ?? '');
+          return nomor;
+        } catch (e) {
+          if (mounted) {
+            _info(context, 'Gagal mengubah purchase order: $e');
+          }
+          return null;
+        }
+      },
+    );
+    if (hasil != null && mounted) {
+      await _muat();
+      if (mounted) {
+        _info(
+          context,
+          hasil.isEmpty
+              ? 'Purchase order berhasil diubah jadi catatan pembelian.'
+              : 'Purchase order berhasil diubah jadi catatan '
+                  'pembelian $hasil.',
+        );
+      }
+    }
+  }
+
+  void _detail(PurchaseOrder po) {
+    lembarTemple(
+      context,
+      judul: po.vendorName,
+      subjudul: '${po.category.isEmpty ? 'Purchase Order' : po.category}'
+          '${po.poNo.isEmpty ? '' : ' • ${po.poNo}'}'
+          ' • ${po.statusLabel}'
+          '${po.sudahDikonversi ? ' • Sudah jadi catatan pembelian' : ''}',
+      isi: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (po.orderDate.isNotEmpty)
+            Text('Tanggal order: ${_tanggalId(po.orderDate)}', style: sub),
+          if (po.expectedDate.isNotEmpty)
+            Text('Perkiraan diterima: ${_tanggalId(po.expectedDate)}',
+                style: sub),
+          if (po.vendorWhatsapp.isNotEmpty)
+            Text('WhatsApp: ${po.vendorWhatsapp}', style: sub),
+          const SizedBox(height: 14),
+          const Text('Item', style: cardTitle),
+          const SizedBox(height: 8),
+          daftarItemTemple(po.items),
+          const SizedBox(height: 10),
+          totalDokumenTemple(
+            subtotal: po.subtotal,
+            discountPercent: po.discountPercent,
+            discountAmount: po.discountAmount,
+            taxPercent: po.taxPercent,
+            taxAmount: po.taxAmount,
+            total: po.total,
+            paid: po.paid,
+            sisa: po.sisa,
+          ),
+          if (po.notes.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('Catatan: ${po.notes}', style: sub),
+          ],
+          if (po.issuedBy.isNotEmpty)
+            Text('Dibuat oleh: ${po.issuedBy}', style: sub),
+        ],
+      ),
+      aksi: [
+        Builder(
+          builder: (ctx) => Row(
+            children: [
+              tombolLembarTemple(
+                ctx,
+                'Kirim via WA',
+                () => kirimWaTemple(
+                  context,
+                  link: po.poLink,
+                  nomor: po.vendorWhatsapp,
+                  teks: po.poText,
+                  namaDokumen: 'purchase order',
+                ),
+                warna: const Color(0xFF25D366),
+                warnaTeks: const Color(0xFF04351B),
+              ),
+              const SizedBox(width: 8),
+              tombolLembarTemple(
+                  ctx, 'Edit Purchase Order', () => _bukaForm(po),
+                  warna: gold, warnaTeks: navy),
+            ],
+          ),
+        ),
+        Builder(
+          builder: (ctx) => Row(
+            children: [
+              if (!po.sudahDikonversi) ...[
+                tombolLembarTemple(
+                    ctx, 'Convert ke Pembelian', () => _convert(po)),
+                const SizedBox(width: 8),
+              ],
+              tombolLembarTemple(
+                  ctx, 'Hapus Purchase Order', () => _hapus(po),
+                  warna: const Color(0xFFD63A55).withValues(alpha: 0.12),
+                  warnaTeks: const Color(0xFFD63A55)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kartu(PurchaseOrder po) {
+    final warna = switch (po.status) {
+      'received' => artTeal,
+      'sent' => goldText,
+      _ => inkSoft,
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+      child: Glass(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: () => _detail(po),
+                        child: Text(
+                          po.vendorName,
+                          style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                              color: ink),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${po.poNo.isEmpty ? 'Purchase Order' : 'PO No. ${po.poNo}'}'
+                        '${po.orderDate.isEmpty ? '' : ' • ${_tanggalId(po.orderDate)}'}'
+                        '${po.expectedDate.isEmpty ? '' : ' • Perkiraan ${_tanggalId(po.expectedDate)}'}',
+                        style: sub,
+                      ),
+                      if (po.category.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        badgeKategoriTemple(po.category),
+                      ],
+                      if (po.sudahDikonversi) ...[
+                        const SizedBox(height: 6),
+                        badgeTemple('Sudah jadi catatan pembelian', azureDeep),
+                      ],
+                    ],
+                  ),
+                ),
+                badgeTemple(po.statusLabel, warna),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const Text('Sudah dibayar', style: sub),
+            Text(
+              rp(po.paid),
+              style: const TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.w800, color: ink),
+            ),
+            Text('dari Total ${rp(po.total)} • Sisa = Total − Dibayar',
+                style: sub),
+            Text(
+              po.sisa > 0 ? 'Sisa ${rp(po.sisa)}' : 'LUNAS',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: po.sisa > 0 ? goldText : artTeal,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                aksiTemple(
+                    CupertinoIcons.eye_fill, 'Detail', () => _detail(po)),
+                const SizedBox(width: 8),
+                aksiTemple(
+                  CupertinoIcons.doc_text_fill,
+                  'Kirim WA',
+                  () => kirimWaTemple(
+                    context,
+                    link: po.poLink,
+                    nomor: po.vendorWhatsapp,
+                    teks: po.poText,
+                    namaDokumen: 'purchase order',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                aksiTemple(CupertinoIcons.pencil, 'Edit', () => _bukaForm(po)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                if (!po.sudahDikonversi) ...[
+                  aksiTemple(CupertinoIcons.arrow_right_circle_fill,
+                      'Convert ke Pembelian', () => _convert(po)),
+                  const SizedBox(width: 8),
+                ],
+                aksiTemple(CupertinoIcons.trash_fill, 'Hapus',
+                    () => _hapus(po),
+                    warna: const Color(0xFFD63A55)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tampil = _tampil;
+    final isi = RefreshIndicator(
+      color: azure,
+      onRefresh: _muat,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(320),
+        padding: const EdgeInsets.only(bottom: 40),
+        itemCount: tampil.length + 1,
+        itemBuilder: (context, i) {
+          if (i > 0) return _kartu(tampil[i - 1]);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              tombolBuatTemple(
+                  'Buat Purchase Order', () => _bukaForm()),
+              if (_memuat)
+                const Padding(
+                  padding: EdgeInsets.all(28),
+                  child: Center(
+                      child: CupertinoActivityIndicator(color: azureDeep)),
+                )
+              else ...[
+                if (_error.isNotEmpty)
+                  pesanTemple('Gagal memuat purchase order: $_error\n'
+                      'Tarik layar untuk mencoba lagi.'),
+                ringkasanTemple(_teksRingkasan),
+                cariTemple(
+                  _cari,
+                  'Cari nama vendor / nomor PO / jenis layanan',
+                  onChanged: (_) {
+                    if (_modeAwal) {
+                      setState(() {});
+                    } else {
+                      _tundaCari?.cancel();
+                      _tundaCari =
+                          Timer(const Duration(milliseconds: 450), _muat);
+                    }
+                  },
+                  onSubmitted: _muat,
+                ),
+                const SizedBox(height: 12),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Row(
+                    children: [
+                      chipTemple('Semua', _status.isEmpty, () {
+                        setState(() => _status = '');
+                        if (!_modeAwal) _muat();
+                      }),
+                      const SizedBox(width: 8),
+                      chipTemple('Draft', _status == 'draft', () {
+                        setState(() => _status = 'draft');
+                        if (!_modeAwal) _muat();
+                      }),
+                      const SizedBox(width: 8),
+                      chipTemple('Sent', _status == 'sent', () {
+                        setState(() => _status = 'sent');
+                        if (!_modeAwal) _muat();
+                      }),
+                      const SizedBox(width: 8),
+                      chipTemple('Received', _status == 'received', () {
+                        setState(() => _status = 'received');
+                        if (!_modeAwal) _muat();
+                      }),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (tampil.isEmpty)
+                  pesanTemple(
+                    _daftar.isEmpty && _error.isEmpty
+                        ? 'Belum ada purchase order. Ketuk Buat Purchase '
+                            'Order untuk membuat pesanan ke vendor pertama.'
+                        : 'Tidak ada purchase order yang cocok dengan '
+                            'pencarian/filter ini.',
+                  ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+    if (widget.tertanam) return isi;
+    return halamanTurunan(
+      context,
+      'Purchase Orders',
+      'Pesanan pembelian ke vendor, bisa diubah jadi catatan pembelian.',
+      isi,
+    );
+  }
+}
+
+// ---------- Inventory ----------
+
+/// Form Buat/Edit barang inventory. Simpan -> POST/PUT /api/inventory-items.
+/// Stok berjalan diubah lewat Stok Masuk/Keluar/Adjust (movements),
+/// kolom stok di sini untuk stok awal / koreksi data barang.
+class InventoryFormPage extends StatefulWidget {
+  final InventoryItem? item;
+  const InventoryFormPage({super.key, this.item});
+  @override
+  State<InventoryFormPage> createState() => _InventoryFormPageState();
+}
+
+class _InventoryFormPageState extends State<InventoryFormPage> {
+  final _nama = TextEditingController();
+  final _sku = TextEditingController();
+  final _satuan = TextEditingController();
+  final _stok = TextEditingController();
+  final _stokMinimum = TextEditingController();
+  final _hargaBeli = TextEditingController();
+  final _hargaJual = TextEditingController();
+  final _catatan = TextEditingController();
+  bool _menyimpan = false;
+  bool get _edit => widget.item != null && widget.item!.id > 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final it = widget.item;
+    if (it != null) {
+      _nama.text = it.name;
+      _sku.text = it.sku;
+      _satuan.text = it.unit;
+      _stok.text = '${it.stock}';
+      _stokMinimum.text = it.minStock > 0 ? '${it.minStock}' : '';
+      _hargaBeli.text = it.purchasePrice > 0 ? '${it.purchasePrice}' : '';
+      _hargaJual.text = it.sellingPrice > 0 ? '${it.sellingPrice}' : '';
+      _catatan.text = it.notes;
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [
+      _nama, _sku, _satuan, _stok, _stokMinimum, _hargaBeli, _hargaJual,
+      _catatan,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _simpan() async {
+    if (_menyimpan) return;
+    if (_nama.text.trim().isEmpty) {
+      _info(context, 'Nama barang wajib diisi.');
+      return;
+    }
+    setState(() => _menyimpan = true);
+    final body = <String, dynamic>{
+      'name': _nama.text.trim(),
+      'sku': _sku.text.trim().isEmpty ? null : _sku.text.trim(),
+      'unit': _satuan.text.trim().isEmpty ? null : _satuan.text.trim(),
+      'stock': angkaDari(_stok.text),
+      'min_stock': angkaDari(_stokMinimum.text),
+      'purchase_price': angkaDari(_hargaBeli.text),
+      'selling_price': angkaDari(_hargaJual.text),
+      'notes': _catatan.text.trim().isEmpty ? null : _catatan.text.trim(),
+    };
+    final hasil = await jagaSekali<bool>(
+      'inventory-simpan-${widget.item?.id ?? 0}',
+      () async {
+        try {
+          if (_edit) {
+            await ApiClient.put(
+                '/api/inventory-items/${widget.item!.id}', body);
+          } else {
+            await ApiClient.post('/api/inventory-items', body);
+          }
+          return true;
+        } catch (e) {
+          if (mounted) {
+            _info(
+              context,
+              _edit
+                  ? 'Gagal menyimpan barang: $e'
+                  : 'Gagal membuat barang: $e',
+            );
+          }
+          return false;
+        }
+      },
+    );
+    if (!mounted) return;
+    setState(() => _menyimpan = false);
+    if (hasil == true) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return halamanTurunan(
+      context,
+      _edit ? 'Edit Barang' : 'Tambah Barang',
+      'Stok berjalan diubah lewat tombol Stok Masuk / Stok Keluar / '
+          'Adjust di daftar inventory, supaya riwayatnya tercatat.',
+      ListView(
+        padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
+        children: [
+          Glass(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                kolomForm(
+                  'Nama barang',
+                  _nama,
+                  kunci: const ValueKey('inventory-nama'),
+                  placeholder: 'Contoh: Air mineral 600ml / Snack box',
+                ),
+                kolomForm(
+                  'SKU / kode barang (opsional)',
+                  _sku,
+                  kunci: const ValueKey('inventory-sku'),
+                  placeholder: 'Contoh: AM-600',
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: kolomForm(
+                        'Satuan',
+                        _satuan,
+                        kunci: const ValueKey('inventory-satuan'),
+                        placeholder: 'pcs / box / dus',
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: kolomForm(
+                        _edit ? 'Stok saat ini' : 'Stok awal',
+                        _stok,
+                        kunci: const ValueKey('inventory-stok'),
+                        placeholder: 'Contoh: 50',
+                        keyboard: TextInputType.number,
+                      ),
+                    ),
+                  ],
+                ),
+                kolomForm(
+                  'Stok minimum (peringatan menipis)',
+                  _stokMinimum,
+                  kunci: const ValueKey('inventory-stok-minimum'),
+                  placeholder: 'Contoh: 10 — badge menipis bila stok '
+                      'di bawah/sama dengan angka ini',
+                  keyboard: TextInputType.number,
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: kolomForm(
+                        'Harga beli (Rp)',
+                        _hargaBeli,
+                        kunci: const ValueKey('inventory-harga-beli'),
+                        placeholder: 'Contoh: 3000',
+                        keyboard: TextInputType.number,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: kolomForm(
+                        'Harga jual (Rp)',
+                        _hargaJual,
+                        kunci: const ValueKey('inventory-harga-jual'),
+                        placeholder: 'Contoh: 5000',
+                        keyboard: TextInputType.number,
+                      ),
+                    ),
+                  ],
+                ),
+                kolomForm(
+                  'Catatan (opsional)',
+                  _catatan,
+                  kunci: const ValueKey('inventory-catatan'),
+                  placeholder: 'Catatan barang ini',
+                  lines: 2,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          tombolUtama(
+            _menyimpan
+                ? 'Menyimpan…'
+                : (_edit ? 'Simpan Barang' : 'Tambah Barang'),
+            _menyimpan ? null : _simpan,
+            warna: gold,
+            teks: navy,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Daftar inventory + cari + filter stok menipis + ringkasan.
+/// [dataAwal]/[ringkasanAwal] hanya untuk widget test (tanpa network).
+class InventoryPage extends StatefulWidget {
+  final List<InventoryItem>? dataAwal;
+  final Map<String, dynamic>? ringkasanAwal;
+  final bool tertanam;
+  const InventoryPage(
+      {super.key, this.dataAwal, this.ringkasanAwal, this.tertanam = false});
+  @override
+  State<InventoryPage> createState() => _InventoryPageState();
+}
+
+class _InventoryPageState extends State<InventoryPage> {
+  List<InventoryItem> _daftar = [];
+  Map<String, dynamic> _ringkasan = {};
+  bool _memuat = true;
+  String _error = '';
+  bool _hanyaMenipis = false;
+  final _cari = TextEditingController();
+  Timer? _tundaCari;
+  bool get _modeAwal => widget.dataAwal != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_modeAwal) {
+      _daftar = widget.dataAwal!;
+      _ringkasan = widget.ringkasanAwal ?? {};
+      _memuat = false;
+    } else {
+      _muat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _tundaCari?.cancel();
+    _cari.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    if (_modeAwal) {
+      if (mounted) setState(() {});
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _memuat = true;
+        _error = '';
+      });
+    }
+    try {
+      final q = Uri.encodeQueryComponent(_cari.text.trim());
+      final r = await ApiClient.get(
+          '/api/inventory-items?q=$q${_hanyaMenipis ? '&low=1' : ''}');
+      final hasil = parseDaftarInventory(r);
+      if (!mounted) return;
+      setState(() {
+        _daftar = hasil.daftar;
+        _ringkasan = hasil.ringkasan;
+        _memuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _memuat = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  List<InventoryItem> get _tampil {
+    if (!_modeAwal) return _daftar;
+    final q = _cari.text.trim().toLowerCase();
+    return _daftar
+        .where(
+          (e) =>
+              (!_hanyaMenipis || e.lowStock) &&
+              (q.isEmpty ||
+                  e.name.toLowerCase().contains(q) ||
+                  e.sku.toLowerCase().contains(q)),
+        )
+        .toList();
+  }
+
+  String get _teksRingkasan {
+    final totalItems = angkaRingkasanTemple(
+        _ringkasan, ['total_items'], () => _daftar.length);
+    final low = angkaRingkasanTemple(_ringkasan, ['low_stock_count'],
+        () => _daftar.where((e) => e.lowStock).length);
+    final totalStock = angkaRingkasanTemple(_ringkasan, ['total_stock'],
+        () => _daftar.fold(0, (a, e) => a + e.stock));
+    final stockValue = angkaRingkasanTemple(_ringkasan, ['stock_value'],
+        () => _daftar.fold(0, (a, e) => a + e.nilaiStok));
+    return 'Total $totalItems barang • Stok menipis $low barang\n'
+        'Total stok $totalStock • Nilai stok ${rp(stockValue)}';
+  }
+
+  Future<void> _bukaForm([InventoryItem? item]) async {
+    final tersimpan = await Navigator.push<bool>(
+      context,
+      CupertinoPageRoute(builder: (_) => InventoryFormPage(item: item)),
+    );
+    if (tersimpan == true && mounted) {
+      await _muat();
+      if (mounted) _info(context, 'Barang tersimpan di server.');
+    }
+  }
+
+  Future<void> _hapus(InventoryItem item) async {
+    final terhapus = await hapusTemple(
+      context,
+      judul: 'Hapus barang ini?',
+      isi: 'Barang ${item.name} (stok ${item.stock}'
+          '${item.unit.isEmpty ? '' : ' ${item.unit}'}) beserta '
+          'riwayat stoknya akan dihapus permanen dari server. '
+          'Tindakan ini tidak bisa dibatalkan.',
+      labelYa: 'Hapus Barang',
+      kunci: 'inventory-hapus-${item.id}',
+      path: '/api/inventory-items/${item.id}',
+      labelGagal: 'Gagal menghapus barang',
+    );
+    if (terhapus && mounted) {
+      await _muat();
+      if (mounted) _info(context, 'Barang ${item.name} terhapus.');
+    }
+  }
+
+  /// Lembar stok masuk/keluar/adjust -> POST .../movements.
+  /// [typeAwal]: 'in' | 'out' | 'adjust'.
+  Future<void> _gerakStok(InventoryItem item, String typeAwal) async {
+    var type = typeAwal;
+    final qtyC = TextEditingController();
+    final catatanC = TextEditingController();
+    var menyimpan = false;
+    final tersimpan = await showCupertinoModalPopup<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          String labelQty() => switch (type) {
+                'out' => 'Jumlah keluar',
+                'adjust' => 'Stok akhir hasil hitung fisik',
+                _ => 'Jumlah masuk',
+              };
+          return Container(
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                    22, 18, 22, 18 + MediaQuery.of(ctx).viewInsets.bottom),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ubah Stok — ${item.name}',
+                      style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: ink),
+                    ),
+                    Text(
+                      'Stok sekarang ${item.stock}'
+                      '${item.unit.isEmpty ? '' : ' ${item.unit}'}'
+                      '${item.minStock > 0 ? ' • minimum ${item.minStock}' : ''}',
+                      style: sub,
+                    ),
+                    const SizedBox(height: 14),
+                    pilihanChip(
+                      [
+                        ('Stok Masuk', type == 'in'),
+                        ('Stok Keluar', type == 'out'),
+                        ('Adjust', type == 'adjust'),
+                      ],
+                      (i) => setSheet(
+                          () => type = const ['in', 'out', 'adjust'][i]),
+                    ),
+                    const SizedBox(height: 14),
+                    kolomForm(
+                      labelQty(),
+                      qtyC,
+                      kunci: const ValueKey('inventory-movement-qty'),
+                      placeholder: type == 'adjust'
+                          ? 'Contoh: ${item.stock}'
+                          : 'Contoh: 10',
+                      keyboard: TextInputType.number,
+                    ),
+                    kolomForm(
+                      'Catatan (opsional)',
+                      catatanC,
+                      kunci: const ValueKey('inventory-movement-catatan'),
+                      placeholder: 'Contoh: untuk Open Trip Dufan / '
+                          'pembelian dari vendor',
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: CupertinoButton(
+                            color: azure.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(16),
+                            onPressed: menyimpan
+                                ? null
+                                : () => Navigator.pop(ctx, false),
+                            child: const Text('Batal',
+                                style: TextStyle(
+                                    color: ink, fontWeight: FontWeight.w800)),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: CupertinoButton(
+                            color: gold,
+                            borderRadius: BorderRadius.circular(16),
+                            onPressed: menyimpan
+                                ? null
+                                : () async {
+                                    final qty = angkaDari(qtyC.text);
+                                    if (type != 'adjust' && qty <= 0) {
+                                      _info(ctx,
+                                          'Isi jumlahnya dulu (minimal 1).');
+                                      return;
+                                    }
+                                    if (type == 'out' && qty > item.stock) {
+                                      _info(
+                                        ctx,
+                                        'Stok keluar ($qty) melebihi stok '
+                                        'sekarang (${item.stock}). '
+                                        'Periksa lagi jumlahnya.',
+                                      );
+                                      return;
+                                    }
+                                    setSheet(() => menyimpan = true);
+                                    final hasil = await jagaSekali<bool>(
+                                      'inventory-movement-${item.id}',
+                                      () async {
+                                        try {
+                                          await ApiClient.post(
+                                            '/api/inventory-items/${item.id}/movements',
+                                            {
+                                              'type': type,
+                                              'qty': qty,
+                                              'note':
+                                                  catatanC.text.trim().isEmpty
+                                                      ? null
+                                                      : catatanC.text.trim(),
+                                            },
+                                          );
+                                          return true;
+                                        } catch (e) {
+                                          if (ctx.mounted) {
+                                            _info(ctx,
+                                                'Gagal mengubah stok: $e');
+                                          }
+                                          return false;
+                                        }
+                                      },
+                                    );
+                                    if (ctx.mounted) {
+                                      if (hasil == true) {
+                                        Navigator.pop(ctx, true);
+                                      } else {
+                                        setSheet(() => menyimpan = false);
+                                      }
+                                    }
+                                  },
+                            child: Text(
+                              menyimpan ? 'Menyimpan…' : 'Simpan Stok',
+                              style: const TextStyle(
+                                  color: navy, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    // Dispose setelah animasi tutup lembar selesai agar kolom teks
+    // tidak mengakses controller yang sudah dibuang di tengah animasi.
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      qtyC.dispose();
+      catatanC.dispose();
+    });
+    if (tersimpan == true && mounted) {
+      await _muat();
+      if (mounted) _info(context, 'Stok ${item.name} diperbarui.');
+    }
+  }
+
+  void _detail(InventoryItem item) {
+    lembarTemple(
+      context,
+      judul: item.name,
+      subjudul: '${item.sku.isEmpty ? 'Inventory' : 'SKU ${item.sku}'}'
+          ' • Stok ${item.stock}${item.unit.isEmpty ? '' : ' ${item.unit}'}'
+          '${item.lowStock ? ' • Stok Menipis' : ''}',
+      isi: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          barisTotalTemple('Stok sekarang',
+              '${item.stock}${item.unit.isEmpty ? '' : ' ${item.unit}'}',
+              tebal: true,
+              warna: item.lowStock ? const Color(0xFFD63A55) : ink),
+          if (item.minStock > 0)
+            barisTotalTemple('Stok minimum', '${item.minStock}'),
+          if (item.purchasePrice > 0)
+            barisTotalTemple('Harga beli', rp(item.purchasePrice)),
+          if (item.sellingPrice > 0)
+            barisTotalTemple('Harga jual', rp(item.sellingPrice)),
+          if (item.purchasePrice > 0)
+            barisTotalTemple('Nilai stok (stok x harga beli)',
+                rp(item.nilaiStok)),
+          if (item.notes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('Catatan: ${item.notes}', style: sub),
+          ],
+          const SizedBox(height: 16),
+          const Text('Riwayat Stok', style: cardTitle),
+          const SizedBox(height: 8),
+          if (item.movements.isEmpty)
+            const Text('Belum ada riwayat stok masuk/keluar.', style: sub)
+          else
+            for (final m in item.movements)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      m.type == 'out'
+                          ? CupertinoIcons.arrow_up_circle_fill
+                          : (m.type == 'adjust'
+                              ? CupertinoIcons.slider_horizontal_3
+                              : CupertinoIcons.arrow_down_circle_fill),
+                      size: 18,
+                      color: m.type == 'out'
+                          ? const Color(0xFFD63A55)
+                          : artTeal,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${m.label} ${m.qty}'
+                            '${item.unit.isEmpty ? '' : ' ${item.unit}'}'
+                            ' • stok jadi ${m.stockAfter}',
+                            style: const TextStyle(
+                                color: ink,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            [
+                              if (m.createdAt.isNotEmpty)
+                                _tanggalId(m.createdAt),
+                              if (m.createdBy.isNotEmpty) m.createdBy,
+                              if (m.note.isNotEmpty) m.note,
+                            ].join(' • '),
+                            style: sub,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+      aksi: [
+        Builder(
+          builder: (ctx) => Row(
+            children: [
+              tombolLembarTemple(
+                  ctx, 'Stok Masuk', () => _gerakStok(item, 'in')),
+              const SizedBox(width: 8),
+              tombolLembarTemple(
+                  ctx, 'Stok Keluar', () => _gerakStok(item, 'out')),
+              const SizedBox(width: 8),
+              tombolLembarTemple(
+                  ctx, 'Adjust', () => _gerakStok(item, 'adjust')),
+            ],
+          ),
+        ),
+        Builder(
+          builder: (ctx) => Row(
+            children: [
+              tombolLembarTemple(ctx, 'Edit Barang', () => _bukaForm(item),
+                  warna: gold, warnaTeks: navy),
+              const SizedBox(width: 8),
+              tombolLembarTemple(ctx, 'Hapus Barang', () => _hapus(item),
+                  warna: const Color(0xFFD63A55).withValues(alpha: 0.12),
+                  warnaTeks: const Color(0xFFD63A55)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kartu(InventoryItem item) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+      child: Glass(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: () => _detail(item),
+                        child: Text(
+                          item.name,
+                          style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                              color: ink),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${item.sku.isEmpty ? 'Inventory' : 'SKU ${item.sku}'}'
+                        '${item.minStock > 0 ? ' • minimum ${item.minStock}' : ''}'
+                        '${item.purchasePrice > 0 ? ' • beli ${rp(item.purchasePrice)}' : ''}'
+                        '${item.sellingPrice > 0 ? ' • jual ${rp(item.sellingPrice)}' : ''}',
+                        style: sub,
+                      ),
+                    ],
+                  ),
+                ),
+                if (item.lowStock)
+                  badgeTemple('Stok Menipis', const Color(0xFFD63A55))
+                else
+                  badgeTemple('Stok Aman', artTeal),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const Text('Stok sekarang', style: sub),
+            Text(
+              '${item.stock}${item.unit.isEmpty ? '' : ' ${item.unit}'}',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: item.lowStock ? const Color(0xFFD63A55) : ink,
+              ),
+            ),
+            if (item.purchasePrice > 0)
+              Text('Nilai stok ${rp(item.nilaiStok)}', style: sub),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                aksiTemple(CupertinoIcons.arrow_down_circle_fill,
+                    'Stok Masuk', () => _gerakStok(item, 'in')),
+                const SizedBox(width: 8),
+                aksiTemple(CupertinoIcons.arrow_up_circle_fill, 'Stok Keluar',
+                    () => _gerakStok(item, 'out')),
+                const SizedBox(width: 8),
+                aksiTemple(CupertinoIcons.slider_horizontal_3, 'Adjust',
+                    () => _gerakStok(item, 'adjust')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                aksiTemple(
+                    CupertinoIcons.eye_fill, 'Detail', () => _detail(item)),
+                const SizedBox(width: 8),
+                aksiTemple(
+                    CupertinoIcons.pencil, 'Edit', () => _bukaForm(item)),
+                const SizedBox(width: 8),
+                aksiTemple(CupertinoIcons.trash_fill, 'Hapus',
+                    () => _hapus(item),
+                    warna: const Color(0xFFD63A55)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tampil = _tampil;
+    final isi = RefreshIndicator(
+      color: azure,
+      onRefresh: _muat,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(320),
+        padding: const EdgeInsets.only(bottom: 40),
+        itemCount: tampil.length + 1,
+        itemBuilder: (context, i) {
+          if (i > 0) return _kartu(tampil[i - 1]);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              tombolBuatTemple('Tambah Barang', () => _bukaForm()),
+              if (_memuat)
+                const Padding(
+                  padding: EdgeInsets.all(28),
+                  child: Center(
+                      child: CupertinoActivityIndicator(color: azureDeep)),
+                )
+              else ...[
+                if (_error.isNotEmpty)
+                  pesanTemple('Gagal memuat inventory: $_error\n'
+                      'Tarik layar untuk mencoba lagi.'),
+                ringkasanTemple(_teksRingkasan),
+                cariTemple(
+                  _cari,
+                  'Cari nama barang / SKU',
+                  onChanged: (_) {
+                    if (_modeAwal) {
+                      setState(() {});
+                    } else {
+                      _tundaCari?.cancel();
+                      _tundaCari =
+                          Timer(const Duration(milliseconds: 450), _muat);
+                    }
+                  },
+                  onSubmitted: _muat,
+                ),
+                const SizedBox(height: 12),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: Row(
+                    children: [
+                      chipTemple('Semua Barang', !_hanyaMenipis, () {
+                        setState(() => _hanyaMenipis = false);
+                        if (!_modeAwal) _muat();
+                      }),
+                      const SizedBox(width: 8),
+                      chipTemple('Stok Menipis', _hanyaMenipis, () {
+                        setState(() => _hanyaMenipis = true);
+                        if (!_modeAwal) _muat();
+                      }),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (tampil.isEmpty)
+                  pesanTemple(
+                    _daftar.isEmpty && _error.isEmpty
+                        ? 'Belum ada barang di inventory. Ketuk Tambah '
+                            'Barang untuk mencatat stok pertama (snack, '
+                            'air mineral, merchandise, dll).'
+                        : 'Tidak ada barang yang cocok dengan '
+                            'pencarian/filter ini.',
+                  ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+    if (widget.tertanam) return isi;
+    return halamanTurunan(
+      context,
+      'Inventory',
+      'Stok barang Barokah: masuk, keluar, dan peringatan stok menipis.',
+      isi,
+    );
+  }
+}
+
+// ---------- Receipts ----------
+
+const metodeReceipt = ['Tunai', 'Transfer Bank', 'QRIS', 'E-Wallet', 'Lainnya'];
+
+/// Form Buat Receipt: dari Invoice Advance (pilih invoice, nominal
+/// otomatis sisa) atau bebas. Simpan -> POST /api/receipts.
+/// [invoiceAwal] preselect dari kartu Invoice Advance;
+/// [daftarInvoiceAwal] hanya untuk widget test (tanpa network).
+class ReceiptFormPage extends StatefulWidget {
+  final ManualInvoice? invoiceAwal;
+  final List<ManualInvoice>? daftarInvoiceAwal;
+  const ReceiptFormPage({super.key, this.invoiceAwal, this.daftarInvoiceAwal});
+  @override
+  State<ReceiptFormPage> createState() => _ReceiptFormPageState();
+}
+
+class _ReceiptFormPageState extends State<ReceiptFormPage> {
+  final _klien = TextEditingController();
+  final _wa = TextEditingController();
+  final _nominal = TextEditingController();
+  final _metodeBebas = TextEditingController();
+  final _catatan = TextEditingController();
+  ManualInvoice? _invoiceTerpilih;
+  String _metode = 'Transfer Bank';
+  late DateTime _tanggal;
+  bool _menyimpan = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tanggal = DateTime.now();
+    final inv = widget.invoiceAwal;
+    if (inv != null) _terapkanInvoice(inv);
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_klien, _wa, _nominal, _metodeBebas, _catatan]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _terapkanInvoice(ManualInvoice inv) {
+    _invoiceTerpilih = inv;
+    _klien.text = inv.clientName;
+    _wa.text = inv.clientWhatsapp;
+    _nominal.text = inv.sisa > 0 ? '${inv.sisa}' : '${inv.total}';
+  }
+
+  /// Pilih Invoice Advance dari server (GET /api/manual-invoices),
+  /// hanya yang masih ada sisa; nominal terisi sisa invoice itu.
+  Future<void> _pilihInvoice() async {
+    var daftar = widget.daftarInvoiceAwal;
+    String error = '';
+    if (daftar == null) {
+      try {
+        final r = await ApiClient.get('/api/manual-invoices?q=&status=');
+        daftar = parseDaftarInvoiceManual(r).daftar;
+      } catch (e) {
+        error = '$e';
+        daftar = const [];
+      }
+    }
+    if (!mounted) return;
+    final belumLunas = daftar.where((e) => e.sisa > 0).toList();
+    final dipilih = await showCupertinoModalPopup<ManualInvoice?>(
+      context: context,
+      builder: (ctx) => Container(
+        height: MediaQuery.of(ctx).size.height * 0.72,
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(22, 18, 14, 6),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Pilih Invoice Advance',
+                            style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: ink),
+                          ),
+                          Text(
+                            'Nominal receipt terisi sisa invoice yang dipilih.',
+                            style: sub,
+                          ),
+                        ],
+                      ),
+                    ),
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Icon(CupertinoIcons.xmark_circle_fill,
+                          color: inkSoft, size: 26),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
+                  children: [
+                    if (error.isNotEmpty)
+                      pesanTemple('Gagal memuat invoice Advance: $error'),
+                    if (belumLunas.isEmpty && error.isEmpty)
+                      pesanTemple(
+                          'Tidak ada Invoice Advance yang masih ada sisa. '
+                          'Receipt tetap bisa dibuat bebas tanpa invoice.'),
+                    for (final inv in belumLunas)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: GestureDetector(
+                          onTap: () => Navigator.pop(ctx, inv),
+                          child: Glass(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        inv.clientName,
+                                        style: const TextStyle(
+                                            color: ink,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                      Text(
+                                        '${inv.invoiceNo.isEmpty ? 'Invoice Advance' : inv.invoiceNo}'
+                                        '${inv.category.isEmpty ? '' : ' • ${inv.category}'}'
+                                        ' • Total ${rp(inv.total)}',
+                                        style: sub,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  'Sisa ${rp(inv.sisa)}',
+                                  style: const TextStyle(
+                                      color: goldText,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (dipilih != null && mounted) {
+      setState(() => _terapkanInvoice(dipilih));
+    }
+  }
+
+  Future<void> _simpan() async {
+    if (_menyimpan) return;
+    if (_klien.text.trim().isEmpty) {
+      _info(context, 'Nama klien wajib diisi.');
+      return;
+    }
+    final nominal = angkaDari(_nominal.text);
+    if (nominal <= 0) {
+      _info(context, 'Nominal receipt wajib lebih dari Rp0.');
+      return;
+    }
+    final metode = _metode == 'Lainnya'
+        ? _metodeBebas.text.trim()
+        : _metode;
+    if (metode.isEmpty) {
+      _info(context, 'Isi metode pembayaran bebasnya, atau pilih '
+          'salah satu metode di atas.');
+      return;
+    }
+    final wa = _wa.text.trim();
+    if (wa.isNotEmpty && normalisasiWa(wa).length < 9) {
+      _info(context, 'Nomor WhatsApp klien sepertinya tidak valid.');
+      return;
+    }
+    setState(() => _menyimpan = true);
+    final body = <String, dynamic>{
+      'client_name': _klien.text.trim(),
+      'client_whatsapp': wa.isEmpty ? null : wa,
+      'manual_invoice_id': _invoiceTerpilih?.id,
+      'amount': nominal,
+      'method': metode,
+      'receipt_date': tanggalIso(_tanggal),
+      'notes': _catatan.text.trim().isEmpty ? null : _catatan.text.trim(),
+    };
+    final hasil = await jagaSekali<bool>(
+      'receipt-simpan-${_invoiceTerpilih?.id ?? 0}',
+      () async {
+        try {
+          await ApiClient.post('/api/receipts', body);
+          return true;
+        } catch (e) {
+          if (mounted) _info(context, 'Gagal membuat receipt: $e');
+          return false;
+        }
+      },
+    );
+    if (!mounted) return;
+    setState(() => _menyimpan = false);
+    if (hasil == true) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inv = _invoiceTerpilih;
+    return halamanTurunan(
+      context,
+      'Buat Receipt',
+      'Bukti terima pembayaran: dari Invoice Advance (nominal sisa) '
+          'atau bebas untuk pembayaran lain.',
+      ListView(
+        padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
+        children: [
+          Glass(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Sumber pembayaran', style: cardTitle),
+                const SizedBox(height: 8),
+                if (inv != null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: gold.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: gold),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Dari Invoice Advance'
+                          '${inv.invoiceNo.isEmpty ? '' : ' ${inv.invoiceNo}'}',
+                          style: const TextStyle(
+                              color: ink,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          '${inv.clientName} • Total ${rp(inv.total)} • '
+                          'Sudah dibayar ${rp(inv.paid)} • '
+                          'Sisa ${rp(inv.sisa)}',
+                          style: sub,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ] else
+                  const Text(
+                    'Belum terhubung ke invoice (receipt bebas). '
+                    'Pilih invoice supaya nominal terisi sisa dan '
+                    'receipt tercatat untuk invoice itu.',
+                    style: sub,
+                  ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: CupertinoButton(
+                        color: azure.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(14),
+                        onPressed: _pilihInvoice,
+                        child: const Text(
+                          'Pilih Invoice Advance',
+                          style: TextStyle(
+                              color: ink, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ),
+                    if (inv != null) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: CupertinoButton(
+                          color: azure.withValues(alpha: 0.06),
+                          borderRadius: BorderRadius.circular(14),
+                          onPressed: () =>
+                              setState(() => _invoiceTerpilih = null),
+                          child: const Text(
+                            'Tanpa Invoice (Bebas)',
+                            style: TextStyle(
+                                color: ink, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Glass(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                kolomForm(
+                  'Nama klien',
+                  _klien,
+                  kunci: const ValueKey('receipt-klien'),
+                  placeholder: 'Contoh: PT Maju Bersama / Bapak Andi',
+                ),
+                kolomForm(
+                  'WhatsApp klien (opsional)',
+                  _wa,
+                  kunci: const ValueKey('receipt-wa'),
+                  placeholder: 'Contoh: 0859-3000-5544',
+                  keyboard: TextInputType.phone,
+                ),
+                kolomForm(
+                  'Nominal diterima (Rp)',
+                  _nominal,
+                  kunci: const ValueKey('receipt-nominal'),
+                  placeholder: 'Contoh: 798700',
+                  keyboard: TextInputType.number,
+                ),
+                const Text(
+                  'Metode pembayaran',
+                  style: TextStyle(
+                      color: ink, fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 7),
+                pilihanChip(
+                  [for (final m in metodeReceipt) (m, m == _metode)],
+                  (i) => setState(() => _metode = metodeReceipt[i]),
+                ),
+                const SizedBox(height: 13),
+                if (_metode == 'Lainnya')
+                  kolomForm(
+                    'Metode bebas',
+                    _metodeBebas,
+                    kunci: const ValueKey('receipt-metode-bebas'),
+                    placeholder: 'Contoh: Cek / Giro / Barter jasa',
+                  ),
+                kolomTanggalTemple(
+                  context,
+                  label: 'Tanggal receipt',
+                  nilai: _tanggal,
+                  onPilih: (d) => setState(() => _tanggal = d!),
+                ),
+                kolomForm(
+                  'Catatan (opsional)',
+                  _catatan,
+                  kunci: const ValueKey('receipt-catatan'),
+                  placeholder: 'Contoh: Pelunasan sewa bus 17 Des',
+                  lines: 2,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          tombolUtama(
+            _menyimpan ? 'Menyimpan…' : 'Buat Receipt',
+            _menyimpan ? null : _simpan,
+            warna: gold,
+            teks: navy,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Daftar receipt + cari + ringkasan.
+/// [dataAwal]/[ringkasanAwal] hanya untuk widget test (tanpa network).
+class ReceiptsPage extends StatefulWidget {
+  final List<Receipt>? dataAwal;
+  final Map<String, dynamic>? ringkasanAwal;
+  final bool tertanam;
+  const ReceiptsPage(
+      {super.key, this.dataAwal, this.ringkasanAwal, this.tertanam = false});
+  @override
+  State<ReceiptsPage> createState() => _ReceiptsPageState();
+}
+
+class _ReceiptsPageState extends State<ReceiptsPage> {
+  List<Receipt> _daftar = [];
+  Map<String, dynamic> _ringkasan = {};
+  bool _memuat = true;
+  String _error = '';
+  final _cari = TextEditingController();
+  Timer? _tundaCari;
+  bool get _modeAwal => widget.dataAwal != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_modeAwal) {
+      _daftar = widget.dataAwal!;
+      _ringkasan = widget.ringkasanAwal ?? {};
+      _memuat = false;
+    } else {
+      _muat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _tundaCari?.cancel();
+    _cari.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    if (_modeAwal) {
+      if (mounted) setState(() {});
+      return;
+    }
+    if (mounted) {
+      setState(() {
+        _memuat = true;
+        _error = '';
+      });
+    }
+    try {
+      final q = Uri.encodeQueryComponent(_cari.text.trim());
+      final r = await ApiClient.get('/api/receipts?q=$q');
+      final hasil = parseDaftarReceipt(r);
+      if (!mounted) return;
+      setState(() {
+        _daftar = hasil.daftar;
+        _ringkasan = hasil.ringkasan;
+        _memuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _memuat = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  List<Receipt> get _tampil {
+    if (!_modeAwal) return _daftar;
+    final q = _cari.text.trim().toLowerCase();
+    return _daftar
+        .where(
+          (e) =>
+              q.isEmpty ||
+              e.clientName.toLowerCase().contains(q) ||
+              e.receiptNo.toLowerCase().contains(q) ||
+              e.invoiceNo.toLowerCase().contains(q),
+        )
+        .toList();
+  }
+
+  String get _teksRingkasan {
+    final total = angkaRingkasanTemple(
+        _ringkasan, ['total_count'], () => _daftar.length);
+    final totalAmount = angkaRingkasanTemple(_ringkasan, ['total_amount'],
+        () => _daftar.fold(0, (a, e) => a + e.amount));
+    return 'Total $total receipt • Total diterima ${rp(totalAmount)}';
+  }
+
+  Future<void> _bukaForm() async {
+    final tersimpan = await Navigator.push<bool>(
+      context,
+      CupertinoPageRoute(builder: (_) => const ReceiptFormPage()),
+    );
+    if (tersimpan == true && mounted) {
+      await _muat();
+      if (mounted) _info(context, 'Receipt tersimpan di server.');
+    }
+  }
+
+  Future<void> _hapus(Receipt rc) async {
+    final terhapus = await hapusTemple(
+      context,
+      judul: 'Hapus receipt ini?',
+      isi: 'Receipt ${rc.receiptNo.isEmpty ? '' : '${rc.receiptNo} '}'
+          'untuk ${rc.clientName} (${rp(rc.amount)}) akan dihapus '
+          'permanen dari server. Tindakan ini tidak bisa dibatalkan.',
+      labelYa: 'Hapus Receipt',
+      kunci: 'receipt-hapus-${rc.id}',
+      path: '/api/receipts/${rc.id}',
+      labelGagal: 'Gagal menghapus receipt',
+    );
+    if (terhapus && mounted) {
+      await _muat();
+      if (mounted) _info(context, 'Receipt ${rc.clientName} terhapus.');
+    }
+  }
+
+  void _detail(Receipt rc) {
+    lembarTemple(
+      context,
+      judul: rc.clientName,
+      subjudul: '${rc.receiptNo.isEmpty ? 'Receipt' : rc.receiptNo}'
+          '${rc.invoiceNo.isEmpty ? '' : ' • Invoice ${rc.invoiceNo}'}',
+      isi: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          barisTotalTemple('Nominal diterima', rp(rc.amount), tebal: true),
+          if (rc.method.isNotEmpty)
+            barisTotalTemple('Metode pembayaran', rc.method),
+          if (rc.receiptDate.isNotEmpty)
+            barisTotalTemple(
+                'Tanggal receipt', _tanggalId(rc.receiptDate)),
+          if (rc.clientWhatsapp.isNotEmpty)
+            barisTotalTemple('WhatsApp', rc.clientWhatsapp),
+          if (rc.notes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('Catatan: ${rc.notes}', style: sub),
+          ],
+          if (rc.issuedBy.isNotEmpty)
+            Text('Dibuat oleh: ${rc.issuedBy}', style: sub),
+        ],
+      ),
+      aksi: [
+        Builder(
+          builder: (ctx) => Row(
+            children: [
+              tombolLembarTemple(
+                ctx,
+                'Kirim Receipt via WA',
+                () => kirimWaTemple(
+                  context,
+                  link: rc.receiptLink,
+                  nomor: rc.clientWhatsapp,
+                  teks: rc.receiptText,
+                  namaDokumen: 'receipt',
+                ),
+                warna: const Color(0xFF25D366),
+                warnaTeks: const Color(0xFF04351B),
+              ),
+              const SizedBox(width: 8),
+              tombolLembarTemple(ctx, 'Hapus Receipt', () => _hapus(rc),
+                  warna: const Color(0xFFD63A55).withValues(alpha: 0.12),
+                  warnaTeks: const Color(0xFFD63A55)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _kartu(Receipt rc) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+      child: Glass(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        onTap: () => _detail(rc),
+                        child: Text(
+                          rc.clientName,
+                          style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                              color: ink),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${rc.receiptNo.isEmpty ? 'Receipt' : 'Receipt No. ${rc.receiptNo}'}'
+                        '${rc.receiptDate.isEmpty ? '' : ' • ${_tanggalId(rc.receiptDate)}'}'
+                        '${rc.method.isEmpty ? '' : ' • ${rc.method}'}',
+                        style: sub,
+                      ),
+                      if (rc.invoiceNo.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        badgeKategoriTemple('Invoice ${rc.invoiceNo}'),
+                      ],
+                    ],
+                  ),
+                ),
+                badgeTemple('Diterima', artTeal),
+              ],
+            ),
+            const SizedBox(height: 10),
+            const Text('Nominal diterima', style: sub),
+            Text(
+              rp(rc.amount),
+              style: const TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.w800, color: ink),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                aksiTemple(
+                    CupertinoIcons.eye_fill, 'Detail', () => _detail(rc)),
+                const SizedBox(width: 8),
+                aksiTemple(
+                  CupertinoIcons.doc_text_fill,
+                  'Kirim WA',
+                  () => kirimWaTemple(
+                    context,
+                    link: rc.receiptLink,
+                    nomor: rc.clientWhatsapp,
+                    teks: rc.receiptText,
+                    namaDokumen: 'receipt',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                aksiTemple(CupertinoIcons.trash_fill, 'Hapus',
+                    () => _hapus(rc),
+                    warna: const Color(0xFFD63A55)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tampil = _tampil;
+    final isi = RefreshIndicator(
+      color: azure,
+      onRefresh: _muat,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        scrollCacheExtent: const ScrollCacheExtent.pixels(320),
+        padding: const EdgeInsets.only(bottom: 40),
+        itemCount: tampil.length + 1,
+        itemBuilder: (context, i) {
+          if (i > 0) return _kartu(tampil[i - 1]);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              tombolBuatTemple('Buat Receipt', () => _bukaForm()),
+              if (_memuat)
+                const Padding(
+                  padding: EdgeInsets.all(28),
+                  child: Center(
+                      child: CupertinoActivityIndicator(color: azureDeep)),
+                )
+              else ...[
+                if (_error.isNotEmpty)
+                  pesanTemple('Gagal memuat receipt: $_error\n'
+                      'Tarik layar untuk mencoba lagi.'),
+                ringkasanTemple(_teksRingkasan),
+                cariTemple(
+                  _cari,
+                  'Cari nama klien / nomor receipt / nomor invoice',
+                  onChanged: (_) {
+                    if (_modeAwal) {
+                      setState(() {});
+                    } else {
+                      _tundaCari?.cancel();
+                      _tundaCari =
+                          Timer(const Duration(milliseconds: 450), _muat);
+                    }
+                  },
+                  onSubmitted: _muat,
+                ),
+                const SizedBox(height: 16),
+                if (tampil.isEmpty)
+                  pesanTemple(
+                    _daftar.isEmpty && _error.isEmpty
+                        ? 'Belum ada receipt. Ketuk Buat Receipt untuk '
+                            'mencatat bukti terima pembayaran pertama — '
+                            'dari Invoice Advance atau bebas.'
+                        : 'Tidak ada receipt yang cocok dengan '
+                            'pencarian ini.',
+                  ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+    if (widget.tertanam) return isi;
+    return halamanTurunan(
+      context,
+      'Receipts',
+      'Bukti terima pembayaran dari klien, terhubung ke Invoice Advance.',
+      isi,
+    );
+  }
+}
+
+// ---------- Hub InvoiceTemple ----------
+
+/// Hub Invoice Advance ala InvoiceTemple: tab Invoice (Advance lama),
+/// Estimates, Purchase Orders, Inventory, Receipts. Tab dimuat malas
+/// (baru dibangun saat pertama dibuka) dan state-nya dipertahankan,
+/// ringan untuk HP RAM 4GB. [dataInvoiceAwal] hanya untuk widget test.
+class InvoiceTempleHubPage extends StatefulWidget {
+  final int tabAwal;
+  final List<ManualInvoice>? dataInvoiceAwal;
+  final Map<String, dynamic>? ringkasanInvoiceAwal;
+  const InvoiceTempleHubPage({
+    super.key,
+    this.tabAwal = 0,
+    this.dataInvoiceAwal,
+    this.ringkasanInvoiceAwal,
+  });
+  @override
+  State<InvoiceTempleHubPage> createState() => _InvoiceTempleHubPageState();
+}
+
+class _InvoiceTempleHubPageState extends State<InvoiceTempleHubPage> {
+  static const _tab = <(String, IconData)>[
+    ('Invoice', Icons.receipt_long),
+    ('Estimates', Icons.request_quote),
+    ('Purchase Orders', Icons.shopping_cart),
+    ('Inventory', Icons.inventory_2),
+    ('Receipts', Icons.payments),
+  ];
+  int _aktif = 0;
+  final _pernahDibuka = <int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _aktif = widget.tabAwal < 0
+        ? 0
+        : (widget.tabAwal >= _tab.length ? _tab.length - 1 : widget.tabAwal);
+    _pernahDibuka.add(_aktif);
+  }
+
+  Widget _halamanTab(int i) => switch (i) {
+        1 => const EstimatesPage(
+            key: ValueKey('hub-estimates'), tertanam: true),
+        2 => const PurchaseOrdersPage(
+            key: ValueKey('hub-purchase-orders'), tertanam: true),
+        3 => const InventoryPage(
+            key: ValueKey('hub-inventory'), tertanam: true),
+        4 => const ReceiptsPage(key: ValueKey('hub-receipts'), tertanam: true),
+        _ => InvoiceAdvancePage(
+            key: const ValueKey('hub-invoice'),
+            dataAwal: widget.dataInvoiceAwal,
+            ringkasanAwal: widget.ringkasanInvoiceAwal,
+            tertanam: true,
+          ),
+      };
+
+  Widget _tombolTab(int i) {
+    final aktif = _aktif == i;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: GestureDetector(
+        key: ValueKey('tab-${_tab[i].$1}'),
+        onTap: () => setState(() {
+          _aktif = i;
+          _pernahDibuka.add(i);
+        }),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: aktif ? azure : Colors.white,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: aktif ? azure : lineSoft),
+            boxShadow: [
+              BoxShadow(
+                color: ink.withValues(alpha: 0.05),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(_tab[i].$2,
+                  size: 16, color: aktif ? Colors.white : azureDeep),
+              const SizedBox(width: 6),
+              Text(
+                _tab[i].$1,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: aktif ? Colors.white : ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return halamanTurunan(
+      context,
+      'Invoice Advance',
+      'Invoice, estimate, purchase order, inventory, dan receipt '
+          'dalam satu tempat ala InvoiceTemple.',
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(18, 2, 18, 12),
+            child: Row(
+              children: [for (var i = 0; i < _tab.length; i++) _tombolTab(i)],
+            ),
+          ),
+          Expanded(
+            child: Stack(
+              children: [
+                for (final i in _pernahDibuka)
+                  Positioned.fill(
+                    child: Offstage(
+                      offstage: _aktif != i,
+                      child: _halamanTab(i),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),

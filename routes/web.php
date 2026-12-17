@@ -8,6 +8,7 @@ use App\Http\Controllers\InvoiceDashboardController;
 use App\Http\Controllers\InvoiceSettingController;
 use App\Http\Controllers\InvoiceSignerController;
 use App\Http\Controllers\ManualInvoiceController;
+use App\Http\Controllers\TempleController;
 use App\Http\Controllers\ParticipantImportController;
 use App\Http\Controllers\ReminderController;
 use App\Http\Controllers\ParticipantController;
@@ -61,6 +62,32 @@ Route::middleware('auth')->group(function () {
     Route::put('/participants/{participant}/invoice', [InvoiceController::class, 'update'])->name('participants.invoice.update');
     // Invoice Advance: buat invoice sendiri satu per satu, bebas apa saja
     // (open trip, sewa bus, gathering, study tour, event, jasa lain).
+    // Modul ala InvoiceTemple: Estimates, Purchase Orders, Inventory, Receipts.
+    Route::get('/invoice-advance/estimates', [TempleController::class, 'estimates'])->name('invoices.advance.estimates.index');
+    Route::get('/invoice-advance/estimates/buat', [TempleController::class, 'estimateCreate'])->name('invoices.advance.estimates.create');
+    Route::post('/invoice-advance/estimates', [TempleController::class, 'estimateStore'])->name('invoices.advance.estimates.store');
+    Route::get('/invoice-advance/estimates/{estimate}', [TempleController::class, 'estimateShow'])->name('invoices.advance.estimates.show');
+    Route::get('/invoice-advance/estimates/{estimate}/edit', [TempleController::class, 'estimateEdit'])->name('invoices.advance.estimates.edit');
+    Route::put('/invoice-advance/estimates/{estimate}', [TempleController::class, 'estimateUpdate'])->name('invoices.advance.estimates.update');
+    Route::delete('/invoice-advance/estimates/{estimate}', [TempleController::class, 'estimateDestroy'])->name('invoices.advance.estimates.destroy');
+    Route::post('/invoice-advance/estimates/{estimate}/convert', [TempleController::class, 'estimateConvert'])->name('invoices.advance.estimates.convert');
+    Route::get('/invoice-advance/purchase-orders', [TempleController::class, 'purchaseOrders'])->name('invoices.advance.purchase-orders.index');
+    Route::get('/invoice-advance/purchase-orders/buat', [TempleController::class, 'purchaseOrderCreate'])->name('invoices.advance.purchase-orders.create');
+    Route::post('/invoice-advance/purchase-orders', [TempleController::class, 'purchaseOrderStore'])->name('invoices.advance.purchase-orders.store');
+    Route::get('/invoice-advance/purchase-orders/{purchaseOrder}', [TempleController::class, 'purchaseOrderShow'])->name('invoices.advance.purchase-orders.show');
+    Route::get('/invoice-advance/purchase-orders/{purchaseOrder}/edit', [TempleController::class, 'purchaseOrderEdit'])->name('invoices.advance.purchase-orders.edit');
+    Route::put('/invoice-advance/purchase-orders/{purchaseOrder}', [TempleController::class, 'purchaseOrderUpdate'])->name('invoices.advance.purchase-orders.update');
+    Route::delete('/invoice-advance/purchase-orders/{purchaseOrder}', [TempleController::class, 'purchaseOrderDestroy'])->name('invoices.advance.purchase-orders.destroy');
+    Route::post('/invoice-advance/purchase-orders/{purchaseOrder}/convert', [TempleController::class, 'purchaseOrderConvert'])->name('invoices.advance.purchase-orders.convert');
+    Route::get('/invoice-advance/inventory', [TempleController::class, 'inventory'])->name('invoices.advance.inventory.index');
+    Route::post('/invoice-advance/inventory', [TempleController::class, 'inventoryStore'])->name('invoices.advance.inventory.store');
+    Route::put('/invoice-advance/inventory/{inventoryItem}', [TempleController::class, 'inventoryUpdate'])->name('invoices.advance.inventory.update');
+    Route::delete('/invoice-advance/inventory/{inventoryItem}', [TempleController::class, 'inventoryDestroy'])->name('invoices.advance.inventory.destroy');
+    Route::post('/invoice-advance/inventory/{inventoryItem}/movements', [TempleController::class, 'inventoryMovement'])->name('invoices.advance.inventory.movement');
+    Route::get('/invoice-advance/receipts', [TempleController::class, 'receipts'])->name('invoices.advance.receipts.index');
+    Route::post('/invoice-advance/receipts', [TempleController::class, 'receiptStore'])->name('invoices.advance.receipts.store');
+    Route::get('/invoice-advance/receipts/{receipt}', [TempleController::class, 'receiptShow'])->name('invoices.advance.receipts.show');
+    Route::delete('/invoice-advance/receipts/{receipt}', [TempleController::class, 'receiptDestroy'])->name('invoices.advance.receipts.destroy');
     Route::get('/invoice-advance', [ManualInvoiceController::class, 'index'])->name('invoices.advance.index');
     Route::get('/invoice-advance/buat', [ManualInvoiceController::class, 'create'])->name('invoices.advance.create');
     Route::post('/invoice-advance', [ManualInvoiceController::class, 'store'])->name('invoices.advance.store');
