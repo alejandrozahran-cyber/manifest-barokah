@@ -7,6 +7,7 @@ use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\InvoiceDashboardController;
 use App\Http\Controllers\InvoiceSettingController;
 use App\Http\Controllers\InvoiceSignerController;
+use App\Http\Controllers\ManualInvoiceController;
 use App\Http\Controllers\ParticipantImportController;
 use App\Http\Controllers\ReminderController;
 use App\Http\Controllers\ParticipantController;
@@ -58,6 +59,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/participants/{participant}/invoice', [InvoiceController::class, 'show'])->name('participants.invoice');
     Route::post('/participants/{participant}/invoice/terbitkan', [InvoiceController::class, 'issue'])->name('participants.invoice.issue');
     Route::put('/participants/{participant}/invoice', [InvoiceController::class, 'update'])->name('participants.invoice.update');
+    // Invoice Advance: buat invoice sendiri satu per satu, bebas apa saja
+    // (open trip, sewa bus, gathering, study tour, event, jasa lain).
+    Route::get('/invoice-advance', [ManualInvoiceController::class, 'index'])->name('invoices.advance.index');
+    Route::get('/invoice-advance/buat', [ManualInvoiceController::class, 'create'])->name('invoices.advance.create');
+    Route::post('/invoice-advance', [ManualInvoiceController::class, 'store'])->name('invoices.advance.store');
+    Route::get('/invoice-advance/{manualInvoice}', [ManualInvoiceController::class, 'show'])->name('invoices.advance.show');
+    Route::get('/invoice-advance/{manualInvoice}/edit', [ManualInvoiceController::class, 'edit'])->name('invoices.advance.edit');
+    Route::put('/invoice-advance/{manualInvoice}', [ManualInvoiceController::class, 'update'])->name('invoices.advance.update');
+    Route::delete('/invoice-advance/{manualInvoice}', [ManualInvoiceController::class, 'destroy'])->name('invoices.advance.destroy');
     Route::get('/pengaturan-invoice', [InvoiceSettingController::class, 'edit'])->name('invoice-settings.edit');
     Route::put('/pengaturan-invoice', [InvoiceSettingController::class, 'update'])->name('invoice-settings.update');
     Route::post('/pengaturan-invoice/penanda-tangan', [InvoiceSignerController::class, 'store'])->name('invoice-signers.store');

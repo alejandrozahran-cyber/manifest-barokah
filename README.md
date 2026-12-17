@@ -36,6 +36,17 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
   utama. Peserta refund tidak ikut.
   API: `GET /api/invoices?status=&trip_id=&q=` (field qty/rate/amount/
   subtotal/total/paid/balance_due).
+- **Invoice Advance** (tombol **⚡ Advance** di halaman Invoice): buat
+  invoice sendiri satu per satu ala InvoiceTemple, bebas untuk apa saja
+  (open trip, sewa bus, gathering, study tour, event, jasa lain) —
+  klien + kategori + item bebas multi-baris, discount/tax persen atau
+  nominal, preview live lembar format Barokah, cetak/PDF, kirim WA,
+  edit/hapus (soft-delete). Matematika: amount = qty × rate,
+  subtotal = jumlah amount, discount dari subtotal, tax dari
+  (subtotal − discount), total = subtotal − discount + tax,
+  balance due = total − paid (server menghitung ulang, angka klien
+  diabaikan). API: `GET/POST /api/manual-invoices`,
+  `GET/PUT/DELETE /api/manual-invoices/{id}`.
 - **Preview invoice**: tombol **Preview Invoice** di manifest peserta
   membuka modal pratinjau invoice persis tampilannya sebelum kirim
   WA/cetak (muat ulang untuk data/custom terbaru); di Flutter sheet
@@ -299,6 +310,9 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `DELETE /api/payments/{id}` | Hapus satu catatan pembayaran → pembayaran terhapus + peserta terbaru |
 | `POST /api/participants/{id}/invoice/issue` | Terbitkan nomor invoice (idempotent, `already_issued` bila sudah ada) |
 | `GET /api/invoices` | Dashboard Invoice: ringkasan lunas/belum lunas/overdue + daftar invoice terpaginasi server (filter `status`/`trip_id`/`q`, `page`/`per_page` atau `limit`/`offset`, respons membawa `total`) |
+| `GET /api/manual-invoices` | Invoice Advance: `{data:{summary,invoices}}`, filter `q`/`status` (lunas/belum/overdue)/`category` |
+| `POST /api/manual-invoices` | Buat invoice Advance bebas (klien, kategori, item qty×rate, discount/tax persen atau nominal, paid) → 201 |
+| `GET/PUT/DELETE /api/manual-invoices/{id}` | Lihat / edit (partial) / hapus soft-delete invoice Advance |
 | `GET/PUT /api/invoice-settings` | Pengaturan invoice (kop, bank, terms, penanda tangan) |
 | `GET/POST /api/invoice-signers` | Profil penanda tangan invoice (nama + gambar TTD) |
 | `PUT /api/invoice-signers/{id}` | Edit profil penanda tangan (upload TTD: multipart POST + `_method=PUT`; `remove_signature: true` menghapus gambar TTD) |

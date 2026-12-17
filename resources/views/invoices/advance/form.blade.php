@@ -1,0 +1,336 @@
+@php
+    $isEdit = $invoice !== null;
+    $itemsInput = old('items', $isEdit
+        ? $invoice->items->map(fn ($i) => ['description' => $i->description, 'qty' => $i->qtyValue(), 'rate' => $i->rate])->all()
+        : [['description' => '', 'qty' => 1, 'rate' => '']]);
+    if (empty($itemsInput)) $itemsInput = [['description' => '', 'qty' => 1, 'rate' => '']];
+    $signerId = old('signer_id', $isEdit ? $invoice->signer_id : $defaultSigner?->id);
+    $manualSigner = old('signer_name', $isEdit && ! $invoice->signer_id ? $invoice->signer_name : '');
+@endphp
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ $isEdit ? 'Edit' : 'Buat' }} Invoice Advance — Barokah Tour Indonesia</title>
+@include('invoices._sheet-style')
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#e8e8e8;font-family:Arial,Helvetica,sans-serif;color:#111;font-size:15px}
+  .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
+  .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}
+  .btn.ghost{background:#fff;color:#0077CC;border:1.5px solid #9fdcff}
+  .btn.danger{background:#FFF1F4;color:#B4233F;border:1px solid #F3B8C6;padding:8px 12px}
+  .btn.small{padding:8px 14px;font-size:13px}
+  .editwrap{max-width:1420px;margin:0 auto;padding:18px;display:grid;grid-template-columns:minmax(360px,520px) 1fr;gap:22px;align-items:start}
+  .editwrap .sheet{margin:0;max-width:none}
+  .editpanel{background:#fff;border-radius:14px;padding:18px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+  .editpanel label{display:block;font-size:13px;font-weight:700;margin-top:12px}
+  .editpanel input,.editpanel select,.editpanel textarea{width:100%;margin-top:5px;padding:9px 11px;border:1.5px solid #d9edf7;border-radius:10px;font-family:inherit;font-size:14.5px}
+  .editpanel .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .editpanel .hint{color:#5b7a8a;font-size:13px;margin:4px 0}
+  .errors{background:#FDE8ED;border:1px solid #F3B8C6;color:#8C1D34;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-weight:600}
+  .item-row{display:grid;grid-template-columns:1fr 76px 128px 118px 40px;gap:8px;align-items:end;margin-top:10px}
+  .item-row label{margin-top:0}
+  .item-amount{font-weight:800;text-align:right;padding:10px 2px;font-variant-numeric:tabular-nums}
+  .totals-box{margin-top:16px;background:#f2fbff;border:1.5px solid #d9edf7;border-radius:12px;padding:12px 16px;font-variant-numeric:tabular-nums}
+  .totals-box .line{display:flex;justify-content:space-between;padding:3px 0}
+  .totals-box .grand{font-weight:800;font-size:17px}
+  .paid-warning{display:none;color:#B4233F;font-weight:700;margin-top:8px}
+  .topactions{max-width:1420px;margin:18px auto 0;padding:0 18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .topactions h1{font-size:24px;margin:0 12px 0 0;color:#0B2B40}
+  @media (max-width:980px){.editwrap{grid-template-columns:1fr}.item-row{grid-template-columns:1fr 64px 104px 96px 36px}}
+  @media print{body{background:#fff}.sheet{box-shadow:none;margin:0;max-width:none;min-height:auto}
+    .topactions,.editpanel{display:none}.editwrap{display:block;padding:0;max-width:none}}
+</style>
+</head>
+<body>
+<div class="topactions">
+  <h1>{{ $isEdit ? 'Edit Invoice Advance' : 'Buat Invoice' }}</h1>
+  <a class="btn ghost" href="{{ route('invoices.advance.index') }}">← Invoice Advance</a>
+  <a class="btn ghost" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
+  <button class="btn yellow" onclick="window.print()">Cetak / Simpan PDF</button>
+</div>
+<div class="editwrap">
+  <aside class="editpanel">
+    @if ($errors->any())
+      <div class="errors">@foreach ($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>
+    @endif
+    <b>{{ $isEdit ? 'Edit invoice ini' : 'Invoice bebas, satu per satu' }}</b>
+    <div class="hint">
+      Untuk apa saja: open trip, sewa bus, gathering, study tour, event, jasa lain.
+      Preview lembar invoice di samping berubah langsung mengikuti isian, sebelum disimpan.
+      Nomor invoice acak 11 digit dibuat otomatis{{ $isEdit ? ' (nomor yang sudah ada tidak berubah)' : '' }}.
+    </div>
+    <form method="POST" action="{{ $isEdit ? route('invoices.advance.update', $invoice) : route('invoices.advance.store') }}" id="manual-invoice-form">
+      @csrf
+      @if ($isEdit) @method('PUT') @endif
+
+      <label>Nama klien / perusahaan *
+        <input name="client_name" value="{{ old('client_name', $invoice?->client_name) }}" required maxlength="150" placeholder="cth. PT Maju Bersama / Bu Ani">
+      </label>
+      <div class="grid2">
+        <div><label>WhatsApp klien (opsional)
+          <input name="client_whatsapp" value="{{ old('client_whatsapp', $invoice?->client_whatsapp) }}" maxlength="20" placeholder="08xxxxxxxxxx">
+        </label></div>
+        <div><label>Kategori / jenis layanan
+          <input name="category" value="{{ old('category', $invoice?->category) }}" maxlength="100" list="category-suggestions" placeholder="cth. Sewa Bus">
+          <datalist id="category-suggestions">
+            @foreach (\App\Models\ManualInvoice::CATEGORIES as $cat)<option value="{{ $cat }}"></option>@endforeach
+          </datalist>
+        </label></div>
+      </div>
+      <div class="grid2">
+        <div><label>Tanggal invoice
+          <input type="date" name="invoice_date" value="{{ old('invoice_date', $invoice?->invoice_date?->format('Y-m-d') ?? now()->format('Y-m-d')) }}">
+        </label></div>
+        <div><label>Jatuh tempo (opsional)
+          <input type="date" name="due_date" value="{{ old('due_date', $invoice?->due_date?->format('Y-m-d')) }}">
+        </label></div>
+      </div>
+
+      <label style="margin-top:18px">Item invoice *</label>
+      <div class="hint">Deskripsi bebas, qty × rate = amount. Tambah baris sebanyak yang dibutuhkan.</div>
+      <div id="items">
+        @foreach ($itemsInput as $i => $item)
+        <div class="item-row">
+          <label>Deskripsi<input name="items[{{ $i }}][description]" data-field="description" value="{{ $item['description'] ?? '' }}" required maxlength="500" placeholder="cth. Sewa bus pariwisata 2 hari"></label>
+          <label>Qty<input name="items[{{ $i }}][qty]" data-field="qty" type="number" step="any" min="0" value="{{ $item['qty'] ?? 1 }}" required></label>
+          <label>Rate (Rp)<input name="items[{{ $i }}][rate]" data-field="rate" type="number" step="1" min="0" value="{{ $item['rate'] ?? '' }}" required placeholder="0"></label>
+          <div class="item-amount" data-amount>Rp0</div>
+          <button class="btn danger" type="button" data-remove title="Hapus baris">×</button>
+        </div>
+        @endforeach
+      </div>
+      <button class="btn ghost small" type="button" id="add-item" style="margin-top:12px">＋ Tambah Item</button>
+
+      <div class="hint" style="margin-top:14px">Diskon dihitung dari subtotal, pajak dari (subtotal − diskon). Isi persen <em>atau</em> nominal — bila persen diisi, nominalnya dihitung otomatis.</div>
+      <div class="grid2">
+        <div><label>Diskon (%)<input type="number" name="discount_percent" step="any" min="0" max="100" value="{{ old('discount_percent', $invoice?->discountPercent()) }}" placeholder="cth. 10"></label></div>
+        <div><label>Diskon (Rp)<input type="number" name="discount_amount" step="1" min="0" value="{{ old('discount_amount', $invoice?->discount_amount ?? 0) }}"></label></div>
+        <div><label>Pajak / Tax (%)<input type="number" name="tax_percent" step="any" min="0" max="100" value="{{ old('tax_percent', $invoice?->taxPercent()) }}" placeholder="cth. 11"></label></div>
+        <div><label>Pajak / Tax (Rp)<input type="number" name="tax_amount" step="1" min="0" value="{{ old('tax_amount', $invoice?->tax_amount ?? 0) }}"></label></div>
+      </div>
+
+      <div class="grid2">
+        <div><label>Sudah dibayar (Rp)
+          <input type="number" name="paid" min="0" step="1" value="{{ old('paid', $invoice?->paid_amount ?? 0) }}">
+        </label></div>
+        <div><label>Tanggal bayar (opsional)
+          <input type="date" name="paid_date" value="{{ old('paid_date', $invoice?->paid_date?->format('Y-m-d')) }}">
+        </label></div>
+      </div>
+
+      <div class="totals-box">
+        <div class="line"><span>Subtotal</span><span data-sum="subtotal">Rp0</span></div>
+        <div class="line" data-sum-line="discount" style="display:none"><span data-sum="discount_label">Diskon</span><span data-sum="discount">-Rp0</span></div>
+        <div class="line" data-sum-line="tax" style="display:none"><span data-sum="tax_label">Pajak</span><span data-sum="tax">Rp0</span></div>
+        <div class="line grand"><span>Total</span><span data-sum="total">Rp0</span></div>
+        <div class="line"><span>Sudah dibayar</span><span data-sum="paid">Rp0</span></div>
+        <div class="line grand"><span>Sisa (Balance Due)</span><span data-sum="balance">Rp0</span></div>
+        <div class="paid-warning" id="discount-warning">Diskon melebihi subtotal — kurangi dulu sebelum disimpan.</div>
+        <div class="paid-warning" id="paid-warning">Jumlah dibayar melebihi total invoice — kurangi dulu sebelum disimpan.</div>
+      </div>
+
+      <label>Catatan (opsional, tampil di invoice)
+        <textarea name="notes" rows="3" maxlength="2000" placeholder="cth. Harga sudah termasuk BBM, tol, dan parkir.">{{ old('notes', $invoice?->notes) }}</textarea>
+      </label>
+      <div class="grid2">
+        <div><label>Dibuat oleh (admin)
+          <input name="issued_by" value="{{ old('issued_by', $invoice?->issued_by ?? auth()->user()?->name) }}" maxlength="100">
+        </label></div>
+        <div><label>Profil penanda tangan
+          <select name="signer_id">
+            @foreach ($signers as $signer)
+              <option value="{{ $signer->id }}" data-name="{{ $signer->name }}"
+                      data-signature="{{ $signer->signatureUrl() ?? '' }}"
+                      @selected((string) $signerId === (string) $signer->id)>
+                {{ $signer->name }}{{ $signer->is_default ? ' (default)' : '' }}
+              </option>
+            @endforeach
+          </select>
+        </label></div>
+      </div>
+      <label>Atau nama penanda tangan manual
+        <input name="signer_name" value="{{ $manualSigner }}" maxlength="100" placeholder="Kosongkan bila pakai profil">
+      </label>
+      <div class="hint">Upload profil penanda tangan baru di <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>.</div>
+
+      <button class="btn" type="submit" style="width:100%;margin-top:16px;text-align:center">{{ $isEdit ? 'Simpan Perubahan Invoice' : 'Simpan Invoice' }}</button>
+    </form>
+  </aside>
+  <div>
+    <div class="hint" style="color:#5b7a8a;font-size:13px;margin-bottom:8px">Preview Invoice (live)</div>
+    @include('invoices._sheet', ['inv' => $inv])
+  </div>
+</div>
+<script>
+(function () {
+  var form = document.getElementById('manual-invoice-form');
+  var sheet = document.querySelector('[data-invoice-sheet]');
+  if (!form || !sheet) return;
+  var itemsBox = document.getElementById('items');
+  var bulan = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+
+  function pv(name) { return sheet.querySelector('[data-pv="' + name + '"]'); }
+  function line(name) { return sheet.querySelector('[data-pv-line="' + name + '"]'); }
+  function setText(name, value) {
+    var el = pv(name);
+    if (el) {
+      el.textContent = (el.dataset.pvPrefix || '') + value;
+      if (el.dataset.pvPrefix) el.style.display = value.trim() ? '' : 'none';
+    }
+    var ln = line(name); if (ln) ln.style.display = value.trim() ? '' : 'none';
+  }
+  function fmt(v) {
+    return Number(v || 0).toLocaleString('id-ID', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  }
+  function rp(v) { return 'Rp' + Number(v || 0).toLocaleString('id-ID'); }
+  function tanggalSingkat(value) {
+    if (!value) return '';
+    var p = value.split('-');
+    if (p.length !== 3) return value;
+    return p[2] + '-' + bulan[parseInt(p[1], 10) - 1] + '-' + p[0];
+  }
+  function num(value) {
+    var n = parseFloat(String(value || '').replace(',', '.'));
+    return isNaN(n) ? 0 : n;
+  }
+  function field(name) { return form.querySelector('[name="' + name + '"]'); }
+
+  function reindex() {
+    itemsBox.querySelectorAll('.item-row').forEach(function (row, i) {
+      row.querySelectorAll('input[data-field]').forEach(function (input) {
+        input.name = 'items[' + i + '][' + input.dataset.field + ']';
+      });
+    });
+  }
+
+  function setSignature(url) {
+    var img = sheet.querySelector('[data-pv-img="signature"]');
+    var empty = sheet.querySelector('[data-pv-empty="signature"]');
+    if (img) { if (url) img.src = url; img.style.display = url ? '' : 'none'; }
+    if (empty) { empty.style.display = url ? 'none' : ''; empty.style.height = '84px'; }
+  }
+
+  function recalc() {
+    reindex();
+    var subtotal = 0;
+    var tbody = sheet.querySelector('[data-pv-items]');
+    if (tbody) tbody.innerHTML = '';
+    itemsBox.querySelectorAll('.item-row').forEach(function (row) {
+      var desc = row.querySelector('[data-field="description"]').value;
+      var qty = num(row.querySelector('[data-field="qty"]').value);
+      var rate = Math.round(num(row.querySelector('[data-field="rate"]').value));
+      var amount = Math.round(qty * rate);
+      subtotal += amount;
+      row.querySelector('[data-amount]').textContent = rp(amount);
+      if (tbody) {
+        var tr = document.createElement('tr');
+        [desc, String(qty).replace('.', ','), fmt(rate), fmt(amount)].forEach(function (text, i) {
+          var td = document.createElement('td');
+          if (i > 0) td.className = 'num';
+          td.textContent = text;
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      }
+    });
+    // Matematika InvoiceTemple: discount dari subtotal,
+    // tax dari (subtotal - discount), total = subtotal - discount + tax.
+    var discountPercentRaw = field('discount_percent').value.trim();
+    var taxPercentRaw = field('tax_percent').value.trim();
+    var discount = discountPercentRaw !== ''
+      ? Math.round(subtotal * num(discountPercentRaw) / 100)
+      : Math.round(num(field('discount_amount').value));
+    if (discountPercentRaw !== '') field('discount_amount').value = discount;
+    var taxBase = subtotal - discount;
+    var tax = taxPercentRaw !== ''
+      ? Math.round(taxBase * num(taxPercentRaw) / 100)
+      : Math.round(num(field('tax_amount').value));
+    if (taxPercentRaw !== '') field('tax_amount').value = tax;
+    var total = taxBase + tax;
+    var paid = Math.round(num(field('paid').value));
+    var balance = Math.max(0, total - paid);
+
+    setText('bill_to', field('client_name').value);
+    setText('category', field('category').value);
+    setText('invoice_date', tanggalSingkat(field('invoice_date').value));
+    setText('due_date', tanggalSingkat(field('due_date').value));
+    setText('subtotal', fmt(subtotal));
+    setText('discount', fmt(discount));
+    setText('discount_label', 'Discount' + (discountPercentRaw !== '' ? ' (' + discountPercentRaw.replace('.', ',') + '%)' : ''));
+    if (line('discount')) line('discount').style.display = discount > 0 ? '' : 'none';
+    setText('tax', fmt(tax));
+    setText('tax_label', 'Tax' + (taxPercentRaw !== '' ? ' (' + taxPercentRaw.replace('.', ',') + '%)' : ''));
+    if (line('tax')) line('tax').style.display = tax > 0 ? '' : 'none';
+    setText('total', fmt(total));
+    setText('paid', fmt(paid));
+    setText('balance', fmt(balance));
+    var paidDate = field('paid_date').value;
+    setText('paid_label', 'Paid' + (paidDate ? ' (' + tanggalSingkat(paidDate) + ')' : ''));
+    var notes = pv('notes');
+    if (notes) notes.style.whiteSpace = 'pre-line';
+    setText('notes', form.querySelector('[name="notes"]').value);
+    setText('issued_by', field('issued_by').value);
+
+    var signerSelect = field('signer_id');
+    var manual = field('signer_name');
+    if (manual && manual.value.trim()) {
+      setText('signer_name', manual.value);
+      setSignature('');
+    } else if (signerSelect && signerSelect.options[signerSelect.selectedIndex]) {
+      var opt = signerSelect.options[signerSelect.selectedIndex];
+      setText('signer_name', opt.dataset.name || '');
+      setSignature(opt.dataset.signature || '');
+    }
+
+    form.querySelector('[data-sum="subtotal"]').textContent = rp(subtotal);
+    form.querySelector('[data-sum-line="discount"]').style.display = discount > 0 ? '' : 'none';
+    form.querySelector('[data-sum="discount_label"]').textContent =
+      'Diskon' + (discountPercentRaw !== '' ? ' (' + discountPercentRaw.replace('.', ',') + '%)' : '');
+    form.querySelector('[data-sum="discount"]').textContent = '-' + rp(discount);
+    form.querySelector('[data-sum-line="tax"]').style.display = tax > 0 ? '' : 'none';
+    form.querySelector('[data-sum="tax_label"]').textContent =
+      'Pajak' + (taxPercentRaw !== '' ? ' (' + taxPercentRaw.replace('.', ',') + '%)' : '');
+    form.querySelector('[data-sum="tax"]').textContent = rp(tax);
+    form.querySelector('[data-sum="total"]').textContent = rp(total);
+    document.getElementById('discount-warning').style.display = discount > subtotal ? 'block' : 'none';
+    form.querySelector('[data-sum="paid"]').textContent = rp(paid);
+    form.querySelector('[data-sum="balance"]').textContent = rp(balance);
+    document.getElementById('paid-warning').style.display = paid > total ? 'block' : 'none';
+  }
+
+  form.addEventListener('input', recalc);
+  form.addEventListener('change', recalc);
+
+  document.getElementById('add-item').addEventListener('click', function () {
+    var row = itemsBox.querySelector('.item-row').cloneNode(true);
+    row.querySelector('[data-field="description"]').value = '';
+    row.querySelector('[data-field="qty"]').value = 1;
+    row.querySelector('[data-field="rate"]').value = '';
+    itemsBox.appendChild(row);
+    recalc();
+    row.querySelector('[data-field="description"]').focus();
+  });
+
+  itemsBox.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-remove]');
+    if (!btn) return;
+    var rows = itemsBox.querySelectorAll('.item-row');
+    if (rows.length <= 1) {
+      var row = rows[0];
+      row.querySelector('[data-field="description"]').value = '';
+      row.querySelector('[data-field="qty"]').value = 1;
+      row.querySelector('[data-field="rate"]').value = '';
+    } else {
+      btn.closest('.item-row').remove();
+    }
+    recalc();
+  });
+
+  recalc();
+})();
+</script>
+</body>
+</html>

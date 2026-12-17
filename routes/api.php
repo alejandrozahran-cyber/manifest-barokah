@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\ImportController;
 use App\Http\Controllers\Api\InvoiceDashboardController;
 use App\Http\Controllers\Api\InvoiceSettingController;
+use App\Http\Controllers\Api\ManualInvoiceController;
 use App\Http\Controllers\Api\ParticipantController;
 use App\Http\Controllers\Api\ReminderController;
 use App\Http\Controllers\Api\ReportController;
@@ -76,6 +77,12 @@ Route::middleware('api.token')->group(function () {
     Route::put('/participants/{participant}/invoice/custom', [InvoiceSettingController::class, 'updateParticipantCustomInvoice'])
         ->name('api.participants.invoice.custom');
     Route::get('/invoices', [InvoiceDashboardController::class, 'index'])->name('api.invoices.index');
+    // Invoice Advance: invoice buatan sendiri satu per satu, bebas apa saja.
+    Route::get('/manual-invoices', [ManualInvoiceController::class, 'index'])->name('api.manual-invoices.index');
+    Route::post('/manual-invoices', [ManualInvoiceController::class, 'store'])->name('api.manual-invoices.store');
+    Route::get('/manual-invoices/{manualInvoice}', [ManualInvoiceController::class, 'show'])->name('api.manual-invoices.show');
+    Route::put('/manual-invoices/{manualInvoice}', [ManualInvoiceController::class, 'update'])->name('api.manual-invoices.update');
+    Route::delete('/manual-invoices/{manualInvoice}', [ManualInvoiceController::class, 'destroy'])->name('api.manual-invoices.destroy');
     Route::get('/invoice-settings', [InvoiceSettingController::class, 'show'])->name('api.invoice-settings.show');
     Route::put('/invoice-settings', [InvoiceSettingController::class, 'update'])->name('api.invoice-settings.update');
     Route::get('/invoice-signers', [InvoiceSettingController::class, 'signers'])->name('api.invoice-signers.index');

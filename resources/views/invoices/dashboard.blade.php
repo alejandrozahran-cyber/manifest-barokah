@@ -8,7 +8,23 @@
         <h1 style="margin-bottom:4px">Invoice</h1>
         <p class="muted" style="margin-top:0">Satu orang satu invoice, ala InvoiceTemple. Klik nama orangnya untuk lihat invoice-nya.</p>
     </div>
-    <a class="btn ghost small" href="{{ route('invoice-settings.edit') }}" title="Kop, bank, terms & penanda tangan">⚙ Pengaturan</a>
+    <div class="row">
+        <a class="btn yellow" href="{{ route('invoices.advance.index') }}" title="Buat invoice sendiri satu per satu: sewa bus, gathering, study tour, event, jasa lain">⚡ Advance — Buat Invoice Sendiri</a>
+        <a class="btn ghost small" href="{{ route('invoice-settings.edit') }}" title="Kop, bank, terms & penanda tangan">⚙ Pengaturan</a>
+    </div>
+</div>
+
+<div class="card highlight" style="margin-bottom:14px">
+    <div class="row between">
+        <div>
+            <strong style="font-size:18px">Invoice Advance</strong>
+            <div class="muted">Invoice bebas untuk apa saja — open trip, sewa bus, gathering, study tour, event, jasa lain. Satu invoice satu klien, item bebas, bisa dicetak &amp; dikirim WA.</div>
+        </div>
+        <div class="row">
+            <a class="btn yellow" href="{{ route('invoices.advance.create') }}">＋ Buat Invoice</a>
+            <a class="btn ghost" href="{{ route('invoices.advance.index') }}">Lihat Invoice Advance</a>
+        </div>
+    </div>
 </div>
 
 <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">

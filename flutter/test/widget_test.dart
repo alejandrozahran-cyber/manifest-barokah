@@ -323,6 +323,8 @@ void main() {
     await tester.pump();
     expect(find.text('Invoice'), findsOneWidget);
     expect(find.textContaining('Satu orang satu invoice'), findsOneWidget);
+    expect(find.text('Advance'), findsOneWidget);
+    expect(find.text('Pengaturan'), findsOneWidget);
   });
 
   testWidgets('Manifest: cari, filter trip, nama trip di kartu, aksi invoice',
@@ -422,5 +424,218 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: LogErrorPage()));
     await tester.pump();
     expect(find.text('Log Error Aplikasi'), findsOneWidget);
+  });
+
+  test('Matematika InvoiceTemple: discount dari subtotal, tax dari sisa',
+      () {
+    // Contoh cek: 2x500000 + 1x300000 = 1.300.000; discount 10% = 130.000;
+    // tax 11% dari 1.170.000 = 128.700; total 1.298.700;
+    // paid 500.000 -> sisa 798.700.
+    final h = hitungInvoiceManual(
+        subtotal: 1300000, discountPercent: 10, taxPercent: 11, paid: 500000);
+    expect(h.discountAmount, 130000);
+    expect(h.taxAmount, 128700);
+    expect(h.total, 1298700);
+    expect(h.sisa, 798700);
+    // Pembulatan rupiah utuh: 999 x 10% = 99,9 -> 100;
+    // tax 11% dari 899 = 98,89 -> 99; total 999 - 100 + 99 = 998.
+    final r = hitungInvoiceManual(
+        subtotal: 999, discountPercent: 10, taxPercent: 11);
+    expect(r.discountAmount, 100);
+    expect(r.taxAmount, 99);
+    expect(r.total, 998);
+    expect(persenDari('10,5'), 10.5);
+    expect(persenDari(11), 11);
+    expect(formatPersenManual(10), '10');
+    expect(formatPersenManual(10.5), '10,5');
+  });
+
+  test('Parse invoice Advance: kategori, discount/tax, PDF lines', () {
+    final hasil = parseDaftarInvoiceManual({
+      'data': {
+        'summary': {'total_count': 1, 'lunas_count': 0, 'belum_count': 1},
+        'invoices': [
+          {
+            'id': 7,
+            'invoice_no': 'INV-2026-007',
+            'client_name': 'PT Contoh Bus',
+            'client_whatsapp': '085900000007',
+            'category': 'Sewa Bus',
+            'invoice_date': '2026-12-17',
+            'due_date': '2026-12-24',
+            'items': [
+              {'description': 'Sewa bus 50 seat', 'qty': 2, 'rate': 500000},
+              {'description': 'BBM & tol', 'qty': 1, 'rate': 300000},
+            ],
+            'subtotal': 1300000,
+            'discount_percent': 10,
+            'discount_amount': 130000,
+            'tax_percent': 11,
+            'tax_amount': 128700,
+            'total': 1298700,
+            'paid': 500000,
+            'balance_due': 798700,
+            'status': 'belum',
+            'status_label': 'Belum Lunas',
+            'signer_id': 1,
+            'signer_name': 'Penanda Uji',
+          },
+        ],
+      },
+    });
+    final inv = hasil.daftar.single;
+    expect(inv.category, 'Sewa Bus');
+    expect(inv.items.first.amount, 1000000); // amount = qty x rate
+    expect(inv.discountAmount, 130000);
+    expect(inv.taxAmount, 128700);
+    expect(inv.sisa, 798700);
+    final baris = barisInvoiceManualPdf(inv).join('\n');
+    expect(baris, contains('Jenis layanan: Sewa Bus'));
+    expect(baris, contains('Discount (10%): -Rp130.000'));
+    expect(baris, contains('Tax (11%): Rp128.700'));
+    expect(baris, contains('Total: Rp1.298.700'));
+    expect(baris, contains('Balance Due: Rp798.700'));
+  });
+
+  testWidgets('Invoice Advance: daftar, kategori, cari, chip status',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    ManualInvoice buat(Map<String, dynamic> j) =>
+        ManualInvoice.dariJson(j);
+    await tester.pumpWidget(MaterialApp(
+      home: InvoiceAdvancePage(
+        ringkasanAwal: const {
+          'total_count': 2, 'lunas_count': 1, 'belum_count': 1,
+          'overdue_count': 0, 'money_in': 1500000, 'outstanding': 798700,
+        },
+        dataAwal: [
+          buat({
+            'id': 7, 'invoice_no': 'INV-007', 'client_name': 'PT Contoh Bus',
+            'category': 'Sewa Bus', 'invoice_date': '2026-12-17',
+            'items': [
+              {'description': 'Sewa bus', 'qty': 2, 'rate': 500000},
+            ],
+            'subtotal': 1000000, 'total': 1298700, 'paid': 500000,
+            'balance_due': 798700, 'status': 'belum',
+            'status_label': 'Belum Lunas',
+          }),
+          buat({
+            'id': 8, 'invoice_no': 'INV-008', 'client_name': 'Kantor Camat',
+            'category': 'Gathering', 'invoice_date': '2026-12-10',
+            'items': [
+              {'description': 'Paket gathering', 'qty': 1, 'rate': 1000000},
+            ],
+            'subtotal': 1000000, 'total': 1000000, 'paid': 1000000,
+            'balance_due': 0, 'status': 'lunas', 'status_label': 'Lunas',
+          }),
+        ],
+      ),
+    ));
+    await tester.pump();
+    expect(find.text('Invoice Advance'), findsOneWidget);
+    expect(find.text('Buat Invoice'), findsOneWidget);
+    expect(find.text('PT Contoh Bus'), findsOneWidget);
+    expect(find.text('Sewa Bus'), findsOneWidget);
+    expect(find.text('Gathering'), findsOneWidget);
+    expect(find.textContaining('Total 2 invoice'), findsOneWidget);
+    expect(find.text('Sisa Rp798.700'), findsOneWidget);
+    // Cari berdasarkan jenis layanan (lokal, tanpa network di test).
+    await tester.enterText(find.byType(CupertinoTextField).first, 'sewa');
+    await tester.pump();
+    expect(find.text('PT Contoh Bus'), findsOneWidget);
+    expect(find.text('Kantor Camat'), findsNothing);
+    await tester.enterText(find.byType(CupertinoTextField).first, '');
+    await tester.pump();
+    // Chip Lunas adalah teks 'Lunas' pertama (sebelum kartu).
+    await tester.tap(find.text('Lunas').first);
+    await tester.pump();
+    expect(find.text('Kantor Camat'), findsOneWidget);
+    expect(find.text('PT Contoh Bus'), findsNothing);
+  });
+
+  testWidgets('Form Buat Invoice Advance: item, discount/tax, preview live',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(
+      home: InvoiceAdvanceFormPage(signersAwal: [
+        {'id': 1, 'name': 'Penanda Uji', 'is_default': true,
+         'signature_url': ''},
+      ]),
+    ));
+    await tester.pump();
+    expect(find.text('Buat Invoice'), findsWidgets);
+    expect(find.text('Jenis layanan'), findsOneWidget);
+    expect(find.text('Penanda Uji'), findsWidgets); // default terpilih
+    await tester.enterText(
+        find.byKey(const ValueKey('advance-klien')), 'PT Contoh Bus');
+    await tester.ensureVisible(find.text('Sewa Bus'));
+    await tester.tap(find.text('Sewa Bus'));
+    await tester.pump();
+    await tester.enterText(
+        find.byKey(const ValueKey('item-deskripsi-0')), 'Sewa bus 50 seat');
+    await tester.enterText(find.byKey(const ValueKey('item-qty-0')), '2');
+    await tester.enterText(
+        find.byKey(const ValueKey('item-rate-0')), '500000');
+    await tester.pump();
+    expect(find.text('Rp1.000.000'), findsWidgets); // amount = 2 x 500000
+    await tester.ensureVisible(find.text('Tambah Item'));
+    await tester.tap(find.text('Tambah Item'));
+    await tester.pump();
+    await tester.enterText(
+        find.byKey(const ValueKey('item-deskripsi-1')), 'BBM & tol');
+    await tester.enterText(
+        find.byKey(const ValueKey('item-rate-1')), '300000');
+    await tester.ensureVisible(find.byKey(const ValueKey('advance-discount')));
+    await tester.enterText(
+        find.byKey(const ValueKey('advance-discount')), '10');
+    await tester.enterText(find.byKey(const ValueKey('advance-tax')), '11');
+    await tester.enterText(
+        find.byKey(const ValueKey('advance-dibayar')), '500000');
+    await tester.pump();
+    // 1.300.000 - 130.000 + 128.700 = 1.298.700; sisa 798.700.
+    expect(find.text('-Rp130.000'), findsOneWidget);
+    expect(find.text('Rp128.700'), findsOneWidget);
+    expect(find.text('Rp1.298.700'), findsOneWidget);
+    expect(find.text('Rp798.700'), findsOneWidget);
+    // Preview lembar live: klien, kategori, baris Discount/Tax.
+    expect(find.textContaining('PT Contoh Bus'), findsWidgets);
+    expect(find.textContaining('Discount (10%)'), findsWidgets);
+    expect(find.textContaining('Tax (11%)'), findsWidgets);
+    expect(find.textContaining('Total  Rp 1.298.700,00'), findsOneWidget);
+    expect(find.textContaining('Balance Due  Rp 798.700,00'), findsOneWidget);
+    // Hapus item kedua -> item tinggal satu.
+    await tester.ensureVisible(find.byKey(const ValueKey('hapus-item-1')));
+    await tester.tap(find.byKey(const ValueKey('hapus-item-1')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('item-deskripsi-1')), findsNothing);
+  });
+
+  testWidgets('Form Edit Invoice Advance: kategori bebas terisi Lainnya',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final inv = ManualInvoice.dariJson({
+      'id': 9, 'invoice_no': 'INV-009', 'client_name': 'Klien Catering',
+      'category': 'Catering', 'invoice_date': '2026-12-17',
+      'items': [
+        {'description': 'Nasi box', 'qty': 100, 'rate': 25000},
+      ],
+      'subtotal': 2500000, 'discount_percent': 5, 'tax_percent': 0,
+      'total': 2375000, 'paid': 0, 'balance_due': 2375000,
+      'status': 'belum', 'status_label': 'Belum Lunas',
+    });
+    await tester.pumpWidget(MaterialApp(
+      home: InvoiceAdvanceFormPage(invoice: inv, signersAwal: const []),
+    ));
+    await tester.pump();
+    expect(find.text('Edit Invoice Advance'), findsOneWidget);
+    expect(find.text('Jenis layanan bebas'), findsOneWidget);
+    expect(find.text('Catering'), findsWidgets);
+    expect(find.text('-Rp125.000'), findsOneWidget); // 5% dari 2.500.000
   });
 }

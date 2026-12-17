@@ -37,6 +37,8 @@ class DatabaseBackup
         'admin_notifications' => [],
         'invoice_settings' => [],
         'invoice_signers' => [],
+        'manual_invoices' => [],
+        'manual_invoice_items' => [],
         'seat_maps' => [],
         'seat_assignments' => [],
         'content_items' => [],

@@ -4,6 +4,10 @@
      website, bill_to, invoice_no, invoice_date, description, qty, rate,
      total, paid, paid_date, balance, bank_name, bank_account_number,
      bank_account_name, terms (array), signer_name, signature_url, issued_by.
+     Invoice Advance menambah (opsional, kondisional): items[] multi-baris
+     (description/qty/rate/amount), subtotal, discount_percent/amount,
+     tax_percent/amount, category, due_date, notes —
+     kunci tidak dikirim = tidak ditampilkan, invoice peserta tidak berubah.
      Atribut data-pv dipakai JS preview live; tidak mengubah tampilan cetak. --}}
 @php $fmt = fn ($v) => number_format($v, 2, ',', '.'); @endphp
 <div class="sheet" data-invoice-sheet>
@@ -22,20 +26,33 @@
   </div>
   <hr class="line">
   <div class="billrow">
-    <div class="billto"><b>Bill To</b><br>{{ $inv['bill_to'] }}</div>
+    <div class="billto"><b>Bill To</b><br><span data-pv="bill_to">{{ $inv['bill_to'] }}</span>@if (array_key_exists('category', $inv))<span data-pv-line="category" @if (empty($inv['category'])) style="display:none" @endif><br><span data-pv="category">{{ $inv['category'] ?? '' }}</span></span>@endif</div>
     <div class="invmeta">
-      <span class="nolabel">Invoice No :</span><span class="no">{{ $inv['invoice_no'] }}</span><br>
-      Invoice Date :&nbsp;&nbsp;&nbsp;&nbsp;{{ $inv['invoice_date'] }}
+      <span class="nolabel">Invoice No :</span><span class="no" data-pv="invoice_no">{{ $inv['invoice_no'] }}</span><br>
+      Invoice Date :&nbsp;&nbsp;&nbsp;&nbsp;<span data-pv="invoice_date">{{ $inv['invoice_date'] }}</span>@if (array_key_exists('due_date', $inv))<span data-pv-line="due_date" @if (empty($inv['due_date'])) style="display:none" @endif><br>Due Date :&nbsp;&nbsp;&nbsp;&nbsp;<span data-pv="due_date">{{ $inv['due_date'] ?? '' }}</span></span>@endif
     </div>
   </div>
   <table class="items">
     <tr><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr>
+    <tbody data-pv-items>
+    @if (!empty($inv['items']))
+      @foreach ($inv['items'] as $item)
+      <tr>
+        <td>{{ $item['description'] }}</td>
+        <td class="num">{{ $item['qty'] }}</td>
+        <td class="num">{{ $fmt($item['rate']) }}</td>
+        <td class="num">{{ $fmt($item['amount']) }}</td>
+      </tr>
+      @endforeach
+    @else
     <tr>
       <td>{{ $inv['description'] }}</td>
       <td class="num">{{ $inv['qty'] }}</td>
       <td class="num">{{ $fmt($inv['rate']) }}</td>
       <td class="num">{{ $fmt($inv['total']) }}</td>
     </tr>
+    @endif
+    </tbody>
   </table>
   <div class="mid">
     <div class="pay">
@@ -45,15 +62,24 @@
       <span data-pv="bank_account_name" data-pv-prefix="a.n " @if (empty($inv['bank_account_name'])) style="display:none" @endif>a.n {{ $inv['bank_account_name'] ?? '' }}</span>
     </div>
     <table class="totals">
-      <tr><td class="lbl">Subtotal</td><td><b>Rp {{ $fmt($inv['total']) }}</b></td></tr>
-      <tr class="rule"><td class="lbl">Total</td><td><b>Rp {{ $fmt($inv['total']) }}</b></td></tr>
-      <tr><td>Paid{{ !empty($inv['paid_date']) ? ' ('.$inv['paid_date'].')' : '' }}</td><td>Rp {{ $fmt($inv['paid']) }}</td></tr>
-      <tr><td class="lbl balance">Balance Due</td><td class="balance">Rp {{ $fmt($inv['balance']) }}</td></tr>
+      <tr><td class="lbl">Subtotal</td><td><b>Rp <span data-pv="subtotal">{{ $fmt($inv['subtotal'] ?? $inv['total']) }}</span></b></td></tr>
+      @if (array_key_exists('discount_amount', $inv))
+      <tr data-pv-line="discount" @if (empty($inv['discount_amount'])) style="display:none" @endif><td data-pv="discount_label">Discount{{ isset($inv['discount_percent']) && $inv['discount_percent'] !== null ? ' ('.$inv['discount_percent'].'%)' : '' }}</td><td>- Rp <span data-pv="discount">{{ $fmt($inv['discount_amount'] ?? 0) }}</span></td></tr>
+      @endif
+      @if (array_key_exists('tax_amount', $inv))
+      <tr data-pv-line="tax" @if (empty($inv['tax_amount'])) style="display:none" @endif><td data-pv="tax_label">Tax{{ isset($inv['tax_percent']) && $inv['tax_percent'] !== null ? ' ('.$inv['tax_percent'].'%)' : '' }}</td><td>Rp <span data-pv="tax">{{ $fmt($inv['tax_amount'] ?? 0) }}</span></td></tr>
+      @endif
+      <tr class="rule"><td class="lbl">Total</td><td><b>Rp <span data-pv="total">{{ $fmt($inv['total']) }}</span></b></td></tr>
+      <tr><td data-pv="paid_label">Paid{{ !empty($inv['paid_date']) ? ' ('.$inv['paid_date'].')' : '' }}</td><td>Rp <span data-pv="paid">{{ $fmt($inv['paid']) }}</span></td></tr>
+      <tr><td class="lbl balance">Balance Due</td><td class="balance">Rp <span data-pv="balance">{{ $fmt($inv['balance']) }}</span></td></tr>
       <tr class="rule"><td colspan="2"></td></tr>
     </table>
   </div>
   <div class="bottom">
     <div class="terms">
+      @if (array_key_exists('notes', $inv))
+      <div data-pv-line="notes" style="margin-bottom:14px{{ empty($inv['notes']) ? ';display:none' : '' }}"><b>Notes</b><br><span data-pv="notes">{{ $inv['notes'] ?? '' }}</span></div>
+      @endif
       <b>Terms</b><br>
       <span data-pv="terms">@foreach ($inv['terms'] as $line){{ $line }}<br>@endforeach</span>
     </div>
