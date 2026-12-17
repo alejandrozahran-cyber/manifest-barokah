@@ -1362,4 +1362,91 @@ void main() {
     // Nominal tidak terisi total invoice lunas.
     expect(find.text('1000000'), findsNothing);
   });
+
+  // Audit viewport sempit: layar 320px tidak boleh overflow, kategori
+  // form Advance semua terlihat (Wrap), menu modul InvoiceTemple ada di
+  // Lainnya, tab hub semua terlihat, denah & laporan marketing aman.
+  testWidgets('Layar sempit 320: menu, form Advance, hub, denah, marketing',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: LainnyaPage())));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    for (final menu in [
+      'Denah Duduk',
+      'Invoice Advance',
+      'Estimates',
+      'Purchase Orders',
+      'Inventory',
+      'Receipts',
+      'Pengaturan Invoice',
+    ]) {
+      await tester.scrollUntilVisible(find.text(menu), 200);
+      expect(find.text(menu), findsOneWidget, reason: menu);
+    }
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: InvoiceAdvanceFormPage(signersAwal: [
+        {'id': 1, 'name': 'Penanda Uji', 'is_default': true,
+         'signature_url': ''},
+      ]),
+    ));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    // Semua kategori terlihat tanpa geser horizontal.
+    for (final k in kategoriInvoiceAdvance) {
+      expect(find.text(k), findsWidgets, reason: k);
+    }
+    await tester.ensureVisible(find.byKey(const ValueKey('item-rate-0')));
+    await tester.enterText(find.byKey(const ValueKey('item-qty-0')), '2');
+    await tester.enterText(
+        find.byKey(const ValueKey('item-rate-0')), '2500000');
+    await tester.pump();
+    expect(find.text('Rp5.000.000'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    // Preview lembar sempit: total & balance due tetap tampil utuh.
+    await tester.scrollUntilVisible(
+        find.textContaining('Balance Due'), 300);
+    expect(find.textContaining('Balance Due  Rp 5.000.000,00'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: InvoiceTempleHubPage(
+        dataInvoiceAwal: [],
+        ringkasanInvoiceAwal: {},
+      ),
+    ));
+    await tester.pump();
+    for (final tab in [
+      'Estimates',
+      'Purchase Orders',
+      'Inventory',
+      'Receipts',
+    ]) {
+      expect(find.byKey(ValueKey('tab-$tab')), findsOneWidget, reason: tab);
+    }
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const MaterialApp(home: DenahPage()));
+    await tester.pump();
+    expect(find.text('DENAH DUDUK'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Custom'), 200);
+    await tester.tap(find.text('Custom'));
+    await tester.pump();
+    expect(find.text('Kanan lorong'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const MaterialApp(home: MarketingPage()));
+    await tester.pump();
+    await tester.tap(find.text('Laporan'));
+    await tester.pump();
+    expect(find.text('Uang masuk dari digital'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

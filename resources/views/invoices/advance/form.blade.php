@@ -22,15 +22,18 @@
   .btn.ghost{background:#fff;color:#0077CC;border:1.5px solid #9fdcff}
   .btn.danger{background:#FFF1F4;color:#B4233F;border:1px solid #F3B8C6;padding:8px 12px}
   .btn.small{padding:8px 14px;font-size:13px}
-  .editwrap{max-width:1420px;margin:0 auto;padding:18px;display:grid;grid-template-columns:minmax(360px,520px) 1fr;gap:22px;align-items:start}
+  .editwrap{max-width:1420px;margin:0 auto;padding:18px;display:grid;grid-template-columns:minmax(360px,520px) minmax(0,1fr);gap:22px;align-items:start}
+  .editwrap>*{min-width:0}
   .editwrap .sheet{margin:0;max-width:none}
-  .editpanel{background:#fff;border-radius:14px;padding:18px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
-  .editpanel label{display:block;font-size:13px;font-weight:700;margin-top:12px}
-  .editpanel input,.editpanel select,.editpanel textarea{width:100%;margin-top:5px;padding:9px 11px;border:1.5px solid #d9edf7;border-radius:10px;font-family:inherit;font-size:14.5px}
-  .editpanel .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .editpanel{background:#fff;border-radius:14px;padding:18px;box-shadow:0 2px 10px rgba(0,0,0,.08);min-width:0}
+  .editpanel label{display:block;font-size:13px;font-weight:700;margin-top:12px;min-width:0}
+  .editpanel input,.editpanel select,.editpanel textarea{width:100%;min-width:0;margin-top:5px;padding:9px 11px;border:1.5px solid #d9edf7;border-radius:10px;font-family:inherit;font-size:14.5px}
+  .editpanel .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+  .editpanel .grid2>*{min-width:0}
   .editpanel .hint{color:#5b7a8a;font-size:13px;margin:4px 0}
   .errors{background:#FDE8ED;border:1px solid #F3B8C6;color:#8C1D34;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-weight:600}
-  .item-row{display:grid;grid-template-columns:1fr 76px 128px 118px 40px;gap:8px;align-items:end;margin-top:10px}
+  .item-row{display:grid;grid-template-columns:minmax(0,1fr) 76px 128px 118px 40px;gap:8px;align-items:end;margin-top:10px}
+  .item-row>*{min-width:0}
   .item-row label{margin-top:0}
   .item-amount{font-weight:800;text-align:right;padding:10px 2px;font-variant-numeric:tabular-nums}
   .totals-box{margin-top:16px;background:#f2fbff;border:1.5px solid #d9edf7;border-radius:12px;padding:12px 16px;font-variant-numeric:tabular-nums}
@@ -39,7 +42,22 @@
   .paid-warning{display:none;color:#B4233F;font-weight:700;margin-top:8px}
   .topactions{max-width:1420px;margin:18px auto 0;padding:0 18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   .topactions h1{font-size:24px;margin:0 12px 0 0;color:#0B2B40}
-  @media (max-width:980px){.editwrap{grid-template-columns:1fr}.item-row{grid-template-columns:1fr 64px 104px 96px 36px}}
+  @media (max-width:980px){.editwrap{grid-template-columns:minmax(0,1fr)}}
+  /* ~500px: semua field bertumpuk lega, tidak ada overflow horizontal.
+     Item: deskripsi selebar penuh, qty+rate sebaris, amount+hapus sebaris. */
+  @media (max-width:640px){
+    .topactions,.editwrap{padding-left:12px;padding-right:12px}
+    .topactions h1{flex:1 1 100%}
+    .editpanel{padding:16px 14px}
+    .editpanel .grid2{grid-template-columns:minmax(0,1fr)}
+    .item-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;
+      border:1px solid #d9edf7;border-radius:12px;padding:12px}
+    .item-row label:first-child{grid-column:1/-1}
+    .item-amount{text-align:left;padding:10px 0}
+    .item-row .btn.danger{justify-self:end;min-width:44px}
+    .totals-box .line{gap:12px}
+    .totals-box .line span:last-child{text-align:right;overflow-wrap:anywhere}
+  }
   @media print{body{background:#fff}.sheet{box-shadow:none;margin:0;max-width:none;min-height:auto}
     .topactions,.editpanel{display:none}.editwrap{display:block;padding:0;max-width:none}}
 </style>
@@ -59,7 +77,8 @@
     <b>{{ $isEdit ? 'Edit invoice ini' : 'Invoice bebas, satu per satu' }}</b>
     <div class="hint">
       Untuk apa saja: open trip, sewa bus, gathering, study tour, event, jasa lain.
-      Preview lembar invoice di samping berubah langsung mengikuti isian, sebelum disimpan.
+      Preview lembar invoice berubah langsung mengikuti isian, sebelum disimpan
+      (di layar lebar tampil di samping form, di layar sempit tampil di bawah form).
       Nomor invoice acak 11 digit dibuat otomatis{{ $isEdit ? ' (nomor yang sudah ada tidak berubah)' : '' }}.
     </div>
     <form method="POST" action="{{ $isEdit ? route('invoices.advance.update', $invoice) : route('invoices.advance.store') }}" id="manual-invoice-form">

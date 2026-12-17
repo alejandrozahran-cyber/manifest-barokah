@@ -219,7 +219,7 @@
         <div><strong>Preview Invoice</strong><div class="muted" id="invoice-preview-name"></div></div>
         <button class="btn ghost small" type="button" onclick="document.getElementById('invoice-preview').close()">Tutup</button>
     </div>
-    <iframe class="invoice-preview-frame" id="invoice-preview-frame" title="Pratinjau invoice" loading="lazy"></iframe>
+    <iframe class="invoice-preview-frame" id="invoice-preview-frame" title="Pratinjau invoice"></iframe>
     <div class="invoice-preview-actions">
         <button class="btn small" type="button" onclick="refreshInvoicePreview()">Muat Ulang Preview</button>
         <a class="btn wa small" id="invoice-preview-wa" target="_blank" rel="noopener" href="#">Kirim Invoice via WA</a>

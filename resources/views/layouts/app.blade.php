@@ -84,11 +84,13 @@
             box-shadow:0 12px 30px rgba(154,107,0,.12),var(--spec)}
         .card-title{display:flex;align-items:center;gap:10px;font-size:16.5px;font-weight:700;letter-spacing:-.015em;color:var(--navy)}
         .card-title svg{width:20px;height:20px;color:var(--azure-deep);flex:0 0 auto}
-        .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+        .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:14px}
+        .grid>*{min-width:0}
+        img{max-width:100%}
         .stat{margin:0;padding:20px}
         .stat .label{font-size:11.5px;color:var(--muted);font-weight:600;letter-spacing:.13em;text-transform:uppercase}
         .stat .value{font-size:27px;font-weight:800;letter-spacing:-.028em;margin-top:5px;font-variant-numeric:tabular-nums;color:var(--navy)}
-        .stat .value small{font-size:12px;font-weight:500;color:var(--muted)}
+        .stat .value small{font-size:12px;font-weight:500;color:var(--muted);letter-spacing:0;margin-left:.18em}
         .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid rgba(0,119,204,.35);
             cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;letter-spacing:-.01em;
             padding:12px 20px;border-radius:999px;color:#fff;text-decoration:none;text-align:center;
@@ -113,7 +115,7 @@
         .row.between{justify-content:space-between}
         .list-row{padding:12px 0;border-top:1px solid var(--line-soft)}
         label{display:block;font-weight:600;font-size:13px;letter-spacing:.01em;margin:16px 0 6px;color:#23485E}
-        input,select,textarea{width:100%;font-family:inherit;font-size:15px;padding:13px 16px;color:var(--ink);
+        input,select,textarea{width:100%;min-width:0;font-family:inherit;font-size:15px;padding:13px 16px;color:var(--ink);
             border:1px solid rgba(11,60,90,.18);border-radius:var(--radius-sm);
             background:rgba(255,255,255,.94);
             box-shadow:inset 0 1px 4px rgba(11,60,90,.05);
@@ -152,20 +154,35 @@
             text-decoration:none;color:#00629E;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
         table.cal .chip.posted{background:#E2F6EC;border-color:#A9DFC2;color:#06663A}
         table.cal .chip.overdue{background:#FDE8ED;border-color:#F3B8C6;color:#A61E3C}
-        nav.mainnav{position:sticky;top:14px;z-index:40;display:flex;gap:6px;flex-wrap:wrap;
-            margin:2px 0 22px;padding:7px;width:fit-content;max-width:100%;border-radius:999px;
-            background:linear-gradient(150deg,rgba(255,255,255,.88),rgba(255,255,255,.72));
+        /* Navigasi ringkas: satu baris scroll horizontal (tidak wrap
+           berbaris-baris di layar sempit) + baris submenu yang dibuka
+           tombol Invoice / Lainnya. Terang putih, biru aksen saja. */
+        nav.mainnav{position:sticky;top:10px;z-index:40;
+            margin:2px 0 22px;padding:7px;width:100%;max-width:100%;border-radius:26px;
+            background:linear-gradient(150deg,rgba(255,255,255,.92),rgba(255,255,255,.78));
             border:1px solid var(--line);
             backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);
             box-shadow:0 10px 26px rgba(11,60,90,.10),var(--spec)}
-        nav.mainnav a{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px;
-            text-decoration:none;color:#33566B;padding:10px 16px;border-radius:999px;
-            transition:background .25s var(--ease),color .25s var(--ease),transform .25s var(--ease)}
-        nav.mainnav a svg{width:17px;height:17px;opacity:.92}
-        nav.mainnav a:hover{background:#EAF7FF;color:var(--azure-deep);transform:translateY(-1px)}
-        nav.mainnav a.active{color:#fff;font-weight:700;
+        .nav-scroll{display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+            scrollbar-width:thin;-webkit-overflow-scrolling:touch;padding-bottom:2px}
+        nav.mainnav a,nav.mainnav .nav-toggle{display:inline-flex;align-items:center;gap:8px;flex:0 0 auto;
+            font-family:inherit;font-weight:600;font-size:13.5px;white-space:nowrap;cursor:pointer;
+            text-decoration:none;color:#33566B;padding:10px 16px;border:0;border-radius:999px;background:transparent;
+            transition:background .25s var(--ease),color .25s var(--ease)}
+        nav.mainnav a svg,nav.mainnav .nav-toggle svg{width:17px;height:17px;opacity:.92;flex:0 0 auto}
+        nav.mainnav a:hover,nav.mainnav .nav-toggle:hover{background:#EAF7FF;color:var(--azure-deep)}
+        nav.mainnav a.active,nav.mainnav .nav-toggle.active{color:#fff;font-weight:700;
             background:linear-gradient(145deg,#33BEFF,#00AAFF 45%,#0077CC);
             box-shadow:0 8px 20px rgba(0,119,204,.30),inset 0 1px 0 rgba(255,255,255,.55)}
+        nav.mainnav .nav-toggle .chev{transition:transform .25s var(--ease);font-size:11px}
+        nav.mainnav .nav-toggle[aria-expanded="true"] .chev{transform:rotate(180deg)}
+        .nav-sub{display:none;gap:6px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+            scrollbar-width:thin;-webkit-overflow-scrolling:touch;
+            margin-top:6px;padding:8px 4px 4px;border-top:1px solid var(--line-soft)}
+        .nav-sub.open{display:flex}
+        .nav-sub a{background:rgba(255,255,255,.86);border:1px solid var(--line-soft);padding:8px 14px;font-size:13px}
+        .nav-sub .nav-hint{display:inline-flex;align-items:center;flex:0 0 auto;white-space:nowrap;
+            font-size:12.5px;color:var(--muted);padding:8px 6px}
         .flash,.errors{border-radius:20px;padding:15px 19px;margin:14px 0;font-weight:600;box-shadow:var(--shadow),var(--spec)}
         .flash{background:#E2F6EC;border:1px solid #A9DFC2;color:#06663A}
         .errors{background:#FDE8ED;border:1px solid #F3B8C6;color:#8C1D34}
@@ -181,7 +198,7 @@
             box-shadow:inset 0 1px 6px rgba(11,60,90,.05)}
         a{color:var(--azure-deep)}
         a:hover{color:#005F99}
-        .logout{display:inline-flex;align-items:center;gap:8px;color:#33566B;cursor:pointer;font-family:inherit;
+        .logout{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;color:#33566B;cursor:pointer;font-family:inherit;
             font-weight:600;font-size:13px;padding:11px 17px;border-radius:999px;
             background:rgba(255,255,255,.86);
             border:1px solid var(--line);
@@ -189,7 +206,9 @@
             transition:background .25s var(--ease),transform .25s var(--ease)}
         .logout:hover{background:#EAF7FF;color:var(--azure-deep);transform:translateY(-1px)}
         .logout svg{width:16px;height:16px}
-        .header-actions{display:flex;align-items:center;gap:10px}
+        .header-actions{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+        header{flex-wrap:nowrap}
+        header .brand{flex:1 1 auto;overflow:hidden}
         .bell{position:relative;display:inline-grid;place-items:center;width:44px;height:44px;border-radius:999px;
             color:#33566B;text-decoration:none;border:1px solid var(--line);
             background:rgba(255,255,255,.86);
@@ -226,15 +245,27 @@
         .login-wrap{max-width:440px;margin:52px auto}
         .login-wrap .card{padding:34px 32px}
         @media (max-width:700px){
-            header{padding:15px 17px;border-radius:24px}
-            header .brand-text{font-size:18px;white-space:normal}
+            header{padding:13px 15px;border-radius:24px;gap:10px}
+            header .brand{gap:10px}
+            header .brand-text{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+            header .brand-text small{font-size:10px;letter-spacing:.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
             header .mark{width:40px;height:40px;border-radius:13px}
-            header .brand-logo{height:24px;max-width:96px}
+            header .brand-logo{height:22px;max-width:78px}
+            .header-actions{gap:8px}
+            .bell{width:40px;height:40px}
+            .logout{padding:10px 13px}
             main{padding:20px 12px 60px}
             .card,.stat{padding:19px;border-radius:24px}
-            nav.mainnav{border-radius:26px;width:100%}
-            nav.mainnav a{padding:9px 13px;font-size:13px}
+            nav.mainnav{border-radius:22px;top:8px}
+            nav.mainnav a,nav.mainnav .nav-toggle{padding:9px 13px;font-size:13px}
             .login-wrap{margin:26px auto}
+            .stat .value{overflow-wrap:anywhere}
+        }
+        @media (max-width:560px){
+            /* Nama di tombol Keluar disembunyikan visual saja (tetap di
+               title/aria-label) supaya header satu baris di ~500px. */
+            .logout .logout-name{display:none}
+            header .brand-logo{display:none}
         }
         @media (prefers-reduced-motion:reduce){
             *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
@@ -260,15 +291,28 @@
             border:1px solid rgba(190,128,0,.35);border-radius:999px;padding:8px 16px;margin-right:12px;
             background:linear-gradient(145deg,#FFE29A,#FFBC11 52%,#F5A400)}
         /* Modal pratinjau invoice */
-        dialog.invoice-preview{border:1px solid var(--line);border-radius:28px;padding:0;width:min(920px,94vw);
-            max-height:92vh;background:rgba(255,255,255,.97);color:var(--ink);
+        /* Modal preview: kolom flex setinggi layar — kepala & tombol aksi
+           selalu terlihat, hanya iframe yang menyusut/scroll. */
+        dialog.invoice-preview{border:1px solid var(--line);border-radius:28px;padding:0;
+            width:min(920px,calc(100vw - 24px));height:min(92dvh,920px);max-height:92dvh;
+            background:rgba(255,255,255,.97);color:var(--ink);overflow:hidden;
             box-shadow:0 24px 60px rgba(11,60,90,.20),var(--spec)}
+        dialog.invoice-preview[open]{display:flex;flex-direction:column}
         dialog.invoice-preview::backdrop{background:rgba(11,43,64,.45)}
-        .invoice-preview-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px 12px}
+        .invoice-preview-head{display:flex;align-items:center;justify-content:space-between;gap:12px;
+            flex:0 0 auto;padding:16px 20px 10px}
         .invoice-preview-head strong{font-size:18px;letter-spacing:-.02em;color:var(--navy)}
-        .invoice-preview-frame{display:block;width:calc(100% - 28px);height:min(68vh,760px);margin:0 14px;border:0;
-            border-radius:18px;background:#fff}
-        .invoice-preview-actions{display:flex;gap:10px;flex-wrap:wrap;padding:14px 22px 20px}
+        .invoice-preview-frame{display:block;flex:1 1 auto;min-height:0;width:calc(100% - 24px);
+            margin:0 12px;border:0;border-radius:18px;background:#fff}
+        .invoice-preview-actions{display:flex;gap:10px;flex-wrap:wrap;flex:0 0 auto;
+            padding:12px 20px calc(16px + env(safe-area-inset-bottom))}
+        @media (max-width:640px){
+            dialog.invoice-preview{width:calc(100vw - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);border-radius:22px}
+            .invoice-preview-head{padding:14px 16px 8px}
+            .invoice-preview-frame{width:calc(100% - 16px);margin:0 8px;border-radius:14px}
+            .invoice-preview-actions{padding:10px 14px calc(14px + env(safe-area-inset-bottom))}
+            .invoice-preview-actions .btn{flex:1 1 auto}
+        }
         @media print{
             header,nav.mainnav,.no-print{display:none!important}
             body{background:#fff;color:#12303f}
@@ -286,7 +330,7 @@
 <body>
 <header class="glass-surface">
     <div class="brand">
-        <img class="brand-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" decoding="async">
+        <img class="brand-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" width="744" height="194" loading="eager" fetchpriority="high" decoding="async">
         <span class="brand-text">Barokah Manifest<span class="dot">.</span><small>Barokah Tour Indonesia</small></span>
     </div>
     @auth
@@ -304,9 +348,9 @@
         </a>
         <form method="POST" action="{{ route('logout') }}">
             @csrf
-            <button class="logout" type="submit">
+            <button class="logout" type="submit" title="Keluar ({{ auth()->user()->name }})" aria-label="Keluar ({{ auth()->user()->name }})">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="m10 16 4-4-4-4M14 12H4"/></svg>
-                Keluar ({{ auth()->user()->name }})
+                Keluar<span class="logout-name">&nbsp;({{ auth()->user()->name }})</span>
             </button>
         </form>
         </div>
@@ -324,13 +368,18 @@
         </div>
     @endif
     @auth
+    @php
+        $invoiceRoutes = request()->routeIs('invoices.*', 'invoice-settings.*', 'invoice-signers.*', 'participants.invoice*');
+        $otherRoutes = request()->routeIs('backups.*', 'audit-log.*', 'password.*', 'trash.*', 'api-tokens.*');
+    @endphp
     <nav class="mainnav" aria-label="Navigasi utama">
-        <a href="{{ route('trips.index') }}" class="{{ request()->routeIs('trips.*', 'participants.*') ? 'active' : '' }}">
+        <div class="nav-scroll">
+        <a href="{{ route('trips.index') }}" class="{{ request()->routeIs('trips.*', 'seat-maps.*', 'participants.seats.*') ? 'active' : '' }}" title="Peserta &amp; Denah Duduk ada di dalam tiap trip: buka trip, lalu Manifest Peserta / Denah Duduk">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.5 5.6 7.8A2 2 0 0 1 7.6 6.2h8.8a2 2 0 0 1 2 1.6L20 16.5"/><path d="M3.5 16.5h17v2.2a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3Z"/><circle cx="7.4" cy="13.2" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.6" cy="13.2" r="1.1" fill="currentColor" stroke="none"/></svg>
             Daftar Trip
         </a>
         <a href="{{ route('reminders.index') }}" class="{{ request()->routeIs('reminders.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M9.5 2.8h5"/></svg>
             Reminder H-5
         </a>
         <a href="{{ route('notifications.index') }}" class="{{ request()->routeIs('notifications.*') ? 'active' : '' }}">
@@ -338,39 +387,55 @@
             Notifikasi
             @if (($unreadNotifications ?? 0) > 0)<span class="nav-badge" id="nav-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>@endif
         </a>
-        <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8v-13"/><path d="M4.5 12c0 1.6 3.4 2.8 7.5 2.8s7.5-1.2 7.5-2.8"/></svg>
-            Backup
-        </a>
-        <a href="{{ route('audit-log.index') }}" class="{{ request()->routeIs('audit-log.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12V21l-2-1.4-2 1.4-2-1.4L10 21l-2-1.4L6 21Z"/><path d="M9 8h6M9 12h6"/></svg>
-            Audit Log
-        </a>
-        <a href="{{ route('password.edit') }}" class="{{ request()->routeIs('password.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>
-            Ganti Password
-        </a>
-        <a href="{{ route('invoices.dashboard') }}" class="{{ request()->routeIs('invoices.*') ? 'active' : '' }}">
+        <button type="button" class="nav-toggle {{ $invoiceRoutes ? 'active' : '' }}" data-nav-toggle="nav-invoice" aria-expanded="{{ $invoiceRoutes ? 'true' : 'false' }}" aria-controls="nav-invoice">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12V21l-2-1.4-2 1.4-2-1.4L10 21l-2-1.4L6 21Z"/><path d="m9 12.5 2 2 4-4.5"/></svg>
-            Invoice
-        </a>
+            Invoice <span class="chev" aria-hidden="true">▾</span>
+        </button>
         <a href="{{ route('marketing.index') }}" class="{{ request()->routeIs('marketing.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 11 14-5.5v13L3.5 13Z"/><path d="M7 13.2V18a2 2 0 0 0 4 0v-3.4"/><path d="M20.5 9.5a4.4 4.4 0 0 1 0 5"/></svg>
             Digital Marketing
         </a>
-        <a href="{{ route('trash.index') }}" class="{{ request()->routeIs('trash.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7"/></svg>
-            Sampah
-        </a>
-        <a href="{{ route('api-tokens.index') }}" class="{{ request()->routeIs('api-tokens.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4.5"/><path d="m11.2 11.8 8.3-8.3M17 5l2.5 2.5M14 8l2 2"/></svg>
-            Token API
-        </a>
+        <button type="button" class="nav-toggle {{ $otherRoutes ? 'active' : '' }}" data-nav-toggle="nav-lainnya" aria-expanded="{{ $otherRoutes ? 'true' : 'false' }}" aria-controls="nav-lainnya">
+            Lainnya <span class="chev" aria-hidden="true">▾</span>
+        </button>
+        </div>
+        <div class="nav-sub {{ $invoiceRoutes ? 'open' : '' }}" id="nav-invoice" aria-label="Submenu Invoice">
+            <a href="{{ route('invoices.dashboard') }}" class="{{ request()->routeIs('invoices.dashboard', 'participants.invoice*') ? 'active' : '' }}">Invoice Peserta</a>
+            <a href="{{ route('invoices.advance.index') }}" class="{{ request()->routeIs('invoices.advance.index', 'invoices.advance.show', 'invoices.advance.create', 'invoices.advance.edit') ? 'active' : '' }}">Advance</a>
+            <a href="{{ route('invoices.advance.create') }}">＋ Buat Invoice Advance</a>
+            <a href="{{ route('invoices.advance.estimates.index') }}" class="{{ request()->routeIs('invoices.advance.estimates.*') ? 'active' : '' }}">Estimates</a>
+            <a href="{{ route('invoices.advance.purchase-orders.index') }}" class="{{ request()->routeIs('invoices.advance.purchase-orders.*') ? 'active' : '' }}">Purchase Orders</a>
+            <a href="{{ route('invoices.advance.inventory.index') }}" class="{{ request()->routeIs('invoices.advance.inventory.*') ? 'active' : '' }}">Inventory</a>
+            <a href="{{ route('invoices.advance.receipts.index') }}" class="{{ request()->routeIs('invoices.advance.receipts.*') ? 'active' : '' }}">Receipts</a>
+            <a href="{{ route('invoice-settings.edit') }}" class="{{ request()->routeIs('invoice-settings.*', 'invoice-signers.*') ? 'active' : '' }}">Pengaturan Invoice</a>
+        </div>
+        <div class="nav-sub {{ $otherRoutes ? 'open' : '' }}" id="nav-lainnya" aria-label="Submenu lainnya">
+            <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">Backup</a>
+            <a href="{{ route('audit-log.index') }}" class="{{ request()->routeIs('audit-log.*') ? 'active' : '' }}">Audit Log</a>
+            <a href="{{ route('password.edit') }}" class="{{ request()->routeIs('password.*') ? 'active' : '' }}">Ganti Password</a>
+            <a href="{{ route('trash.index') }}" class="{{ request()->routeIs('trash.*') ? 'active' : '' }}">Sampah</a>
+            <a href="{{ route('api-tokens.index') }}" class="{{ request()->routeIs('api-tokens.*') ? 'active' : '' }}">Token API</a>
+            <span class="nav-hint">Peserta &amp; Denah Duduk ada di dalam tiap trip:</span>
+            <a href="{{ route('trips.index') }}">Daftar Trip → pilih trip → Manifest Peserta / Denah Duduk</a>
+        </div>
+        <noscript><style>.nav-sub{display:flex}</style></noscript>
     </nav>
     @endauth
     @yield('content')
 </main>
 @auth
+<script>
+// Submenu Invoice / Lainnya: satu terbuka pada satu waktu.
+document.querySelectorAll('[data-nav-toggle]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        var target = document.getElementById(btn.dataset.navToggle);
+        var willOpen = target && !target.classList.contains('open');
+        document.querySelectorAll('.nav-sub').forEach(function (el) { el.classList.remove('open'); });
+        document.querySelectorAll('[data-nav-toggle]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
+        if (willOpen) { target.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); }
+    });
+});
+</script>
 <script>
 // Badge lonceng diperbarui berkala; notifikasi browser muncul bila admin
 // sudah memberi izin dan tab aplikasi sedang terbuka. Push HP saat

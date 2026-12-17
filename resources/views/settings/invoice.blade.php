@@ -4,13 +4,15 @@
 <h1>Pengaturan Invoice</h1>
 <p class="muted">Semua yang di sini bisa di-custom admin dan tersimpan — dipakai di semua invoice berikutnya.
 Kosongkan kolom yang tidak mau ditampilkan (mis. website atau telephone).
-<b>Preview invoice di samping berubah langsung mengikuti editan</b>, sebelum disimpan.</p>
+<b>Preview invoice berubah langsung mengikuti editan</b>, sebelum disimpan (di layar lebar tampil di samping form, di layar sempit tampil di bawah form).</p>
 @include('invoices._sheet-style')
 <style>
   .invoice-edit-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(340px,560px);gap:22px;align-items:start}
-  .invoice-preview{position:sticky;top:18px}
+  .invoice-edit-grid>*{min-width:0}
+  .invoice-preview{position:sticky;top:18px;min-width:0}
   .invoice-preview .sheet{margin:0;max-width:none;min-height:auto;zoom:.66;border-radius:6px}
-  @media (max-width:1000px){.invoice-edit-grid{grid-template-columns:1fr}.invoice-preview{position:static}}
+  @media (max-width:1000px){.invoice-edit-grid{grid-template-columns:minmax(0,1fr)}.invoice-preview{position:static}}
+  @media (max-width:640px){.invoice-preview .sheet{zoom:1}}
 </style>
 <div class="invoice-edit-grid">
 <div>
@@ -121,7 +123,7 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
 <aside class="invoice-preview">
     <div class="card" style="padding:12px">
         <b>Preview Invoice (live)</b>
-        <span class="muted">— contoh peserta, berubah langsung saat kamu edit di kiri.</span>
+        <span class="muted">— contoh peserta, berubah langsung saat kamu edit form-nya.</span>
     </div>
     @include('invoices._sheet', ['inv' => $previewInv])
 </aside>

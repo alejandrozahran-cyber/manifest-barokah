@@ -7,7 +7,7 @@
     <div>
         <span class="eyebrow">Manifest Keberangkatan</span>
         <h1>Daftar Trip</h1>
-        <p class="muted">Manifest peserta per keberangkatan.</p>
+        <p class="muted">Manifest peserta per keberangkatan. <b>Peserta</b> dan <b>Denah Duduk</b> ada di dalam tiap trip — klik <b>Buka Manifest</b> pada trip-nya, lalu tombol Denah Duduk di halaman trip.</p>
     </div>
     <a class="btn" href="{{ route('trips.create') }}">+ Trip Baru</a>
 </div>

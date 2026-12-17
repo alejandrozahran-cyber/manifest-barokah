@@ -33,4 +33,28 @@
   .sheet .sign img{width:150px}
   .sheet .sign .name{font-weight:700;margin-top:2px}
   .sheet .page{position:absolute;right:46px;bottom:26px;font-size:13px}
+  .sheet img{max-width:100%;height:auto}
+  .sheet .logo{display:block;flex:0 1 auto}
+  /* Layar sempit / modal preview (~500px): lembar menumpuk, tidak ada
+     min-width yang memotong kanan (mis. stamp "BELUM TERBIT").
+     Hanya screen — cetak/PDF A4 tidak berubah. */
+  @media screen and (max-width:680px){
+    .sheet{padding:24px 18px 56px;min-height:auto;margin:12px auto;font-size:14px}
+    .sheet h1{font-size:26px;margin-bottom:14px}
+    .sheet .top{flex-direction:column;gap:12px}
+    .sheet .company{max-width:none;overflow-wrap:anywhere}
+    .sheet .logo{width:min(190px,62vw)}
+    .sheet .billrow{flex-direction:column;gap:14px}
+    .sheet .billto{overflow-wrap:anywhere}
+    .sheet .invmeta{text-align:left;min-width:0;overflow-wrap:anywhere}
+    .sheet .invmeta .nolabel{margin-right:8px}
+    .sheet .invmeta .no{font-size:17px;overflow-wrap:anywhere}
+    .sheet table.items{font-size:13px}
+    .sheet table.items th,.sheet table.items td{padding:8px 6px;overflow-wrap:anywhere}
+    .sheet .mid,.sheet .bottom{flex-direction:column;gap:18px}
+    .sheet table.totals{min-width:0;width:100%}
+    .sheet table.totals td.lbl{padding-right:16px}
+    .sheet .sign{min-width:0;text-align:left}
+    .sheet .page{right:18px;bottom:18px}
+  }
 </style>

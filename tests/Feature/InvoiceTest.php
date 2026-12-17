@@ -212,7 +212,7 @@ class InvoiceTest extends TestCase
         // opsi profil membawa nama + gambar TTD untuk JS.
         $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
             ->assertSee('Edit / Custom invoice ini')
-            ->assertSee('Preview invoice di samping berubah langsung')
+            ->assertSee('Preview invoice berubah langsung mengikuti editan')
             ->assertSee('data-invoice-sheet', false)
             ->assertSee('data-name="Syifa Indah"', false)
             ->assertSee('name="invoice_issued_by"', false)

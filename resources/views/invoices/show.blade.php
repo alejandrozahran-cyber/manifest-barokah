@@ -40,14 +40,14 @@
   .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
   .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}
   /* Edit custom invoice: form kiri, preview invoice LIVE kanan. */
-  .editwrap{max-width:1380px;margin:0 auto;padding:18px;display:grid;grid-template-columns:minmax(300px,400px) 1fr;gap:22px;align-items:start}
+  .editwrap{max-width:1380px;margin:0 auto;padding:18px;display:grid;grid-template-columns:minmax(300px,400px) minmax(0,1fr);gap:22px;align-items:start}
   .editwrap .sheet{margin:0;max-width:none}
   .editpanel{position:sticky;top:18px;background:#fff;border-radius:14px;padding:18px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
   .editpanel label{display:block;font-size:13px;font-weight:700;margin-top:12px}
   .editpanel input,.editpanel select{width:100%;margin-top:5px;padding:9px 11px;border:1.5px solid #d9edf7;border-radius:10px;font-family:inherit}
   .editpanel .btn{width:100%;margin-top:16px;text-align:center}
   .topactions{max-width:1380px;margin:18px auto 0;padding:0 18px;display:flex;gap:10px;flex-wrap:wrap}
-  @media (max-width:900px){.editwrap{grid-template-columns:1fr}.editpanel{position:static}}
+  @media (max-width:900px){.editwrap{grid-template-columns:minmax(0,1fr);padding:12px}.editpanel{position:static;min-width:0}.topactions{padding:0 12px}}
   @media print{body{background:#fff}.sheet{box-shadow:none;margin:0;max-width:none;min-height:auto}
     .actions,.topactions,.editpanel{display:none}.editwrap{display:block;padding:0;max-width:none}}
   body.embed{background:transparent}
@@ -76,7 +76,7 @@
     @if (session('success'))<div style="background:#e2f6ec;border-radius:10px;padding:10px 14px;margin-bottom:12px">{{ session('success') }}</div>@endif
     <b>Edit / Custom invoice ini</b>
     <div style="color:#5b7a8a;font-size:13px;margin:4px 0 4px">
-      Preview invoice di samping berubah langsung mengikuti editan, sebelum disimpan.
+      Preview invoice berubah langsung mengikuti editan, sebelum disimpan (di layar lebar di samping form, di layar sempit di bawah form).
       Admin pembuat tercatat otomatis dari admin yang login saat invoice pertama
       diterbitkan; ganti di sini bila admin lain yang membuat, dan pilih profil
       penanda tangan (nama + gambar TTD).

@@ -32,7 +32,7 @@
         <div class="stat"><div class="label">Follower baru</div>
             <div class="value">{{ number_format($report['new_followers'], 0, ',', '.') }}</div></div>
         <div class="stat"><div class="label">Peserta dari digital</div>
-            <div class="value">{{ $report['digital_participants'] }} <small>nama ({{ $report['digital_pax'] }} org)</small></div></div>
+            <div class="value">{{ $report['digital_participants'] }}&nbsp;<small>nama ({{ $report['digital_pax'] }} org)</small></div></div>
         <div class="stat"><div class="label">Uang masuk dari digital</div>
             <div class="value">{{ Rupiah::format($report['digital_money_in']) }}</div></div>
     </div>
@@ -68,7 +68,7 @@
     @foreach ($report['per_source'] as $row)
         <div class="row between list-row">
             <span><strong>{{ $row['source'] }}</strong></span>
-            <span class="muted">{{ $row['participants'] }} nama ({{ $row['pax'] }} org) • uang masuk <b>{{ Rupiah::format($row['money_in']) }}</b></span>
+            <span class="muted">{{ $row['participants'] }}&nbsp;nama ({{ $row['pax'] }} org) • uang masuk&nbsp;<b>{{ Rupiah::format($row['money_in']) }}</b></span>
         </div>
     @endforeach
     @if ($report['digital_refunds'] > 0)

@@ -6,4 +6,6 @@
     <a class="btn {{ $activeTab === 'purchase-orders' ? 'yellow' : 'ghost' }} small" href="{{ route('invoices.advance.purchase-orders.index') }}">Purchase Orders</a>
     <a class="btn {{ $activeTab === 'inventory' ? 'yellow' : 'ghost' }} small" href="{{ route('invoices.advance.inventory.index') }}">Inventory</a>
     <a class="btn {{ $activeTab === 'receipts' ? 'yellow' : 'ghost' }} small" href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
+    <a class="btn ghost small" href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
+    <a class="btn ghost small" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
 </div>

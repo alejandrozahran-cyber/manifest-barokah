@@ -106,8 +106,10 @@
   .card h2{margin:0 0 4px;font-size:17px}
   .muted{color:#5b7a8a;font-size:13px}
   label{display:block;font-weight:600;font-size:13px;margin:12px 0 4px}
-  input,select,textarea{width:100%;font-family:inherit;font-size:15px;padding:10px 12px;border:1.5px solid #d9edf7;border-radius:10px;background:#fff;color:#12303f}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+  input,select,textarea{width:100%;min-width:0;font-family:inherit;font-size:15px;padding:10px 12px;border:1.5px solid #d9edf7;border-radius:10px;background:#fff;color:#12303f}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+  .grid>*{min-width:0}
+  .label-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
   .swatches{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px}
   .swatch{width:34px;height:34px;border-radius:9px;border:2px solid #c9dde8;cursor:pointer;padding:0}
@@ -117,6 +119,26 @@
     .title h1{font-size:26px}.head .logo{width:110px}
     .main{flex-direction:column}.bus{flex:none;width:100%}
     .facilities{padding-left:0}
+  }
+  /* ~500px: panel Atur Kursi / Layout bertumpuk satu kolom lega —
+     placeholder & combobox peserta tidak terpotong/truncated. */
+  @media screen and (max-width:640px){
+    .toolbar,.panel,.pick-card{padding-left:10px;padding-right:10px}
+    .card{padding:16px 14px}
+    .panel .grid{grid-template-columns:minmax(0,1fr)}
+    .label-grid{grid-template-columns:minmax(0,1fr)}
+    .head{flex-direction:column;gap:8px}
+    .title{flex-wrap:wrap;justify-content:flex-start;margin-top:4px}
+    .title h1{white-space:normal;font-size:24px}
+    .title .divider{display:none}
+    .names{font-size:12.5px;width:100%}
+    .names th,.names td{padding:3px 5px;overflow-wrap:anywhere}
+    .names th.no,.names td.no{width:30px}
+    .bottom{flex-direction:column;align-items:stretch}
+    .facilities{flex:none}
+    .row .btn{flex:1 1 auto;text-align:center}
+    .row form{flex:1 1 auto}
+    .row form .btn{width:100%}
   }
   @media print{
     body{background:#fff}
@@ -176,7 +198,7 @@
   <div class="deco bl"></div><div class="deco bl2"></div>
   <div class="sheet-inner">
     <div class="head">
-      <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel">
+      <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel" width="280" height="90" loading="eager" decoding="async">
       <div class="title">
         <h1>{{ $seatMap->custom_title ?: 'DENAH DUDUK' }}</h1>
         <div class="divider"></div>
@@ -343,7 +365,7 @@
             <option value="below" @selected($seatMap->table_position === 'below')>Di bawah grid kursi</option>
           </select></div>
         <div><label>Label dashboard / depan kiri / tengah / kanan</label>
-          <div style="display:flex;gap:6px">
+          <div class="label-grid">
             <input name="dashboard_label" value="{{ $seatMap->dashboard_label }}">
             <input name="co_driver_label" value="{{ $seatMap->co_driver_label }}">
             <input name="tl_label" value="{{ $seatMap->tl_label }}">

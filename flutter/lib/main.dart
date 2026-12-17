@@ -1590,17 +1590,19 @@ class _ShellState extends State<Shell> {
           )),
         ])),
         extendBody: true,
+        // Navigasi ramping: item Expanded sama rata supaya tidak overflow
+        // di layar sempit (320px) dan tidak makan banyak tempat vertikal.
         bottomNavigationBar: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
           child: Glass(
-            radius: 30, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+            radius: 26, padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: Row(children: [
               for (var i = 0; i < items.length; i++)
-                GestureDetector(
+                Expanded(child: GestureDetector(
                   onTap: () => setState(() => idx = i),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic,
-                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                     decoration: BoxDecoration(
                       color: idx == i
                           ? azure.withValues(alpha: 0.20)
@@ -1611,11 +1613,12 @@ class _ShellState extends State<Shell> {
                           ? [BoxShadow(color: azure.withValues(alpha: 0.18), blurRadius: 12, offset: const Offset(0, 5))]
                           : null),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(items[i].$1, size: 21, color: idx == i ? azureDeep : inkSoft),
-                      Text(items[i].$2, style: TextStyle(fontSize: 10, color: idx == i ? ink : inkSoft, fontWeight: FontWeight.w600)),
+                      Icon(items[i].$1, size: 20, color: idx == i ? azureDeep : inkSoft),
+                      Text(items[i].$2, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 10, color: idx == i ? ink : inkSoft, fontWeight: FontWeight.w600)),
                     ]),
                   ),
-                ),
+                )),
             ]),
           ),
         ),
@@ -1625,7 +1628,7 @@ class _ShellState extends State<Shell> {
 Widget brandHeader(BuildContext context) => Padding(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
       child: Row(children: [
-        Image.asset('assets/logo-barokah.png', height: 26),
+        logoBarokah(height: 26),
         const Spacer(),
         const _LoncengNotifikasi(),
       ]),
@@ -1811,7 +1814,7 @@ class TripCard extends StatelessWidget {
                 gradient: const LinearGradient(colors: [Color(0xFF0A9D74), azure, gold]),
                 borderRadius: BorderRadius.circular(99))))),
           const SizedBox(height: 8),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          Wrap(spacing: 12, runSpacing: 2, children: [
             Text('Terisi ${t.terisi}/${t.kuota}', style: sub),
             Text('Sisa ${t.sisa} kursi', style: const TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 13)),
             Text(rp(t.uangMasuk), style: const TextStyle(color: Color(0xFF0A9D74), fontWeight: FontWeight.w700, fontSize: 13)),
@@ -2443,12 +2446,69 @@ class _InvoiceSheet extends StatelessWidget {
       if (website.isNotEmpty) website,
     ];
     final hariIni = _tanggalId(DateTime.now().toIso8601String());
-    return Container(
-        padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18)),
+    const teks = TextStyle(color: Color(0xFF111111), fontSize: 12.5);
+    // Responsif layar sempit sama seperti lembar Advance: padding/logo
+    // mengecil, blok Bill To, bank/total, terms/TTD ditumpuk vertikal.
+    return LayoutBuilder(builder: (context, c) {
+      final sempit = c.maxWidth < 360;
+      final billTo = Text(
+          'Bill To\n$_tripLabel (${p.jumlah} pax) an ${p.nama}',
+          style: teks.copyWith(fontSize: 13, height: 1.45));
+      final meta = Text(
+          'Invoice No : ${p.invoiceNumber.isEmpty ? '—' : p.invoiceNumber}\n'
+          'Invoice Date : $hariIni'
+          '${p.invoiceDueDate.isEmpty ? '' : '\nDue Date : ${_tanggalId(p.invoiceDueDate)}'}',
+          textAlign: sempit ? TextAlign.left : TextAlign.right,
+          style: const TextStyle(
+              color: green, fontSize: 13, fontWeight: FontWeight.w700, height: 1.5));
+      final bankTeks = Text(
+          bankLine.isEmpty
+              ? 'Payment Instructions\n(rekening bank belum termuat dari server)'
+              : 'Payment Instructions\nSend to bank\n$bankLine'
+                  '${bankAccountName.isEmpty ? '' : '\na.n $bankAccountName'}',
+          style: teks.copyWith(height: 1.5));
+      final totalKolom = Column(
+          crossAxisAlignment:
+              sempit ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+          children: [
+            Text('Subtotal  Rp ${_fmt(p.total)}',
+                style: teks.copyWith(fontWeight: FontWeight.w700)),
+            Text('Total  Rp ${_fmt(p.total)}',
+                style: teks.copyWith(fontWeight: FontWeight.w700)),
+            Text('Paid  Rp ${_fmt(p.dibayar)}', style: teks),
+            Text('Balance Due  Rp ${_fmt(sisa)}',
+                style: const TextStyle(
+                    color: green, fontSize: 13, fontWeight: FontWeight.w800)),
+          ]);
+      final termsTeks = Text(
+          p.invoiceCustomTerms.isNotEmpty
+              ? 'Terms\n${p.invoiceCustomTerms}'
+              : (terms.isEmpty ? 'Terms\n—' : 'Terms\n$terms'),
+          style: teks.copyWith(fontSize: 12, height: 1.5));
+      final ttdKolom = Column(children: [
+        gambarServer(p.invoiceSignatureUrl,
+            height: 52,
+            cacheWidth: 360,
+            cadangan: const SizedBox(height: 44)),
+        Text(signerName.isEmpty ? '—' : signerName,
+            style: teks.copyWith(fontWeight: FontWeight.w700)),
+        if (issuedBy.isNotEmpty)
+          Text('Dibuat oleh: $issuedBy',
+              style: const TextStyle(color: Color(0xFF555555), fontSize: 11)),
+      ]);
+      return Container(
+        padding:
+            EdgeInsets.fromLTRB(sempit ? 16 : 24, 26, sempit ? 16 : 24, 22),
+        decoration: BoxDecoration(
+            color: Colors.white, borderRadius: BorderRadius.circular(18)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Center(child: Text('INVOICE',
-              style: TextStyle(color: green, fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: 0.5))),
+          const Center(
+              child: Text('INVOICE',
+                  style: TextStyle(
+                      color: green,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5))),
           const SizedBox(height: 14),
           if (!pengaturanTermuat)
             Container(
@@ -2456,93 +2516,104 @@ class _InvoiceSheet extends StatelessWidget {
               padding: const EdgeInsets.all(12),
               margin: const EdgeInsets.only(bottom: 12),
               decoration: BoxDecoration(
-                  color: const Color(0xFFFFF3CD), borderRadius: BorderRadius.circular(10)),
+                  color: const Color(0xFFFFF3CD),
+                  borderRadius: BorderRadius.circular(10)),
               child: const Text(
                   'Pengaturan invoice belum termuat dari server. Kop, bank, dan '
                   'penanda tangan belum bisa ditampilkan — periksa koneksi lalu '
                   'tarik layar untuk refresh, atau buka Pengaturan Invoice.',
-                  style: TextStyle(color: Color(0xFF664D03), fontSize: 12.5, height: 1.4)),
+                  style: TextStyle(
+                      color: Color(0xFF664D03), fontSize: 12.5, height: 1.4)),
             ),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: Text(
-              kop.isEmpty ? '(kop perusahaan belum termuat)' : kop.join('\n'),
-              style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, height: 1.45))),
-            Image.asset('assets/logo-barokah.png', width: 118),
+            Expanded(
+                child: Text(
+                    kop.isEmpty
+                        ? '(kop perusahaan belum termuat)'
+                        : kop.join('\n'),
+                    style: teks.copyWith(height: 1.45))),
+            const SizedBox(width: 10),
+            logoBarokah(width: sempit ? 84 : 118),
           ]),
           const Divider(color: green, thickness: 1.5, height: 30),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: Text('Bill To\n$_tripLabel (${p.jumlah} pax) an ${p.nama}',
-                style: const TextStyle(color: Color(0xFF111111), fontSize: 13, height: 1.45))),
-            Text('Invoice No : ${p.invoiceNumber.isEmpty ? '—' : p.invoiceNumber}\n'
-                'Invoice Date : $hariIni'
-                '${p.invoiceDueDate.isEmpty ? '' : '\nDue Date : ${_tanggalId(p.invoiceDueDate)}'}',
-                textAlign: TextAlign.right,
-                style: const TextStyle(color: green, fontSize: 13, fontWeight: FontWeight.w700, height: 1.5)),
-          ]),
+          if (sempit) ...[
+            billTo,
+            const SizedBox(height: 8),
+            meta,
+          ] else
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: billTo),
+              const SizedBox(width: 12),
+              meta,
+            ]),
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             color: green,
-            child: const Row(children: [
-              Expanded(child: Text('Description', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5))),
-              Text('Qty', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5)),
-              SizedBox(width: 34),
-              Text('Amount', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5)),
+            child: Row(children: [
+              const Expanded(
+                  child: Text('Description',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5))),
+              const Text('Qty',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5)),
+              SizedBox(width: sempit ? 16 : 34),
+              const Text('Amount',
+                  style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5)),
             ]),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             child: Row(children: [
-              Expanded(child: Text(
-                  p.invoiceCustomDescription.isEmpty
-                      ? _tripLabel
-                      : p.invoiceCustomDescription,
-                  style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5))),
-              Text('${p.jumlah}', style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5)),
-              const SizedBox(width: 34),
-              Text(_fmt(p.total), style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5)),
+              Expanded(
+                  child: Text(
+                      p.invoiceCustomDescription.isEmpty
+                          ? _tripLabel
+                          : p.invoiceCustomDescription,
+                      style: teks)),
+              Text('${p.jumlah}', style: teks),
+              SizedBox(width: sempit ? 16 : 34),
+              Text(_fmt(p.total), style: teks),
             ]),
           ),
           const Divider(color: Color(0xFFE3F2EC)),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: Text(
-              bankLine.isEmpty
-                  ? 'Payment Instructions\n(rekening bank belum termuat dari server)'
-                  : 'Payment Instructions\nSend to bank\n$bankLine'
-                      '${bankAccountName.isEmpty ? '' : '\na.n $bankAccountName'}',
-              style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, height: 1.5))),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              Text('Subtotal  Rp ${_fmt(p.total)}', style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, fontWeight: FontWeight.w700)),
-              Text('Total  Rp ${_fmt(p.total)}', style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, fontWeight: FontWeight.w700)),
-              Text('Paid  Rp ${_fmt(p.dibayar)}', style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5)),
-              Text('Balance Due  Rp ${_fmt(sisa)}',
-                  style: const TextStyle(color: green, fontSize: 13, fontWeight: FontWeight.w800)),
+          if (sempit) ...[
+            bankTeks,
+            const SizedBox(height: 12),
+            totalKolom,
+          ] else
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: bankTeks),
+              const SizedBox(width: 12),
+              totalKolom,
             ]),
-          ]),
           const SizedBox(height: 18),
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Expanded(child: Text(
-              p.invoiceCustomTerms.isNotEmpty
-                  ? 'Terms\n${p.invoiceCustomTerms}'
-                  : (terms.isEmpty ? 'Terms\n—' : 'Terms\n$terms'),
-              style: const TextStyle(color: Color(0xFF111111), fontSize: 12, height: 1.5))),
-            Column(children: [
-              gambarServer(p.invoiceSignatureUrl,
-                  height: 52,
-                  cacheWidth: 360,
-                  cadangan: const SizedBox(height: 44)),
-              Text(signerName.isEmpty ? '—' : signerName,
-                  style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, fontWeight: FontWeight.w700)),
-              if (issuedBy.isNotEmpty)
-                Text('Dibuat oleh: $issuedBy',
-                    style: const TextStyle(color: Color(0xFF555555), fontSize: 11)),
+          if (sempit) ...[
+            termsTeks,
+            const SizedBox(height: 14),
+            Align(alignment: Alignment.centerRight, child: ttdKolom),
+          ] else
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(child: termsTeks),
+              const SizedBox(width: 12),
+              ttdKolom,
             ]),
-          ]),
           const SizedBox(height: 10),
-          const Align(alignment: Alignment.centerRight,
-              child: Text('Page 1 of 1', style: TextStyle(color: Color(0xFF555555), fontSize: 11.5))),
+          const Align(
+              alignment: Alignment.centerRight,
+              child: Text('Page 1 of 1',
+                  style: TextStyle(color: Color(0xFF555555), fontSize: 11.5))),
         ]),
       );
+    });
   }
 }
 
@@ -3034,7 +3105,11 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
               return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
-                  child: Row(children: [
+                  // Layar sempit: label Pengaturan disembunyikan (ikon saja)
+                  // supaya Kembali + Advance + Pengaturan tidak overflow.
+                  child: LayoutBuilder(builder: (context, c) {
+                    final sempit = c.maxWidth < 380;
+                    return Row(children: [
                     CupertinoButton(
                       padding: EdgeInsets.zero,
                       onPressed: () => Navigator.pop(context),
@@ -3057,17 +3132,24 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                       ]),
                     ),
                     const SizedBox(width: 4),
-                    CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      onPressed: () => Navigator.push(context,
-                          CupertinoPageRoute(builder: (_) => const InvoiceSettingsPage())),
-                      child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(CupertinoIcons.gear, color: inkSoft, size: 16),
-                        SizedBox(width: 4),
-                        Text('Pengaturan', style: TextStyle(color: inkSoft, fontSize: 12.5, fontWeight: FontWeight.w700)),
-                      ]),
+                    Semantics(
+                      label: 'Pengaturan Invoice',
+                      button: true,
+                      child: CupertinoButton(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        onPressed: () => Navigator.push(context,
+                            CupertinoPageRoute(builder: (_) => const InvoiceSettingsPage())),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(CupertinoIcons.gear, color: inkSoft, size: 16),
+                          if (!sempit) ...[
+                            const SizedBox(width: 4),
+                            const Text('Pengaturan', style: TextStyle(color: inkSoft, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                          ],
+                        ]),
+                      ),
                     ),
-                  ]),
+                    ]);
+                  }),
                 ),
                 pageHeader(context, 'Invoice',
                     'Satu orang satu invoice ala InvoiceTemple. Ketuk nama orangnya untuk lihat invoice-nya.'),
@@ -3558,286 +3640,320 @@ class _ManualInvoiceSheet extends StatelessWidget {
     ];
     final ttd = signerName.isNotEmpty ? signerName : v('signer_name');
     const teks = TextStyle(color: Color(0xFF111111), fontSize: 12.5);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    // Responsif layar sempit: padding/logo/kolom tabel mengecil dan blok
+    // Bill To, bank/total, terms/TTD ditumpuk vertikal supaya tidak
+    // kepotong atau nempel di HP kecil.
+    return LayoutBuilder(builder: (context, c) {
+      final sempit = c.maxWidth < 360;
+      final teksTabel =
+          sempit ? teks.copyWith(fontSize: 11.5) : teks;
+      final lebarQty = sempit ? 30.0 : 38.0;
+      final lebarRate = sempit ? 66.0 : 78.0;
+      final lebarAmount = sempit ? 74.0 : 86.0;
+      final billTo = Text(
+        'Bill To\n${clientName.isEmpty ? '(nama klien)' : clientName}'
+        '${category.isEmpty ? '' : '\n$category'}'
+        '${clientWhatsapp.isEmpty ? '' : '\nWA: $clientWhatsapp'}',
+        style: teks.copyWith(fontSize: 13, height: 1.45),
+      );
+      final meta = Text(
+        'Invoice No : ${invoiceNo.isEmpty ? '—' : invoiceNo}\n'
+        'Invoice Date : '
+        '${invoiceDate.isEmpty ? '—' : _tanggalId(invoiceDate)}'
+        '${dueDate.isEmpty ? '' : '\nDue Date : ${_tanggalId(dueDate)}'}',
+        textAlign: sempit ? TextAlign.left : TextAlign.right,
+        style: const TextStyle(
+          color: green,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          height: 1.5,
+        ),
+      );
+      final bankTeks = Text(
+        bank.isEmpty
+            ? 'Payment Instructions\n'
+                  '(rekening bank belum termuat dari server)'
+            : 'Payment Instructions\nSend to bank\n$bank'
+                  '${v('bank_account_name').isEmpty ? '' : '\na.n ${v('bank_account_name')}'}',
+        style: teks.copyWith(height: 1.5),
+      );
+      final totalKolom = Column(
+        crossAxisAlignment:
+            sempit ? CrossAxisAlignment.start : CrossAxisAlignment.end,
         children: [
-          const Center(
-            child: Text(
-              'INVOICE',
-              style: TextStyle(
-                color: green,
-                fontSize: 28,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.5,
-              ),
+          Text(
+            'Subtotal  Rp ${_fmt(_subtotal)}',
+            style: teks.copyWith(fontWeight: FontWeight.w700),
+          ),
+          if (_hitung.discountAmount > 0)
+            Text(
+              '${labelDiskonPajak('Discount', discountPercent)}  '
+              '-Rp ${_fmt(_hitung.discountAmount)}',
+              style: teks,
             ),
-          ),
-          const SizedBox(height: 14),
-          if (!invoiceSettingsDimuat)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF3CD),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Text(
-                'Pengaturan invoice belum termuat dari server. Kop, bank, '
-                'dan penanda tangan belum bisa ditampilkan — periksa '
-                'koneksi lalu tarik layar untuk refresh, atau buka '
-                'Pengaturan Invoice.',
-                style: TextStyle(
-                  color: Color(0xFF664D03),
-                  fontSize: 12.5,
-                  height: 1.4,
-                ),
-              ),
+          if (_hitung.taxAmount > 0)
+            Text(
+              '${labelDiskonPajak('Tax', taxPercent)}  '
+              'Rp ${_fmt(_hitung.taxAmount)}',
+              style: teks,
             ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  kop.isEmpty
-                      ? '(kop perusahaan belum termuat)'
-                      : kop.join('\n'),
-                  style: teks.copyWith(height: 1.45),
-                ),
-              ),
-              Image.asset('assets/logo-barokah.png', width: 118),
-            ],
+          Text(
+            'Total  Rp ${_fmt(_hitung.total)}',
+            style: teks.copyWith(fontWeight: FontWeight.w700),
           ),
-          const Divider(color: green, thickness: 1.5, height: 30),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  'Bill To\n${clientName.isEmpty ? '(nama klien)' : clientName}'
-                  '${category.isEmpty ? '' : '\n$category'}'
-                  '${clientWhatsapp.isEmpty ? '' : '\nWA: $clientWhatsapp'}',
-                  style: teks.copyWith(fontSize: 13, height: 1.45),
-                ),
-              ),
-              Text(
-                'Invoice No : ${invoiceNo.isEmpty ? '—' : invoiceNo}\n'
-                'Invoice Date : '
-                '${invoiceDate.isEmpty ? '—' : _tanggalId(invoiceDate)}'
-                '${dueDate.isEmpty ? '' : '\nDue Date : ${_tanggalId(dueDate)}'}',
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                  color: green,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  height: 1.5,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            color: green,
-            child: const Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Description',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 30,
-                  child: Text(
-                    'Qty',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 78,
-                  child: Text(
-                    'Rate',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 86,
-                  child: Text(
-                    'Amount',
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (items.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-              child: Text('(belum ada item)', style: teks),
-            ),
-          for (final it in items)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(
-                      it.description.isEmpty
-                          ? '(deskripsi item)'
-                          : it.description,
-                      style: teks,
-                    ),
-                  ),
-                  SizedBox(
-                    width: 38,
-                    child: Text(
-                      formatDesimal(it.qty),
-                      textAlign: TextAlign.right,
-                      style: teks,
-                    ),
-                  ),
-                  SizedBox(
-                    width: 78,
-                    child: Text(
-                      _fmt(it.rate),
-                      textAlign: TextAlign.right,
-                      style: teks,
-                    ),
-                  ),
-                  SizedBox(
-                    width: 86,
-                    child: Text(
-                      _fmt(it.amount),
-                      textAlign: TextAlign.right,
-                      style: teks,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          const Divider(color: Color(0xFFE3F2EC)),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  bank.isEmpty
-                      ? 'Payment Instructions\n'
-                            '(rekening bank belum termuat dari server)'
-                      : 'Payment Instructions\nSend to bank\n$bank'
-                            '${v('bank_account_name').isEmpty ? '' : '\na.n ${v('bank_account_name')}'}',
-                  style: teks.copyWith(height: 1.5),
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    'Subtotal  Rp ${_fmt(_subtotal)}',
-                    style: teks.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  if (_hitung.discountAmount > 0)
-                    Text(
-                      '${labelDiskonPajak('Discount', discountPercent)}  '
-                      '-Rp ${_fmt(_hitung.discountAmount)}',
-                      style: teks,
-                    ),
-                  if (_hitung.taxAmount > 0)
-                    Text(
-                      '${labelDiskonPajak('Tax', taxPercent)}  '
-                      'Rp ${_fmt(_hitung.taxAmount)}',
-                      style: teks,
-                    ),
-                  Text(
-                    'Total  Rp ${_fmt(_hitung.total)}',
-                    style: teks.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  Text('Paid  Rp ${_fmt(paid)}', style: teks),
-                  Text(
-                    'Balance Due  Rp ${_fmt(_sisa)}',
-                    style: const TextStyle(
-                      color: green,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: Text(
-                  [
-                    if (notes.isNotEmpty) 'Catatan\n$notes',
-                    'Terms\n${v('terms').isEmpty ? '—' : v('terms')}',
-                  ].join('\n\n'),
-                  style: teks.copyWith(fontSize: 12, height: 1.5),
-                ),
-              ),
-              Column(
-                children: [
-                  gambarServer(signatureUrl,
-                      height: 52,
-                      cacheWidth: 360,
-                      cadangan: const SizedBox(height: 44)),
-                  Text(
-                    ttd.isEmpty ? '—' : ttd,
-                    style: teks.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  if (issuedBy.isNotEmpty)
-                    Text(
-                      'Dibuat oleh: $issuedBy',
-                      style: const TextStyle(
-                        color: Color(0xFF555555),
-                        fontSize: 11,
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Align(
-            alignment: Alignment.centerRight,
-            child: Text(
-              'Page 1 of 1',
-              style: TextStyle(color: Color(0xFF555555), fontSize: 11.5),
+          Text('Paid  Rp ${_fmt(paid)}', style: teks),
+          Text(
+            'Balance Due  Rp ${_fmt(_sisa)}',
+            style: const TextStyle(
+              color: green,
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ],
-      ),
-    );
+      );
+      final termsTeks = Text(
+        [
+          if (notes.isNotEmpty) 'Catatan\n$notes',
+          'Terms\n${v('terms').isEmpty ? '—' : v('terms')}',
+        ].join('\n\n'),
+        style: teks.copyWith(fontSize: 12, height: 1.5),
+      );
+      final ttdKolom = Column(
+        children: [
+          gambarServer(signatureUrl,
+              height: 52,
+              cacheWidth: 360,
+              cadangan: const SizedBox(height: 44)),
+          Text(
+            ttd.isEmpty ? '—' : ttd,
+            style: teks.copyWith(fontWeight: FontWeight.w700),
+          ),
+          if (issuedBy.isNotEmpty)
+            Text(
+              'Dibuat oleh: $issuedBy',
+              style: const TextStyle(
+                color: Color(0xFF555555),
+                fontSize: 11,
+              ),
+            ),
+        ],
+      );
+      return Container(
+        padding: EdgeInsets.fromLTRB(
+            sempit ? 16 : 24, 26, sempit ? 16 : 24, 22),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Center(
+              child: Text(
+                'INVOICE',
+                style: TextStyle(
+                  color: green,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (!invoiceSettingsDimuat)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF3CD),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  'Pengaturan invoice belum termuat dari server. Kop, bank, '
+                  'dan penanda tangan belum bisa ditampilkan — periksa '
+                  'koneksi lalu tarik layar untuk refresh, atau buka '
+                  'Pengaturan Invoice.',
+                  style: TextStyle(
+                    color: Color(0xFF664D03),
+                    fontSize: 12.5,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    kop.isEmpty
+                        ? '(kop perusahaan belum termuat)'
+                        : kop.join('\n'),
+                    style: teks.copyWith(height: 1.45),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                logoBarokah(width: sempit ? 84 : 118),
+              ],
+            ),
+            const Divider(color: green, thickness: 1.5, height: 30),
+            if (sempit) ...[
+              billTo,
+              const SizedBox(height: 8),
+              meta,
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: billTo),
+                  const SizedBox(width: 12),
+                  meta,
+                ],
+              ),
+            const SizedBox(height: 16),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              color: green,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Description',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: sempit ? 11.5 : 12,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: lebarQty,
+                    child: Text(
+                      'Qty',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: sempit ? 11.5 : 12,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: lebarRate,
+                    child: Text(
+                      'Rate',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: sempit ? 11.5 : 12,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: lebarAmount,
+                    child: Text(
+                      'Amount',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: sempit ? 11.5 : 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (items.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                child: Text('(belum ada item)', style: teks),
+              ),
+            for (final it in items)
+              Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        it.description.isEmpty
+                            ? '(deskripsi item)'
+                            : it.description,
+                        style: teksTabel,
+                      ),
+                    ),
+                    SizedBox(
+                      width: lebarQty,
+                      child: Text(
+                        formatDesimal(it.qty),
+                        textAlign: TextAlign.right,
+                        style: teksTabel,
+                      ),
+                    ),
+                    SizedBox(
+                      width: lebarRate,
+                      child: Text(
+                        _fmt(it.rate),
+                        textAlign: TextAlign.right,
+                        style: teksTabel,
+                      ),
+                    ),
+                    SizedBox(
+                      width: lebarAmount,
+                      child: Text(
+                        _fmt(it.amount),
+                        textAlign: TextAlign.right,
+                        style: teksTabel,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            const Divider(color: Color(0xFFE3F2EC)),
+            if (sempit) ...[
+              bankTeks,
+              const SizedBox(height: 12),
+              totalKolom,
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: bankTeks),
+                  const SizedBox(width: 12),
+                  totalKolom,
+                ],
+              ),
+            const SizedBox(height: 18),
+            if (sempit) ...[
+              termsTeks,
+              const SizedBox(height: 14),
+              Align(alignment: Alignment.centerRight, child: ttdKolom),
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(child: termsTeks),
+                  const SizedBox(width: 12),
+                  ttdKolom,
+                ],
+              ),
+            const SizedBox(height: 10),
+            const Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                'Page 1 of 1',
+                style: TextStyle(color: Color(0xFF555555), fontSize: 11.5),
+              ),
+            ),
+          ],
+        ),
+      );
+    });
   }
 }
 
@@ -4927,7 +5043,9 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: lineSoft),
               ),
-              child: Row(
+              child: LayoutBuilder(builder: (context, c) {
+                final sempit = c.maxWidth < 170;
+                return Row(
                 children: [
                   const Icon(
                     CupertinoIcons.calendar,
@@ -4956,13 +5074,14 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                         size: 18,
                       ),
                     )
-                  else
+                  else if (!sempit)
                     const Text(
                       'Ketuk untuk ganti',
                       style: TextStyle(color: inkSoft, fontSize: 12),
                     ),
                 ],
-              ),
+                );
+              }),
             ),
           ),
         ],
@@ -5287,71 +5406,88 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
             placeholder: 'Contoh: Sewa bus 50 seat Sukabumi–Jakarta',
           ),
           const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 2,
-                child: kolomKecil(
-                  'Qty',
-                  e.qty,
-                  ValueKey('item-qty-$i'),
-                  keyboard: const TextInputType.numberWithOptions(
-                      decimal: true),
-                  placeholder: '2,5',
+          // Layar sempit: Qty + Rate sebaris, Amount full-width di bawah
+          // supaya Rate tidak kepotong dan Amount tidak membungkus.
+          LayoutBuilder(builder: (context, c) {
+            final qty = kolomKecil(
+              'Qty',
+              e.qty,
+              ValueKey('item-qty-$i'),
+              keyboard:
+                  const TextInputType.numberWithOptions(decimal: true),
+              placeholder: '2,5',
+            );
+            final rate = kolomKecil(
+              'Harga (rate)',
+              e.rate,
+              ValueKey('item-rate-$i'),
+              keyboard: TextInputType.number,
+              placeholder: 'Contoh: 2500000',
+            );
+            final amount = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Amount',
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 4,
-                child: kolomKecil(
-                  'Harga (rate)',
-                  e.rate,
-                  ValueKey('item-rate-$i'),
-                  keyboard: TextInputType.number,
-                  placeholder: 'Contoh: 2500000',
+                const SizedBox(height: 4),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 11,
+                  ),
+                  decoration: BoxDecoration(
+                    color: gold.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: gold),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      rp(e.amount),
+                      maxLines: 1,
+                      style: const TextStyle(
+                        color: ink,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 4,
-                child: Column(
+              ],
+            );
+            if (c.maxWidth < 330) {
+              return Column(children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Amount',
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: gold.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: gold),
-                      ),
-                      child: Text(
-                        rp(e.amount),
-                        style: const TextStyle(
-                          color: ink,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
+                    Expanded(flex: 2, child: qty),
+                    const SizedBox(width: 10),
+                    Expanded(flex: 5, child: rate),
                   ],
                 ),
-              ),
-            ],
-          ),
+                const SizedBox(height: 10),
+                amount,
+              ]);
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 2, child: qty),
+                const SizedBox(width: 10),
+                Expanded(flex: 4, child: rate),
+                const SizedBox(width: 10),
+                Expanded(flex: 4, child: amount),
+              ],
+            );
+          }),
         ],
       ),
     );
@@ -5398,6 +5534,7 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                 pilihanChip(
                   [for (final k in kategoriInvoiceAdvance) (k, k == _kategori)],
                   (i) => setState(() => _kategori = kategoriInvoiceAdvance[i]),
+                  bungkus: true,
                 ),
                 const SizedBox(height: 13),
                 if (_kategori == 'Lainnya')
@@ -5408,26 +5545,18 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                     placeholder: 'Contoh: Catering / Dekorasi / Jasa EO',
                     onChanged: (_) => setState(() {}),
                   ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: _kolomTanggal(
-                        'Tanggal invoice',
-                        _tanggalInvoice,
-                        (d) => _tanggalInvoice = d!,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _kolomTanggal(
-                        'Jatuh tempo',
-                        _jatuhTempo,
-                        (d) => _jatuhTempo = d,
-                        bolehKosong: true,
-                      ),
-                    ),
-                  ],
+                barisDuaKolom(
+                  _kolomTanggal(
+                    'Tanggal invoice',
+                    _tanggalInvoice,
+                    (d) => _tanggalInvoice = d!,
+                  ),
+                  _kolomTanggal(
+                    'Jatuh tempo',
+                    _jatuhTempo,
+                    (d) => _jatuhTempo = d,
+                    bolehKosong: true,
+                  ),
                 ),
               ],
             ),
@@ -5463,11 +5592,8 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: kolomDiskonPajak(
+                barisDuaKolom(
+                  kolomDiskonPajak(
                         label: 'Discount',
                         pakaiNominal: _discountPakaiNominal,
                         persen: _discountPersen,
@@ -5483,10 +5609,7 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                             setState(() => _discountPakaiNominal = v),
                         onBerubah: () => setState(() {}),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: kolomDiskonPajak(
+                  kolomDiskonPajak(
                         label: 'Tax / Pajak',
                         pakaiNominal: _taxPakaiNominal,
                         persen: _taxPersen,
@@ -5501,8 +5624,6 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                             setState(() => _taxPakaiNominal = v),
                         onBerubah: () => setState(() {}),
                       ),
-                    ),
-                  ],
                 ),
                 if (_hitung.discountAmount > 0) ...[
                   Row(
@@ -6737,7 +6858,9 @@ Widget kolomTanggalTemple(
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: lineSoft),
               ),
-              child: Row(
+              child: LayoutBuilder(builder: (context, c) {
+                final sempit = c.maxWidth < 170;
+                return Row(
                 children: [
                   const Icon(CupertinoIcons.calendar,
                       color: goldText, size: 18),
@@ -6759,11 +6882,12 @@ Widget kolomTanggalTemple(
                       child: const Icon(CupertinoIcons.xmark_circle_fill,
                           color: inkSoft, size: 18),
                     )
-                  else
+                  else if (!sempit)
                     const Text('Ketuk untuk ganti',
                         style: TextStyle(color: inkSoft, fontSize: 12)),
                 ],
-              ),
+                );
+              }),
             ),
           ),
         ],
@@ -7284,67 +7408,82 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
             placeholder: 'Contoh: Sewa bus 50 seat Sukabumi–Jakarta',
           ),
           const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 2,
-                child: kolomKecil(
-                  'Qty',
-                  e.qty,
-                  ValueKey('temple-item-qty-$i'),
-                  keyboard: const TextInputType.numberWithOptions(
-                      decimal: true),
-                  placeholder: '2,5',
+          // Layar sempit: Qty + Rate sebaris, Amount full-width di bawah
+          // supaya Rate tidak kepotong dan Amount tidak membungkus.
+          LayoutBuilder(builder: (context, c) {
+            final qty = kolomKecil(
+              'Qty',
+              e.qty,
+              ValueKey('temple-item-qty-$i'),
+              keyboard:
+                  const TextInputType.numberWithOptions(decimal: true),
+              placeholder: '2,5',
+            );
+            final rate = kolomKecil(
+              'Harga (rate)',
+              e.rate,
+              ValueKey('temple-item-rate-$i'),
+              keyboard: TextInputType.number,
+              placeholder: 'Contoh: 2500000',
+            );
+            final amount = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Amount',
+                  style: TextStyle(
+                      color: ink, fontSize: 12, fontWeight: FontWeight.w700),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 4,
-                child: kolomKecil(
-                  'Harga (rate)',
-                  e.rate,
-                  ValueKey('temple-item-rate-$i'),
-                  keyboard: TextInputType.number,
-                  placeholder: 'Contoh: 2500000',
+                const SizedBox(height: 4),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: gold.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: gold),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      rp(e.amount),
+                      maxLines: 1,
+                      style: const TextStyle(
+                          color: ink,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 4,
-                child: Column(
+              ],
+            );
+            if (c.maxWidth < 330) {
+              return Column(children: [
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Amount',
-                      style: TextStyle(
-                          color: ink,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 4),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 11),
-                      decoration: BoxDecoration(
-                        color: gold.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: gold),
-                      ),
-                      child: Text(
-                        rp(e.amount),
-                        style: const TextStyle(
-                            color: ink,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w800),
-                      ),
-                    ),
+                    Expanded(flex: 2, child: qty),
+                    const SizedBox(width: 10),
+                    Expanded(flex: 5, child: rate),
                   ],
                 ),
-              ),
-            ],
-          ),
+                const SizedBox(height: 10),
+                amount,
+              ]);
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 2, child: qty),
+                const SizedBox(width: 10),
+                Expanded(flex: 4, child: rate),
+                const SizedBox(width: 10),
+                Expanded(flex: 4, child: amount),
+              ],
+            );
+          }),
           if (widget.pakaiInventory) ...[
             const SizedBox(height: 10),
             Row(children: [
@@ -7427,6 +7566,7 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
                 pilihanChip(
                   [for (final k in kategoriInvoiceAdvance) (k, k == _kategori)],
                   (i) => setState(() => _kategori = kategoriInvoiceAdvance[i]),
+                  bungkus: true,
                 ),
                 const SizedBox(height: 13),
                 if (_kategori == 'Lainnya')
@@ -7436,28 +7576,20 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
                     kunci: const ValueKey('temple-kategori-bebas'),
                     placeholder: 'Contoh: Catering / Dekorasi / Jasa EO',
                   ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: kolomTanggalTemple(
-                        context,
-                        label: widget.labelTanggal1,
-                        nilai: _tanggal1,
-                        onPilih: (d) => setState(() => _tanggal1 = d!),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: kolomTanggalTemple(
-                        context,
-                        label: widget.labelTanggal2,
-                        nilai: _tanggal2,
-                        onPilih: (d) => setState(() => _tanggal2 = d),
-                        bolehKosong: true,
-                      ),
-                    ),
-                  ],
+                barisDuaKolom(
+                  kolomTanggalTemple(
+                    context,
+                    label: widget.labelTanggal1,
+                    nilai: _tanggal1,
+                    onPilih: (d) => setState(() => _tanggal1 = d!),
+                  ),
+                  kolomTanggalTemple(
+                    context,
+                    label: widget.labelTanggal2,
+                    nilai: _tanggal2,
+                    onPilih: (d) => setState(() => _tanggal2 = d),
+                    bolehKosong: true,
+                  ),
                 ),
                 const Text(
                   'Status',
@@ -7491,11 +7623,8 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
               children: [
                 barisTotalTemple('Subtotal', rp(_subtotal)),
                 const SizedBox(height: 6),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: kolomDiskonPajak(
+                barisDuaKolom(
+                  kolomDiskonPajak(
                         label: 'Discount',
                         pakaiNominal: _discountPakaiNominal,
                         persen: _discountPersen,
@@ -7511,10 +7640,7 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
                             setState(() => _discountPakaiNominal = v),
                         onBerubah: () => setState(() {}),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: kolomDiskonPajak(
+                  kolomDiskonPajak(
                         label: 'Tax / Pajak',
                         pakaiNominal: _taxPakaiNominal,
                         persen: _taxPersen,
@@ -7529,8 +7655,6 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
                             setState(() => _taxPakaiNominal = v),
                         onBerubah: () => setState(() {}),
                       ),
-                    ),
-                  ],
                 ),
                 if (hitung.discountAmount > 0)
                   barisTotalTemple(
@@ -10538,10 +10662,14 @@ class _InvoiceTempleHubPageState extends State<InvoiceTempleHubPage> {
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          // Tab membungkus (bukan geser horizontal) supaya Estimates /
+          // Purchase Orders / Inventory / Receipts langsung terlihat
+          // di layar sempit.
+          Padding(
             padding: const EdgeInsets.fromLTRB(18, 2, 18, 12),
-            child: Row(
+            child: Wrap(
+              spacing: 0,
+              runSpacing: 8,
               children: [for (var i = 0; i < _tab.length; i++) _tombolTab(i)],
             ),
           ),
@@ -11154,6 +11282,11 @@ class _DenahPageState extends State<DenahPage> {
   @override
   Widget build(BuildContext context) {
     final setengah = (total / 2).ceil();
+    // Tabel di kanan hanya layak di layar lebar; di HP denah + tabel
+    // berdampingan membuat kursi & nama kepotong, jadi ditumpuk ke bawah
+    // (pengaturan tersimpan tidak diubah).
+    final tabelDiKanan =
+        tabelKanan && MediaQuery.sizeOf(context).width >= 600;
     return Scaffold(
       body: GlassBg(child: ListView(padding: const EdgeInsets.only(bottom: 40), children: [
         brandHeader(context),
@@ -11230,15 +11363,25 @@ class _DenahPageState extends State<DenahPage> {
             ]),
             if (preset == 'Custom') ...[
               const SizedBox(height: 8),
-              Row(children: [
-                _stepper('Kursi 1-100', total, (v) => setState(() {
-                  total = v; if (belakang > total) belakang = total;
-                  isi.removeWhere((no, _) => no > total);
-                }), 1, 100),
-                _stepper('Kiri lorong', kiri, (v) => setState(() => kiri = v), 0, 6),
-                _stepper('Kanan lorong', kanan, (v) => setState(() => kanan = v), 0, 6),
-                _stepper('Belakang', belakang, (v) => setState(() => belakang = v), 0, 12),
-              ]),
+              LayoutBuilder(builder: (context, c) {
+                final steppers = [
+                  _stepper('Kursi 1-100', total, (v) => setState(() {
+                    total = v; if (belakang > total) belakang = total;
+                    isi.removeWhere((no, _) => no > total);
+                  }), 1, 100),
+                  _stepper('Kiri lorong', kiri, (v) => setState(() => kiri = v), 0, 6),
+                  _stepper('Kanan lorong', kanan, (v) => setState(() => kanan = v), 0, 6),
+                  _stepper('Belakang', belakang, (v) => setState(() => belakang = v), 0, 12),
+                ];
+                if (c.maxWidth < 340) {
+                  return Column(children: [
+                    Row(children: [steppers[0], steppers[1]]),
+                    const SizedBox(height: 8),
+                    Row(children: [steppers[2], steppers[3]]),
+                  ]);
+                }
+                return Row(children: steppers);
+              }),
             ],
             const SizedBox(height: 10),
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -11311,7 +11454,17 @@ class _DenahPageState extends State<DenahPage> {
                 ])),
               ]),
               const SizedBox(height: 14),
-              if (tabelKanan) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (tabelKanan && !tabelDiKanan)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 10),
+                  child: Text(
+                      'Di layar sempit tabel nama ditampilkan di bawah denah '
+                      'agar terbaca. Pengaturan Tabel: Kanan tetap tersimpan '
+                      'untuk layar lebar.',
+                      style: TextStyle(
+                          color: Color(0xFF5B7A8A), fontSize: 11.5, height: 1.4)),
+                ),
+              if (tabelDiKanan) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(flex: 5, child: Container(
                 padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
                 decoration: BoxDecoration(border: Border.all(color: const Color(0xFF7FB8D8), width: 1.5)),
@@ -11343,7 +11496,7 @@ class _DenahPageState extends State<DenahPage> {
                 ]))),
                 const SizedBox(width: 12),
                 Expanded(flex: 6, child: Table(border: TableBorder.all(color: const Color(0xFF7FB8D8)),
-                columnWidths: const {0: FixedColumnWidth(40), 2: FixedColumnWidth(40)},
+                columnWidths: const {0: FixedColumnWidth(36), 2: FixedColumnWidth(36)},
                 children: [
                   TableRow(decoration: const BoxDecoration(color: Color(0xFF00A3E0)), children: [
                     for (final h in ['NO', 'NAMA', 'NO', 'NAMA'])
@@ -11388,7 +11541,7 @@ class _DenahPageState extends State<DenahPage> {
                 ])),
                 const SizedBox(height: 16),
                 Table(border: TableBorder.all(color: const Color(0xFF7FB8D8)),
-                columnWidths: const {0: FixedColumnWidth(40), 2: FixedColumnWidth(40)},
+                columnWidths: const {0: FixedColumnWidth(36), 2: FixedColumnWidth(36)},
                 children: [
                   TableRow(decoration: const BoxDecoration(color: Color(0xFF00A3E0)), children: [
                     for (final h in ['NO', 'NAMA', 'NO', 'NAMA'])
@@ -11417,10 +11570,11 @@ class _DenahPageState extends State<DenahPage> {
     );
   }
   Widget _kotakDepan(String label, int flex) => Expanded(flex: flex,
-    child: Container(padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Container(padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
       decoration: BoxDecoration(border: Border.all(color: const Color(0xFF7FB8D8), width: 1.5)),
-      child: Text(label, textAlign: TextAlign.center,
-        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: navy))));
+      child: FittedBox(fit: BoxFit.scaleDown,
+        child: Text(label, maxLines: 1, textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: navy)))));
   Widget _kursi(int no) {
     final k = isi[no];
     final dipilih = terpilih.contains(no);
@@ -11446,10 +11600,11 @@ class _DenahPageState extends State<DenahPage> {
             boxShadow: (ditukar || dipilih)
                 ? const [BoxShadow(color: Color(0x66F28C13), blurRadius: 6, spreadRadius: 1)]
                 : null),
-          child: Text('${dipilih ? '✓ ' : (ditukar ? '⇄ ' : '')}$label',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontWeight: (dipilih || ditukar) ? FontWeight.w800 : FontWeight.w600,
-                fontSize: 13, color: navy))))));
+          child: FittedBox(fit: BoxFit.scaleDown,
+            child: Text('${dipilih ? '✓ ' : (ditukar ? '⇄ ' : '')}$label',
+              maxLines: 1, textAlign: TextAlign.center,
+              style: TextStyle(fontWeight: (dipilih || ditukar) ? FontWeight.w800 : FontWeight.w600,
+                  fontSize: 13, color: navy)))))));
   }
   // Sel tabel NO/NAMA diketuk = mengatur kursi yang sama seperti ketuk kursi.
   Widget _selNo(int no) {
@@ -11590,8 +11745,9 @@ class _MarketingPageState extends State<MarketingPage> {
       Column(children: [
         Padding(padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
           child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text('KPI Konten Bulan Ini', style: cardTitle),
+            Row(children: [
+              const Expanded(child: Text('KPI Konten Bulan Ini', style: cardTitle)),
+              const SizedBox(width: 12),
               Text('$terposting / $_targetKpi–25',
                   style: const TextStyle(color: goldText, fontWeight: FontWeight.w800)),
             ]),
@@ -11620,7 +11776,7 @@ class _MarketingPageState extends State<MarketingPage> {
             for (final k in hariIni) _barisPengingat(k, 'Hari ini', gold),
           ]))),
         Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-          child: Row(children: [
+          child: Wrap(runSpacing: 8, children: [
             for (final t in ['Konten', 'Bank Ide', 'Laporan'])
               Padding(padding: const EdgeInsets.only(right: 8),
                 child: GestureDetector(
@@ -11778,9 +11934,17 @@ class _MarketingPageState extends State<MarketingPage> {
     final follower = posted.fold(0, (a, k) => a + k.followerBaru);
     Widget baris(String label, String nilai) => Padding(
           padding: const EdgeInsets.only(top: 10),
-          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Text(label, style: sub),
-            Text(nilai, style: const TextStyle(color: ink, fontWeight: FontWeight.w800)),
+          // Label Expanded + jarak tetap: nilai besar tidak nempel label
+          // dan tidak overflow di layar sempit.
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: Text(label, style: sub)),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(nilai,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                      color: ink, fontWeight: FontWeight.w800)),
+            ),
           ]));
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
@@ -12396,6 +12560,36 @@ class _LainnyaPageState extends State<LainnyaPage> {
           'Satu orang satu invoice: nama, sudah bayar berapa, sisa, lunas/belum lunas/overdue',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceDashboardPage()))),
+      // Modul InvoiceTemple dibuka langsung dari sini (tab hub), tidak
+      // perlu masuk Invoice dulu lalu mencari tombol Advance kecil.
+      _menu(context, CupertinoIcons.bolt_fill, 'Invoice Advance',
+          'Buat invoice bebas satu per satu: sewa bus, gathering, study tour, event, jasa lain',
+          onTap: () => Navigator.push(context,
+              CupertinoPageRoute(builder: (_) => const InvoiceTempleHubPage()))),
+      _menu(context, CupertinoIcons.doc_on_doc_fill, 'Estimates',
+          'Penawaran harga untuk klien, bisa diubah jadi Invoice Advance',
+          onTap: () => Navigator.push(context,
+              CupertinoPageRoute(
+                  builder: (_) => const InvoiceTempleHubPage(tabAwal: 1)))),
+      _menu(context, CupertinoIcons.cart_fill, 'Purchase Orders',
+          'Pesanan pembelian ke vendor, bisa diubah jadi invoice',
+          onTap: () => Navigator.push(context,
+              CupertinoPageRoute(
+                  builder: (_) => const InvoiceTempleHubPage(tabAwal: 2)))),
+      _menu(context, CupertinoIcons.cube_box_fill, 'Inventory',
+          'Stok barang: tambah item, stok masuk/keluar, riwayat pergerakan',
+          onTap: () => Navigator.push(context,
+              CupertinoPageRoute(
+                  builder: (_) => const InvoiceTempleHubPage(tabAwal: 3)))),
+      _menu(context, CupertinoIcons.creditcard_fill, 'Receipts',
+          'Bukti pembayaran yang diterima dari klien',
+          onTap: () => Navigator.push(context,
+              CupertinoPageRoute(
+                  builder: (_) => const InvoiceTempleHubPage(tabAwal: 4)))),
+      _menu(context, CupertinoIcons.gear_alt_fill, 'Pengaturan Invoice',
+          'Kop perusahaan, rekening bank, terms, dan penanda tangan invoice',
+          onTap: () => Navigator.push(context,
+              CupertinoPageRoute(builder: (_) => const InvoiceSettingsPage()))),
       _menu(context, CupertinoIcons.exclamationmark_triangle_fill, 'Log Error Aplikasi',
           'Catatan error lokal di HP ini (tanpa layanan eksternal), bisa dibagikan ke developer',
           onTap: () => Navigator.push(context,
@@ -12563,6 +12757,38 @@ Widget halamanTurunan(BuildContext context, String judul, String keterangan,
 /// Mode nominal mengirim persen null ke server supaya nominal dipakai
 /// apa adanya (persen 0 akan menimpa nominal). [kunciPersen] dipertahankan
 /// dari form lama; mode nominal memakai [kunciNominal].
+/// Dua kolom form berdampingan; di lebar sempit (<260) ditumpuk vertikal
+/// supaya label + chip mode Discount/Tax tidak kepotong/nempel.
+Widget barisDuaKolom(Widget kiri, Widget kanan) =>
+    LayoutBuilder(builder: (context, c) {
+      if (c.maxWidth < 260) {
+        return Column(children: [kiri, kanan]);
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: kiri),
+          const SizedBox(width: 12),
+          Expanded(child: kanan),
+        ],
+      );
+    });
+
+/// Logo Barokah dari asset bundel (bukan jaringan). cacheWidth membatasi
+/// decode bitmap agar ringan di RAM 4GB; errorBuilder menampilkan nama
+/// brand sebagai teks, bukan kotak kosong, bila asset gagal dimuat.
+Widget logoBarokah({double? width, double? height}) => Image.asset(
+      'assets/logo-barokah.png',
+      width: width,
+      height: height,
+      cacheWidth: 360,
+      errorBuilder: (_, __, ___) => const Text(
+        'Barokah Tour Indonesia',
+        style: TextStyle(
+            color: azureDeep, fontSize: 14, fontWeight: FontWeight.w800),
+      ),
+    );
+
 Widget kolomDiskonPajak({
   required String label,
   required bool pakaiNominal,
@@ -12692,35 +12918,46 @@ Widget tombolUtama(String label, VoidCallback? onPressed,
     );
 
 /// Pilihan chip satu baris yang bisa digeser (trip / sumber lead / filter).
-Widget pilihanChip(List<(String, bool)> opsi, ValueChanged<int> onPilih) =>
-    SizedBox(
-      height: 38,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        itemCount: opsi.length,
-        itemBuilder: (context, i) => Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: GestureDetector(
-            onTap: () => onPilih(i),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-              decoration: BoxDecoration(
-                color: opsi[i].$2
-                    ? azure.withValues(alpha: 0.20)
-                    : azure.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(99),
-                border: Border.all(color: lineSoft),
-              ),
-              child: Text(opsi[i].$1,
-                  style: TextStyle(
-                      color: ink,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700)),
-            ),
+/// [bungkus] true = chip membungkus ke baris berikut (kategori layanan di
+/// form) supaya semua pilihan terlihat di layar sempit, tidak kepotong
+/// di luar layar dan harus digeser dulu.
+Widget pilihanChip(List<(String, bool)> opsi, ValueChanged<int> onPilih,
+    {bool bungkus = false}) {
+  Widget chip(int i) => GestureDetector(
+        onTap: () => onPilih(i),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+          decoration: BoxDecoration(
+            color: opsi[i].$2
+                ? azure.withValues(alpha: 0.20)
+                : azure.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: lineSoft),
           ),
+          child: Text(opsi[i].$1,
+              style: const TextStyle(
+                  color: ink, fontSize: 12, fontWeight: FontWeight.w700)),
         ),
-      ),
+      );
+  if (bungkus) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [for (var i = 0; i < opsi.length; i++) chip(i)],
     );
+  }
+  return SizedBox(
+    height: 38,
+    child: ListView.builder(
+      scrollDirection: Axis.horizontal,
+      itemCount: opsi.length,
+      itemBuilder: (context, i) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: chip(i),
+      ),
+    ),
+  );
+}
 
 int angkaDari(String teks) =>
     int.tryParse(teks.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;

@@ -22,7 +22,7 @@
       <span data-pv-line="email" @if (empty($inv['email'])) style="display:none" @endif>Email: <span data-pv="email">{{ $inv['email'] ?? '' }}</span><br></span>
       <span data-pv-line="website" @if (empty($inv['website'])) style="display:none" @endif><span data-pv="website">{{ $inv['website'] ?? '' }}</span></span>
     </div>
-    <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel">
+    <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel" width="280" height="90" loading="eager" fetchpriority="high" decoding="async">
   </div>
   <hr class="line">
   <div class="billrow">
