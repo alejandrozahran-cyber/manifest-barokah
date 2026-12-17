@@ -2198,6 +2198,427 @@ class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
 // ---------- Reminder H-5 ----------
 // Badge H-x dan teks tagih dari days_left ASLI server (atau hitungan
 // tanggal keberangkatan), bukan indeks daftar.
+// ---------- Dashboard Invoice ala InvoiceTemple ----------
+// Ringkasan lunas / belum lunas / overdue + daftar invoice semua peserta
+// dari GET /api/invoices. Ringan RAM 4GB: ListView.builder, tanpa blur.
+class InvoiceDashboardPage extends StatefulWidget {
+  const InvoiceDashboardPage({super.key});
+  @override
+  State<InvoiceDashboardPage> createState() => _InvoiceDashboardPageState();
+}
+class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
+  Map<String, dynamic> _ringkasan = {};
+  List<Map<String, dynamic>> _invoice = [];
+  bool _memuat = true;
+  String _error = '';
+  String _status = ''; // '' | lunas | dp | belum | overdue
+  int _tripId = 0;
+  final _cari = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+  @override
+  void dispose() {
+    _cari.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muat() async {
+    if (mounted) setState(() { _memuat = true; _error = ''; });
+    try {
+      final q = <String>[
+        if (_status.isNotEmpty) 'status=$_status',
+        if (_tripId > 0) 'trip_id=$_tripId',
+        if (_cari.text.trim().isNotEmpty)
+          'q=${Uri.encodeQueryComponent(_cari.text.trim())}',
+        'limit=500',
+      ].join('&');
+      final r = await ApiClient.get('/api/invoices?$q');
+      final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
+      final daftar = data['invoices'];
+      if (!mounted) return;
+      setState(() {
+        _ringkasan = _peta(data['summary']);
+        _invoice = daftar is List
+            ? daftar.map((e) => _peta(e)).toList()
+            : <Map<String, dynamic>>[];
+        _memuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _memuat = false; _error = '$e'; });
+    }
+  }
+
+  Color _warnaStatus(String status) => switch (status) {
+        'lunas' => artTeal,
+        'dp' => gold,
+        _ => const Color(0xFFFF7A90),
+      };
+
+  Widget _stat(String label, String nilai, String ket, Color warna) => Glass(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(width: 9, height: 9,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: warna)),
+            const SizedBox(width: 7),
+            Expanded(child: Text(label.toUpperCase(),
+                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1, color: Colors.white.withValues(alpha: 0.72)))),
+          ]),
+          const SizedBox(height: 7),
+          Text(nilai, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Colors.white)),
+          const SizedBox(height: 3),
+          Text(ket, maxLines: 2, overflow: TextOverflow.ellipsis, style: sub),
+        ]),
+      );
+
+  Widget _chip(String nilai, String label) {
+    final aktif = _status == nilai;
+    return GestureDetector(
+      onTap: () { setState(() => _status = nilai); _muat(); },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          gradient: aktif
+              ? const LinearGradient(colors: [Color(0xFF33BEFF), azureDeep])
+              : null,
+          color: aktif ? null : Colors.white.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+        ),
+        child: Text(label,
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700,
+                color: Colors.white.withValues(alpha: aktif ? 1 : 0.8))),
+      ),
+    );
+  }
+
+  Future<void> _bukaLink(String link) async {
+    if (link.isEmpty) return;
+    final uri = Uri.tryParse(link);
+    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) _info(context, 'Tidak bisa membuka WhatsApp.');
+    }
+  }
+
+  Peserta? _pesertaDari(Map<String, dynamic> inv) {
+    final id = _angka(inv['participant_id']);
+    for (final p in livePeserta) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  void _lihatInvoice(Map<String, dynamic> inv) {
+    final p = _pesertaDari(inv);
+    if (p == null) {
+      _info(context, 'Data peserta belum termuat. Tarik layar untuk refresh, lalu coba lagi.');
+      return;
+    }
+    showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => Container(
+        height: MediaQuery.of(ctx).size.height * 0.86,
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+              colors: [azure, navy]),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+        child: SafeArea(
+          top: false,
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 18, 14, 6),
+              child: Row(children: [
+                const Expanded(child: Text('Preview Invoice',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white))),
+                CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Icon(CupertinoIcons.xmark_circle_fill, color: Colors.white70, size: 26)),
+              ]),
+            ),
+            Expanded(child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+              child: _InvoiceSheet.dariPengaturan(p: p, sisa: p.sisaBayar),
+            )),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: SizedBox(width: double.infinity, child: CupertinoButton(
+                color: const Color(0xFF25D366), borderRadius: BorderRadius.circular(16),
+                onPressed: () { Navigator.pop(ctx); _bukaLink(_teks(inv['invoice_link'])); },
+                child: const Text('Kirim Invoice via WA',
+                    style: TextStyle(color: Color(0xFF04351B), fontWeight: FontWeight.w800)))),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _catatBayar(Map<String, dynamic> inv) async {
+    final c = TextEditingController();
+    final nominal = await showCupertinoDialog<String>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Catat Pembayaran'),
+        content: Padding(padding: const EdgeInsets.only(top: 12),
+          child: CupertinoTextField(controller: c,
+              keyboardType: TextInputType.number,
+              placeholder: 'Nominal rupiah, contoh 500000')),
+        actions: [
+          CupertinoDialogAction(child: const Text('Batal'),
+              onPressed: () => Navigator.pop(ctx)),
+          CupertinoDialogAction(isDefaultAction: true, child: const Text('Simpan'),
+              onPressed: () => Navigator.pop(ctx, c.text)),
+        ],
+      ),
+    );
+    final amount = int.tryParse((nominal ?? '').replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+    if (amount <= 0) return;
+    try {
+      await ApiClient.post('/api/participants/${_angka(inv['participant_id'])}/payments',
+          {'amount': amount, 'method': 'Transfer'});
+      await muatDataLive();
+      await _muat();
+      if (mounted) _info(context, 'Pembayaran ${rp(amount)} untuk ${_teks(inv['name'])} tercatat.');
+    } catch (e) {
+      if (mounted) _info(context, 'Catat pembayaran gagal: $e');
+    }
+  }
+
+  Future<void> _lunasi(Map<String, dynamic> inv) async {
+    final p = _pesertaDari(inv);
+    if (p == null) {
+      _info(context, 'Data peserta belum termuat. Tarik layar untuk refresh, lalu coba lagi.');
+      return;
+    }
+    await lunasiPeserta(context, p, () { _muat(); });
+  }
+
+  Widget _aksiKecil(IconData icon, String label, VoidCallback onTap) => Expanded(
+        child: CupertinoButton(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          color: Colors.white.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(14),
+          onPressed: onTap,
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 15, color: Colors.white), const SizedBox(width: 5),
+            Flexible(child: Text(label, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w700))),
+          ]),
+        ),
+      );
+
+  Widget _kartuInvoice(Map<String, dynamic> inv) {
+    final status = _teks(inv['status']);
+    final sisa = _angka(inv['balance']);
+    final nomor = _teks(inv['invoice_number']);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+      child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_teks(inv['name']), style: cardTitle),
+            const SizedBox(height: 3),
+            Text(nomor.isEmpty ? 'Invoice belum diterbitkan' : 'Invoice No. $nomor', style: sub),
+            Text('${_teks(inv['trip_name'])} • ${_tanggalId(inv['departure_date'])} • ${_angka(inv['pax'])} orang', style: sub),
+            Text('Jatuh tempo ${_tanggalId(inv['due_date'])} (H-5)', style: sub),
+          ])),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            decoration: BoxDecoration(
+              color: _warnaStatus(status).withValues(alpha: 0.25),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: _warnaStatus(status).withValues(alpha: 0.7)),
+            ),
+            child: Text(_teks(inv['status_label']),
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.white)),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Text('Total ${rp(_angka(inv['total_due']))} • Dibayar ${rp(_angka(inv['total_paid']))}',
+            style: sub),
+        Text(sisa > 0 ? 'Sisa ${rp(sisa)}' : 'LUNAS',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800,
+                color: sisa > 0 ? gold : artTeal)),
+        const SizedBox(height: 12),
+        Row(children: [
+          _aksiKecil(CupertinoIcons.eye_fill, 'Invoice', () => _lihatInvoice(inv)),
+          const SizedBox(width: 8),
+          _aksiKecil(CupertinoIcons.doc_text_fill, 'Kirim WA',
+              () => _bukaLink(_teks(inv['invoice_link']))),
+          if (sisa > 0) ...[
+            const SizedBox(width: 8),
+            _aksiKecil(CupertinoIcons.chat_bubble_fill, 'Tagih WA',
+                () => _bukaLink(_teks(inv['billing_link']))),
+          ],
+        ]),
+        if (sisa > 0) ...[
+          const SizedBox(height: 8),
+          Row(children: [
+            _aksiKecil(CupertinoIcons.money_dollar_circle_fill, 'Catat Bayar',
+                () => _catatBayar(inv)),
+            const SizedBox(width: 8),
+            _aksiKecil(CupertinoIcons.checkmark_seal_fill, 'Lunasi ${rp(sisa)}',
+                () => _lunasi(inv)),
+          ]),
+        ],
+      ])),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _ringkasan;
+    return Scaffold(
+      body: GlassBg(child: Column(children: [
+        bannerPeringatan(),
+        Expanded(child: RefreshIndicator(
+          color: azure,
+          onRefresh: () async { await muatDataLive(); await _muat(); },
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 40),
+            itemCount: _invoice.length + 1,
+            itemBuilder: (context, i) {
+              if (i > 0) return _kartuInvoice(_invoice[i - 1]);
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+                  child: Row(children: [
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      onPressed: () => Navigator.pop(context),
+                      child: const Row(children: [
+                        Icon(CupertinoIcons.chevron_back, color: Colors.white, size: 20),
+                        Text('Kembali', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                      ]),
+                    ),
+                    const Spacer(),
+                    Image.asset('assets/logo-barokah.png', height: 26),
+                  ]),
+                ),
+                pageHeader(context, 'Dashboard Invoice',
+                    'Lunas, belum lunas & overdue ala InvoiceTemple. Jatuh tempo pelunasan H-5 keberangkatan.'),
+                const SizedBox(height: 8),
+                if (_memuat)
+                  const Padding(padding: EdgeInsets.all(28),
+                      child: Center(child: CupertinoActivityIndicator(color: Colors.white)))
+                else if (_error.isNotEmpty)
+                  Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                      child: Glass(child: Text('Gagal memuat dashboard invoice: $_error\nTarik layar untuk mencoba lagi.', style: sub)))
+                else ...[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: GridView.count(
+                      crossAxisCount: 2, shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: 12, crossAxisSpacing: 12,
+                      childAspectRatio: 1.02,
+                      children: [
+                        _stat('Total Invoice', '${_angka(s['total_count'])} invoice',
+                            'Tagihan ${rp(_angka(s['total_bill']))}', azure),
+                        _stat('Sudah Lunas', '${_angka(s['lunas_count'])} invoice',
+                            rp(_angka(s['lunas_amount'])), artTeal),
+                        _stat('Belum Lunas (DP)', '${_angka(s['dp_count'])} invoice',
+                            'Sisa ${rp(_angka(s['dp_balance']))}', gold),
+                        _stat('Belum DP', '${_angka(s['belum_count'])} invoice',
+                            'Sisa ${rp(_angka(s['belum_balance']))}', artCoral),
+                        _stat('Overdue Lewat H-5', '${_angka(s['overdue_count'])} invoice',
+                            'Sisa ${rp(_angka(s['overdue_balance']))}',
+                            const Color(0xFFFF7A90)),
+                        _stat('Uang Masuk', rp(_angka(s['money_in'])),
+                            'Sisa ${rp(_angka(s['outstanding']))}', artCyan),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: CupertinoTextField(
+                      controller: _cari,
+                      placeholder: 'Cari nama / no. invoice / WA',
+                      placeholderStyle: TextStyle(color: Colors.white.withValues(alpha: 0.55)),
+                      style: const TextStyle(color: Colors.white),
+                      prefix: const Padding(padding: EdgeInsets.only(left: 12),
+                          child: Icon(CupertinoIcons.search, color: Colors.white70, size: 19)),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.25))),
+                      onSubmitted: (_) => _muat(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: Row(children: [
+                      _chip('', 'Semua'), const SizedBox(width: 8),
+                      _chip('lunas', 'Lunas'), const SizedBox(width: 8),
+                      _chip('dp', 'Sudah DP'), const SizedBox(width: 8),
+                      _chip('belum', 'Belum DP'), const SizedBox(width: 8),
+                      _chip('overdue', 'Overdue'),
+                    ]),
+                  ),
+                  if (liveTrips.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      child: Row(children: [
+                        GestureDetector(
+                          onTap: () { setState(() => _tripId = 0); _muat(); },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: _tripId == 0 ? azureDeep : Colors.white.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(color: Colors.white.withValues(alpha: 0.35))),
+                            child: const Text('Semua Trip',
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                          ),
+                        ),
+                        for (final t in liveTrips) ...[
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: () { setState(() => _tripId = t.id); _muat(); },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: _tripId == t.id ? azureDeep : Colors.white.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(color: Colors.white.withValues(alpha: 0.35))),
+                              child: Text(t.nama,
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                            ),
+                          ),
+                        ],
+                      ]),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  if (_invoice.isEmpty)
+                    Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                        child: Glass(child: Text(
+                            'Tidak ada invoice yang cocok dengan filter ini. Peserta yang ditambahkan ke manifest otomatis punya invoice di sini.',
+                            style: sub))),
+                ],
+              ]);
+            },
+          ),
+        )),
+      ])),
+    );
+  }
+}
+
 class ReminderPage extends StatefulWidget {
   const ReminderPage({super.key});
   @override
@@ -3336,6 +3757,10 @@ class _LainnyaPageState extends State<LainnyaPage> {
       _menu(context, CupertinoIcons.speaker_2_fill, 'Digital Marketing',
           'Pusat konten & KPI 20–25, pengingat posting, bank ide/hook, laporan bulanan',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const MarketingPage()))),
+      _menu(context, CupertinoIcons.doc_text_fill, 'Dashboard Invoice',
+          'Semua invoice peserta: lunas, belum lunas, belum DP & overdue lewat H-5, plus uang masuk',
+          onTap: () => Navigator.push(context,
+              CupertinoPageRoute(builder: (_) => const InvoiceDashboardPage()))),
       _menu(context, CupertinoIcons.doc_text_fill, 'Pengaturan Invoice',
           'Edit kop, alamat, bank, terms & penanda tangan dengan preview invoice live',
           onTap: () => Navigator.push(context,

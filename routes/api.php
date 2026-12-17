@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\ImportController;
+use App\Http\Controllers\Api\InvoiceDashboardController;
 use App\Http\Controllers\Api\InvoiceSettingController;
 use App\Http\Controllers\Api\ParticipantController;
 use App\Http\Controllers\Api\ReminderController;
@@ -69,6 +70,7 @@ Route::middleware('api.token')->group(function () {
         ->name('api.participants.invoice');
     Route::put('/participants/{participant}/invoice', [InvoiceSettingController::class, 'updateParticipantInvoice'])
         ->name('api.participants.invoice.update');
+    Route::get('/invoices', [InvoiceDashboardController::class, 'index'])->name('api.invoices.index');
     Route::get('/invoice-settings', [InvoiceSettingController::class, 'show'])->name('api.invoice-settings.show');
     Route::put('/invoice-settings', [InvoiceSettingController::class, 'update'])->name('api.invoice-settings.update');
     Route::get('/invoice-signers', [InvoiceSettingController::class, 'signers'])->name('api.invoice-signers.index');

@@ -4,6 +4,7 @@ use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\InvoiceController;
+use App\Http\Controllers\InvoiceDashboardController;
 use App\Http\Controllers\InvoiceSettingController;
 use App\Http\Controllers\InvoiceSignerController;
 use App\Http\Controllers\ParticipantImportController;
@@ -51,6 +52,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/participants/{participant}/pay-off', [PaymentController::class, 'payOff'])->name('payments.payOff');
     Route::delete('/payments/{payment}', [PaymentController::class, 'destroy'])->name('payments.destroy');
 
+    Route::get('/invoice-dashboard', [InvoiceDashboardController::class, 'index'])->name('invoices.dashboard');
     Route::get('/participants/{participant}/invoice', [InvoiceController::class, 'show'])->name('participants.invoice');
     Route::post('/participants/{participant}/invoice/terbitkan', [InvoiceController::class, 'issue'])->name('participants.invoice.issue');
     Route::put('/participants/{participant}/invoice', [InvoiceController::class, 'update'])->name('participants.invoice.update');

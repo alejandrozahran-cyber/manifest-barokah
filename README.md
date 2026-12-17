@@ -24,6 +24,16 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
 - **Kombinasi warna artistik**: dasar biru Vivid Azure/navy glass premium
   ditambah aurora multiwarna (cyan, violet, pink, coral, emas, teal)
   di web & Flutter, teks tetap terbaca.
+- **Dashboard Invoice ala InvoiceTemple** (menu **Dashboard Invoice** di
+  web, menu Lainnya di Flutter): ringkasan total invoice, sudah lunas
+  (jumlah + nominal), belum lunas/DP sebagian (jumlah + sisa), belum DP,
+  overdue lewat jatuh tempo pelunasan H-5 keberangkatan, dan uang masuk;
+  daftar invoice semua peserta/trip (nomor, peserta, trip, total, dibayar,
+  sisa, status Lunas/Sudah DP/Belum DP/Overdue) dengan filter
+  status/trip/pencarian, klik ke invoice peserta, kirim/tagih WA, dan
+  catat pembayaran/lunasi langsung dari daftar. Peserta refund tidak
+  ikut. Format lembar invoice tetap sama persis contoh Barokah.
+  API: `GET /api/invoices?status=&trip_id=&q=`.
 - **Preview invoice**: tombol **Preview Invoice** di manifest peserta
   membuka modal pratinjau invoice persis tampilannya sebelum kirim
   WA/cetak (muat ulang untuk data/custom terbaru); di Flutter sheet
@@ -255,6 +265,7 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `POST /api/participants/{id}/pay-off` | Lunasi sisa sekaligus; sudah lunas → `already_paid_off: true` tanpa pembayaran baru |
 | `DELETE /api/payments/{id}` | Hapus satu catatan pembayaran → pembayaran terhapus + peserta terbaru |
 | `POST /api/participants/{id}/invoice/issue` | Terbitkan nomor invoice (idempotent, `already_issued` bila sudah ada) |
+| `GET /api/invoices` | Dashboard Invoice: ringkasan lunas/belum lunas/overdue + daftar invoice (filter status/trip/q) |
 | `GET/PUT /api/invoice-settings` | Pengaturan invoice (kop, bank, terms, penanda tangan) |
 | `GET/POST /api/invoice-signers` | Profil penanda tangan invoice (nama + gambar TTD) |
 | `PUT /api/invoice-signers/{id}` | Edit profil penanda tangan (upload TTD: multipart POST + `_method=PUT`) |
