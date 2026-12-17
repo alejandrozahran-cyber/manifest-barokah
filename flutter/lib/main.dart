@@ -100,6 +100,23 @@ String buatIdempotencyKey(String awalan) =>
     '$awalan-${DateTime.now().microsecondsSinceEpoch}-'
     '${math.Random.secure().nextInt(0x7fffffff).toRadixString(16)}';
 
+/// Kunci idempotency stabil untuk satu form/dialog: retry dengan isi
+/// yang SAMA memakai kunci yang sama (server bisa menolak dobel),
+/// tetapi bila isi diubah setelah gagal, kunci baru dibuat (kunci lama
+/// tidak boleh dipakai ulang untuk isi berbeda).
+class KunciIdempotencyForm {
+  String? _kunci;
+  String? _sidikIsi;
+  String untuk(String awalan, Map<String, dynamic> body) {
+    final sidik = jsonEncode(body);
+    if (_kunci == null || _sidikIsi != sidik) {
+      _kunci = buatIdempotencyKey(awalan);
+      _sidikIsi = sidik;
+    }
+    return _kunci!;
+  }
+}
+
 /// Normalisasi nomor WA ke format internasional 62 (wa.me menolak 08...).
 String normalisasiWa(String mentah) {
   var d = mentah.replaceAll(RegExp(r'\D'), '');
@@ -126,11 +143,58 @@ String normalisasiLinkWa(String link) {
   if (nomor.isEmpty) return link;
   return uri.replace(path: '/$nomor').toString();
 }
+/// Allowlist link eksternal dari server: hanya https ke WhatsApp atau
+/// server Barokah Manifest sendiri. Link/skema lain (http, intent,
+/// host asing) ditolak, tidak dibuka diam-diam.
+bool linkEksternalDiizinkan(String link) {
+  final uri = Uri.tryParse(normalisasiLinkWa(link.trim()));
+  if (uri == null || uri.scheme != 'https') return false;
+  if (uri.userInfo.isNotEmpty) return false;
+  if (uri.hasPort && uri.port != 443) return false;
+  return const {
+    'wa.me',
+    'api.whatsapp.com',
+    'manifest.barokahevent.com',
+  }.contains(uri.host.toLowerCase());
+}
+
 Future<bool> bukaLinkEksternal(String link) async {
-  if (link.trim().isEmpty) return false;
+  if (link.trim().isEmpty || !linkEksternalDiizinkan(link)) return false;
   final uri = Uri.tryParse(normalisasiLinkWa(link.trim()));
   if (uri == null) return false;
   return launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
+/// Allowlist gambar dari server (foto trip & tanda tangan): hanya https
+/// dari host Barokah Manifest sendiri (signed URL TTD/foto memang dari
+/// sana). URL lain tidak dimuat (mencegah pelacakan/SSRF dari data).
+bool urlGambarDiizinkan(String? url) {
+  if (url == null || url.trim().isEmpty) return false;
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.scheme != 'https') return false;
+  if (uri.userInfo.isNotEmpty) return false;
+  if (uri.hasPort && uri.port != 443) return false;
+  return uri.host.toLowerCase() == 'manifest.barokahevent.com';
+}
+
+/// Image.network yang hanya memuat URL allowlist; selain itu [cadangan].
+Widget gambarServer(
+  String? url, {
+  double? height,
+  double? width,
+  int? cacheWidth,
+  BoxFit? fit,
+  required Widget cadangan,
+}) {
+  if (!urlGambarDiizinkan(url)) return cadangan;
+  return Image.network(
+    url!.trim(),
+    height: height,
+    width: width,
+    cacheWidth: cacheWidth,
+    fit: fit,
+    errorBuilder: (_, __, ___) => cadangan,
+  );
 }
 
 class BarokahManifestApp extends StatelessWidget {
@@ -310,7 +374,8 @@ class ApiClient {
     return 'Server menjawab ${r.statusCode}. Coba lagi nanti.';
   }
   static Future<dynamic> _kirim(String method, String path,
-      [Map<String, dynamic>? body, String? idempotencyKey]) async {
+      [Map<String, dynamic>? body, String? idempotencyKey,
+      Duration? timeout]) async {
     http.Response r;
     try {
       final headers = await _headers();
@@ -323,7 +388,7 @@ class ApiClient {
         'DELETE' => http.delete(uri, headers: headers),
         'POST' => http.post(uri, headers: headers, body: jsonEncode(body ?? {})),
         _ => http.get(uri, headers: headers),
-      }.timeout(_timeout);
+      }.timeout(timeout ?? _timeout);
     } on TimeoutException {
       throw const ApiException(
           'Server tidak menjawab (timeout). Periksa koneksi internet, lalu coba lagi.',
@@ -357,7 +422,8 @@ class ApiClient {
           statusCode: r.statusCode);
     }
   }
-  static Future<dynamic> get(String path) => _kirim('GET', path);
+  static Future<dynamic> get(String path, {Duration? timeout}) =>
+      _kirim('GET', path, null, null, timeout);
   static Future<dynamic> put(String path, Map<String, dynamic> body,
           {String? idempotencyKey}) =>
       _kirim('PUT', path, body, idempotencyKey);
@@ -756,6 +822,38 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
 const _cacheKey = 'cache_data_v1'; // plaintext lama, hanya untuk migrasi/hapus
 const _cacheKeyV2 = 'cache_data_v2_enc';
 Map<String, dynamic>? _snapTerakhir;
+
+/// Cache peserta offline hanya boleh dibuka bila: (1) masih ada token,
+/// (2) cache terikat token yang sama (sidik jari token saat disimpan),
+/// dan (3) umurnya belum lewat batas ini. Cache lama tanpa metadata
+/// dianggap tidak valid untuk dibuka offline (wajib validasi online
+/// sekali), supaya token kedaluwarsa/dicabut tidak membuka data
+/// peserta tanpa batas waktu.
+const umurMaksCacheOffline = Duration(days: 3);
+
+/// Sidik jari token untuk mengikat cache ke sesi (bukan rahasia baru:
+/// tokennya sendiri ada di secure storage yang sama).
+String sidikToken(String token) {
+  var h = 0xcbf29ce484222325;
+  for (final b in utf8.encode('barokah-manifest-cache:$token')) {
+    h ^= b;
+    h = (h * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+  }
+  return h.toRadixString(16);
+}
+
+bool cacheOfflineValid(Map<String, dynamic>? cache, String token,
+    {DateTime? sekarang}) {
+  if (cache == null || token.isEmpty) return false;
+  if ('${cache['_cache_token_sidiki'] ?? ''}' != sidikToken(token)) {
+    return false;
+  }
+  final disimpan = cache['_cache_disimpan_pada'];
+  if (disimpan is! num) return false;
+  final umur = (sekarang ?? DateTime.now())
+      .difference(DateTime.fromMillisecondsSinceEpoch(disimpan.toInt()));
+  return !umur.isNegative && umur <= umurMaksCacheOffline;
+}
 Future<void> hapusCache() async {
   _snapTerakhir = null;
   try { await TokenStore._storage.delete(key: _cacheKeyV2); } catch (_) {}
@@ -763,7 +861,19 @@ Future<void> hapusCache() async {
     await (await SharedPreferences.getInstance()).remove(_cacheKey);
   } catch (_) {}
 }
-Future<void> _simpanCache(Map<String, dynamic> snap) async {
+Future<void> _simpanCache(Map<String, dynamic> snap,
+    {bool segar = true}) async {
+  // Cache migrasi plaintext lama (segar=false) sengaja diberi umur
+  // kedaluwarsa + tanpa sidik token: tidak boleh dibuka offline
+  // sebelum ada data live baru yang tervalidasi.
+  snap['_cache_disimpan_pada'] =
+      segar ? DateTime.now().millisecondsSinceEpoch : 0;
+  if (segar) {
+    final token = await TokenStore.read();
+    if (token.isNotEmpty) snap['_cache_token_sidiki'] = sidikToken(token);
+  } else {
+    snap.remove('_cache_token_sidiki');
+  }
   _snapTerakhir = snap;
   try {
     final padat = base64Encode(gzip.encode(utf8.encode(jsonEncode(snap))));
@@ -795,25 +905,79 @@ Future<Map<String, dynamic>?> _bacaCache() async {
       await prefs.remove(_cacheKey);
       if (decoded is Map) {
         final snap = Map<String, dynamic>.from(decoded);
-        await _simpanCache(snap);
+        await _simpanCache(snap, segar: false);
         return snap;
       }
     }
   } catch (_) {}
   return null;
 }
-/// Buka cache offline TANPA validasi online dulu (untuk auto-login saat
-/// server tak terjangkau): terapkan snapshot terakhir + banner jujur.
+/// Buka cache offline HANYA bila token masih ada, cache terikat token
+/// itu, dan umurnya belum lewat [umurMaksCacheOffline]. Cache yang
+/// tidak valid dihapus, bukan dibuka. Dipakai setelah validasi online
+/// gagal karena jaringan/server (bukan 401).
 Future<bool> bukaCacheOffline() async {
+  final token = await TokenStore.read();
   final cache = await _bacaCache();
-  if (cache == null) return false;
-  _terapkanSnapshot(cache);
+  if (!cacheOfflineValid(cache, token)) {
+    if (cache != null) await hapusCache();
+    return false;
+  }
+  _terapkanSnapshot(cache!);
+  final disimpan = DateTime.fromMillisecondsSinceEpoch(
+      (cache['_cache_disimpan_pada'] as num).toInt());
   livePeringatan
     ..clear()
-    ..add('Mode offline: menampilkan data terakhir tersimpan'
-        '${_teks(cache['waktu']).isEmpty ? '' : ' (${_teks(cache['waktu'])})'}. '
+    ..add('Mode offline: menampilkan data terakhir tersimpan '
+        '(${_tanggalId(disimpan.toIso8601String())}). '
         'Tarik layar ke bawah untuk mencoba lagi.');
   return true;
+}
+
+/// Ambil semua halaman endpoint berpaginasi Laravel ({data, meta}):
+/// halaman dibatasi [perHalaman] agar satu respons JSON tidak raksasa
+/// di HP RAM 4GB, dan tidak ada data yang terpotong diam-diam di
+/// halaman pertama (trip >50 / peserta >100 per trip). Batas halaman
+/// pengaman: bila terlampaui, banner peringatan jujur ditampilkan.
+Future<Map<String, dynamic>> _getSemuaHalaman(String path,
+    {int perHalaman = 100, int maksHalaman = 50}) async {
+  final semua = <dynamic>[];
+  Map<String, dynamic> terakhir = {};
+  for (var halaman = 1; halaman <= maksHalaman; halaman++) {
+    final pemisah = path.contains('?') ? '&' : '?';
+    final r = await ApiClient.get(
+        '$path${pemisah}page=$halaman&per_page=$perHalaman');
+    terakhir = _peta(r);
+    semua.addAll(_daftar(terakhir['data']));
+    final meta = _peta(terakhir['meta']);
+    final lastPage = _angka(meta['last_page']);
+    if (lastPage <= halaman) break;
+    if (halaman == maksHalaman) {
+      livePeringatan.add(
+          'Data $path sangat banyak; hanya ${semua.length} baris pertama '
+          'yang dimuat. Gunakan pencarian/filter untuk sisanya.');
+    }
+  }
+  return {...terakhir, 'data': semua};
+}
+
+/// Peserta semua trip dengan konkurensi terbatas (4 trip sekaligus),
+/// bukan Future.wait tak terbatas yang membebani RAM/jaringan.
+Future<List<dynamic>> _muatPesertaSemuaTrip(List<int> tripIds,
+    Future<dynamic> Function(String, Future<dynamic>) aman) async {
+  final hasil = List<dynamic>.filled(tripIds.length, null);
+  for (var i = 0; i < tripIds.length; i += 4) {
+    final potongan = tripIds.skip(i).take(4).toList();
+    final sebagian = await Future.wait<dynamic>([
+      for (final id in potongan)
+        aman('Peserta trip #$id',
+            _getSemuaHalaman('/api/trips/$id/participants', perHalaman: 200)),
+    ]);
+    for (var j = 0; j < potongan.length; j++) {
+      hasil[i + j] = sebagian[j];
+    }
+  }
+  return hasil;
 }
 
 /// Memuat data utama dari server secara PARALEL. Endpoint non-kritis yang
@@ -828,19 +992,9 @@ Future<void> muatDataLive({Set<String>? hanya}) async {
   livePeringatan.clear();
   dynamic tripsJson;
   try {
-    tripsJson = await ApiClient.get('/api/trips');
+    tripsJson = await _getSemuaHalaman('/api/trips');
   } on ApiException catch (e) {
-    if (!e.unauthorized) {
-      final cache = await _bacaCache();
-      if (cache != null) {
-        _terapkanSnapshot(cache);
-        livePeringatan.add(
-            'Server tidak terjangkau. Menampilkan data terakhir tersimpan'
-            '${_teks(cache['waktu']).isEmpty ? '' : ' (${_teks(cache['waktu'])})'}. '
-            'Tarik layar ke bawah untuk mencoba lagi.');
-        return;
-      }
-    }
+    if (!e.unauthorized && await bukaCacheOffline()) return;
     rethrow;
   }
   final tripIds = <int>[
@@ -858,11 +1012,9 @@ Future<void> muatDataLive({Set<String>? hanya}) async {
   }
   // Semua request lain jalan bersamaan, bukan sekuensial N+1.
   final hasil = await Future.wait<dynamic>([
-    Future.wait<dynamic>([
-      for (final id in tripIds)
-        aman('Peserta trip #$id', ApiClient.get('/api/trips/$id/participants')),
-    ]),
-    aman('Notifikasi', ApiClient.get('/api/notifications')),
+    _muatPesertaSemuaTrip(tripIds, aman),
+    aman('Notifikasi',
+        _getSemuaHalaman('/api/notifications', maksHalaman: 3)),
     aman('Reminder', ApiClient.get('/api/reminders')),
     aman('Konten marketing', ApiClient.get('/api/marketing/contents')),
     aman('Bank ide', ApiClient.get('/api/marketing/ideas')),
@@ -893,8 +1045,18 @@ Future<void> muatDataLive({Set<String>? hanya}) async {
 /// bagian: 'peserta' (trip+peserta), 'notifikasi', 'reminder',
 /// 'marketing', 'invoiceSettings'.
 Future<void> _muatSebagian(Set<String> bagian) async {
+  Map<String, dynamic>? dariCache;
+  if (_snapTerakhir == null) {
+    dariCache = await _bacaCache();
+    // Cache kedaluwarsa / milik token lain tidak dipakai sebagai dasar
+    // reload parsial; muat penuh dari server.
+    if (!cacheOfflineValid(dariCache, await TokenStore.read())) {
+      await muatDataLive();
+      return;
+    }
+  }
   final snap = Map<String, dynamic>.from(
-      _snapTerakhir ?? await _bacaCache() ?? const <String, dynamic>{});
+      _snapTerakhir ?? dariCache ?? const <String, dynamic>{});
   if (snap.isEmpty) {
     await muatDataLive();
     return;
@@ -909,15 +1071,12 @@ Future<void> _muatSebagian(Set<String> bagian) async {
     }
   }
   if (bagian.contains('peserta') || bagian.contains('trip')) {
-    final tripsJson = await ApiClient.get('/api/trips');
+    final tripsJson = await _getSemuaHalaman('/api/trips');
     final tripIds = <int>[
       for (final raw in _daftar(_peta(tripsJson)['data']))
         if (raw is Map) _angka(raw['id']),
     ];
-    final pesertaHasil = await Future.wait<dynamic>([
-      for (final id in tripIds)
-        aman('Peserta trip #$id', ApiClient.get('/api/trips/$id/participants')),
-    ]);
+    final pesertaHasil = await _muatPesertaSemuaTrip(tripIds, aman);
     snap['trips'] = tripsJson;
     snap['peserta'] = {
       for (var i = 0; i < tripIds.length; i++)
@@ -926,7 +1085,8 @@ Future<void> _muatSebagian(Set<String> bagian) async {
   }
   final tugas = <String, Future<dynamic>>{
     if (bagian.contains('notifikasi'))
-      'notif': aman('Notifikasi', ApiClient.get('/api/notifications')),
+      'notif': aman('Notifikasi',
+          _getSemuaHalaman('/api/notifications', maksHalaman: 3)),
     if (bagian.contains('reminder'))
       'reminder': aman('Reminder', ApiClient.get('/api/reminders')),
     if (bagian.contains('marketing')) ...{
@@ -1092,36 +1252,31 @@ class _LoginScreenState extends State<LoginScreen>
     super.initState();
     _autoLogin();
   }
-  /// Auto-login: token tersimpan (secure storage, termasuk hasil migrasi
-  /// plaintext lama) divalidasi ke GET /api/me. 401 -> tetap di login.
+  /// Auto-login: token tersimpan divalidasi DULU ke GET /api/me
+  /// (timeout pendek). Cache peserta hanya dibuka bila validasi gagal
+  /// karena jaringan/server DAN cache masih segar + terikat token ini
+  /// (lihat cacheOfflineValid). 401 -> token+cache dibersihkan handler
+  /// global dan tetap di login; data peserta tidak dibuka.
   Future<void> _autoLogin() async {
     try {
       final token = await TokenStore.read();
       if (token.isEmpty) return;
-      // Offline dulu: cache terenkripsi langsung dibuka tanpa menunggu
-      // validasi online; validasi /api/me jalan di latar belakang.
-      final adaCache = await bukaCacheOffline();
-      if (adaCache) {
-        if (!mounted) return;
-        Navigator.pushReplacement(
-            context, CupertinoPageRoute(builder: (_) => const Shell()));
-        unawaited(() async {
-          try {
-            await ApiClient.get('/api/me');
-            await muatDataLive();
-          } catch (_) {
-            // 401 sudah memaksa kembali ke login lewat handler global;
-            // jaringan mati: tetap di mode offline dengan banner.
-          }
-        }());
+      try {
+        await ApiClient.get('/api/me',
+            timeout: const Duration(seconds: 8));
+      } on ApiException catch (e) {
+        if (e.unauthorized) return;
+        if (await bukaCacheOffline() && mounted) {
+          Navigator.pushReplacement(
+              context, CupertinoPageRoute(builder: (_) => const Shell()));
+        }
         return;
       }
-      await ApiClient.get('/api/me');
       await muatDataLive();
       if (!mounted) return;
       Navigator.pushReplacement(context, CupertinoPageRoute(builder: (_) => const Shell()));
     } catch (_) {
-      // Token tidak valid / server tak terjangkau & tak ada cache: form login.
+      // Server tak terjangkau & tak ada cache valid: form login.
     } finally {
       if (mounted) setState(() => _cekSesi = false);
     }
@@ -1155,6 +1310,12 @@ class _LoginScreenState extends State<LoginScreen>
       final token = (r['token'] ?? '').toString();
       if (token.isEmpty) throw const ApiException('Server tidak memberi token login.');
       await TokenStore.write(token);
+      // Cache milik token/sesi lain tidak boleh terbawa ke sesi ini.
+      final cacheLama = await _bacaCache();
+      if (cacheLama != null &&
+          '${cacheLama['_cache_token_sidiki'] ?? ''}' != sidikToken(token)) {
+        await hapusCache();
+      }
       await muatDataLive();
       if (!mounted) return;
       // Animasi Berangkat: maskot berangkat ke pantai/gunung.
@@ -1625,11 +1786,12 @@ class TripCard extends StatelessWidget {
           // Foto event/trip; tanpa foto tampil banner aurora artistik.
           ClipRRect(
             borderRadius: BorderRadius.circular(18),
-            child: t.photoUrl != null && t.photoUrl!.isNotEmpty
-                ? Image.network(t.photoUrl!, height: 132, width: double.infinity,
-                    fit: BoxFit.cover, cacheWidth: 720,
-                    errorBuilder: (_, __, ___) => const _ArtBanner())
-                : const _ArtBanner(),
+            child: gambarServer(t.photoUrl,
+                height: 132,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                cacheWidth: 720,
+                cadangan: const _ArtBanner()),
           ),
           const SizedBox(height: 14),
           Row(children: [
@@ -2365,11 +2527,10 @@ class _InvoiceSheet extends StatelessWidget {
                   : (terms.isEmpty ? 'Terms\n—' : 'Terms\n$terms'),
               style: const TextStyle(color: Color(0xFF111111), fontSize: 12, height: 1.5))),
             Column(children: [
-              if (p.invoiceSignatureUrl.isNotEmpty)
-                Image.network(p.invoiceSignatureUrl, height: 52, cacheWidth: 360,
-                    errorBuilder: (_, __, ___) => const SizedBox(height: 44))
-              else
-                const SizedBox(height: 44),
+              gambarServer(p.invoiceSignatureUrl,
+                  height: 52,
+                  cacheWidth: 360,
+                  cadangan: const SizedBox(height: 44)),
               Text(signerName.isEmpty ? '—' : signerName,
                   style: const TextStyle(color: Color(0xFF111111), fontSize: 12.5, fontWeight: FontWeight.w700)),
               if (issuedBy.isNotEmpty)
@@ -2576,6 +2737,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
   static const _perHalaman = 50;
   int _totalInvoice = 0; // total sesuai filter dari server (bukan yang tampil)
   bool _memuatLagi = false;
+  int _urutanMuat = 0; // race cari/filter: respons lama dibuang
   bool get _adaLagi => _invoice.length < _totalInvoice;
   final _cari = TextEditingController();
 
@@ -2592,6 +2754,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
 
   Future<void> _muat({bool tambah = false}) async {
     if (tambah && (_memuatLagi || !_adaLagi)) return;
+    final urutan = tambah ? _urutanMuat : ++_urutanMuat;
     if (mounted) {
       setState(() {
         if (tambah) { _memuatLagi = true; } else { _memuat = true; }
@@ -2611,7 +2774,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
       final r = await ApiClient.get('/api/invoices?$q');
       final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
       final daftar = data['invoices'];
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _ringkasan = _peta(data['summary']);
         final baru = daftar is List
@@ -2626,7 +2789,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
         _memuatLagi = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() { _memuat = false; _memuatLagi = false; _error = '$e'; });
     }
   }
@@ -3021,45 +3184,69 @@ const kategoriInvoiceAdvance = [
 
 class ManualInvoiceItem {
   final String description;
-  final int qty, rate, amount;
-  const ManualInvoiceItem(this.description, this.qty, this.rate, this.amount);
+  // qty boleh desimal (server decimal 12,2; mis. 2,5 hari/box).
+  final double qty;
+  final int rate, amount;
+  // Link ke Inventory (khusus item Purchase Order): saat PO di-convert
+  // server menambah stok barang ini. null = item bebas.
+  final int? inventoryItemId;
+  final String inventoryItemName;
+  const ManualInvoiceItem(this.description, this.qty, this.rate, this.amount,
+      {this.inventoryItemId, this.inventoryItemName = ''});
   factory ManualInvoiceItem.dariJson(Map<String, dynamic> j) {
-    final qty = _angka(j['qty']);
+    final qty = desimalDari(j['qty']);
     final rate = _angka(j['rate']);
+    final invId = j['inventory_item_id'] == null
+        ? null
+        : _angka(j['inventory_item_id']);
     return ManualInvoiceItem(
       _teks(j['description']),
       qty,
       rate,
-      j['amount'] == null ? qty * rate : _angka(j['amount']),
+      j['amount'] == null ? (qty * rate).round() : _angka(j['amount']),
+      inventoryItemId: invId != null && invId > 0 ? invId : null,
+      inventoryItemName: _teks(j['inventory_item_name'] ??
+          _peta(j['inventory_item'])['name']),
     );
   }
   Map<String, dynamic> keJson() => {
     'description': description,
-    'qty': qty,
+    'qty': angkaKirimDesimal(qty),
     'rate': rate,
-    'amount': qty * rate,
+    'amount': amount,
+    if (inventoryItemId != null) 'inventory_item_id': inventoryItemId,
   };
 }
 
 /// Matematika InvoiceTemple, rupiah utuh (pembulatan .round()):
 /// amount = qty x rate; subtotal = jumlah amount;
-/// discount_amount = round(subtotal x discount%);
-/// tax_amount = round((subtotal - discount_amount) x tax%);
+/// discount: persen terisi -> round(subtotal x discount%),
+///           persen kosong (null) -> nominal Rp apa adanya;
+/// tax: persen terisi -> round((subtotal - discount) x tax%),
+///      persen kosong (null) -> nominal Rp apa adanya;
 /// total = subtotal - discount_amount + tax_amount; sisa = total - paid.
+/// Sama persis dengan server (ManualInvoices::computeTotals).
 ({int discountAmount, int taxAmount, int total, int sisa})
 hitungInvoiceManual({
   required int subtotal,
-  double discountPercent = 0,
-  double taxPercent = 0,
+  double? discountPercent,
+  int? discountAmount,
+  double? taxPercent,
+  int? taxAmount,
   int paid = 0,
 }) {
-  final discountAmount = (subtotal * discountPercent / 100).round();
-  final taxAmount =
-      ((subtotal - discountAmount) * taxPercent / 100).round();
-  final total = subtotal - discountAmount + taxAmount;
+  final discount = discountPercent != null
+      ? (subtotal * discountPercent / 100).round()
+      : (discountAmount ?? 0);
+  final tax = taxPercent != null
+      ? ((subtotal - discount) * taxPercent / 100).round()
+      : (taxAmount ?? 0);
+  final discountAmountHasil = discount;
+  final taxAmountHasil = tax;
+  final total = subtotal - discountAmountHasil + taxAmountHasil;
   return (
-    discountAmount: discountAmount,
-    taxAmount: taxAmount,
+    discountAmount: discountAmountHasil,
+    taxAmount: taxAmountHasil,
     total: total,
     sisa: total - paid,
   );
@@ -3069,6 +3256,56 @@ hitungInvoiceManual({
 double persenDari(dynamic v) => v is num
     ? v.toDouble()
     : double.tryParse('${v ?? ''}'.replaceAll(',', '.')) ?? 0;
+
+/// Persen nullable dari JSON: null/kosong tetap null (artinya nominal
+/// Rp yang dipakai), BUKAN 0 (0% akan menimpa nominal di server).
+double? persenNullableDari(dynamic v) =>
+    v == null || '$v'.trim().isEmpty ? null : persenDari(v);
+
+/// Angka desimal qty/stok dari JSON/teks: terima 2.5, "2,5", "2.5",
+/// dan ribuan Indonesia "1.000,5" / "1.000". TIDAK memotong koma
+/// desimal (2,5 tidak boleh jadi 25).
+double desimalDari(dynamic v) => desimalDariTeks('${v ?? ''}') ?? 0;
+
+/// Parse teks desimal; null bila kosong/tidak valid (untuk validasi
+/// yang membedakan kosong vs 0 eksplisit, mis. adjust stok ke 0).
+double? desimalDariTeks(String teks) {
+  var t = teks.trim().replaceAll(' ', '').replaceAll('Rp', '');
+  if (t.isEmpty) return null;
+  final negatif = t.startsWith('-');
+  if (negatif) t = t.substring(1);
+  if (t.contains(',')) {
+    // Koma = pemisah desimal; titik = pemisah ribuan.
+    t = t.replaceAll('.', '').replaceAll(',', '.');
+  } else if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(t)) {
+    t = t.replaceAll('.', ''); // ribuan tanpa desimal: 1.000 -> 1000
+  }
+  final nilai = double.tryParse(t);
+  if (nilai == null) return null;
+  return negatif ? -nilai : nilai;
+}
+
+/// 2.5 -> "2,5", 10 -> "10", 0.25 -> "0,25" (label qty/stok).
+String formatDesimal(double v) {
+  if (v == v.roundToDouble()) return '${v.round()}';
+  return v
+      .toStringAsFixed(2)
+      .replaceAll(RegExp(r'0+$'), '')
+      .replaceAll(RegExp(r'\.$'), '')
+      .replaceAll('.', ',');
+}
+
+/// Nilai kirim JSON: bulat sebagai int, desimal dibulatkan 2 angka
+/// (kolom server decimal 12,2).
+num angkaKirimDesimal(double v) =>
+    v == v.roundToDouble() ? v.round() : (v * 100).round() / 100;
+
+/// Label discount/tax: persen hanya disebut bila memang persen yang
+/// dipakai; nominal Rp tidak dilabeli "(0%)".
+String labelDiskonPajak(String nama, double? persen) =>
+    persen != null && persen > 0
+        ? '$nama (${formatPersenManual(persen)}%)'
+        : nama;
 
 /// 10 -> "10", 10.5 -> "10,5" (label Discount/Tax di lembar invoice).
 String formatPersenManual(double v) {
@@ -3084,7 +3321,8 @@ String formatPersenManual(double v) {
 class ManualInvoice {
   final int id, subtotal, total, paid, balanceDue;
   final int discountAmount, taxAmount;
-  final double discountPercent, taxPercent;
+  // null = discount/tax nominal Rp (bukan persen).
+  final double? discountPercent, taxPercent;
   final int? signerId;
   final String invoiceNo, clientName, clientWhatsapp, category;
   final String invoiceDate, dueDate, paidDate, status, statusLabel;
@@ -3102,9 +3340,9 @@ class ManualInvoice {
     this.paidDate = '',
     this.items = const [],
     this.subtotal = 0,
-    this.discountPercent = 0,
+    this.discountPercent,
     this.discountAmount = 0,
-    this.taxPercent = 0,
+    this.taxPercent,
     this.taxAmount = 0,
     this.total = 0,
     this.paid = 0,
@@ -3127,12 +3365,17 @@ class ManualInvoice {
     final subtotal = j['subtotal'] == null
         ? items.fold(0, (a, e) => a + e.amount)
         : _angka(j['subtotal']);
-    final discountPercent = persenDari(j['discount_percent']);
-    final taxPercent = persenDari(j['tax_percent']);
+    final discountPercent = persenNullableDari(j['discount_percent']);
+    final taxPercent = persenNullableDari(j['tax_percent']);
     final hitung = hitungInvoiceManual(
       subtotal: subtotal,
       discountPercent: discountPercent,
+      discountAmount: j['discount_amount'] == null
+          ? null
+          : _angka(j['discount_amount']),
       taxPercent: taxPercent,
+      taxAmount:
+          j['tax_amount'] == null ? null : _angka(j['tax_amount']),
     );
     final discountAmount = j['discount_amount'] == null
         ? hitung.discountAmount
@@ -3220,14 +3463,14 @@ List<String> barisInvoiceManualPdf(ManualInvoice inv) {
     if (inv.category.isNotEmpty) 'Jenis layanan: ${inv.category}',
     '',
     for (final it in inv.items)
-      '${it.description}  x${it.qty} @ ${rp(it.rate)} = ${rp(it.qty * it.rate)}',
+      '${it.description}  x${formatDesimal(it.qty)} @ ${rp(it.rate)} = ${rp(it.amount)}',
     '',
     'Subtotal: ${rp(inv.subtotal)}',
     if (inv.discountAmount > 0)
-      'Discount (${formatPersenManual(inv.discountPercent)}%): '
+      '${labelDiskonPajak('Discount', inv.discountPercent)}: '
           '-${rp(inv.discountAmount)}',
     if (inv.taxAmount > 0)
-      'Tax (${formatPersenManual(inv.taxPercent)}%): ${rp(inv.taxAmount)}',
+      '${labelDiskonPajak('Tax', inv.taxPercent)}: ${rp(inv.taxAmount)}',
     'Total: ${rp(inv.total)}',
     'Paid: ${rp(inv.paid)}',
     'Balance Due: ${rp(inv.sisa)}',
@@ -3258,7 +3501,10 @@ class _ManualInvoiceSheet extends StatelessWidget {
   final String signatureUrl;
   final List<ManualInvoiceItem> items;
   final int paid;
-  final double discountPercent, taxPercent;
+  // Persen null + nominal terisi = discount/tax nominal Rp; total
+  // lembar mengikuti nominal itu (tidak dihitung ulang dari 0%).
+  final double? discountPercent, taxPercent;
+  final int? discountAmount, taxAmount;
   const _ManualInvoiceSheet({
     required this.clientName,
     this.clientWhatsapp = '',
@@ -3268,8 +3514,10 @@ class _ManualInvoiceSheet extends StatelessWidget {
     this.dueDate = '',
     this.items = const [],
     this.paid = 0,
-    this.discountPercent = 0,
-    this.taxPercent = 0,
+    this.discountPercent,
+    this.discountAmount,
+    this.taxPercent,
+    this.taxAmount,
     this.notes = '',
     this.issuedBy = '',
     this.signerName = '',
@@ -3277,12 +3525,14 @@ class _ManualInvoiceSheet extends StatelessWidget {
   });
   static const green = Color(0xFF0A8A5F);
   String _fmt(int v) => '${rp(v).substring(2)},00';
-  int get _subtotal => items.fold(0, (a, e) => a + e.qty * e.rate);
+  int get _subtotal => items.fold(0, (a, e) => a + e.amount);
   ({int discountAmount, int taxAmount, int total, int sisa}) get _hitung =>
       hitungInvoiceManual(
         subtotal: _subtotal,
         discountPercent: discountPercent,
+        discountAmount: discountAmount,
         taxPercent: taxPercent,
+        taxAmount: taxAmount,
         paid: paid,
       );
   int get _sisa => _hitung.sisa < 0 ? 0 : _hitung.sisa;
@@ -3466,9 +3716,9 @@ class _ManualInvoiceSheet extends StatelessWidget {
                     ),
                   ),
                   SizedBox(
-                    width: 30,
+                    width: 38,
                     child: Text(
-                      '${it.qty}',
+                      formatDesimal(it.qty),
                       textAlign: TextAlign.right,
                       style: teks,
                     ),
@@ -3484,7 +3734,7 @@ class _ManualInvoiceSheet extends StatelessWidget {
                   SizedBox(
                     width: 86,
                     child: Text(
-                      _fmt(it.qty * it.rate),
+                      _fmt(it.amount),
                       textAlign: TextAlign.right,
                       style: teks,
                     ),
@@ -3515,13 +3765,13 @@ class _ManualInvoiceSheet extends StatelessWidget {
                   ),
                   if (_hitung.discountAmount > 0)
                     Text(
-                      'Discount (${formatPersenManual(discountPercent)}%)  '
+                      '${labelDiskonPajak('Discount', discountPercent)}  '
                       '-Rp ${_fmt(_hitung.discountAmount)}',
                       style: teks,
                     ),
                   if (_hitung.taxAmount > 0)
                     Text(
-                      'Tax (${formatPersenManual(taxPercent)}%)  '
+                      '${labelDiskonPajak('Tax', taxPercent)}  '
                       'Rp ${_fmt(_hitung.taxAmount)}',
                       style: teks,
                     ),
@@ -3557,15 +3807,10 @@ class _ManualInvoiceSheet extends StatelessWidget {
               ),
               Column(
                 children: [
-                  if (signatureUrl.isNotEmpty)
-                    Image.network(
-                      signatureUrl,
+                  gambarServer(signatureUrl,
                       height: 52,
                       cacheWidth: 360,
-                      errorBuilder: (_, __, ___) => const SizedBox(height: 44),
-                    )
-                  else
-                    const SizedBox(height: 44),
+                      cadangan: const SizedBox(height: 44)),
                   Text(
                     ttd.isEmpty ? '—' : ttd,
                     style: teks.copyWith(fontWeight: FontWeight.w700),
@@ -3624,6 +3869,12 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
   String _status = ''; // '' | lunas | belum | overdue
   final _cari = TextEditingController();
   Timer? _tundaCari;
+  // Race pencarian/filter: hanya respons permintaan TERAKHIR yang
+  // boleh menulis daftar; respons lama yang datang belakangan dibuang.
+  int _urutanMuat = 0;
+  // Pagination render: bangun 30 kartu dulu (RAM 4GB).
+  static const _perTampil = 30;
+  int _tampilSebatas = _perTampil;
   bool get _modeAwal => widget.dataAwal != null;
 
   @override
@@ -3646,6 +3897,9 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
   }
 
   Future<void> _muat() async {
+    _tundaCari?.cancel();
+    final urutan = ++_urutanMuat;
+    _tampilSebatas = _perTampil;
     if (_modeAwal) {
       if (mounted) setState(() {});
       return;
@@ -3662,14 +3916,14 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
         '/api/manual-invoices?q=$q&status=$_status',
       );
       final hasil = parseDaftarInvoiceManual(r);
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _daftar = hasil.daftar;
         _ringkasan = hasil.ringkasan;
         _memuat = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       // Daftar lama tetap tampil; error jujur di banner, bukan layar kosong.
       setState(() {
         _memuat = false;
@@ -3870,7 +4124,9 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
                     items: inv.items,
                     paid: inv.paid,
                     discountPercent: inv.discountPercent,
+                    discountAmount: inv.discountAmount,
                     taxPercent: inv.taxPercent,
+                    taxAmount: inv.taxAmount,
                     notes: inv.notes,
                     issuedBy: inv.issuedBy,
                     signerName: inv.signerName,
@@ -4188,8 +4444,16 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
           physics: const AlwaysScrollableScrollPhysics(),
           scrollCacheExtent: const ScrollCacheExtent.pixels(320),
           padding: const EdgeInsets.only(bottom: 40),
-          itemCount: tampil.length + 1,
+          itemCount: 1 +
+              (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas) +
+              (tampil.length > _tampilSebatas ? 1 : 0),
           itemBuilder: (context, i) {
+            if (i > (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas)) {
+              return tombolMuatLagiTemple(
+                  _tampilSebatas, tampil.length,
+                  () => setState(
+                      () => _tampilSebatas += _perTampil));
+            }
             if (i > 0) return _kartu(tampil[i - 1]);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -4351,18 +4615,27 @@ class _ItemFormManual {
   final deskripsi = TextEditingController();
   final qty = TextEditingController(text: '1');
   final rate = TextEditingController();
+  // Link Inventory (item PO): dipertahankan saat edit, dikirim sebagai
+  // inventory_item_id; null = item bebas tanpa efek stok.
+  int? inventoryItemId;
+  String inventoryItemName = '';
   _ItemFormManual([ManualInvoiceItem? item]) {
     if (item != null) {
       deskripsi.text = item.description;
-      qty.text = '${item.qty}';
+      qty.text = formatDesimal(item.qty);
       rate.text = '${item.rate}';
+      inventoryItemId = item.inventoryItemId;
+      inventoryItemName = item.inventoryItemName;
     }
   }
-  int get qtyAngka => angkaDari(qty.text);
+  // Qty desimal: "2,5" = 2.5 (bukan 25). Kosong/invalid = 0 -> validasi.
+  double get qtyAngka => desimalDari(qty.text);
   int get rateAngka => angkaDari(rate.text);
-  int get amount => qtyAngka * rateAngka;
-  ManualInvoiceItem get item =>
-      ManualInvoiceItem(deskripsi.text.trim(), qtyAngka, rateAngka, amount);
+  int get amount => (qtyAngka * rateAngka).round();
+  ManualInvoiceItem get item => ManualInvoiceItem(
+      deskripsi.text.trim(), qtyAngka, rateAngka, amount,
+      inventoryItemId: inventoryItemId,
+      inventoryItemName: inventoryItemName);
   void dispose() {
     deskripsi.dispose();
     qty.dispose();
@@ -4386,7 +4659,12 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
   final _kategoriBebas = TextEditingController();
   final _dibayar = TextEditingController();
   final _discountPersen = TextEditingController();
+  final _discountNominal = TextEditingController();
   final _taxPersen = TextEditingController();
+  final _taxNominal = TextEditingController();
+  bool _discountPakaiNominal = false;
+  bool _taxPakaiNominal = false;
+  final _kunciIdem = KunciIdempotencyForm();
   final _catatan = TextEditingController();
   final _admin = TextEditingController();
   final _items = <_ItemFormManual>[];
@@ -4405,13 +4683,26 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
   bool get _edit => widget.invoice != null && widget.invoice!.id > 0;
   int get _subtotal => _items.fold(0, (a, e) => a + e.amount);
   int get _paid => angkaDari(_dibayar.text);
-  double get _discount => persenDari(_discountPersen.text);
-  double get _tax => persenDari(_taxPersen.text);
+  // Mode persen: nilai persen (kosong = null). Mode nominal: persen
+  // null + nominal Rp, persis semantik server.
+  double? get _discount => _discountPakaiNominal ||
+          _discountPersen.text.trim().isEmpty
+      ? null
+      : persenDari(_discountPersen.text);
+  double? get _tax =>
+      _taxPakaiNominal || _taxPersen.text.trim().isEmpty
+          ? null
+          : persenDari(_taxPersen.text);
+  int? get _discountRp =>
+      _discountPakaiNominal ? angkaDari(_discountNominal.text) : null;
+  int? get _taxRp => _taxPakaiNominal ? angkaDari(_taxNominal.text) : null;
   ({int discountAmount, int taxAmount, int total, int sisa}) get _hitung =>
       hitungInvoiceManual(
         subtotal: _subtotal,
         discountPercent: _discount,
+        discountAmount: _discountRp,
         taxPercent: _tax,
+        taxAmount: _taxRp,
         paid: _paid,
       );
   int get _total => _hitung.total;
@@ -4439,11 +4730,21 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
         _kategoriBebas.text = inv.category;
       }
       _dibayar.text = inv.paid > 0 ? '${inv.paid}' : '';
-      _discountPersen.text = inv.discountPercent > 0
-          ? formatPersenManual(inv.discountPercent)
+      // Discount/tax nominal Rp dari server dibuka dalam mode Rp,
+      // tidak hilang jadi 0% saat diedit.
+      _discountPakaiNominal =
+          inv.discountPercent == null && inv.discountAmount > 0;
+      _discountPersen.text =
+          (inv.discountPercent ?? 0) > 0
+              ? formatPersenManual(inv.discountPercent!)
+              : '';
+      _discountNominal.text =
+          inv.discountAmount > 0 ? '${inv.discountAmount}' : '';
+      _taxPakaiNominal = inv.taxPercent == null && inv.taxAmount > 0;
+      _taxPersen.text = (inv.taxPercent ?? 0) > 0
+          ? formatPersenManual(inv.taxPercent!)
           : '';
-      _taxPersen.text =
-          inv.taxPercent > 0 ? formatPersenManual(inv.taxPercent) : '';
+      _taxNominal.text = inv.taxAmount > 0 ? '${inv.taxAmount}' : '';
       _catatan.text = inv.notes;
       _admin.text = inv.issuedBy;
       _signerId = inv.signerId;
@@ -4469,8 +4770,8 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
   @override
   void dispose() {
     for (final c in [
-      _klien, _wa, _kategoriBebas, _dibayar, _discountPersen, _taxPersen,
-      _catatan, _admin,
+      _klien, _wa, _kategoriBebas, _dibayar, _discountPersen,
+      _discountNominal, _taxPersen, _taxNominal, _catatan, _admin,
     ]) {
       c.dispose();
     }
@@ -4787,15 +5088,26 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
     final items = [for (final e in _items) e.item];
     if (items.isEmpty ||
         items.any((e) => e.description.isEmpty || e.qty <= 0)) {
-      _info(context, 'Setiap item wajib ada deskripsi dan qty minimal 1.');
+      _info(context,
+          'Setiap item wajib ada deskripsi dan qty lebih dari 0 '
+          '(boleh desimal, mis. 2,5).');
       return;
     }
     if (_subtotal <= 0) {
       _info(context, 'Total invoice masih Rp0. Isi harga (rate) item dulu.');
       return;
     }
-    if (_discount < 0 || _discount > 100 || _tax < 0 || _tax > 100) {
+    if ((_discount ?? 0) < 0 ||
+        (_discount ?? 0) > 100 ||
+        (_tax ?? 0) < 0 ||
+        (_tax ?? 0) > 100) {
       _info(context, 'Discount dan tax harus antara 0 sampai 100 persen.');
+      return;
+    }
+    if (_hitung.discountAmount > _subtotal) {
+      _info(context,
+          'Discount (${rp(_hitung.discountAmount)}) tidak boleh '
+          'melebihi subtotal (${rp(_subtotal)}).');
       return;
     }
     if (_paid > _total) {
@@ -4831,7 +5143,9 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
       'due_date': _jatuhTempo == null ? null : tanggalIso(_jatuhTempo!),
       'items': [for (final e in items) e.keJson()],
       'discount_percent': _discount,
+      'discount_amount': _discountRp,
       'tax_percent': _tax,
+      'tax_amount': _taxRp,
       'paid': _paid,
       'paid_date': _paid > 0 && _tanggalBayar != null
           ? tanggalIso(_tanggalBayar!)
@@ -4841,7 +5155,10 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
       'signer_id': _signerId,
       'signer_name': _signerName.isEmpty ? null : _signerName,
     };
-    // Guard double-tap: ketukan kedua tidak membuat invoice dobel.
+    // Guard double-tap + idempotency: retry isi sama memakai kunci
+    // sama, isi berubah memakai kunci baru.
+    final kunciIdem = _kunciIdem.untuk('manual-invoice', body);
+    body['idempotency_key'] = kunciIdem;
     final hasil = await jagaSekali<bool>(
       'manual-invoice-simpan-${widget.invoice?.id ?? 0}',
       () async {
@@ -4850,9 +5167,11 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
             await ApiClient.put(
               '/api/manual-invoices/${widget.invoice!.id}',
               body,
+              idempotencyKey: kunciIdem,
             );
           } else {
-            await ApiClient.post('/api/manual-invoices', body);
+            await ApiClient.post('/api/manual-invoices', body,
+                idempotencyKey: kunciIdem);
           }
           return true;
         } catch (e) {
@@ -4977,7 +5296,9 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                   'Qty',
                   e.qty,
                   ValueKey('item-qty-$i'),
-                  keyboard: TextInputType.number,
+                  keyboard: const TextInputType.numberWithOptions(
+                      decimal: true),
+                  placeholder: '2,5',
                 ),
               ),
               const SizedBox(width: 10),
@@ -5146,28 +5467,39 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: kolomForm(
-                        'Discount (%)',
-                        _discountPersen,
-                        kunci: const ValueKey('advance-discount'),
-                        placeholder: 'Contoh: 10',
-                        keyboard: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setState(() {}),
+                      child: kolomDiskonPajak(
+                        label: 'Discount',
+                        pakaiNominal: _discountPakaiNominal,
+                        persen: _discountPersen,
+                        nominal: _discountNominal,
+                        kunciPersen: const ValueKey('advance-discount'),
+                        kunciNominal:
+                            const ValueKey('advance-discount-nominal'),
+                        kunciModePersen:
+                            const ValueKey('advance-discount-mode-persen'),
+                        kunciModeNominal:
+                            const ValueKey('advance-discount-mode-nominal'),
+                        onMode: (v) =>
+                            setState(() => _discountPakaiNominal = v),
+                        onBerubah: () => setState(() {}),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: kolomForm(
-                        'Tax / Pajak (%)',
-                        _taxPersen,
-                        kunci: const ValueKey('advance-tax'),
-                        placeholder: 'Contoh: 11',
-                        keyboard: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        onChanged: (_) => setState(() {}),
+                      child: kolomDiskonPajak(
+                        label: 'Tax / Pajak',
+                        pakaiNominal: _taxPakaiNominal,
+                        persen: _taxPersen,
+                        nominal: _taxNominal,
+                        kunciPersen: const ValueKey('advance-tax'),
+                        kunciNominal: const ValueKey('advance-tax-nominal'),
+                        kunciModePersen:
+                            const ValueKey('advance-tax-mode-persen'),
+                        kunciModeNominal:
+                            const ValueKey('advance-tax-mode-nominal'),
+                        onMode: (v) =>
+                            setState(() => _taxPakaiNominal = v),
+                        onBerubah: () => setState(() {}),
                       ),
                     ),
                   ],
@@ -5177,8 +5509,8 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Discount (${formatPersenManual(_discount)}% '
-                          'dari subtotal)',
+                          '${labelDiskonPajak('Discount', _discount)}'
+                          '${_discountPakaiNominal ? ' (nominal)' : ' dari subtotal'}',
                           style: sub,
                         ),
                       ),
@@ -5199,8 +5531,8 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Tax (${formatPersenManual(_tax)}% dari '
-                          'subtotal − discount)',
+                          '${labelDiskonPajak('Tax', _tax)}'
+                          '${_taxPakaiNominal ? ' (nominal)' : ' dari subtotal − discount'}',
                           style: sub,
                         ),
                       ),
@@ -5364,7 +5696,9 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
             items: [for (final e in _items) e.item],
             paid: _paid,
             discountPercent: _discount,
+            discountAmount: _hitung.discountAmount,
             taxPercent: _tax,
+            taxAmount: _hitung.taxAmount,
             notes: _catatan.text.trim(),
             issuedBy: _admin.text.trim(),
             signerName: _signerName,
@@ -5424,8 +5758,12 @@ List<ManualInvoiceItem> _itemsTemple(dynamic v) => <ManualInvoiceItem>[
       : _angka(j['subtotal']);
   final hitung = hitungInvoiceManual(
     subtotal: subtotal,
-    discountPercent: persenDari(j['discount_percent']),
-    taxPercent: persenDari(j['tax_percent']),
+    discountPercent: persenNullableDari(j['discount_percent']),
+    discountAmount: j['discount_amount'] == null
+        ? null
+        : _angka(j['discount_amount']),
+    taxPercent: persenNullableDari(j['tax_percent']),
+    taxAmount: j['tax_amount'] == null ? null : _angka(j['tax_amount']),
   );
   final discountAmount = j['discount_amount'] == null
       ? hitung.discountAmount
@@ -5445,7 +5783,7 @@ List<ManualInvoiceItem> _itemsTemple(dynamic v) => <ManualInvoiceItem>[
 
 class Estimate {
   final int id, subtotal, discountAmount, taxAmount, total;
-  final double discountPercent, taxPercent;
+  final double? discountPercent, taxPercent;
   final int? convertedInvoiceId;
   final String estimateNo, clientName, clientWhatsapp, category;
   final String estimateDate, expiryDate, status, statusLabel;
@@ -5461,9 +5799,9 @@ class Estimate {
     this.expiryDate = '',
     this.items = const [],
     this.subtotal = 0,
-    this.discountPercent = 0,
+    this.discountPercent,
     this.discountAmount = 0,
-    this.taxPercent = 0,
+    this.taxPercent,
     this.taxAmount = 0,
     this.total = 0,
     this.status = 'open',
@@ -5488,9 +5826,9 @@ class Estimate {
       expiryDate: _teks(j['expiry_date']),
       items: items,
       subtotal: t.subtotal,
-      discountPercent: persenDari(j['discount_percent']),
+      discountPercent: persenNullableDari(j['discount_percent']),
       discountAmount: t.discountAmount,
-      taxPercent: persenDari(j['tax_percent']),
+      taxPercent: persenNullableDari(j['tax_percent']),
       taxAmount: t.taxAmount,
       total: t.total,
       status: status,
@@ -5525,7 +5863,7 @@ class Estimate {
 
 class PurchaseOrder {
   final int id, subtotal, discountAmount, taxAmount, total, paid, balanceDue;
-  final double discountPercent, taxPercent;
+  final double? discountPercent, taxPercent;
   final String poNo, vendorName, vendorWhatsapp, category;
   final String orderDate, expectedDate, status, statusLabel;
   final String notes, issuedBy, convertedAt, poText, poLink;
@@ -5540,9 +5878,9 @@ class PurchaseOrder {
     this.expectedDate = '',
     this.items = const [],
     this.subtotal = 0,
-    this.discountPercent = 0,
+    this.discountPercent,
     this.discountAmount = 0,
-    this.taxPercent = 0,
+    this.taxPercent,
     this.taxAmount = 0,
     this.total = 0,
     this.paid = 0,
@@ -5570,9 +5908,9 @@ class PurchaseOrder {
       expectedDate: _teks(j['expected_date']),
       items: items,
       subtotal: t.subtotal,
-      discountPercent: persenDari(j['discount_percent']),
+      discountPercent: persenNullableDari(j['discount_percent']),
       discountAmount: t.discountAmount,
-      taxPercent: persenDari(j['tax_percent']),
+      taxPercent: persenNullableDari(j['tax_percent']),
       taxAmount: t.taxAmount,
       total: t.total,
       paid: paid,
@@ -5612,7 +5950,8 @@ class PurchaseOrder {
 }
 
 class InventoryMovement {
-  final int id, qty, stockAfter;
+  final int id;
+  final double qty, stockAfter;
   final String type, note, createdBy, createdAt;
   const InventoryMovement({
     this.id = 0,
@@ -5627,8 +5966,8 @@ class InventoryMovement {
       InventoryMovement(
         id: _angka(j['id']),
         type: _teks(j['type']).isEmpty ? 'in' : _teks(j['type']),
-        qty: _angka(j['qty']),
-        stockAfter: _angka(j['stock_after']),
+        qty: desimalDari(j['qty']),
+        stockAfter: desimalDari(j['stock_after']),
         note: _teks(j['note']),
         createdBy: _teks(j['created_by']),
         createdAt: _teks(j['created_at']),
@@ -5641,7 +5980,8 @@ class InventoryMovement {
 }
 
 class InventoryItem {
-  final int id, stock, minStock, purchasePrice, sellingPrice;
+  final int id, purchasePrice, sellingPrice;
+  final double stock, minStock;
   final String name, sku, unit, notes;
   final bool lowStock;
   final List<InventoryMovement> movements;
@@ -5659,8 +5999,8 @@ class InventoryItem {
     this.movements = const [],
   });
   factory InventoryItem.dariJson(Map<String, dynamic> j) {
-    final stock = _angka(j['stock']);
-    final minStock = _angka(j['min_stock']);
+    final stock = desimalDari(j['stock']);
+    final minStock = desimalDari(j['min_stock']);
     return InventoryItem(
       id: _angka(j['id']),
       name: _teks(j['name']),
@@ -5682,7 +6022,7 @@ class InventoryItem {
       ],
     );
   }
-  int get nilaiStok => stock * purchasePrice;
+  int get nilaiStok => (stock * purchasePrice).round();
 }
 
 /// Respons GET /api/inventory-items: {data:{summary, items:[...]}}.
@@ -5750,6 +6090,135 @@ class Receipt {
     ],
   );
 }
+
+// ---------- PDF Estimate / Purchase Order / Receipt ----------
+// PDF teks lokal yang sama dengan invoice (bagikanPdf), kop dari
+// pengaturan invoice. Nominal discount/tax mengikuti data server
+// (persen atau nominal Rp), qty desimal ditampilkan apa adanya.
+List<String> _kopPdfTemple() {
+  final st = liveInvoiceSettings;
+  String v(String k) => (st[k] ?? '').trim();
+  return [
+    if (v('company_name').isNotEmpty) v('company_name'),
+    if (v('brand_name').isNotEmpty) v('brand_name'),
+    if (v('address').isNotEmpty) v('address'),
+    if (v('mobile').isNotEmpty) 'Mobile: ${v('mobile')}',
+    if (v('email').isNotEmpty) 'Email: ${v('email')}',
+    '',
+  ];
+}
+
+List<String> _barisItemPdfTemple(List<ManualInvoiceItem> items) => [
+      for (final it in items)
+        '${it.description}  x${formatDesimal(it.qty)} @ ${rp(it.rate)} '
+            '= ${rp(it.amount)}'
+            '${it.inventoryItemId == null ? '' : ' (Inventory: ${it.inventoryItemName.isEmpty ? '#${it.inventoryItemId}' : it.inventoryItemName})'}',
+    ];
+
+List<String> _barisTotalPdfTemple({
+  required int subtotal,
+  required double? discountPercent,
+  required int discountAmount,
+  required double? taxPercent,
+  required int taxAmount,
+  required int total,
+  int? paid,
+  int? sisa,
+}) =>
+    [
+      'Subtotal: ${rp(subtotal)}',
+      if (discountAmount > 0)
+        '${labelDiskonPajak('Discount', discountPercent)}: '
+            '-${rp(discountAmount)}',
+      if (taxAmount > 0)
+        '${labelDiskonPajak('Tax', taxPercent)}: ${rp(taxAmount)}',
+      'Total: ${rp(total)}',
+      if (paid != null) 'Paid: ${rp(paid)}',
+      if (sisa != null) 'Balance Due: ${rp(sisa)}',
+    ];
+
+List<String> barisEstimatePdf(Estimate est) => [
+      ..._kopPdfTemple(),
+      'Estimate No: ${est.estimateNo.isEmpty ? '-' : est.estimateNo}',
+      if (est.estimateDate.isNotEmpty)
+        'Estimate Date: ${_tanggalId(est.estimateDate)}',
+      if (est.expiryDate.isNotEmpty)
+        'Berlaku sampai: ${_tanggalId(est.expiryDate)}',
+      'Bill To: ${est.clientName}',
+      if (est.category.isNotEmpty) 'Jenis layanan: ${est.category}',
+      'Status: ${est.statusLabel.isEmpty ? est.status : est.statusLabel}',
+      '',
+      ..._barisItemPdfTemple(est.items),
+      '',
+      ..._barisTotalPdfTemple(
+        subtotal: est.subtotal,
+        discountPercent: est.discountPercent,
+        discountAmount: est.discountAmount,
+        taxPercent: est.taxPercent,
+        taxAmount: est.taxAmount,
+        total: est.total,
+      ),
+      if (est.notes.isNotEmpty) 'Catatan: ${est.notes}',
+      if (est.issuedBy.isNotEmpty) 'Dibuat oleh: ${est.issuedBy}',
+    ];
+
+Future<void> bagikanEstimatePdf(Estimate est) => bagikanPdf(
+      'estimate-${est.estimateNo.isEmpty ? est.id : est.estimateNo}.pdf',
+      'ESTIMATE ${est.clientName}',
+      barisEstimatePdf(est),
+    );
+
+List<String> barisPurchaseOrderPdf(PurchaseOrder po) => [
+      ..._kopPdfTemple(),
+      'PO No: ${po.poNo.isEmpty ? '-' : po.poNo}',
+      if (po.orderDate.isNotEmpty)
+        'Order Date: ${_tanggalId(po.orderDate)}',
+      if (po.expectedDate.isNotEmpty)
+        'Perkiraan diterima: ${_tanggalId(po.expectedDate)}',
+      'Vendor: ${po.vendorName}',
+      if (po.category.isNotEmpty) 'Jenis layanan: ${po.category}',
+      'Status: ${po.statusLabel.isEmpty ? po.status : po.statusLabel}',
+      '',
+      ..._barisItemPdfTemple(po.items),
+      '',
+      ..._barisTotalPdfTemple(
+        subtotal: po.subtotal,
+        discountPercent: po.discountPercent,
+        discountAmount: po.discountAmount,
+        taxPercent: po.taxPercent,
+        taxAmount: po.taxAmount,
+        total: po.total,
+        paid: po.paid,
+        sisa: po.sisa,
+      ),
+      if (po.notes.isNotEmpty) 'Catatan: ${po.notes}',
+      if (po.issuedBy.isNotEmpty) 'Dibuat oleh: ${po.issuedBy}',
+    ];
+
+Future<void> bagikanPurchaseOrderPdf(PurchaseOrder po) => bagikanPdf(
+      'purchase-order-${po.poNo.isEmpty ? po.id : po.poNo}.pdf',
+      'PURCHASE ORDER ${po.vendorName}',
+      barisPurchaseOrderPdf(po),
+    );
+
+List<String> barisReceiptPdf(Receipt rc) => [
+      ..._kopPdfTemple(),
+      'Receipt No: ${rc.receiptNo.isEmpty ? '-' : rc.receiptNo}',
+      if (rc.receiptDate.isNotEmpty)
+        'Receipt Date: ${_tanggalId(rc.receiptDate)}',
+      'Diterima dari: ${rc.clientName}',
+      if (rc.invoiceNo.isNotEmpty) 'Untuk Invoice: ${rc.invoiceNo}',
+      'Nominal diterima: ${rp(rc.amount)}',
+      if (rc.method.isNotEmpty) 'Metode pembayaran: ${rc.method}',
+      if (rc.notes.isNotEmpty) 'Catatan: ${rc.notes}',
+      if (rc.issuedBy.isNotEmpty) 'Dibuat oleh: ${rc.issuedBy}',
+    ];
+
+Future<void> bagikanReceiptPdf(Receipt rc) => bagikanPdf(
+      'receipt-${rc.receiptNo.isEmpty ? rc.id : rc.receiptNo}.pdf',
+      'RECEIPT ${rc.clientName}',
+      barisReceiptPdf(rc),
+    );
 
 /// Angka ringkasan dari server; [cadangan] dihitung dari daftar tampil
 /// hanya bila server tidak mengirim kuncinya.
@@ -5837,6 +6306,28 @@ Widget aksiTemple(IconData icon, String label, VoidCallback onTap,
           ],
         ),
       ),
+    );
+
+/// Footer pagination render bertahap (RAM 4GB): daftar panjang hanya
+/// dibangun 30 kartu dulu, sisanya lewat tombol ini.
+Widget tombolMuatLagiTemple(int tampil, int total, VoidCallback onTap) =>
+    Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+      child: Column(children: [
+        Text('Menampilkan $tampil dari $total',
+            style: sub, textAlign: TextAlign.center),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: CupertinoButton(
+            color: azure.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(16),
+            onPressed: onTap,
+            child: const Text('Muat Lebih Banyak',
+                style: TextStyle(color: ink, fontWeight: FontWeight.w800)),
+          ),
+        ),
+      ]),
     );
 
 Widget cariTemple(
@@ -5931,11 +6422,14 @@ Widget daftarItemTemple(List<ManualInvoiceItem> items) => Column(
                                 color: ink,
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w700)),
-                        Text('${it.qty} x ${rp(it.rate)}', style: sub),
+                        Text(
+                            '${formatDesimal(it.qty)} x ${rp(it.rate)}'
+                            '${it.inventoryItemId == null ? '' : ' • Inventory: ${it.inventoryItemName.isEmpty ? '#${it.inventoryItemId}' : it.inventoryItemName}'}',
+                            style: sub),
                       ],
                     ),
                   ),
-                  Text(rp(it.qty * it.rate),
+                  Text(rp(it.amount),
                       style: const TextStyle(
                           color: ink,
                           fontSize: 13.5,
@@ -5968,9 +6462,9 @@ Widget barisTotalTemple(String label, String nilai,
 /// Rincian subtotal/discount/tax/total (+ dibayar/sisa untuk PO).
 Widget totalDokumenTemple({
   required int subtotal,
-  required double discountPercent,
+  required double? discountPercent,
   required int discountAmount,
-  required double taxPercent,
+  required double? taxPercent,
   required int taxAmount,
   required int total,
   int? paid,
@@ -5980,12 +6474,11 @@ Widget totalDokumenTemple({
       children: [
         barisTotalTemple('Subtotal', rp(subtotal)),
         if (discountAmount > 0)
-          barisTotalTemple(
-              'Discount (${formatPersenManual(discountPercent)}%)',
+          barisTotalTemple(labelDiskonPajak('Discount', discountPercent),
               '-${rp(discountAmount)}'),
         if (taxAmount > 0)
           barisTotalTemple(
-              'Tax (${formatPersenManual(taxPercent)}%)', rp(taxAmount)),
+              labelDiskonPajak('Tax', taxPercent), rp(taxAmount)),
         barisTotalTemple('Total', rp(total), tebal: true),
         if (paid != null) barisTotalTemple('Sudah dibayar', rp(paid)),
         if (sisa != null)
@@ -6298,8 +6791,14 @@ class _FormDokumenTemple extends StatefulWidget {
   final DateTime tanggal1Awal;
   final DateTime? tanggal2Awal;
   final List<ManualInvoiceItem> itemsAwal;
-  final double discountAwal;
-  final double taxAwal;
+  // Persen null + nominal >0 = mode nominal Rp.
+  final double? discountAwal;
+  final int discountNominalAwal;
+  final double? taxAwal;
+  final int taxNominalAwal;
+  // PO: item bisa di-link ke Inventory (stok bertambah saat convert).
+  final bool pakaiInventory;
+  final List<InventoryItem>? inventoryAwal;
   final int paidAwal;
   final String statusAwal;
   final String catatanAwal;
@@ -6323,7 +6822,11 @@ class _FormDokumenTemple extends StatefulWidget {
     required this.tanggal2Awal,
     required this.itemsAwal,
     required this.discountAwal,
+    this.discountNominalAwal = 0,
     required this.taxAwal,
+    this.taxNominalAwal = 0,
+    this.pakaiInventory = false,
+    this.inventoryAwal,
     required this.paidAwal,
     required this.statusAwal,
     required this.catatanAwal,
@@ -6341,7 +6844,15 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
   final _kategoriBebas = TextEditingController();
   final _dibayar = TextEditingController();
   final _discountPersen = TextEditingController();
+  final _discountNominal = TextEditingController();
   final _taxPersen = TextEditingController();
+  final _taxNominal = TextEditingController();
+  bool _discountPakaiNominal = false;
+  bool _taxPakaiNominal = false;
+  List<InventoryItem> _inventory = [];
+  final _kunciIdem = KunciIdempotencyForm();
+  bool _memuatInventory = false;
+  String _errorInventory = '';
   final _catatan = TextEditingController();
   final _admin = TextEditingController();
   final _items = <_ItemFormManual>[];
@@ -6353,13 +6864,24 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
 
   int get _subtotal => _items.fold(0, (a, e) => a + e.amount);
   int get _paid => widget.pakaiPaid ? angkaDari(_dibayar.text) : 0;
-  double get _discount => persenDari(_discountPersen.text);
-  double get _tax => persenDari(_taxPersen.text);
+  double? get _discount => _discountPakaiNominal ||
+          _discountPersen.text.trim().isEmpty
+      ? null
+      : persenDari(_discountPersen.text);
+  double? get _tax =>
+      _taxPakaiNominal || _taxPersen.text.trim().isEmpty
+          ? null
+          : persenDari(_taxPersen.text);
+  int? get _discountRp =>
+      _discountPakaiNominal ? angkaDari(_discountNominal.text) : null;
+  int? get _taxRp => _taxPakaiNominal ? angkaDari(_taxNominal.text) : null;
   ({int discountAmount, int taxAmount, int total, int sisa}) get _hitung =>
       hitungInvoiceManual(
         subtotal: _subtotal,
         discountPercent: _discount,
+        discountAmount: _discountRp,
         taxPercent: _tax,
+        taxAmount: _taxRp,
         paid: _paid,
       );
   String get _kategoriKirim =>
@@ -6383,11 +6905,27 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
           ? [_ItemFormManual()]
           : [for (final e in widget.itemsAwal) _ItemFormManual(e)],
     );
-    _discountPersen.text = widget.discountAwal > 0
-        ? formatPersenManual(widget.discountAwal)
+    _discountPakaiNominal =
+        widget.discountAwal == null && widget.discountNominalAwal > 0;
+    _discountPersen.text = (widget.discountAwal ?? 0) > 0
+        ? formatPersenManual(widget.discountAwal!)
         : '';
-    _taxPersen.text =
-        widget.taxAwal > 0 ? formatPersenManual(widget.taxAwal) : '';
+    _discountNominal.text = widget.discountNominalAwal > 0
+        ? '${widget.discountNominalAwal}'
+        : '';
+    _taxPakaiNominal = widget.taxAwal == null && widget.taxNominalAwal > 0;
+    _taxPersen.text = (widget.taxAwal ?? 0) > 0
+        ? formatPersenManual(widget.taxAwal!)
+        : '';
+    _taxNominal.text =
+        widget.taxNominalAwal > 0 ? '${widget.taxNominalAwal}' : '';
+    if (widget.pakaiInventory) {
+      if (widget.inventoryAwal != null) {
+        _inventory = widget.inventoryAwal!;
+      } else {
+        _muatInventory();
+      }
+    }
     _dibayar.text = widget.paidAwal > 0 ? '${widget.paidAwal}' : '';
     _status = widget.statusOpsi.any((o) => o.$1 == widget.statusAwal)
         ? widget.statusAwal
@@ -6399,8 +6937,8 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
   @override
   void dispose() {
     for (final c in [
-      _pihak, _wa, _kategoriBebas, _dibayar, _discountPersen, _taxPersen,
-      _catatan, _admin,
+      _pihak, _wa, _kategoriBebas, _dibayar, _discountPersen,
+      _discountNominal, _taxPersen, _taxNominal, _catatan, _admin,
     ]) {
       c.dispose();
     }
@@ -6408,6 +6946,173 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
       e.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _muatInventory() async {
+    setState(() => _memuatInventory = true);
+    try {
+      final r = await ApiClient.get('/api/inventory-items?q=');
+      if (!mounted) return;
+      setState(() {
+        _inventory = parseDaftarInventory(r).daftar;
+        _memuatInventory = false;
+        _errorInventory = '';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _memuatInventory = false;
+        _errorInventory = '$e';
+      });
+    }
+  }
+
+  /// Pilih barang Inventory untuk item PO ini. Link dikirim sebagai
+  /// inventory_item_id; saat PO di-convert stok barang bertambah qty.
+  Future<void> _pilihInventory(int i) async {
+    if (_memuatInventory) {
+      _info(context, 'Daftar inventory masih dimuat…');
+      return;
+    }
+    if (_errorInventory.isNotEmpty) {
+      _info(context,
+          'Daftar inventory gagal dimuat: $_errorInventory '
+          'Item tetap bisa disimpan tanpa link inventory.');
+      return;
+    }
+    var cari = '';
+    final cariC = TextEditingController();
+    final dipilih = await showCupertinoModalPopup<InventoryItem?>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final tampil = _inventory
+              .where((e) =>
+                  cari.isEmpty ||
+                  e.name.toLowerCase().contains(cari) ||
+                  e.sku.toLowerCase().contains(cari))
+              .take(50)
+              .toList();
+          return Container(
+            height: MediaQuery.of(ctx).size.height * 0.72,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(22, 18, 22, 6),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Pilih Barang Inventory',
+                              style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  color: ink)),
+                          Text(
+                              'Saat PO di-convert, stok barang ini '
+                              'bertambah sejumlah qty item.',
+                              style: sub),
+                        ],
+                      ),
+                    ),
+                  ),
+                  cariTemple(
+                    cariC,
+                    'Cari nama barang / SKU',
+                    onChanged: (v) =>
+                        setSheet(() => cari = v.trim().toLowerCase()),
+                    onSubmitted: () {},
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                      itemCount: tampil.length + 1,
+                      itemBuilder: (ctx, j) {
+                        if (j == 0) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: GestureDetector(
+                              onTap: () => Navigator.pop(ctx, null),
+                              child: const Glass(
+                                padding: EdgeInsets.all(16),
+                                child: Text('Tanpa link inventory (item bebas)',
+                                    style: TextStyle(
+                                        color: ink,
+                                        fontWeight: FontWeight.w700)),
+                              ),
+                            ),
+                          );
+                        }
+                        final barang = tampil[j - 1];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: GestureDetector(
+                            onTap: () => Navigator.pop(ctx, barang),
+                            child: Glass(
+                              padding: const EdgeInsets.all(16),
+                              child: Row(children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(barang.name,
+                                          style: const TextStyle(
+                                              color: ink,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800)),
+                                      Text(
+                                          '${barang.sku.isEmpty ? 'Inventory' : 'SKU ${barang.sku}'}'
+                                          ' • stok ${formatDesimal(barang.stock)}'
+                                          '${barang.unit.isEmpty ? '' : ' ${barang.unit}'}'
+                                          '${barang.purchasePrice > 0 ? ' • beli ${rp(barang.purchasePrice)}' : ''}',
+                                          style: sub),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(CupertinoIcons.chevron_right,
+                                    color: inkSoft, size: 16),
+                              ]),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    Future<void>.delayed(
+        const Duration(milliseconds: 500), cariC.dispose);
+    if (!mounted) return;
+    setState(() {
+      final e = _items[i];
+      if (dipilih == null) {
+        e.inventoryItemId = null;
+        e.inventoryItemName = '';
+      } else {
+        e.inventoryItemId = dipilih.id;
+        e.inventoryItemName = dipilih.name;
+        if (e.deskripsi.text.trim().isEmpty) {
+          e.deskripsi.text = dipilih.name;
+        }
+        if (angkaDari(e.rate.text) <= 0 && dipilih.purchasePrice > 0) {
+          e.rate.text = '${dipilih.purchasePrice}';
+        }
+      }
+    });
   }
 
   Future<void> _simpan() async {
@@ -6427,15 +7132,26 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
     final items = [for (final e in _items) e.item];
     if (items.isEmpty ||
         items.any((e) => e.description.isEmpty || e.qty <= 0)) {
-      _info(context, 'Setiap item wajib ada deskripsi dan qty minimal 1.');
+      _info(context,
+          'Setiap item wajib ada deskripsi dan qty lebih dari 0 '
+          '(boleh desimal, mis. 2,5).');
       return;
     }
     if (_subtotal <= 0) {
       _info(context, 'Total masih Rp0. Isi harga (rate) item dulu.');
       return;
     }
-    if (_discount < 0 || _discount > 100 || _tax < 0 || _tax > 100) {
+    if ((_discount ?? 0) < 0 ||
+        (_discount ?? 0) > 100 ||
+        (_tax ?? 0) < 0 ||
+        (_tax ?? 0) > 100) {
       _info(context, 'Discount dan tax harus antara 0 sampai 100 persen.');
+      return;
+    }
+    if (_hitung.discountAmount > _subtotal) {
+      _info(context,
+          'Discount (${rp(_hitung.discountAmount)}) tidak boleh '
+          'melebihi subtotal (${rp(_subtotal)}).');
       return;
     }
     if (widget.pakaiPaid && _paid > _hitung.total) {
@@ -6460,7 +7176,7 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
       return;
     }
     setState(() => _menyimpan = true);
-    final berhasil = await widget.onSimpan({
+    final generik = <String, dynamic>{
       'pihak': _pihak.text.trim(),
       'whatsapp': wa.isEmpty ? null : wa,
       'category': _kategoriKirim,
@@ -6468,12 +7184,17 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
       'tanggal2': _tanggal2 == null ? null : tanggalIso(_tanggal2!),
       'items': [for (final e in items) e.keJson()],
       'discount_percent': _discount,
+      'discount_amount': _discountRp,
       'tax_percent': _tax,
+      'tax_amount': _taxRp,
       'paid': _paid,
       'status': _status,
       'notes': _catatan.text.trim().isEmpty ? null : _catatan.text.trim(),
       'issued_by': _admin.text.trim().isEmpty ? null : _admin.text.trim(),
-    });
+    };
+    generik['idempotency_key'] =
+        _kunciIdem.untuk('dokumen-temple', generik);
+    final berhasil = await widget.onSimpan(generik);
     if (mounted && !berhasil) setState(() => _menyimpan = false);
   }
 
@@ -6572,7 +7293,9 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
                   'Qty',
                   e.qty,
                   ValueKey('temple-item-qty-$i'),
-                  keyboard: TextInputType.number,
+                  keyboard: const TextInputType.numberWithOptions(
+                      decimal: true),
+                  placeholder: '2,5',
                 ),
               ),
               const SizedBox(width: 10),
@@ -6622,6 +7345,46 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
               ),
             ],
           ),
+          if (widget.pakaiInventory) ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(
+                child: Text(
+                  e.inventoryItemId == null
+                      ? 'Belum terhubung ke Inventory (stok tidak '
+                          'bertambah saat convert).'
+                      : 'Inventory: ${e.inventoryItemName.isEmpty ? '#${e.inventoryItemId}' : e.inventoryItemName} '
+                          '(stok bertambah saat convert).',
+                  style: sub,
+                ),
+              ),
+              const SizedBox(width: 8),
+              CupertinoButton(
+                key: ValueKey('temple-item-inventory-$i'),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                color: azure.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+                onPressed: () => _pilihInventory(i),
+                child: Text(
+                  e.inventoryItemId == null
+                      ? 'Pilih Inventory'
+                      : 'Ganti',
+                  style: const TextStyle(
+                      color: ink,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800),
+                ),
+              ),
+            ]),
+            if (_errorInventory.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                    'Daftar inventory gagal dimuat: $_errorInventory',
+                    style: const TextStyle(color: goldText, fontSize: 12)),
+              ),
+          ],
         ],
       ),
     );
@@ -6732,39 +7495,53 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: kolomForm(
-                        'Discount (%)',
-                        _discountPersen,
-                        kunci: const ValueKey('temple-discount'),
-                        placeholder: 'Contoh: 10',
-                        keyboard: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        onChanged: (_) => setState(() {}),
+                      child: kolomDiskonPajak(
+                        label: 'Discount',
+                        pakaiNominal: _discountPakaiNominal,
+                        persen: _discountPersen,
+                        nominal: _discountNominal,
+                        kunciPersen: const ValueKey('temple-discount'),
+                        kunciNominal:
+                            const ValueKey('temple-discount-nominal'),
+                        kunciModePersen:
+                            const ValueKey('temple-discount-mode-persen'),
+                        kunciModeNominal:
+                            const ValueKey('temple-discount-mode-nominal'),
+                        onMode: (v) =>
+                            setState(() => _discountPakaiNominal = v),
+                        onBerubah: () => setState(() {}),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: kolomForm(
-                        'Tax / Pajak (%)',
-                        _taxPersen,
-                        kunci: const ValueKey('temple-tax'),
-                        placeholder: 'Contoh: 11',
-                        keyboard: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        onChanged: (_) => setState(() {}),
+                      child: kolomDiskonPajak(
+                        label: 'Tax / Pajak',
+                        pakaiNominal: _taxPakaiNominal,
+                        persen: _taxPersen,
+                        nominal: _taxNominal,
+                        kunciPersen: const ValueKey('temple-tax'),
+                        kunciNominal: const ValueKey('temple-tax-nominal'),
+                        kunciModePersen:
+                            const ValueKey('temple-tax-mode-persen'),
+                        kunciModeNominal:
+                            const ValueKey('temple-tax-mode-nominal'),
+                        onMode: (v) =>
+                            setState(() => _taxPakaiNominal = v),
+                        onBerubah: () => setState(() {}),
                       ),
                     ),
                   ],
                 ),
                 if (hitung.discountAmount > 0)
                   barisTotalTemple(
-                    'Discount (${formatPersenManual(_discount)}% '
-                    'dari subtotal)',
+                    '${labelDiskonPajak('Discount', _discount)}'
+                    '${_discountPakaiNominal ? ' (nominal)' : ' dari subtotal'}',
                     '-${rp(hitung.discountAmount)}',
                   ),
                 if (hitung.taxAmount > 0)
                   barisTotalTemple(
-                    'Tax (${formatPersenManual(_tax)}% setelah discount)',
+                    '${labelDiskonPajak('Tax', _tax)}'
+                    '${_taxPakaiNominal ? ' (nominal)' : ' setelah discount'}',
                     rp(hitung.taxAmount),
                   ),
                 barisTotalTemple('Total', rp(hitung.total), tebal: true),
@@ -6851,8 +7628,10 @@ class EstimateFormPage extends StatelessWidget {
           ? kini.add(const Duration(days: 14))
           : DateTime.tryParse(est.expiryDate),
       itemsAwal: est?.items ?? const [],
-      discountAwal: est?.discountPercent ?? 0,
-      taxAwal: est?.taxPercent ?? 0,
+      discountAwal: est?.discountPercent,
+      discountNominalAwal: est?.discountAmount ?? 0,
+      taxAwal: est?.taxPercent,
+      taxNominalAwal: est?.taxAmount ?? 0,
       paidAwal: 0,
       statusAwal: est?.status ?? 'open',
       catatanAwal: est?.notes ?? '',
@@ -6867,7 +7646,10 @@ class EstimateFormPage extends StatelessWidget {
           'expiry_date': g['tanggal2'],
           'items': g['items'],
           'discount_percent': g['discount_percent'],
+          'discount_amount': g['discount_amount'],
           'tax_percent': g['tax_percent'],
+          'tax_amount': g['tax_amount'],
+          'idempotency_key': g['idempotency_key'],
           'status': g['status'],
           'notes': g['notes'],
           'issued_by': g['issued_by'],
@@ -6877,9 +7659,11 @@ class EstimateFormPage extends StatelessWidget {
           () async {
             try {
               if (_edit) {
-                await ApiClient.put('/api/estimates/${est!.id}', body);
+                await ApiClient.put('/api/estimates/${est!.id}', body,
+                    idempotencyKey: '${g['idempotency_key']}');
               } else {
-                await ApiClient.post('/api/estimates', body);
+                await ApiClient.post('/api/estimates', body,
+                    idempotencyKey: '${g['idempotency_key']}');
               }
               return true;
             } catch (e) {
@@ -6905,7 +7689,9 @@ class EstimateFormPage extends StatelessWidget {
 /// Form Buat/Edit Purchase Order. Simpan -> POST/PUT /api/purchase-orders.
 class PurchaseOrderFormPage extends StatelessWidget {
   final PurchaseOrder? purchaseOrder;
-  const PurchaseOrderFormPage({super.key, this.purchaseOrder});
+  final List<InventoryItem>? inventoryAwal;
+  const PurchaseOrderFormPage(
+      {super.key, this.purchaseOrder, this.inventoryAwal});
   bool get _edit => purchaseOrder != null && purchaseOrder!.id > 0;
   @override
   Widget build(BuildContext context) {
@@ -6915,8 +7701,8 @@ class PurchaseOrderFormPage extends StatelessWidget {
       judul: _edit ? 'Edit Purchase Order' : 'Buat Purchase Order',
       keterangan:
           'Pesanan pembelian ke vendor (bus, hotel, catering, dll). '
-          'PO yang diterima bisa diubah jadi catatan pembelian '
-          'lewat tombol Convert.',
+          'Item bisa di-link ke Inventory; saat PO di-convert stok '
+          'barang ter-link bertambah sejumlah qty.',
       labelPihak: 'Nama vendor',
       placeholderPihak: 'Contoh: PO Bus Contoh / Hotel Contoh',
       labelWa: 'WhatsApp vendor (opsional)',
@@ -6936,8 +7722,12 @@ class PurchaseOrderFormPage extends StatelessWidget {
           ? kini.add(const Duration(days: 7))
           : DateTime.tryParse(po.expectedDate),
       itemsAwal: po?.items ?? const [],
-      discountAwal: po?.discountPercent ?? 0,
-      taxAwal: po?.taxPercent ?? 0,
+      discountAwal: po?.discountPercent,
+      discountNominalAwal: po?.discountAmount ?? 0,
+      taxAwal: po?.taxPercent,
+      taxNominalAwal: po?.taxAmount ?? 0,
+      pakaiInventory: true,
+      inventoryAwal: inventoryAwal,
       paidAwal: po?.paid ?? 0,
       statusAwal: po?.status ?? 'draft',
       catatanAwal: po?.notes ?? '',
@@ -6952,7 +7742,10 @@ class PurchaseOrderFormPage extends StatelessWidget {
           'expected_date': g['tanggal2'],
           'items': g['items'],
           'discount_percent': g['discount_percent'],
+          'discount_amount': g['discount_amount'],
           'tax_percent': g['tax_percent'],
+          'tax_amount': g['tax_amount'],
+          'idempotency_key': g['idempotency_key'],
           'paid': g['paid'],
           'status': g['status'],
           'notes': g['notes'],
@@ -6963,9 +7756,11 @@ class PurchaseOrderFormPage extends StatelessWidget {
           () async {
             try {
               if (_edit) {
-                await ApiClient.put('/api/purchase-orders/${po!.id}', body);
+                await ApiClient.put('/api/purchase-orders/${po!.id}', body,
+                    idempotencyKey: '${g['idempotency_key']}');
               } else {
-                await ApiClient.post('/api/purchase-orders', body);
+                await ApiClient.post('/api/purchase-orders', body,
+                    idempotencyKey: '${g['idempotency_key']}');
               }
               return true;
             } catch (e) {
@@ -7009,8 +7804,15 @@ class _EstimatesPageState extends State<EstimatesPage> {
   bool _memuat = true;
   String _error = '';
   String _status = ''; // '' | open | closed
+  final _kunciConvert = <int, String>{};
   final _cari = TextEditingController();
   Timer? _tundaCari;
+  // Race pencarian/filter: hanya respons permintaan TERAKHIR yang
+  // boleh menulis daftar; respons lama yang datang belakangan dibuang.
+  int _urutanMuat = 0;
+  // Pagination render: bangun 30 kartu dulu (RAM 4GB).
+  static const _perTampil = 30;
+  int _tampilSebatas = _perTampil;
   bool get _modeAwal => widget.dataAwal != null;
 
   @override
@@ -7033,6 +7835,9 @@ class _EstimatesPageState extends State<EstimatesPage> {
   }
 
   Future<void> _muat() async {
+    _tundaCari?.cancel();
+    final urutan = ++_urutanMuat;
+    _tampilSebatas = _perTampil;
     if (_modeAwal) {
       if (mounted) setState(() {});
       return;
@@ -7047,14 +7852,14 @@ class _EstimatesPageState extends State<EstimatesPage> {
       final q = Uri.encodeQueryComponent(_cari.text.trim());
       final r = await ApiClient.get('/api/estimates?q=$q&status=$_status');
       final hasil = parseDaftarEstimate(r);
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _daftar = hasil.daftar;
         _ringkasan = hasil.ringkasan;
         _memuat = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _memuat = false;
         _error = '$e';
@@ -7138,12 +7943,16 @@ class _EstimatesPageState extends State<EstimatesPage> {
       merusak: false,
     );
     if (!yakin || !mounted) return;
+    final kunciIdem = _kunciConvert.putIfAbsent(
+        est.id, () => buatIdempotencyKey('estimate-convert-${est.id}'));
     final hasil = await jagaSekali<String?>(
       'estimate-convert-${est.id}',
       () async {
         try {
           final r = await ApiClient.post(
-              '/api/estimates/${est.id}/convert', const {});
+              '/api/estimates/${est.id}/convert',
+              {'idempotency_key': kunciIdem},
+              idempotencyKey: kunciIdem);
           final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
           final inv = ManualInvoice.dariJson(data);
           return inv.invoiceNo;
@@ -7154,6 +7963,7 @@ class _EstimatesPageState extends State<EstimatesPage> {
       },
     );
     if (hasil != null && mounted) {
+      _kunciConvert.remove(est.id);
       await _muat();
       if (mounted) {
         _info(
@@ -7244,6 +8054,13 @@ class _EstimatesPageState extends State<EstimatesPage> {
             ],
           ),
         ),
+        Builder(
+          builder: (ctx) => Row(children: [
+            tombolLembarTemple(
+                ctx, 'Cetak / PDF Estimate', () => bagikanEstimatePdf(est),
+                tutupDulu: false),
+          ]),
+        ),
       ],
     );
   }
@@ -7331,6 +8148,9 @@ class _EstimatesPageState extends State<EstimatesPage> {
                       'Convert ke Invoice', () => _convert(est)),
                   const SizedBox(width: 8),
                 ],
+                aksiTemple(CupertinoIcons.printer_fill, 'Cetak / PDF',
+                    () => bagikanEstimatePdf(est)),
+                const SizedBox(width: 8),
                 aksiTemple(CupertinoIcons.trash_fill, 'Hapus',
                     () => _hapus(est),
                     warna: const Color(0xFFD63A55)),
@@ -7352,8 +8172,16 @@ class _EstimatesPageState extends State<EstimatesPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         scrollCacheExtent: const ScrollCacheExtent.pixels(320),
         padding: const EdgeInsets.only(bottom: 40),
-        itemCount: tampil.length + 1,
+        itemCount: 1 +
+            (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas) +
+            (tampil.length > _tampilSebatas ? 1 : 0),
         itemBuilder: (context, i) {
+          if (i > (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas)) {
+            return tombolMuatLagiTemple(
+                _tampilSebatas, tampil.length,
+                () => setState(
+                    () => _tampilSebatas += _perTampil));
+          }
           if (i > 0) return _kartu(tampil[i - 1]);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -7452,8 +8280,15 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
   bool _memuat = true;
   String _error = '';
   String _status = ''; // '' | draft | sent | received
+  final _kunciConvert = <int, String>{};
   final _cari = TextEditingController();
   Timer? _tundaCari;
+  // Race pencarian/filter: hanya respons permintaan TERAKHIR yang
+  // boleh menulis daftar; respons lama yang datang belakangan dibuang.
+  int _urutanMuat = 0;
+  // Pagination render: bangun 30 kartu dulu (RAM 4GB).
+  static const _perTampil = 30;
+  int _tampilSebatas = _perTampil;
   bool get _modeAwal => widget.dataAwal != null;
 
   @override
@@ -7476,6 +8311,9 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
   }
 
   Future<void> _muat() async {
+    _tundaCari?.cancel();
+    final urutan = ++_urutanMuat;
+    _tampilSebatas = _perTampil;
     if (_modeAwal) {
       if (mounted) setState(() {});
       return;
@@ -7491,14 +8329,14 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
       final r =
           await ApiClient.get('/api/purchase-orders?q=$q&status=$_status');
       final hasil = parseDaftarPurchaseOrder(r);
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _daftar = hasil.daftar;
         _ringkasan = hasil.ringkasan;
         _memuat = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _memuat = false;
         _error = '$e';
@@ -7577,18 +8415,23 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
       'Ubah jadi Catatan Pembelian?',
       'Purchase order ${po.poNo.isEmpty ? '' : '${po.poNo} '}'
           'ke ${po.vendorName} (${rp(po.total)}) akan diubah '
-          'menjadi catatan pembelian. PO tetap tersimpan sebagai '
-          'riwayat pesanan.',
+          'menjadi catatan pembelian. Stok barang Inventory yang '
+          'ter-link ke item PO bertambah sejumlah qty. PO tetap '
+          'tersimpan sebagai riwayat pesanan.',
       labelYa: 'Ya, Buat Catatan Pembelian',
       merusak: false,
     );
     if (!yakin || !mounted) return;
+    final kunciIdem = _kunciConvert.putIfAbsent(po.id,
+        () => buatIdempotencyKey('purchase-order-convert-${po.id}'));
     final hasil = await jagaSekali<String?>(
       'purchase-order-convert-${po.id}',
       () async {
         try {
           final r = await ApiClient.post(
-              '/api/purchase-orders/${po.id}/convert', const {});
+              '/api/purchase-orders/${po.id}/convert',
+              {'idempotency_key': kunciIdem},
+              idempotencyKey: kunciIdem);
           final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
           final nomor = _teks(data['purchase_no'] ?? data['no'] ?? '');
           return nomor;
@@ -7601,6 +8444,7 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
       },
     );
     if (hasil != null && mounted) {
+      _kunciConvert.remove(po.id);
       await _muat();
       if (mounted) {
         _info(
@@ -7693,6 +8537,13 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
                   warnaTeks: const Color(0xFFD63A55)),
             ],
           ),
+        ),
+        Builder(
+          builder: (ctx) => Row(children: [
+            tombolLembarTemple(ctx, 'Cetak / PDF Purchase Order',
+                () => bagikanPurchaseOrderPdf(po),
+                tutupDulu: false),
+          ]),
         ),
       ],
     );
@@ -7794,6 +8645,9 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
                       'Convert ke Pembelian', () => _convert(po)),
                   const SizedBox(width: 8),
                 ],
+                aksiTemple(CupertinoIcons.printer_fill, 'Cetak / PDF',
+                    () => bagikanPurchaseOrderPdf(po)),
+                const SizedBox(width: 8),
                 aksiTemple(CupertinoIcons.trash_fill, 'Hapus',
                     () => _hapus(po),
                     warna: const Color(0xFFD63A55)),
@@ -7815,8 +8669,16 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         scrollCacheExtent: const ScrollCacheExtent.pixels(320),
         padding: const EdgeInsets.only(bottom: 40),
-        itemCount: tampil.length + 1,
+        itemCount: 1 +
+            (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas) +
+            (tampil.length > _tampilSebatas ? 1 : 0),
         itemBuilder: (context, i) {
+          if (i > (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas)) {
+            return tombolMuatLagiTemple(
+                _tampilSebatas, tampil.length,
+                () => setState(
+                    () => _tampilSebatas += _perTampil));
+          }
           if (i > 0) return _kartu(tampil[i - 1]);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -7922,6 +8784,7 @@ class _InventoryFormPageState extends State<InventoryFormPage> {
   final _hargaBeli = TextEditingController();
   final _hargaJual = TextEditingController();
   final _catatan = TextEditingController();
+  final _kunciIdem = KunciIdempotencyForm();
   bool _menyimpan = false;
   bool get _edit => widget.item != null && widget.item!.id > 0;
 
@@ -7933,8 +8796,9 @@ class _InventoryFormPageState extends State<InventoryFormPage> {
       _nama.text = it.name;
       _sku.text = it.sku;
       _satuan.text = it.unit;
-      _stok.text = '${it.stock}';
-      _stokMinimum.text = it.minStock > 0 ? '${it.minStock}' : '';
+      _stok.text = formatDesimal(it.stock);
+      _stokMinimum.text =
+          it.minStock > 0 ? formatDesimal(it.minStock) : '';
       _hargaBeli.text = it.purchasePrice > 0 ? '${it.purchasePrice}' : '';
       _hargaJual.text = it.sellingPrice > 0 ? '${it.sellingPrice}' : '';
       _catatan.text = it.notes;
@@ -7958,26 +8822,48 @@ class _InventoryFormPageState extends State<InventoryFormPage> {
       _info(context, 'Nama barang wajib diisi.');
       return;
     }
+    // Stok desimal; kolom kosong saat EDIT tidak boleh diam-diam
+    // mengosongkan stok (wajib angka eksplisit, 0 pun boleh).
+    final stok = desimalDariTeks(_stok.text);
+    if (_edit && stok == null) {
+      _info(context,
+          'Stok saat ini wajib diisi angka (boleh 0 atau desimal '
+          'mis. 2,5). Kosongkan tidak mengosongkan stok.');
+      return;
+    }
+    if (stok != null && stok < 0) {
+      _info(context, 'Stok tidak boleh negatif.');
+      return;
+    }
+    final stokMinimum = desimalDariTeks(_stokMinimum.text);
+    if (stokMinimum != null && stokMinimum < 0) {
+      _info(context, 'Stok minimum tidak boleh negatif.');
+      return;
+    }
     setState(() => _menyimpan = true);
     final body = <String, dynamic>{
       'name': _nama.text.trim(),
       'sku': _sku.text.trim().isEmpty ? null : _sku.text.trim(),
       'unit': _satuan.text.trim().isEmpty ? null : _satuan.text.trim(),
-      'stock': angkaDari(_stok.text),
-      'min_stock': angkaDari(_stokMinimum.text),
+      'stock': angkaKirimDesimal(stok ?? 0),
+      'min_stock': angkaKirimDesimal(stokMinimum ?? 0),
       'purchase_price': angkaDari(_hargaBeli.text),
       'selling_price': angkaDari(_hargaJual.text),
       'notes': _catatan.text.trim().isEmpty ? null : _catatan.text.trim(),
     };
+    final kunciIdem = _kunciIdem.untuk('inventory-item', body);
+    body['idempotency_key'] = kunciIdem;
     final hasil = await jagaSekali<bool>(
       'inventory-simpan-${widget.item?.id ?? 0}',
       () async {
         try {
           if (_edit) {
             await ApiClient.put(
-                '/api/inventory-items/${widget.item!.id}', body);
+                '/api/inventory-items/${widget.item!.id}', body,
+                idempotencyKey: kunciIdem);
           } else {
-            await ApiClient.post('/api/inventory-items', body);
+            await ApiClient.post('/api/inventory-items', body,
+                idempotencyKey: kunciIdem);
           }
           return true;
         } catch (e) {
@@ -8041,8 +8927,9 @@ class _InventoryFormPageState extends State<InventoryFormPage> {
                         _edit ? 'Stok saat ini' : 'Stok awal',
                         _stok,
                         kunci: const ValueKey('inventory-stok'),
-                        placeholder: 'Contoh: 50',
-                        keyboard: TextInputType.number,
+                        placeholder: 'Contoh: 50 / 2,5',
+                        keyboard: const TextInputType.numberWithOptions(
+                            decimal: true),
                       ),
                     ),
                   ],
@@ -8053,7 +8940,8 @@ class _InventoryFormPageState extends State<InventoryFormPage> {
                   kunci: const ValueKey('inventory-stok-minimum'),
                   placeholder: 'Contoh: 10 — badge menipis bila stok '
                       'di bawah/sama dengan angka ini',
-                  keyboard: TextInputType.number,
+                  keyboard: const TextInputType.numberWithOptions(
+                      decimal: true),
                 ),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -8124,6 +9012,12 @@ class _InventoryPageState extends State<InventoryPage> {
   bool _hanyaMenipis = false;
   final _cari = TextEditingController();
   Timer? _tundaCari;
+  // Race pencarian/filter: hanya respons permintaan TERAKHIR yang
+  // boleh menulis daftar; respons lama yang datang belakangan dibuang.
+  int _urutanMuat = 0;
+  // Pagination render: bangun 30 kartu dulu (RAM 4GB).
+  static const _perTampil = 30;
+  int _tampilSebatas = _perTampil;
   bool get _modeAwal => widget.dataAwal != null;
 
   @override
@@ -8146,6 +9040,9 @@ class _InventoryPageState extends State<InventoryPage> {
   }
 
   Future<void> _muat() async {
+    _tundaCari?.cancel();
+    final urutan = ++_urutanMuat;
+    _tampilSebatas = _perTampil;
     if (_modeAwal) {
       if (mounted) setState(() {});
       return;
@@ -8161,14 +9058,14 @@ class _InventoryPageState extends State<InventoryPage> {
       final r = await ApiClient.get(
           '/api/inventory-items?q=$q${_hanyaMenipis ? '&low=1' : ''}');
       final hasil = parseDaftarInventory(r);
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _daftar = hasil.daftar;
         _ringkasan = hasil.ringkasan;
         _memuat = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _memuat = false;
         _error = '$e';
@@ -8195,12 +9092,13 @@ class _InventoryPageState extends State<InventoryPage> {
         _ringkasan, ['total_items'], () => _daftar.length);
     final low = angkaRingkasanTemple(_ringkasan, ['low_stock_count'],
         () => _daftar.where((e) => e.lowStock).length);
-    final totalStock = angkaRingkasanTemple(_ringkasan, ['total_stock'],
-        () => _daftar.fold(0, (a, e) => a + e.stock));
+    final totalStock = _ringkasan['total_stock'] != null
+        ? desimalDari(_ringkasan['total_stock'])
+        : _daftar.fold<double>(0, (a, e) => a + e.stock);
     final stockValue = angkaRingkasanTemple(_ringkasan, ['stock_value'],
         () => _daftar.fold(0, (a, e) => a + e.nilaiStok));
     return 'Total $totalItems barang • Stok menipis $low barang\n'
-        'Total stok $totalStock • Nilai stok ${rp(stockValue)}';
+        'Total stok ${formatDesimal(totalStock)} • Nilai stok ${rp(stockValue)}';
   }
 
   Future<void> _bukaForm([InventoryItem? item]) async {
@@ -8218,7 +9116,7 @@ class _InventoryPageState extends State<InventoryPage> {
     final terhapus = await hapusTemple(
       context,
       judul: 'Hapus barang ini?',
-      isi: 'Barang ${item.name} (stok ${item.stock}'
+      isi: 'Barang ${item.name} (stok ${formatDesimal(item.stock)}'
           '${item.unit.isEmpty ? '' : ' ${item.unit}'}) beserta '
           'riwayat stoknya akan dihapus permanen dari server. '
           'Tindakan ini tidak bisa dibatalkan.',
@@ -8234,11 +9132,14 @@ class _InventoryPageState extends State<InventoryPage> {
   }
 
   /// Lembar stok masuk/keluar/adjust -> POST .../movements.
-  /// [typeAwal]: 'in' | 'out' | 'adjust'.
+  /// Adjust ke 0 dikirim lewat PUT inventory-items {stock: 0} karena
+  /// endpoint movements server mewajibkan qty > 0; PUT tetap tercatat
+  /// sebagai penyesuaian stok di server. [typeAwal]: in|out|adjust.
   Future<void> _gerakStok(InventoryItem item, String typeAwal) async {
     var type = typeAwal;
     final qtyC = TextEditingController();
     final catatanC = TextEditingController();
+    final kunciIdem = KunciIdempotencyForm();
     var menyimpan = false;
     final tersimpan = await showCupertinoModalPopup<bool>(
       context: context,
@@ -8271,9 +9172,9 @@ class _InventoryPageState extends State<InventoryPage> {
                           color: ink),
                     ),
                     Text(
-                      'Stok sekarang ${item.stock}'
+                      'Stok sekarang ${formatDesimal(item.stock)}'
                       '${item.unit.isEmpty ? '' : ' ${item.unit}'}'
-                      '${item.minStock > 0 ? ' • minimum ${item.minStock}' : ''}',
+                      '${item.minStock > 0 ? ' • minimum ${formatDesimal(item.minStock)}' : ''}',
                       style: sub,
                     ),
                     const SizedBox(height: 14),
@@ -8292,9 +9193,10 @@ class _InventoryPageState extends State<InventoryPage> {
                       qtyC,
                       kunci: const ValueKey('inventory-movement-qty'),
                       placeholder: type == 'adjust'
-                          ? 'Contoh: ${item.stock}'
-                          : 'Contoh: 10',
-                      keyboard: TextInputType.number,
+                          ? 'Contoh: ${formatDesimal(item.stock)} (0 boleh)'
+                          : 'Contoh: 10 / 2,5',
+                      keyboard: const TextInputType.numberWithOptions(
+                          decimal: true),
                     ),
                     kolomForm(
                       'Catatan (opsional)',
@@ -8325,37 +9227,70 @@ class _InventoryPageState extends State<InventoryPage> {
                             onPressed: menyimpan
                                 ? null
                                 : () async {
-                                    final qty = angkaDari(qtyC.text);
+                                    final qty = desimalDariTeks(qtyC.text);
+                                    if (qty == null) {
+                                      _info(ctx,
+                                          'Isi jumlahnya dulu dengan angka '
+                                          '(boleh desimal mis. 2,5'
+                                          '${type == 'adjust' ? ', 0 untuk stok habis' : ''}).');
+                                      return;
+                                    }
                                     if (type != 'adjust' && qty <= 0) {
                                       _info(ctx,
-                                          'Isi jumlahnya dulu (minimal 1).');
+                                          'Jumlah masuk/keluar harus '
+                                          'lebih dari 0.');
+                                      return;
+                                    }
+                                    if (type == 'adjust' && qty < 0) {
+                                      _info(ctx,
+                                          'Stok akhir tidak boleh negatif.');
                                       return;
                                     }
                                     if (type == 'out' && qty > item.stock) {
                                       _info(
                                         ctx,
-                                        'Stok keluar ($qty) melebihi stok '
-                                        'sekarang (${item.stock}). '
+                                        'Stok keluar (${formatDesimal(qty)}) '
+                                        'melebihi stok sekarang '
+                                        '(${formatDesimal(item.stock)}). '
                                         'Periksa lagi jumlahnya.',
                                       );
                                       return;
                                     }
                                     setSheet(() => menyimpan = true);
+                                    final body = <String, dynamic>{
+                                      if (type == 'adjust' && qty == 0)
+                                        'stock': 0
+                                      else ...{
+                                        'type': type,
+                                        'qty': angkaKirimDesimal(qty),
+                                        'note':
+                                            catatanC.text.trim().isEmpty
+                                                ? null
+                                                : catatanC.text.trim(),
+                                      },
+                                    };
+                                    final kunci = kunciIdem.untuk(
+                                        'inventory-movement-${item.id}',
+                                        body);
+                                    body['idempotency_key'] = kunci;
                                     final hasil = await jagaSekali<bool>(
                                       'inventory-movement-${item.id}',
                                       () async {
                                         try {
-                                          await ApiClient.post(
-                                            '/api/inventory-items/${item.id}/movements',
-                                            {
-                                              'type': type,
-                                              'qty': qty,
-                                              'note':
-                                                  catatanC.text.trim().isEmpty
-                                                      ? null
-                                                      : catatanC.text.trim(),
-                                            },
-                                          );
+                                          if (type == 'adjust' &&
+                                              qty == 0) {
+                                            await ApiClient.put(
+                                              '/api/inventory-items/${item.id}',
+                                              body,
+                                              idempotencyKey: kunci,
+                                            );
+                                          } else {
+                                            await ApiClient.post(
+                                              '/api/inventory-items/${item.id}/movements',
+                                              body,
+                                              idempotencyKey: kunci,
+                                            );
+                                          }
                                           return true;
                                         } catch (e) {
                                           if (ctx.mounted) {
@@ -8408,17 +9343,17 @@ class _InventoryPageState extends State<InventoryPage> {
       context,
       judul: item.name,
       subjudul: '${item.sku.isEmpty ? 'Inventory' : 'SKU ${item.sku}'}'
-          ' • Stok ${item.stock}${item.unit.isEmpty ? '' : ' ${item.unit}'}'
+          ' • Stok ${formatDesimal(item.stock)}${item.unit.isEmpty ? '' : ' ${item.unit}'}'
           '${item.lowStock ? ' • Stok Menipis' : ''}',
       isi: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           barisTotalTemple('Stok sekarang',
-              '${item.stock}${item.unit.isEmpty ? '' : ' ${item.unit}'}',
+              '${formatDesimal(item.stock)}${item.unit.isEmpty ? '' : ' ${item.unit}'}',
               tebal: true,
               warna: item.lowStock ? const Color(0xFFD63A55) : ink),
           if (item.minStock > 0)
-            barisTotalTemple('Stok minimum', '${item.minStock}'),
+            barisTotalTemple('Stok minimum', formatDesimal(item.minStock)),
           if (item.purchasePrice > 0)
             barisTotalTemple('Harga beli', rp(item.purchasePrice)),
           if (item.sellingPrice > 0)
@@ -8459,9 +9394,9 @@ class _InventoryPageState extends State<InventoryPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${m.label} ${m.qty}'
+                            '${m.label} ${formatDesimal(m.qty)}'
                             '${item.unit.isEmpty ? '' : ' ${item.unit}'}'
-                            ' • stok jadi ${m.stockAfter}',
+                            ' • stok jadi ${formatDesimal(m.stockAfter)}',
                             style: const TextStyle(
                                 color: ink,
                                 fontSize: 13.5,
@@ -8542,7 +9477,7 @@ class _InventoryPageState extends State<InventoryPage> {
                       const SizedBox(height: 3),
                       Text(
                         '${item.sku.isEmpty ? 'Inventory' : 'SKU ${item.sku}'}'
-                        '${item.minStock > 0 ? ' • minimum ${item.minStock}' : ''}'
+                        '${item.minStock > 0 ? ' • minimum ${formatDesimal(item.minStock)}' : ''}'
                         '${item.purchasePrice > 0 ? ' • beli ${rp(item.purchasePrice)}' : ''}'
                         '${item.sellingPrice > 0 ? ' • jual ${rp(item.sellingPrice)}' : ''}',
                         style: sub,
@@ -8559,7 +9494,7 @@ class _InventoryPageState extends State<InventoryPage> {
             const SizedBox(height: 10),
             const Text('Stok sekarang', style: sub),
             Text(
-              '${item.stock}${item.unit.isEmpty ? '' : ' ${item.unit}'}',
+              '${formatDesimal(item.stock)}${item.unit.isEmpty ? '' : ' ${item.unit}'}',
               style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w800,
@@ -8611,8 +9546,16 @@ class _InventoryPageState extends State<InventoryPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         scrollCacheExtent: const ScrollCacheExtent.pixels(320),
         padding: const EdgeInsets.only(bottom: 40),
-        itemCount: tampil.length + 1,
+        itemCount: 1 +
+            (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas) +
+            (tampil.length > _tampilSebatas ? 1 : 0),
         itemBuilder: (context, i) {
+          if (i > (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas)) {
+            return tombolMuatLagiTemple(
+                _tampilSebatas, tampil.length,
+                () => setState(
+                    () => _tampilSebatas += _perTampil));
+          }
           if (i > 0) return _kartu(tampil[i - 1]);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -8710,6 +9653,7 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
   final _metodeBebas = TextEditingController();
   final _catatan = TextEditingController();
   ManualInvoice? _invoiceTerpilih;
+  final _kunciIdem = KunciIdempotencyForm();
   String _metode = 'Transfer Bank';
   late DateTime _tanggal;
   bool _menyimpan = false;
@@ -8734,7 +9678,9 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
     _invoiceTerpilih = inv;
     _klien.text = inv.clientName;
     _wa.text = inv.clientWhatsapp;
-    _nominal.text = inv.sisa > 0 ? '${inv.sisa}' : '${inv.total}';
+    // Invoice lunas (sisa 0): nominal TIDAK diisi total — receipt
+    // untuk invoice itu pasti ditolak server (melebihi sisa 0).
+    _nominal.text = inv.sisa > 0 ? '${inv.sisa}' : '';
   }
 
   /// Pilih Invoice Advance dari server (GET /api/manual-invoices),
@@ -8867,9 +9813,23 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
       _info(context, 'Nama klien wajib diisi.');
       return;
     }
+    final invTerpilih = _invoiceTerpilih;
+    if (invTerpilih != null && invTerpilih.sisa <= 0) {
+      _info(context,
+          'Invoice ${invTerpilih.invoiceNo} sudah LUNAS (sisa Rp0), '
+          'receipt tidak bisa dibuat untuk invoice ini. Pilih '
+          '"Tanpa Invoice (Bebas)" bila ini pembayaran lain.');
+      return;
+    }
     final nominal = angkaDari(_nominal.text);
     if (nominal <= 0) {
       _info(context, 'Nominal receipt wajib lebih dari Rp0.');
+      return;
+    }
+    if (invTerpilih != null && nominal > invTerpilih.sisa) {
+      _info(context,
+          'Nominal receipt (${rp(nominal)}) melebihi sisa invoice '
+          '(${rp(invTerpilih.sisa)}). Periksa lagi nominalnya.');
       return;
     }
     final metode = _metode == 'Lainnya'
@@ -8895,11 +9855,14 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
       'receipt_date': tanggalIso(_tanggal),
       'notes': _catatan.text.trim().isEmpty ? null : _catatan.text.trim(),
     };
+    final kunciIdem = _kunciIdem.untuk('receipt', body);
+    body['idempotency_key'] = kunciIdem;
     final hasil = await jagaSekali<bool>(
       'receipt-simpan-${_invoiceTerpilih?.id ?? 0}',
       () async {
         try {
-          await ApiClient.post('/api/receipts', body);
+          await ApiClient.post('/api/receipts', body,
+              idempotencyKey: kunciIdem);
           return true;
         } catch (e) {
           if (mounted) _info(context, 'Gagal membuat receipt: $e');
@@ -8955,6 +9918,21 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
                           'Sisa ${rp(inv.sisa)}',
                           style: sub,
                         ),
+                        if (inv.sisa <= 0)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 6),
+                            child: Text(
+                              'Invoice ini sudah LUNAS. Receipt untuk '
+                              'invoice ini tidak bisa dibuat; gunakan '
+                              '"Tanpa Invoice (Bebas)" untuk pembayaran '
+                              'lain.',
+                              style: TextStyle(
+                                  color: Color(0xFFD63A55),
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.4),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -9093,6 +10071,12 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
   String _error = '';
   final _cari = TextEditingController();
   Timer? _tundaCari;
+  // Race pencarian/filter: hanya respons permintaan TERAKHIR yang
+  // boleh menulis daftar; respons lama yang datang belakangan dibuang.
+  int _urutanMuat = 0;
+  // Pagination render: bangun 30 kartu dulu (RAM 4GB).
+  static const _perTampil = 30;
+  int _tampilSebatas = _perTampil;
   bool get _modeAwal => widget.dataAwal != null;
 
   @override
@@ -9115,6 +10099,9 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
   }
 
   Future<void> _muat() async {
+    _tundaCari?.cancel();
+    final urutan = ++_urutanMuat;
+    _tampilSebatas = _perTampil;
     if (_modeAwal) {
       if (mounted) setState(() {});
       return;
@@ -9129,14 +10116,14 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
       final q = Uri.encodeQueryComponent(_cari.text.trim());
       final r = await ApiClient.get('/api/receipts?q=$q');
       final hasil = parseDaftarReceipt(r);
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _daftar = hasil.daftar;
         _ringkasan = hasil.ringkasan;
         _memuat = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _memuat = false;
         _error = '$e';
@@ -9244,6 +10231,13 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
             ],
           ),
         ),
+        Builder(
+          builder: (ctx) => Row(children: [
+            tombolLembarTemple(
+                ctx, 'Cetak / PDF Receipt', () => bagikanReceiptPdf(rc),
+                tutupDulu: false),
+          ]),
+        ),
       ],
     );
   }
@@ -9314,6 +10308,9 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                aksiTemple(CupertinoIcons.printer_fill, 'Cetak / PDF',
+                    () => bagikanReceiptPdf(rc)),
+                const SizedBox(width: 8),
                 aksiTemple(CupertinoIcons.trash_fill, 'Hapus',
                     () => _hapus(rc),
                     warna: const Color(0xFFD63A55)),
@@ -9335,8 +10332,16 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
         physics: const AlwaysScrollableScrollPhysics(),
         scrollCacheExtent: const ScrollCacheExtent.pixels(320),
         padding: const EdgeInsets.only(bottom: 40),
-        itemCount: tampil.length + 1,
+        itemCount: 1 +
+            (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas) +
+            (tampil.length > _tampilSebatas ? 1 : 0),
         itemBuilder: (context, i) {
+          if (i > (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas)) {
+            return tombolMuatLagiTemple(
+                _tampilSebatas, tampil.length,
+                () => setState(
+                    () => _tampilSebatas += _perTampil));
+          }
           if (i > 0) return _kartu(tampil[i - 1]);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -9398,7 +10403,10 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
 /// Hub Invoice Advance ala InvoiceTemple: tab Invoice (Advance lama),
 /// Estimates, Purchase Orders, Inventory, Receipts. Tab dimuat malas
 /// (baru dibangun saat pertama dibuka) dan state-nya dipertahankan,
-/// ringan untuk HP RAM 4GB. [dataInvoiceAwal] hanya untuk widget test.
+/// ringan untuk HP RAM 4GB; tetapi tab yang dibuka KEMBALI dimuat
+/// ulang dari server supaya tidak basi lintas modul (convert estimate
+/// -> Invoice, receipt -> Invoice, convert PO -> Inventory).
+/// [dataInvoiceAwal] hanya untuk widget test.
 class InvoiceTempleHubPage extends StatefulWidget {
   final int tabAwal;
   final List<ManualInvoice>? dataInvoiceAwal;
@@ -9423,6 +10431,27 @@ class _InvoiceTempleHubPageState extends State<InvoiceTempleHubPage> {
   ];
   int _aktif = 0;
   final _pernahDibuka = <int>{};
+  final _kunciInvoice = GlobalKey<_InvoiceAdvancePageState>();
+  final _kunciEstimates = GlobalKey<_EstimatesPageState>();
+  final _kunciPurchaseOrders = GlobalKey<_PurchaseOrdersPageState>();
+  final _kunciInventory = GlobalKey<_InventoryPageState>();
+  final _kunciReceipts = GlobalKey<_ReceiptsPageState>();
+
+  void _segarkanTab(int i) {
+    // State tab lama tetap hidup (Offstage); muat ulang isinya.
+    switch (i) {
+      case 1:
+        _kunciEstimates.currentState?._muat();
+      case 2:
+        _kunciPurchaseOrders.currentState?._muat();
+      case 3:
+        _kunciInventory.currentState?._muat();
+      case 4:
+        _kunciReceipts.currentState?._muat();
+      default:
+        _kunciInvoice.currentState?._muat();
+    }
+  }
 
   @override
   void initState() {
@@ -9434,15 +10463,13 @@ class _InvoiceTempleHubPageState extends State<InvoiceTempleHubPage> {
   }
 
   Widget _halamanTab(int i) => switch (i) {
-        1 => const EstimatesPage(
-            key: ValueKey('hub-estimates'), tertanam: true),
-        2 => const PurchaseOrdersPage(
-            key: ValueKey('hub-purchase-orders'), tertanam: true),
-        3 => const InventoryPage(
-            key: ValueKey('hub-inventory'), tertanam: true),
-        4 => const ReceiptsPage(key: ValueKey('hub-receipts'), tertanam: true),
+        1 => EstimatesPage(key: _kunciEstimates, tertanam: true),
+        2 => PurchaseOrdersPage(
+            key: _kunciPurchaseOrders, tertanam: true),
+        3 => InventoryPage(key: _kunciInventory, tertanam: true),
+        4 => ReceiptsPage(key: _kunciReceipts, tertanam: true),
         _ => InvoiceAdvancePage(
-            key: const ValueKey('hub-invoice'),
+            key: _kunciInvoice,
             dataAwal: widget.dataInvoiceAwal,
             ringkasanAwal: widget.ringkasanInvoiceAwal,
             tertanam: true,
@@ -9455,10 +10482,17 @@ class _InvoiceTempleHubPageState extends State<InvoiceTempleHubPage> {
       padding: const EdgeInsets.only(right: 8),
       child: GestureDetector(
         key: ValueKey('tab-${_tab[i].$1}'),
-        onTap: () => setState(() {
-          _aktif = i;
-          _pernahDibuka.add(i);
-        }),
+        onTap: () {
+          final sudahPernah = _pernahDibuka.contains(i);
+          setState(() {
+            _aktif = i;
+            _pernahDibuka.add(i);
+          });
+          if (sudahPernah) {
+            WidgetsBinding.instance
+                .addPostFrameCallback((_) => _segarkanTab(i));
+          }
+        },
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
@@ -11525,6 +12559,87 @@ Widget halamanTurunan(BuildContext context, String judul, String keterangan,
       ),
     );
 
+/// Kolom Discount/Tax dua mode: persen (%) atau nominal (Rp).
+/// Mode nominal mengirim persen null ke server supaya nominal dipakai
+/// apa adanya (persen 0 akan menimpa nominal). [kunciPersen] dipertahankan
+/// dari form lama; mode nominal memakai [kunciNominal].
+Widget kolomDiskonPajak({
+  required String label,
+  required bool pakaiNominal,
+  required TextEditingController persen,
+  required TextEditingController nominal,
+  required Key kunciPersen,
+  required Key kunciNominal,
+  required Key kunciModePersen,
+  required Key kunciModeNominal,
+  required ValueChanged<bool> onMode,
+  required VoidCallback onBerubah,
+}) =>
+    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: Text(label,
+              style: const TextStyle(
+                  color: ink, fontSize: 12.5, fontWeight: FontWeight.w700)),
+        ),
+        GestureDetector(
+          key: kunciModePersen,
+          onTap: () => onMode(false),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: !pakaiNominal
+                  ? azure.withValues(alpha: 0.20)
+                  : azure.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: lineSoft),
+            ),
+            child: const Text('%',
+                style: TextStyle(
+                    color: ink, fontSize: 12, fontWeight: FontWeight.w800)),
+          ),
+        ),
+        const SizedBox(width: 6),
+        GestureDetector(
+          key: kunciModeNominal,
+          onTap: () => onMode(true),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: pakaiNominal
+                  ? azure.withValues(alpha: 0.20)
+                  : azure.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(color: lineSoft),
+            ),
+            child: const Text('Rp',
+                style: TextStyle(
+                    color: ink, fontSize: 12, fontWeight: FontWeight.w800)),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 5),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 13),
+        child: CupertinoTextField(
+          key: pakaiNominal ? kunciNominal : kunciPersen,
+          controller: pakaiNominal ? nominal : persen,
+          keyboardType: pakaiNominal
+              ? TextInputType.number
+              : const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (_) => onBerubah(),
+          placeholder: pakaiNominal ? 'Contoh: 50000' : 'Contoh: 10',
+          style: const TextStyle(color: ink, fontSize: 14),
+          placeholderStyle: const TextStyle(color: inkSoft),
+          decoration: BoxDecoration(
+            color: azure.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: lineSoft),
+          ),
+        ),
+      ),
+    ]);
+
 Widget kolomForm(String label, TextEditingController c,
         {String placeholder = '',
         TextInputType? keyboard,
@@ -12789,10 +13904,12 @@ class _TripFormPageState extends State<TripFormPage> {
                   widget.trip!.photoUrl!.isNotEmpty)
                 ClipRRect(
                   borderRadius: BorderRadius.circular(14),
-                  child: Image.network(widget.trip!.photoUrl!,
-                      height: 150, width: double.infinity, fit: BoxFit.cover,
+                  child: gambarServer(widget.trip!.photoUrl,
+                      height: 150,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
                       cacheWidth: 720,
-                      errorBuilder: (_, __, ___) => const _ArtBanner()),
+                      cadangan: const _ArtBanner()),
                 )
               else
                 const _ArtBanner(),
@@ -14311,9 +15428,11 @@ class _InvoiceSignersPageState extends State<InvoiceSignersPage> {
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: lineSoft),
                       ),
-                      child: Image.network(_teks(s['signature_url']),
-                          height: 72, fit: BoxFit.contain, cacheWidth: 360,
-                          errorBuilder: (_, __, ___) => const SizedBox(height: 44)),
+                      child: gambarServer(_teks(s['signature_url']),
+                          height: 72,
+                          fit: BoxFit.contain,
+                          cacheWidth: 360,
+                          cadangan: const SizedBox(height: 44)),
                     ),
                   if (hapusTtd)
                     const Padding(
@@ -14562,12 +15681,12 @@ class _InvoiceSignersPageState extends State<InvoiceSignersPage> {
                             child: Container(
                               color: Colors.white,
                               padding: const EdgeInsets.all(4),
-                              child: Image.network(ttd,
+                              child: gambarServer(ttd,
                                   width: 64,
                                   height: 40,
                                   cacheWidth: 192,
                                   fit: BoxFit.contain,
-                                  errorBuilder: (_, __, ___) => const Icon(
+                                  cadangan: const Icon(
                                       CupertinoIcons.signature,
                                       color: navy,
                                       size: 24)),

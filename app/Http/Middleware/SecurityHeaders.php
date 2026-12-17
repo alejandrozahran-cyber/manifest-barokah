@@ -7,7 +7,12 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Header keamanan untuk semua respons web + API.
+ * Header keamanan untuk semua respons web + API (termasuk login
+ * dan health check /up; file statis public/ ditangani .htaccess).
+ *
+ * Setiap header ditulis tepat satu kali: nilai lama dari
+ * controller/server dibuang dulu, jadi tidak ada CSP/header
+ * duplikat yang saling bertentangan.
  *
  * CSP: default-src 'self' dengan pengecualian seperlunya — inline
  * script/style yang sudah ada ('unsafe-inline'), font Google Fonts,
@@ -20,13 +25,9 @@ class SecurityHeaders
     public function handle(Request $request, Closure $next): Response
     {
         $response = $next($request);
-
         $headers = $response->headers;
-        $headers->set('X-Frame-Options', 'SAMEORIGIN');
-        $headers->set('X-Content-Type-Options', 'nosniff');
-        $headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
-        $headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
-        $headers->set('Content-Security-Policy', implode('; ', [
+
+        $csp = [
             "default-src 'self'",
             "script-src 'self' 'unsafe-inline'",
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
@@ -40,11 +41,37 @@ class SecurityHeaders
             "form-action 'self'",
             "worker-src 'self' blob:",
             "manifest-src 'self'",
-        ]));
-        $headers->set('X-Robots-Tag', 'noindex, nofollow');
+        ];
+        if ($request->isSecure()) {
+            $csp[] = 'upgrade-insecure-requests';
+        }
 
+        $canonical = [
+            'X-Frame-Options' => 'SAMEORIGIN',
+            'X-Content-Type-Options' => 'nosniff',
+            'Referrer-Policy' => 'strict-origin-when-cross-origin',
+            'Permissions-Policy' => 'camera=(), microphone=(), geolocation=(), payment=()',
+            'Content-Security-Policy' => implode('; ', $csp),
+            'X-Robots-Tag' => 'noindex, nofollow',
+            'Cross-Origin-Opener-Policy' => 'same-origin',
+            'Cross-Origin-Resource-Policy' => 'same-origin',
+        ];
+        foreach ($canonical as $name => $value) {
+            $headers->remove($name);
+            $headers->set($name, $value);
+        }
+
+        $headers->remove('Strict-Transport-Security');
         if ($request->isSecure()) {
             $headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+        }
+
+        // Halaman login, health check, dan API tidak boleh disimpan
+        // cache bersama/perantara. Header Cache-Control yang sudah
+        // ditetapkan controller (mis. denah publik) tidak ditimpa.
+        if (($request->is('login') || $request->is('up') || $request->is('api/*'))
+            && ! $headers->has('Cache-Control')) {
+            $headers->set('Cache-Control', 'no-store');
         }
 
         if (function_exists('header_remove')) {

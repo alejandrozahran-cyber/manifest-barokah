@@ -23,3 +23,20 @@
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
 </IfModule>
+
+# File statis di public/ tidak melewati middleware Laravel, jadi
+# header keamanannya dipasang di sini. Hanya untuk ekstensi statis
+# supaya respons PHP (login, /up, API) tidak mendapat header dobel
+# dari Apache + Laravel.
+<IfModule mod_headers.c>
+    <FilesMatch "\.(css|js|mjs|png|jpe?g|gif|webp|svg|ico|txt|woff2?|ttf)$">
+        Header set X-Content-Type-Options "nosniff"
+        Header set X-Frame-Options "SAMEORIGIN"
+        Header set Referrer-Policy "strict-origin-when-cross-origin"
+        Header set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+        Header set Content-Security-Policy "default-src 'self'; frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+        Header set X-Robots-Tag "noindex, nofollow"
+        Header set Cross-Origin-Resource-Policy "same-origin"
+    </FilesMatch>
+    Header unset X-Powered-By
+</IfModule>

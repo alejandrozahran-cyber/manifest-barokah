@@ -23,7 +23,7 @@
 @include('invoices.advance.modules._tabs', ['activeTab' => $isEstimate ? 'estimates' : 'purchase-orders'])
 
 <form method="POST" action="{{ $action }}" class="card" id="doc-form">
-    @csrf
+    @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
     @if ($doc) @method('PUT') @endif
     <div class="grid">
         <div><label style="margin-top:0">{{ $partyLabel }} *</label>
@@ -101,7 +101,7 @@
         <div><label style="margin-top:0">Sudah dibayar (Rp)</label>
             <input name="paid" type="number" min="0" id="paid" value="{{ old('paid', $doc?->paid_amount ?? 0) }}"></div>
         <div><label style="margin-top:0">Tanggal bayar</label>
-            <input type="date" name="paid_date" value="{{ old('paid_date', $doc?->paid_date?->toDateString()) }}"></div>
+            <input type="date" max="{{ now()->toDateString() }}" name="paid_date" value="{{ old('paid_date', $doc?->paid_date?->toDateString()) }}"></div>
         @endunless
     </div>
 
@@ -114,6 +114,29 @@
         <div class="row between"><span>Sisa (total − sudah dibayar)</span><strong id="sum-balance">Rp0</strong></div>
         @endunless
     </div>
+
+    @if ($isEstimate)
+    <div class="grid" style="margin-top:18px">
+        <div><label style="margin-top:0">Profil penanda tangan</label>
+            <select name="signer_id">
+                @foreach ($signers as $signer)
+                    <option value="{{ $signer->id }}"
+                        @selected((string) old('signer_id', $doc?->signer_id ?? $signers->firstWhere('is_default', true)?->id) === (string) $signer->id)>
+                        {{ $signer->name }}{{ $signer->is_default ? ' (default)' : '' }}
+                    </option>
+                @endforeach
+            </select></div>
+        <div><label style="margin-top:0">Atau nama penanda tangan manual</label>
+            <input name="signer_name" maxlength="100"
+                   value="{{ old('signer_name', $doc && ! $doc->signer_id ? $doc->signer_name : '') }}"
+                   placeholder="Kosongkan bila pakai profil"></div>
+    </div>
+    <p class="muted">Penanda tangan ini ikut ke invoice saat estimate di-convert.</p>
+    @else
+    <p class="muted">Status Received berarti barang diterima: stok inventory terhubung bertambah.
+    Mengedit PO received menyesuaikan stok sebesar selisihnya; mengubah status kembali ke
+    Draft/Sent atau menghapus PO membalikkan stoknya.</p>
+    @endif
 
     <label>Catatan</label>
     <textarea name="notes" rows="3" maxlength="2000">{{ old('notes', $doc?->notes) }}</textarea>

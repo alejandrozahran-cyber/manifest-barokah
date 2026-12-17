@@ -22,8 +22,9 @@ class EstimateItem extends Model
 
     public function qtyValue(): int|float
     {
-        $qty = (float) $this->qty;
-        return floor($qty) === $qty ? (int) $qty : $qty;
+        $hundredths = ManualInvoiceItem::qtyHundredths((string) $this->qty);
+
+        return $hundredths % 100 === 0 ? intdiv($hundredths, 100) : $hundredths / 100;
     }
 
     public function toApiArray(): array

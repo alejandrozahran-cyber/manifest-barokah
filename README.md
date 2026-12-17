@@ -56,7 +56,12 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
   peringatan stok menipis; **Receipts** kwitansi pembayaran,
   terhubung ke invoice Advance langsung mengurangi sisa
   (hapus kwitansi membalikkan nominalnya). Matematika dokumen
-  sama persis invoice, server menghitung ulang.
+  sama persis invoice, server menghitung ulang. Edit PO received
+  menyesuaikan stok sebesar selisih item, mengubah status dari/ke
+  received dan menghapus/memulihkan PO membalikkan/menambahkan
+  stok; paid invoice selalu = paid manual + total kwitansi aktif
+  (form lama tidak menimpa kwitansi baru). Semua modul ini bisa
+  dipulihkan/dihapus permanen dari menu Sampah.
 - **Preview invoice**: tombol **Preview Invoice** di manifest peserta
   membuka modal pratinjau invoice persis tampilannya sebelum kirim
   WA/cetak (muat ulang untuk data/custom terbaru); di Flutter sheet
@@ -190,6 +195,9 @@ Admin klik kursi lalu pilih
   `php artisan backup:restore` (backup terbaru, minta konfirmasi) atau
   `php artisan backup:restore <path> --force`; password user yang sudah
   ada dipertahankan, user baru dari backup mendapat password acak.
+  Ekspor dibaca dalam satu snapshot transaksi; restore memvalidasi
+  referensi antar-tabel dan membersihkan tabel yang tidak ada di
+  backup lama (termasuk tabel Temple) supaya tidak ada data yatim.
   Kegagalan backup ditampilkan ke admin dan dicatat ke log. Role tetap
   satu: Admin.
 - **Aturan manifest**: kuota kursi ditegakkan (tambah/edit/import/
@@ -200,8 +208,9 @@ Admin klik kursi lalu pilih
   depan, harga invoice di-snapshot saat terbit, refund membebaskan
   kursi dan tidak bisa dobel, reschedule membersihkan refund/kursi lama.
   GET API tidak menerbitkan invoice; terbit hanya lewat aksi eksplisit.
-  API pembayaran/import mendukung header `Idempotency-Key`
-  (field body `idempotency_key` diterima sebagai cadangan).
+  API pembayaran/import/invoice Advance/modul Temple mendukung
+  header `Idempotency-Key` (field body `idempotency_key` diterima
+  sebagai cadangan); form web terkait memakai token anti-submit-dobel.
 - **Scheduler** (butuh cron `schedule:run` di server): reminder H-5
   harian 07.00, backup Senin 02.00, prune audit/notifikasi/idempotency
   Senin 03.00. Notifikasi per-admin; reminder dibersihkan setelah
@@ -297,11 +306,16 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `POST /api/trips` | Buat trip (`name`, `departure_date`, `price_per_person`, `seat_quota`, `meeting_points`, `notes`) |
 | `PUT /api/trips/{id}` | Edit trip (+ ganti/hapus foto: multipart `photo` / `remove_photo`) |
 | `DELETE /api/trips/{id}` | Hapus trip ke Sampah (soft-delete, tercatat di audit log) |
-| `GET /api/trash` | Daftar Sampah (trip & peserta terhapus) |
+| `GET /api/trash` | Daftar Sampah (trip, peserta, invoice Advance, estimate, purchase order, inventory, kwitansi terhapus) + pagination per jenis |
 | `POST /api/trash/trips/{id}/restore` | Pulihkan trip dari Sampah |
 | `DELETE /api/trash/trips/{id}` | Hapus permanen trip dari Sampah |
 | `POST /api/trash/participants/{id}/restore` | Pulihkan peserta dari Sampah |
 | `DELETE /api/trash/participants/{id}` | Hapus permanen peserta dari Sampah |
+| `POST /api/trash/manual-invoices/{id}/restore`, `DELETE /api/trash/manual-invoices/{id}` | Pulihkan / hapus permanen invoice Advance (hapus permanen ditolak bila kwitansi aktif masih ada) |
+| `POST /api/trash/estimates/{id}/restore`, `DELETE /api/trash/estimates/{id}` | Pulihkan / hapus permanen estimate |
+| `POST /api/trash/purchase-orders/{id}/restore`, `DELETE /api/trash/purchase-orders/{id}` | Pulihkan (stok PO received ditambah lagi) / hapus permanen purchase order |
+| `POST /api/trash/inventory-items/{id}/restore`, `DELETE /api/trash/inventory-items/{id}` | Pulihkan / hapus permanen item inventory |
+| `POST /api/trash/receipts/{id}/restore`, `DELETE /api/trash/receipts/{id}` | Pulihkan (nominal masuk paid invoice lagi) / hapus permanen kwitansi |
 | `GET /api/tokens` | Daftar token API aktif milik sendiri |
 | `DELETE /api/tokens/{id}` | Cabut satu token API milik sendiri |
 | `POST /api/tokens/revoke-others` | Cabut semua token lain (sesi ini tetap) |
@@ -320,13 +334,13 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `DELETE /api/payments/{id}` | Hapus satu catatan pembayaran → pembayaran terhapus + peserta terbaru |
 | `POST /api/participants/{id}/invoice/issue` | Terbitkan nomor invoice (idempotent, `already_issued` bila sudah ada) |
 | `GET /api/invoices` | Dashboard Invoice: ringkasan lunas/belum lunas/overdue + daftar invoice terpaginasi server (filter `status`/`trip_id`/`q`, `page`/`per_page` atau `limit`/`offset`, respons membawa `total`) |
-| `GET /api/manual-invoices` | Invoice Advance: `{data:{summary,invoices}}`, filter `q`/`status` (lunas/belum/overdue)/`category` |
-| `POST /api/manual-invoices` | Buat invoice Advance bebas (klien, kategori, item qty×rate, discount/tax persen atau nominal, paid) → 201 |
-| `GET/PUT/DELETE /api/manual-invoices/{id}` | Lihat / edit (partial) / hapus soft-delete invoice Advance |
-| `GET/POST /api/estimates`, `GET/PUT/DELETE /api/estimates/{id}`, `POST /api/estimates/{id}/convert` | Estimates open/closed; convert jadi invoice Advance (idempoten) |
-| `GET/POST /api/purchase-orders`, `GET/PUT/DELETE /api/purchase-orders/{id}`, `POST /api/purchase-orders/{id}/convert` | Purchase Orders draft/sent/received; convert jadi purchase record + stok inventory bertambah |
-| `GET/POST /api/inventory-items`, `PUT/DELETE /api/inventory-items/{id}`, `POST /api/inventory-items/{id}/movements` | Inventory + stok masuk/keluar/adjust, `low_stock` |
-| `GET/POST /api/receipts`, `GET/DELETE /api/receipts/{id}` | Kwitansi pembayaran; terhubung invoice mengurangi sisa |
+| `GET /api/manual-invoices` | Invoice Advance: `{data:{summary,invoices,pagination},meta}`, filter `q`/`status` (lunas/belum/overdue)/`category`, `page`/`per_page` 1-100 (bawaan 50) |
+| `POST /api/manual-invoices` | Buat invoice Advance bebas (klien, kategori, item qty×rate, discount/tax persen atau nominal, paid; total Rp0 ditolak) → 201, dukung `Idempotency-Key` |
+| `GET/PUT/DELETE /api/manual-invoices/{id}` | Lihat / edit (partial, `expected_paid` anti form lama) / hapus soft-delete invoice Advance |
+| `GET/POST /api/estimates`, `GET/PUT/DELETE /api/estimates/{id}`, `POST /api/estimates/{id}/convert` | Estimates open/closed + penanda tangan; daftar terpaginasi; convert jadi invoice Advance (idempoten, signer ikut) |
+| `GET/POST /api/purchase-orders`, `GET/PUT/DELETE /api/purchase-orders/{id}`, `POST /api/purchase-orders/{id}/convert` | Purchase Orders draft/sent/received; daftar terpaginasi; convert/edit/hapus/restore menjaga stok inventory tetap benar |
+| `GET/POST /api/inventory-items`, `PUT/DELETE /api/inventory-items/{id}`, `POST /api/inventory-items/{id}/movements` | Inventory + stok masuk/keluar/adjust, `low_stock`; daftar terpaginasi, riwayat mutasi per item maks 50 |
+| `GET/POST /api/receipts`, `GET/DELETE /api/receipts/{id}` | Kwitansi pembayaran; daftar terpaginasi; terhubung invoice mengurangi sisa, hapus membalikkan |
 | `GET/PUT /api/invoice-settings` | Pengaturan invoice (kop, bank, terms, penanda tangan) |
 | `GET/POST /api/invoice-signers` | Profil penanda tangan invoice (nama + gambar TTD) |
 | `PUT /api/invoice-signers/{id}` | Edit profil penanda tangan (upload TTD: multipart POST + `_method=PUT`; `remove_signature: true` menghapus gambar TTD) |

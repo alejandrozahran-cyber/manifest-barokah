@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Support\LikePattern;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /** Inventory/stok ala InvoiceTemple: item, stok, stok menipis. */
@@ -29,36 +30,30 @@ class InventoryItem extends Model
 
     public function stockValue(): int|float
     {
-        $stock = (float) $this->stock;
+        $hundredths = ManualInvoiceItem::qtyHundredths((string) $this->stock);
 
-        return floor($stock) === $stock ? (int) $stock : $stock;
+        return $hundredths % 100 === 0 ? intdiv($hundredths, 100) : $hundredths / 100;
     }
 
     public function minStockValue(): int|float
     {
-        $min = (float) $this->min_stock;
+        $hundredths = ManualInvoiceItem::qtyHundredths((string) $this->min_stock);
 
-        return floor($min) === $min ? (int) $min : $min;
+        return $hundredths % 100 === 0 ? intdiv($hundredths, 100) : $hundredths / 100;
     }
 
     public function lowStock(): bool
     {
-        return (float) $this->stock <= (float) $this->min_stock;
+        return ManualInvoiceItem::qtyHundredths((string) $this->stock)
+            <= ManualInvoiceItem::qtyHundredths((string) $this->min_stock);
     }
 
     public function scopeSearch(Builder $query, ?string $search): Builder
     {
-        $search = trim((string) $search);
-        if ($search === '') {
-            return $query;
-        }
-        $like = '%'.$search.'%';
-
-        return $query->where(fn (Builder $q) => $q
-            ->where('name', 'like', $like)->orWhere('sku', 'like', $like));
+        return LikePattern::search($query, ['name', 'sku'], $search);
     }
 
-    public function toApiArray(bool $withMovements = true): array
+    public function toApiArray(bool $withMovements = true, int $movementLimit = 50): array
     {
         $data = [
             'id' => $this->id,
@@ -71,11 +66,16 @@ class InventoryItem extends Model
             'selling_price' => (int) $this->selling_price,
             'low_stock' => $this->lowStock(),
             'notes' => $this->notes,
+            'movements_count' => $this->movements_count ?? null,
             'movements' => [],
         ];
         if ($withMovements) {
-            $this->loadMissing('movements');
-            $data['movements'] = $this->movements
+            // Riwayat dibatasi: daftar inventory tidak boleh memuat
+            // seluruh mutasi sepanjang masa untuk setiap item.
+            $movements = $this->relationLoaded('movements')
+                ? $this->movements->take(max(1, $movementLimit))
+                : $this->movements()->limit(max(1, $movementLimit))->get();
+            $data['movements'] = $movements
                 ->map(fn (InventoryMovement $m) => $m->toApiArray())->values()->all();
         }
 

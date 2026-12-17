@@ -36,6 +36,7 @@ class AuditLogController extends Controller
                 'subject_type' => $log->subject_type,
                 'subject_id' => $log->subject_id,
                 'summary' => $log->summary,
+                'details' => $log->details,
                 'ip_address' => $log->ip_address,
                 'created_at' => $log->created_at?->toIso8601String(),
             ])->values()->all(),

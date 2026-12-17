@@ -19,7 +19,7 @@
     @if ($estimate->notes)<p class="muted">Catatan: {{ $estimate->notes }}</p>@endif
     <div class="row" style="margin-top:14px">
         <button class="btn yellow" onclick="window.print()">Cetak / Simpan PDF</button>
-        <a class="btn ghost" href="{{ route('invoices.advance.estimates.edit', $estimate) }}">Edit</a>
+        @unless ($estimate->converted_invoice_id)<a class="btn ghost" href="{{ route('invoices.advance.estimates.edit', $estimate) }}">Edit</a>@endunless
         @if ($estimate->estimateLink())<a class="btn wa" target="_blank" rel="noopener" href="{{ $estimate->estimateLink() }}">Kirim WA</a>@endif
         @if ($estimate->converted_invoice_id)
             <a class="btn ghost" href="{{ route('invoices.advance.show', $estimate->converted_invoice_id) }}">Lihat Invoice Hasil Convert</a>

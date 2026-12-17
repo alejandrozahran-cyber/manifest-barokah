@@ -10,6 +10,7 @@ use App\Support\ManifestRules;
 use App\Support\ParticipantActions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ParticipantController extends Controller
 {
@@ -111,7 +112,7 @@ class ParticipantController extends Controller
     public function reschedule(Request $request, Participant $participant): JsonResponse
     {
         $data = $request->validate([
-            'to_trip_id' => ['required', 'integer', 'exists:trips,id'],
+            'to_trip_id' => ['required', 'integer', Rule::exists('trips', 'id')->whereNull('deleted_at')],
             'note' => ['nullable', 'string', 'max:255'],
         ]);
         $updated = ParticipantActions::reschedule(

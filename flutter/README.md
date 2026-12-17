@@ -1,7 +1,7 @@
 # Barokah Manifest — Flutter
 
 Aplikasi HP Barokah Manifest (Admin saja, Bahasa Indonesia), versi
-**1.1.0+2**. Desain terang premium: latar putih/abu sangat muda, kartu
+**1.2.0+3**. Desain terang premium: latar putih/abu sangat muda, kartu
 putih, aksen Vivid Azure #00AAFF secukupnya + kuning #FFBC11 (chip,
 banner, dan overlay login memakai azure muda, tidak biru kuat), ringan
 untuk HP RAM 4GB (list lazy `ListView.builder`, decode foto dibatasi
@@ -11,8 +11,10 @@ QR Code & check-in **ditunda/dihapus** (keputusan Zahran): tidak ada
 kode QR/check-in di aplikasi ini.
 
 ## Layar & fitur
-- Login admin + auto-login offline-first (cache terenkripsi langsung
-  dibuka, validasi `/api/me` di latar belakang).
+- Login admin + auto-login: token divalidasi dulu ke `/api/me`;
+  cache offline terenkripsi hanya dibuka bila jaringan/server gagal
+  (bukan 401), cache terikat token yang sama, dan umur cache maksimal
+  3 hari. Cache lama tanpa metadata token/tanggal tidak dibuka.
 - Dashboard lazy, Daftar Trip: buat/edit/hapus, **upload/ganti/hapus
   foto trip**, **duplikat/template trip** (salin dari trip tersimpan,
   tanggal baru dipilih admin), tujuan trip.
@@ -51,13 +53,41 @@ kode QR/check-in di aplikasi ini.
   layanan eksternal), Ganti Password (setelah sukses diarahkan login
   ulang dengan jelas).
 
+## InvoiceTemple (Invoice Advance/Estimate/PO/Inventory/Receipt)
+- Qty item dan stok desimal (mis. `2,5`) tidak terpotong; tampil dan
+  terkirim sebagai desimal.
+- Discount/tax bisa persen atau nominal Rp. Mode nominal mengirim
+  persen `null` + `discount_amount`/`tax_amount` (semantik server:
+  persen terisi menang atas nominal), sehingga edit dokumen nominal
+  tidak hilang dan lembar/PDF invoice totalnya benar.
+- Item Purchase Order bisa di-link ke barang Inventory
+  (`inventory_item_id`); stok barang ter-link bertambah saat PO
+  di-convert (dikerjakan server).
+- Adjust stok ke 0 didukung (lewat update stok karena endpoint
+  movement server mewajibkan qty > 0; catatan movement tidak tercatat
+  pada jalur 0 ini).
+- Receipt dari invoice lunas tidak lagi terisi nominal total;
+  form memperingatkan dan menolak nominal melebihi sisa.
+- PDF lokal Estimate, Purchase Order, dan Receipt (selain invoice).
+- Daftar modul dirender bertahap (30 kartu + Muat Lebih Banyak),
+  tab hub dimuat ulang saat diaktifkan kembali agar tidak basi
+  lintas modul, dan respons pencarian/filter lama dibuang (race guard).
+- Link eksternal hanya HTTPS ke `wa.me`/`api.whatsapp.com`/
+  `manifest.barokahevent.com`; gambar server (foto/TTD) hanya HTTPS
+  dari `manifest.barokahevent.com`.
+
 ## Keandalan mutasi
 - Guard double-tap semua aksi mutasi (kunci per aksi).
 - Simpan sukses tapi reload gagal **tidak** dilaporkan gagal simpan;
   pesan membedakan dan melarang mengulang agar tidak dobel.
 - Idempotency key (header `Idempotency-Key` + field `idempotency_key`)
-  pada pembayaran, pelunasan, dan import; key sama dipakai ulang untuk
-  retry isi yang sama.
+  pada pembayaran, pelunasan, import, buat/edit invoice Advance,
+  estimate, purchase order, inventory, movement stok, receipt, dan
+  convert estimate/PO; key sama dipakai ulang untuk retry isi yang
+  sama, isi berubah memakai key baru. Catatan: backend saat ini baru
+  menghormati key untuk pembayaran/pelunasan/import — endpoint
+  invoice/Temple perlu dihubungkan ke `Idempotency::api` di server
+  agar perlindungan dobelnya aktif penuh.
 - Reload parsial per bagian (peserta/notifikasi/reminder/marketing/
   pengaturan invoice), bukan muat ulang penuh setiap simpan.
 
@@ -66,8 +96,14 @@ Server DIKUNCI ke https://manifest.barokahevent.com. Token Bearer di
 secure storage (Android Keystore). Snapshot cache offline
 **terenkripsi** di `flutter_secure_storage` + gzip (bukan
 SharedPreferences plaintext; cache plaintext lama dimigrasikan sekali
-lalu dihapus), tanpa token/password, dan bisa dibuka offline tanpa
-validasi online dulu.
+lalu dihapus), tanpa token/password. Cache hanya dibuka setelah
+validasi token gagal karena jaringan/server (bukan 401), terikat
+sidik token sesi yang sama, dan kedaluwarsa setelah 3 hari.
+Trip, peserta per trip, dan notifikasi dimuat mengikuti pagination
+server (semua halaman, peserta dengan konkurensi terbatas) agar
+tidak terpotong di halaman pertama; endpoint daftar
+invoice/Temple belum berpaginasi di server, jadi APK membatasi
+render kartunya secara bertahap.
 
 Endpoint yang dulu diasumsikan aplikasi kini **sudah nyata di backend
 Laravel** (rekonsiliasi 17 Desember 2026, dites di
@@ -104,13 +140,15 @@ debug key + peringatan di log Gradle: cukup install manual, **belum
 layak Play Store** sampai keystore rilis diatur.
 
 ## Build & verifikasi
-Audit 1.1.0 diverifikasi dengan Flutter 3.50.3 / Dart 3.14.3:
-`flutter pub get` sukses (`pubspec.lock` diregenerasi; dependensi baru
-`file_picker`, `qr_flutter` dihapus), `flutter analyze` **0 error**
-(12 info: deprecation cupertino/material + use_build_context_synchronously),
-`flutter test` **24/24 lolos**. Build APK release dicoba tetapi gagal
-di Gradle daemon VM ("new daemon was started but could not be
-connected to", masalah lama VM ini) sebelum signing terverifikasi —
-build APK tetap perlu CI/laptop:
+Perbaikan audit 1.2.0 diverifikasi di salinan cek dengan Flutter
+3.35.1 / Dart 3.9.0 (SDK lokal VM; dependensi di salinan dipin ke
+versi kompatibel dan `scrollCacheExtent` diganti `cacheExtent` hanya
+di salinan karena API itu belum ada di SDK lama — file proyek tetap
+menargetkan Flutter baru): `flutter analyze` **0 error** (8 info
+`use_build_context_synchronously` lama), `flutter test` **48/48
+lolos** (38 lama + 10 regresi audit). Di folder proyek asli,
+`flutter pub get`/`analyze`/`test` belum bisa jalan dengan SDK lokal
+karena dependensi terbaru butuh Dart ^3.11 — jalankan di CI/laptop
+dengan Flutter terbaru sebelum rilis, lalu build APK:
 `flutter build apk --release`.
 Mockup UI ada di folder mockup/.

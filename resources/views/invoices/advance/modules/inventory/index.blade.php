@@ -22,7 +22,7 @@
 </div><div class="row" style="margin-top:14px"><button class="btn small" type="submit">Tampilkan</button></div></form>
 
 <form method="POST" action="{{ route('invoices.advance.inventory.store') }}" class="card">
-    @csrf
+    @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
     <strong>＋ Tambah Item Inventory</strong>
     <div class="grid">
         <div><label>Nama item *</label><input name="name" required maxlength="150" value="{{ old('name') }}"></div>
@@ -58,7 +58,7 @@
             </div>
         </div>
         <form method="POST" action="{{ route('invoices.advance.inventory.movement', $item) }}" class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
-            @csrf
+            @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
             <select name="type" style="max-width:190px">
                 <option value="in">Stok Masuk</option>
                 <option value="out">Stok Keluar</option>
@@ -71,7 +71,7 @@
         <details style="margin-top:10px">
             <summary style="cursor:pointer;font-weight:700">Edit item &amp; riwayat stok</summary>
             <form method="POST" action="{{ route('invoices.advance.inventory.update', $item) }}" style="margin-top:10px">
-                @csrf @method('PUT')
+                @csrf @method('PUT') <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                 <div class="grid">
                     <div><label style="margin-top:0">Nama</label><input name="name" required maxlength="150" value="{{ $item->name }}"></div>
                     <div><label style="margin-top:0">SKU</label><input name="sku" maxlength="50" value="{{ $item->sku }}"></div>
@@ -89,6 +89,7 @@
                 @csrf @method('DELETE')
                 <button class="btn danger small" type="submit">Hapus Item</button>
             </form>
+            @if (($item->movements_count ?? 0) > 10)<div class="muted">Menampilkan 10 mutasi terakhir dari {{ $item->movements_count }} mutasi.</div>@endif
             @foreach ($item->movements->take(10) as $movement)
                 <div class="muted">{{ $movement->created_at?->translatedFormat('d F Y H:i') }} •
                     {{ $movement->typeLabel() }} {{ $movement->qty }} → stok {{ $movement->stock_after }}
@@ -102,4 +103,12 @@
     <p class="muted">Tambahkan stok snack, air mineral, merchandise, atau perlengkapan trip.</p></div>
 @endforelse
 </div>
+
+@if ($items->hasPages())
+<div class="row between">
+    @if ($items->previousPageUrl())<a class="btn ghost small" href="{{ $items->previousPageUrl() }}">← Sebelumnya</a>@else<span></span>@endif
+    <span class="muted">Halaman {{ $items->currentPage() }} dari {{ $items->lastPage() }} • {{ $items->total() }} data</span>
+    @if ($items->nextPageUrl())<a class="btn ghost small" href="{{ $items->nextPageUrl() }}">Berikutnya →</a>@else<span></span>@endif
+</div>
+@endif
 @endsection

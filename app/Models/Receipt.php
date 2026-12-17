@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\LikePattern;
 use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -52,16 +53,8 @@ class Receipt extends Model
 
     public function scopeSearch(Builder $query, ?string $search): Builder
     {
-        $search = trim((string) $search);
-        if ($search === '') {
-            return $query;
-        }
-        $like = '%'.$search.'%';
-
-        return $query->where(fn (Builder $q) => $q
-            ->where('client_name', 'like', $like)
-            ->orWhere('receipt_no', 'like', $like)
-            ->orWhere('method', 'like', $like));
+        return LikePattern::search($query,
+            ['client_name', 'receipt_no', 'method'], $search);
     }
 
     public function receiptText(): string

@@ -81,6 +81,7 @@ class ManualInvoiceTest extends TestCase
 
         $lunas = $this->createViaWeb($admin, [
             'client_name' => 'Klien Lunas',
+            'invoice_date' => now()->subDays(2)->toDateString(),
             'due_date' => now()->subDay()->toDateString(),
             'paid' => 3500000,
         ]);
@@ -92,6 +93,7 @@ class ManualInvoiceTest extends TestCase
         $overdue = $this->createViaWeb($admin, [
             'client_name' => 'Klien Telat',
             'category' => 'Gathering',
+            'invoice_date' => now()->subDays(2)->toDateString(),
             'due_date' => now()->subDay()->toDateString(),
             'paid' => 500000,
         ]);

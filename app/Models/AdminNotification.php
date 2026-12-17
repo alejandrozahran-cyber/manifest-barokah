@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\Rupiah;
+use App\Support\LikePattern;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -232,8 +233,10 @@ class AdminNotification extends Model
                     static::clearRemindersForParticipant($participant->id);
                     continue;
                 }
-                $before = static::where('dedupe_key', 'like',
-                    'reminder_h5:'.$participant->id.':'.$today->toDateString().'%')->count();
+                $dedupePrefix = LikePattern::escape(
+                    'reminder_h5:'.$participant->id.':'.$today->toDateString()).'%';
+                $before = LikePattern::whereLike(
+                    static::query(), 'dedupe_key', $dedupePrefix)->count();
                 static::fanOut([
                     'type' => 'reminder_h5',
                     'title' => 'Belum lunas H-'.$days.': '.$participant->name,
@@ -244,8 +247,8 @@ class AdminNotification extends Model
                     'participant_id' => $participant->id,
                     'dedupe_key' => 'reminder_h5:'.$participant->id.':'.$today->toDateString(),
                 ]);
-                $after = static::where('dedupe_key', 'like',
-                    'reminder_h5:'.$participant->id.':'.$today->toDateString().'%')->count();
+                $after = LikePattern::whereLike(
+                    static::query(), 'dedupe_key', $dedupePrefix)->count();
                 $created += max(0, $after - $before);
             }
         }

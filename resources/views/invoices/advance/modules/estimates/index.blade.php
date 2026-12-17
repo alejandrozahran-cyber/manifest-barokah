@@ -39,7 +39,7 @@
     </div>
     <div class="row" style="margin-top:10px">
         <a class="btn ghost small" href="{{ route('invoices.advance.estimates.show', $estimate) }}">Lihat / Cetak</a>
-        <a class="btn ghost small" href="{{ route('invoices.advance.estimates.edit', $estimate) }}">Edit</a>
+        @unless ($estimate->converted_invoice_id)<a class="btn ghost small" href="{{ route('invoices.advance.estimates.edit', $estimate) }}">Edit</a>@endunless
         @if ($estimate->estimateLink())<a class="btn wa small" target="_blank" rel="noopener" href="{{ $estimate->estimateLink() }}">Kirim WA</a>@endif
         @if ($estimate->converted_invoice_id)
             <a class="btn ghost small" href="{{ route('invoices.advance.show', $estimate->converted_invoice_id) }}">Lihat Invoice Hasil Convert</a>
@@ -55,4 +55,12 @@
     <p class="muted">Buat penawaran harga dulu, nanti satu klik jadi invoice.</p></div>
 @endforelse
 </div>
+
+@if ($estimates->hasPages())
+<div class="row between">
+    @if ($estimates->previousPageUrl())<a class="btn ghost small" href="{{ $estimates->previousPageUrl() }}">← Sebelumnya</a>@else<span></span>@endif
+    <span class="muted">Halaman {{ $estimates->currentPage() }} dari {{ $estimates->lastPage() }} • {{ $estimates->total() }} data</span>
+    @if ($estimates->nextPageUrl())<a class="btn ghost small" href="{{ $estimates->nextPageUrl() }}">Berikutnya →</a>@else<span></span>@endif
+</div>
+@endif
 @endsection

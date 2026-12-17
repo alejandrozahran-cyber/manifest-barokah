@@ -63,8 +63,10 @@
       Nomor invoice acak 11 digit dibuat otomatis{{ $isEdit ? ' (nomor yang sudah ada tidak berubah)' : '' }}.
     </div>
     <form method="POST" action="{{ $isEdit ? route('invoices.advance.update', $invoice) : route('invoices.advance.store') }}" id="manual-invoice-form">
-      @csrf
-      @if ($isEdit) @method('PUT') @endif
+      @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
+      @if ($isEdit) @method('PUT')
+      <input type="hidden" name="expected_paid" value="{{ $invoice->paid_amount }}">
+      @endif
 
       <label>Nama klien / perusahaan *
         <input name="client_name" value="{{ old('client_name', $invoice?->client_name) }}" required maxlength="150" placeholder="cth. PT Maju Bersama / Bu Ani">
@@ -95,7 +97,7 @@
         @foreach ($itemsInput as $i => $item)
         <div class="item-row">
           <label>Deskripsi<input name="items[{{ $i }}][description]" data-field="description" value="{{ $item['description'] ?? '' }}" required maxlength="500" placeholder="cth. Sewa bus pariwisata 2 hari"></label>
-          <label>Qty<input name="items[{{ $i }}][qty]" data-field="qty" type="number" step="any" min="0" value="{{ $item['qty'] ?? 1 }}" required></label>
+          <label>Qty<input name="items[{{ $i }}][qty]" data-field="qty" type="number" step="0.01" min="0.01" max="1000000" value="{{ $item['qty'] ?? 1 }}" required></label>
           <label>Rate (Rp)<input name="items[{{ $i }}][rate]" data-field="rate" type="number" step="1" min="0" value="{{ $item['rate'] ?? '' }}" required placeholder="0"></label>
           <div class="item-amount" data-amount>Rp0</div>
           <button class="btn danger" type="button" data-remove title="Hapus baris">×</button>
@@ -106,18 +108,20 @@
 
       <div class="hint" style="margin-top:14px">Diskon dihitung dari subtotal, pajak dari (subtotal − diskon). Isi persen <em>atau</em> nominal — bila persen diisi, nominalnya dihitung otomatis.</div>
       <div class="grid2">
-        <div><label>Diskon (%)<input type="number" name="discount_percent" step="any" min="0" max="100" value="{{ old('discount_percent', $invoice?->discountPercent()) }}" placeholder="cth. 10"></label></div>
+        <div><label>Diskon (%)<input type="number" name="discount_percent" step="0.01" min="0" max="100" value="{{ old('discount_percent', $invoice?->discountPercent()) }}" placeholder="cth. 10"></label></div>
         <div><label>Diskon (Rp)<input type="number" name="discount_amount" step="1" min="0" value="{{ old('discount_amount', $invoice?->discount_amount ?? 0) }}"></label></div>
-        <div><label>Pajak / Tax (%)<input type="number" name="tax_percent" step="any" min="0" max="100" value="{{ old('tax_percent', $invoice?->taxPercent()) }}" placeholder="cth. 11"></label></div>
+        <div><label>Pajak / Tax (%)<input type="number" name="tax_percent" step="0.01" min="0" max="100" value="{{ old('tax_percent', $invoice?->taxPercent()) }}" placeholder="cth. 11"></label></div>
         <div><label>Pajak / Tax (Rp)<input type="number" name="tax_amount" step="1" min="0" value="{{ old('tax_amount', $invoice?->tax_amount ?? 0) }}"></label></div>
       </div>
 
       <div class="grid2">
-        <div><label>Sudah dibayar (Rp)
-          <input type="number" name="paid" min="0" step="1" value="{{ old('paid', $invoice?->paid_amount ?? 0) }}">
-        </label></div>
+        <div><label>Sudah dibayar total (Rp)
+          <input type="number" name="paid" min="{{ $receiptsTotal ?? 0 }}" step="1" value="{{ old('paid', $invoice?->paid_amount ?? 0) }}">
+        </label>
+        @if (($receiptsTotal ?? 0) > 0)<div class="hint">Termasuk kwitansi aktif {{ \App\Support\Rupiah::format($receiptsTotal) }}; tidak bisa kurang dari itu. Hapus kwitansi dulu bila pembayaran batal.</div>@endif
+        </div>
         <div><label>Tanggal bayar (opsional)
-          <input type="date" name="paid_date" value="{{ old('paid_date', $invoice?->paid_date?->format('Y-m-d')) }}">
+          <input type="date" max="{{ now()->toDateString() }}" name="paid_date" value="{{ old('paid_date', $invoice?->paid_date?->format('Y-m-d')) }}">
         </label></div>
       </div>
 
@@ -130,6 +134,7 @@
         <div class="line grand"><span>Sisa (Balance Due)</span><span data-sum="balance">Rp0</span></div>
         <div class="paid-warning" id="discount-warning">Diskon melebihi subtotal — kurangi dulu sebelum disimpan.</div>
         <div class="paid-warning" id="paid-warning">Jumlah dibayar melebihi total invoice — kurangi dulu sebelum disimpan.</div>
+        <div class="paid-warning" id="total-warning">Total invoice Rp0 tidak bisa disimpan — isi rate item atau kurangi diskon.</div>
       </div>
 
       <label>Catatan (opsional, tampil di invoice)
@@ -299,6 +304,7 @@
     form.querySelector('[data-sum="paid"]').textContent = rp(paid);
     form.querySelector('[data-sum="balance"]').textContent = rp(balance);
     document.getElementById('paid-warning').style.display = paid > total ? 'block' : 'none';
+    document.getElementById('total-warning').style.display = total <= 0 ? 'block' : 'none';
   }
 
   form.addEventListener('input', recalc);

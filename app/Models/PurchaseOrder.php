@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\LikePattern;
 use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -89,17 +90,8 @@ class PurchaseOrder extends Model
 
     public function scopeSearch(Builder $query, ?string $search): Builder
     {
-        $search = trim((string) $search);
-        if ($search === '') {
-            return $query;
-        }
-        $like = '%'.$search.'%';
-
-        return $query->where(fn (Builder $q) => $q
-            ->where('vendor_name', 'like', $like)
-            ->orWhere('po_no', 'like', $like)
-            ->orWhere('category', 'like', $like)
-            ->orWhere('vendor_whatsapp', 'like', $like));
+        return LikePattern::search($query,
+            ['vendor_name', 'po_no', 'category', 'vendor_whatsapp'], $search);
     }
 
     public function poText(): string

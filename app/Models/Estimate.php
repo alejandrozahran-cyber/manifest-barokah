@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\LikePattern;
 use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -62,6 +63,11 @@ class Estimate extends Model
         return $this->belongsTo(ManualInvoice::class, 'converted_invoice_id');
     }
 
+    public function signerProfile(): BelongsTo
+    {
+        return $this->belongsTo(InvoiceSigner::class, 'signer_id');
+    }
+
     public function statusLabel(): string
     {
         return $this->status === 'closed' ? 'Closed' : 'Open';
@@ -69,17 +75,8 @@ class Estimate extends Model
 
     public function scopeSearch(Builder $query, ?string $search): Builder
     {
-        $search = trim((string) $search);
-        if ($search === '') {
-            return $query;
-        }
-        $like = '%'.$search.'%';
-
-        return $query->where(fn (Builder $q) => $q
-            ->where('client_name', 'like', $like)
-            ->orWhere('estimate_no', 'like', $like)
-            ->orWhere('category', 'like', $like)
-            ->orWhere('client_whatsapp', 'like', $like));
+        return LikePattern::search($query,
+            ['client_name', 'estimate_no', 'category', 'client_whatsapp'], $search);
     }
 
     public function estimateText(): string
@@ -166,6 +163,8 @@ class Estimate extends Model
             'notes' => $this->notes,
             'issued_by' => $this->issued_by,
             'converted_invoice_id' => $this->converted_invoice_id,
+            'signer_id' => $this->signer_id,
+            'signer_name' => $this->signer_name,
             'estimate_text' => $this->estimateText(),
             'estimate_link' => $this->estimateLink(),
         ];

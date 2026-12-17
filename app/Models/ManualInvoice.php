@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\LikePattern;
 use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -41,7 +42,7 @@ class ManualInvoice extends Model
         'invoice_date', 'due_date', 'subtotal',
         'discount_percent', 'discount_amount', 'tax_percent', 'tax_amount',
         'total', 'paid_amount',
-        'paid_date', 'notes', 'issued_by', 'signer_id', 'signer_name',
+        'paid_date', 'notes', 'issued_by', 'signer_id', 'signer_name', 'source_estimate_id',
     ];
 
     protected $casts = [
@@ -115,6 +116,17 @@ class ManualInvoice extends Model
         return $this->belongsTo(InvoiceSigner::class, 'signer_id');
     }
 
+    /** Kwitansi aktif yang terhubung ke invoice ini. */
+    public function receipts(): HasMany
+    {
+        return $this->hasMany(Receipt::class, 'manual_invoice_id')->latest('receipt_date')->latest('id');
+    }
+
+    public function sourceEstimate(): BelongsTo
+    {
+        return $this->belongsTo(Estimate::class, 'source_estimate_id')->withTrashed();
+    }
+
     /** Subtotal dari item: jumlah amount (qty x rate). */
     public function subtotalFromItems(): int
     {
@@ -131,9 +143,9 @@ class ManualInvoice extends Model
         if ($percent === null || $percent === '') {
             return null;
         }
-        $value = (float) $percent;
+        $hundredths = ManualInvoiceItem::qtyHundredths((string) $percent);
 
-        return floor($value) === $value ? (int) $value : $value;
+        return $hundredths % 100 === 0 ? intdiv($hundredths, 100) : $hundredths / 100;
     }
 
     public function discountPercent(): int|float|null
@@ -163,7 +175,7 @@ class ManualInvoice extends Model
      */
     public function status(): string
     {
-        if ($this->balanceDue() <= 0) {
+        if ((int) $this->total > 0 && $this->balanceDue() <= 0) {
             return 'lunas';
         }
         if ($this->due_date && $this->due_date->lt(now()->startOfDay())) {
@@ -188,10 +200,12 @@ class ManualInvoice extends Model
         $today = now()->toDateString();
 
         return match ($status) {
-            'lunas' => $query->whereColumn('paid_amount', '>=', 'total'),
+            'lunas' => $query->where('total', '>', 0)->whereColumn('paid_amount', '>=', 'total'),
             'overdue' => $query->whereColumn('paid_amount', '<', 'total')
                 ->whereNotNull('due_date')->where('due_date', '<', $today),
-            'belum' => $query->whereColumn('paid_amount', '<', 'total')
+            'belum' => $query->where(fn (Builder $q) => $q
+                    ->where('total', '<=', 0)
+                    ->orWhereColumn('paid_amount', '<', 'total'))
                 ->where(fn (Builder $q) => $q->whereNull('due_date')
                     ->orWhere('due_date', '>=', $today)),
             default => $query,
@@ -201,17 +215,8 @@ class ManualInvoice extends Model
     /** Cari berdasarkan nama klien, nomor invoice, kategori, atau WA. */
     public function scopeSearch(Builder $query, ?string $search): Builder
     {
-        $search = trim((string) $search);
-        if ($search === '') {
-            return $query;
-        }
-        $like = '%'.$search.'%';
-
-        return $query->where(fn (Builder $q) => $q
-            ->where('client_name', 'like', $like)
-            ->orWhere('invoice_no', 'like', $like)
-            ->orWhere('category', 'like', $like)
-            ->orWhere('client_whatsapp', 'like', $like));
+        return LikePattern::search($query,
+            ['client_name', 'invoice_no', 'category', 'client_whatsapp'], $search);
     }
 
     public function scopeCategory(Builder $query, ?string $category): Builder
@@ -450,6 +455,12 @@ class ManualInvoice extends Model
             'tax_amount' => (int) $this->tax_amount,
             'total' => (int) $this->total,
             'paid' => $this->paid(),
+            // Rincian paid bila query memuat withSum('receipts', 'amount'):
+            // paid = manual_paid + receipts_total (selalu sinkron).
+            'receipts_total' => isset($this->receipts_sum_amount)
+                ? (int) $this->receipts_sum_amount : null,
+            'manual_paid' => isset($this->receipts_sum_amount)
+                ? max(0, $this->paid() - (int) $this->receipts_sum_amount) : null,
             'paid_date' => $this->paid_date?->toDateString(),
             'balance_due' => $this->balanceDue(),
             'status' => $this->status(),
@@ -458,6 +469,7 @@ class ManualInvoice extends Model
             'issued_by' => $this->issued_by,
             'signer_id' => $this->signer_id,
             'signer_name' => $this->signerName(),
+            'source_estimate_id' => $this->source_estimate_id,
             'signature_url' => $this->signatureUrl(),
             'invoice_text' => $this->invoiceText(),
             'invoice_link' => $this->invoiceLink(),

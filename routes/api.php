@@ -160,6 +160,16 @@ Route::middleware('api.token')->group(function () {
     Route::delete('/trash/trips/{trip}', [TrashController::class, 'forceDeleteTrip'])->whereNumber('trip')->name('api.trash.trips.forceDelete');
     Route::post('/trash/participants/{participant}/restore', [TrashController::class, 'restoreParticipant'])->whereNumber('participant')->name('api.trash.participants.restore');
     Route::delete('/trash/participants/{participant}', [TrashController::class, 'forceDeleteParticipant'])->whereNumber('participant')->name('api.trash.participants.forceDelete');
+    Route::post('/trash/manual-invoices/{manualInvoice}/restore', [TrashController::class, 'restoreManualInvoice'])->whereNumber('manualInvoice')->name('api.trash.manual-invoices.restore');
+    Route::delete('/trash/manual-invoices/{manualInvoice}', [TrashController::class, 'forceDeleteManualInvoice'])->whereNumber('manualInvoice')->name('api.trash.manual-invoices.forceDelete');
+    Route::post('/trash/estimates/{estimate}/restore', [TrashController::class, 'restoreEstimate'])->whereNumber('estimate')->name('api.trash.estimates.restore');
+    Route::delete('/trash/estimates/{estimate}', [TrashController::class, 'forceDeleteEstimate'])->whereNumber('estimate')->name('api.trash.estimates.forceDelete');
+    Route::post('/trash/purchase-orders/{purchaseOrder}/restore', [TrashController::class, 'restorePurchaseOrder'])->whereNumber('purchaseOrder')->name('api.trash.purchase-orders.restore');
+    Route::delete('/trash/purchase-orders/{purchaseOrder}', [TrashController::class, 'forceDeletePurchaseOrder'])->whereNumber('purchaseOrder')->name('api.trash.purchase-orders.forceDelete');
+    Route::post('/trash/inventory-items/{inventoryItem}/restore', [TrashController::class, 'restoreInventoryItem'])->whereNumber('inventoryItem')->name('api.trash.inventory-items.restore');
+    Route::delete('/trash/inventory-items/{inventoryItem}', [TrashController::class, 'forceDeleteInventoryItem'])->whereNumber('inventoryItem')->name('api.trash.inventory-items.forceDelete');
+    Route::post('/trash/receipts/{receipt}/restore', [TrashController::class, 'restoreReceipt'])->whereNumber('receipt')->name('api.trash.receipts.restore');
+    Route::delete('/trash/receipts/{receipt}', [TrashController::class, 'forceDeleteReceipt'])->whereNumber('receipt')->name('api.trash.receipts.forceDelete');
 
     // Token API aktif milik admin login: daftar + cabut.
     Route::get('/tokens', [AuthController::class, 'tokens'])->name('api.tokens.index');

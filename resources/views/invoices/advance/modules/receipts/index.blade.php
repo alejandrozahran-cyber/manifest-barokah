@@ -11,8 +11,14 @@
     <span class="muted">Total diterima <strong>{{ Rupiah::format($summary['total_amount']) }}</strong></span>
 </div>
 
+<form method="GET" class="card"><div class="grid">
+    <div><label style="margin-top:0">Cari invoice belum lunas (nama / nomor)</label>
+        <input name="invoice_q" value="{{ $invoiceSearch }}" placeholder="cth. PT Maju / 12345678901"></div>
+</div><div class="row" style="margin-top:14px"><button class="btn ghost small" type="submit">Cari Invoice</button>
+<span class="muted">Pilihan di bawah menampilkan 50 invoice belum lunas terbaru yang cocok.</span></div></form>
+
 <form method="POST" action="{{ route('invoices.advance.receipts.store') }}" class="card">
-    @csrf
+    @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
     <strong>＋ Buat Kwitansi</strong>
     <div class="grid">
         <div><label>Invoice Advance (opsional)</label>
@@ -34,7 +40,7 @@
                     <option value="{{ $method }}" @selected(old('method', 'Transfer') === $method)>{{ $method }}</option>
                 @endforeach
             </select></div>
-        <div><label>Tanggal</label><input name="receipt_date" type="date" value="{{ old('receipt_date', now()->toDateString()) }}"></div>
+        <div><label>Tanggal</label><input name="receipt_date" type="date" max="{{ now()->toDateString() }}" value="{{ old('receipt_date', now()->toDateString()) }}"></div>
     </div>
     <label>Catatan</label>
     <textarea name="notes" rows="2" maxlength="2000">{{ old('notes') }}</textarea>
@@ -77,4 +83,12 @@ document.getElementById('receipt-invoice').addEventListener('change', function (
     <p class="muted">Buat kwitansi setiap pembayaran diterima.</p></div>
 @endforelse
 </div>
+
+@if ($receipts->hasPages())
+<div class="row between">
+    @if ($receipts->previousPageUrl())<a class="btn ghost small" href="{{ $receipts->previousPageUrl() }}">← Sebelumnya</a>@else<span></span>@endif
+    <span class="muted">Halaman {{ $receipts->currentPage() }} dari {{ $receipts->lastPage() }} • {{ $receipts->total() }} data</span>
+    @if ($receipts->nextPageUrl())<a class="btn ghost small" href="{{ $receipts->nextPageUrl() }}">Berikutnya →</a>@else<span></span>@endif
+</div>
+@endif
 @endsection

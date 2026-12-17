@@ -209,7 +209,8 @@ class Participant extends Model
         if ($newlyIssued) {
             do {
                 $candidate = str_pad((string) random_int(0, 99999999999), 11, '0', STR_PAD_LEFT);
-            } while (static::where('invoice_no', $candidate)->exists());
+            } while (static::withTrashed()->where('invoice_no', $candidate)->exists()
+                || ManualInvoice::withTrashed()->where('invoice_no', $candidate)->exists());
             $this->invoice_no = $candidate;
             $this->invoice_issued_at = $this->invoice_issued_at ?? now()->toDateString();
             $changed = true;
@@ -231,7 +232,25 @@ class Participant extends Model
             $changed = true;
         }
         if ($changed && $this->exists) {
-            $this->saveQuietly();
+            // Tabrakan nomor acak dengan request bersamaan dicoba
+            // ulang dengan nomor baru, bukan 500.
+            $attempt = 0;
+            while (true) {
+                try {
+                    $this->saveQuietly();
+                    break;
+                } catch (\Illuminate\Database\QueryException $e) {
+                    if (! $newlyIssued || ++$attempt >= 5
+                        || ! \App\Support\DocumentNumbers::isUniqueViolation($e, 'invoice_no')) {
+                        throw $e;
+                    }
+                    do {
+                        $candidate = str_pad((string) random_int(0, 99999999999), 11, '0', STR_PAD_LEFT);
+                    } while (static::withTrashed()->where('invoice_no', $candidate)->exists()
+                        || ManualInvoice::withTrashed()->where('invoice_no', $candidate)->exists());
+                    $this->invoice_no = $candidate;
+                }
+            }
         }
         if ($newlyIssued && $this->exists) {
             AuditLog::record('invoice.issued',

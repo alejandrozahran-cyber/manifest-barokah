@@ -51,6 +51,7 @@ class DatabaseBackup
         'content_items' => [],
         'content_ideas' => [],
         'marketing_monthly_stats' => [],
+        'marketing_follower_snapshots' => [],
         'audit_logs' => [],
     ];
 
@@ -79,12 +80,16 @@ class DatabaseBackup
             }
 
             $encrypted = self::encryptionKey() !== null;
-            if ($encrypted) {
-                $target = self::directory()."/barokah-manifest-$stamp.json.enc";
-                File::put($target, self::encrypt($json));
-            } else {
-                $target = self::directory()."/barokah-manifest-$stamp.json";
-                File::put($target, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            $target = self::directory()."/barokah-manifest-$stamp.json".($encrypted ? '.enc' : '');
+            // Tulis ke file sementara lalu rename: backup yang
+            // terlihat di daftar selalu utuh, tidak setengah tertulis.
+            $temporary = $target.'.tmp-'.Str::lower(Str::random(8));
+            File::put($temporary, $encrypted
+                ? self::encrypt($json)
+                : json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            if (! rename($temporary, $target)) {
+                File::delete($temporary);
+                throw new \RuntimeException('Gagal menyelesaikan file backup.');
             }
 
             $checksum = hash_file('sha256', $target);
@@ -124,22 +129,30 @@ class DatabaseBackup
      */
     public static function exportTables(): array
     {
-        $data = [];
-        $counts = [];
-        $skipped = [];
-        foreach (self::TABLES as $table => $exclude) {
-            if (! Schema::hasTable($table)) {
-                $skipped[] = $table;
-                continue;
+        // Satu transaksi baca: semua tabel dari snapshot yang sama,
+        // bukan campuran keadaan sebelum/sesudah mutasi bersamaan
+        // (mis. kwitansi baru tapi paid invoice lama).
+        return DB::transaction(function () {
+            $data = [];
+            $counts = [];
+            $skipped = [];
+            foreach (self::TABLES as $table => $exclude) {
+                if (! Schema::hasTable($table)) {
+                    $skipped[] = $table;
+                    continue;
+                }
+                $columns = array_values(array_diff(Schema::getColumnListing($table), $exclude));
+                $query = DB::table($table)->select($columns);
+                if (in_array('id', $columns, true)) {
+                    $query->orderBy('id');
+                }
+                $rows = $query->get()->map(fn ($row) => (array) $row)->all();
+                $data[$table] = $rows;
+                $counts[$table] = count($rows);
             }
-            $columns = array_values(array_diff(Schema::getColumnListing($table), $exclude));
-            $rows = DB::table($table)->select($columns)->get()
-                ->map(fn ($row) => (array) $row)->all();
-            $data[$table] = $rows;
-            $counts[$table] = count($rows);
-        }
 
-        return [$data, $counts, $skipped];
+            return [$data, $counts, $skipped];
+        });
     }
 
     /** Kumpulkan foto trip + TTD yang dirujuk data backup. */
@@ -272,15 +285,21 @@ class DatabaseBackup
 
     /**
      * Restore backup JSON (terenkripsi/polos) ke database saat ini.
-     * Tabel dalam backup dikosongkan lalu diisi ulang dalam satu
-     * transaksi; password user yang sudah ada dipertahankan, user
-     * baru dari backup mendapat password acak (harus direset admin).
+     * Semua tabel yang dikenal dikosongkan lalu diisi ulang dalam
+     * satu transaksi — termasuk tabel yang tidak ada di backup lama
+     * (mis. tabel Temple pada backup sebelum modul itu ada), supaya
+     * tidak ada data yatim yang menunjuk ID hasil restore.
+     * Password user yang sudah ada dipertahankan, user baru dari
+     * backup mendapat password acak (harus direset admin).
+     * Kunci idempotency dibersihkan: replay respons lama tidak
+     * boleh menghidupkan data yang sudah di-restore.
      * File foto trip/TTD ditulis kembali. Mengembalikan ringkasan.
      */
     public static function restore(string $path): array
     {
         $payload = self::read($path);
         $data = $payload['data'];
+        self::assertRestoreDataValid($data);
 
         // Password user saat ini dipertahankan (tidak ada di backup).
         $existingPasswords = [];
@@ -301,9 +320,13 @@ class DatabaseBackup
         try {
             DB::transaction(function () use ($data, $existingPasswords, &$counts) {
                 foreach (array_reverse(array_keys(self::TABLES)) as $table) {
-                    if (array_key_exists($table, $data) && Schema::hasTable($table)) {
+                    if (Schema::hasTable($table)) {
                         DB::table($table)->delete();
                     }
+                    $counts[$table] = 0;
+                }
+                if (Schema::hasTable('idempotency_keys')) {
+                    DB::table('idempotency_keys')->delete();
                 }
                 foreach (self::TABLES as $table => $exclude) {
                     if (! array_key_exists($table, $data) || ! Schema::hasTable($table)) {
@@ -319,7 +342,17 @@ class DatabaseBackup
                                 ?? $existingPasswords['email:'.($row['email'] ?? '')]
                                 ?? Hash::make(Str::random(32));
                         }
-                        $rows[] = $row;
+                        // Samakan kunci semua baris supaya insert
+                        // massal tidak gagal karena kolom hilang di
+                        // backup lama.
+                        $normalized = [];
+                        foreach ($columns as $column) {
+                            $normalized[$column] = $row[$column] ?? null;
+                        }
+                        if (($normalized['id'] ?? null) === null) {
+                            unset($normalized['id']);
+                        }
+                        $rows[] = $normalized;
                     }
                     foreach (array_chunk($rows, 200) as $chunk) {
                         if ($chunk !== []) {
@@ -336,9 +369,60 @@ class DatabaseBackup
         $filesWritten = self::restoreFiles($payload['files'] ?? []);
         AuditLog::record('backup.restored',
             'Backup dipulihkan dari '.basename($path).' ('.array_sum($counts).' baris, '
-            .$filesWritten.' file).');
+            .$filesWritten.' file).',
+            details: ['file' => basename($path), 'tables' => $counts, 'files' => $filesWritten]);
 
         return ['tables' => $counts, 'files' => $filesWritten];
+    }
+
+    /**
+     * Validasi isi backup sebelum data lama disentuh: bentuk tabel
+     * dan referensi antar-tabel Temple/invoice harus utuh.
+     */
+    private static function assertRestoreDataValid(array $data): void
+    {
+        foreach ($data as $table => $rows) {
+            if (! is_array($rows)) {
+                throw new \RuntimeException('Isi backup tidak valid: tabel '.$table.' bukan daftar baris.');
+            }
+            foreach ($rows as $row) {
+                if (! is_array($row)) {
+                    throw new \RuntimeException('Isi backup tidak valid: baris tabel '.$table.' rusak.');
+                }
+            }
+        }
+        $ids = fn (string $table) => collect($data[$table] ?? [])
+            ->pluck('id')->filter(fn ($id) => $id !== null)
+            ->map(fn ($id) => (int) $id)->flip();
+        $references = [
+            // tabel => [kolom, tabel tujuan]
+            'estimates' => [['converted_invoice_id', 'manual_invoices'], ['signer_id', 'invoice_signers']],
+            'estimate_items' => [['estimate_id', 'estimates']],
+            'manual_invoices' => [['signer_id', 'invoice_signers'], ['source_estimate_id', 'estimates']],
+            'manual_invoice_items' => [['manual_invoice_id', 'manual_invoices']],
+            'purchase_order_items' => [['purchase_order_id', 'purchase_orders'], ['inventory_item_id', 'inventory_items']],
+            'inventory_movements' => [['inventory_item_id', 'inventory_items'], ['purchase_order_id', 'purchase_orders']],
+            'receipts' => [['manual_invoice_id', 'manual_invoices']],
+        ];
+        foreach ($references as $table => $columns) {
+            if (! array_key_exists($table, $data)) {
+                continue;
+            }
+            foreach ($columns as [$column, $target]) {
+                // Tabel tujuan tidak ada di backup lama = akan
+                // dikosongkan saat restore, jadi referensi ke sana
+                // harus kosong juga.
+                $targetIds = $ids($target);
+                foreach ($data[$table] as $row) {
+                    $value = $row[$column] ?? null;
+                    if ($value !== null && ! $targetIds->has((int) $value)) {
+                        throw new \RuntimeException(
+                            'Backup tidak konsisten: '.$table.'.'.$column
+                            .' menunjuk '.$target.' #'.$value.' yang tidak ada di backup.');
+                    }
+                }
+            }
+        }
     }
 
     private static function restoreFiles(array $files): int
@@ -368,8 +452,12 @@ class DatabaseBackup
                 continue;
             }
             File::ensureDirectoryExists(dirname($target));
-            if (file_put_contents($target, $bytes) !== false) {
+            $temporary = $target.'.tmp-'.Str::lower(Str::random(8));
+            if (file_put_contents($temporary, $bytes) !== false
+                && rename($temporary, $target)) {
                 $written++;
+            } else {
+                @unlink($temporary);
             }
         }
 

@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\InvoiceSetting;
 use App\Models\InvoiceSigner;
 use App\Models\ManualInvoice;
+use App\Models\Receipt;
+use App\Support\Idempotency;
 use App\Support\ManualInvoices;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -47,11 +50,13 @@ class ManualInvoiceController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $invoice = ManualInvoices::createFromRequest($request, '');
+        return $this->guarded($request, 'manual_invoice.store', function () use ($request) {
+            $invoice = ManualInvoices::createFromRequest($request, '');
 
-        return redirect()->route('invoices.advance.show', $invoice)
-            ->with('success', 'Invoice Advance No. '.$invoice->invoice_no
-                .' untuk '.$invoice->client_name.' berhasil dibuat.');
+            return redirect()->route('invoices.advance.show', $invoice)
+                ->with('success', 'Invoice Advance No. '.$invoice->invoice_no
+                    .' untuk '.$invoice->client_name.' berhasil dibuat.');
+        });
     }
 
     /** Lihat / cetak PDF (window.print) lembar invoice format Barokah. */
@@ -74,10 +79,13 @@ class ManualInvoiceController extends Controller
 
     public function update(Request $request, ManualInvoice $manualInvoice): RedirectResponse
     {
-        $invoice = ManualInvoices::updateFromRequest($request, $manualInvoice, '');
+        return $this->guarded($request, 'manual_invoice.update.'.$manualInvoice->id,
+            function () use ($request, $manualInvoice) {
+                $invoice = ManualInvoices::updateFromRequest($request, $manualInvoice, '');
 
-        return redirect()->route('invoices.advance.show', $invoice)
-            ->with('success', 'Invoice Advance No. '.$invoice->invoice_no.' diperbarui.');
+                return redirect()->route('invoices.advance.show', $invoice)
+                    ->with('success', 'Invoice Advance No. '.$invoice->invoice_no.' diperbarui.');
+            });
     }
 
     public function destroy(ManualInvoice $manualInvoice): RedirectResponse
@@ -137,6 +145,24 @@ class ManualInvoiceController extends Controller
             'signers' => $signers,
             'defaultSigner' => $defaultSigner,
             'inv' => $inv,
+            // Total kwitansi aktif: paid form tidak boleh di bawah ini.
+            'receiptsTotal' => $invoice
+                ? (int) Receipt::query()->where('manual_invoice_id', $invoice->id)->sum('amount')
+                : 0,
         ];
+    }
+
+    /** Submit dobel form web (klik dua kali/refresh) diabaikan. */
+    private function guarded(Request $request, string $scope, callable $action): RedirectResponse
+    {
+        if (Idempotency::webDuplicate($request, $scope)) {
+            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
+        }
+        try {
+            return $action();
+        } catch (ValidationException $e) {
+            Idempotency::webRelease($request, $scope);
+            throw $e;
+        }
     }
 }

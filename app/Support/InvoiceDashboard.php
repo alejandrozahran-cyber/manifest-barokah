@@ -159,12 +159,12 @@ class InvoiceDashboard
         }
         $search = trim((string) $search);
         if ($search !== '') {
-            $like = '%'.$search.'%';
+            $like = LikePattern::contains($search);
             $digits = preg_replace('/\D+/', '', $search);
             $query->where(function ($q) use ($like, $digits) {
-                $q->where('participants.name', 'like', $like)
-                    ->orWhere('participants.invoice_no', 'like', $like)
-                    ->orWhere('trips.name', 'like', $like);
+                $q->whereRaw('participants.name like ? escape ?', [$like, '\\'])
+                    ->orWhereRaw('participants.invoice_no like ? escape ?', [$like, '\\'])
+                    ->orWhereRaw('trips.name like ? escape ?', [$like, '\\']);
                 if ($digits !== '') {
                     $q->orWhere('participants.whatsapp', 'like', '%'.$digits.'%');
                 }

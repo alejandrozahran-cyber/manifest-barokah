@@ -1120,4 +1120,246 @@ void main() {
     expect(find.textContaining('Dari Invoice Advance INV-007'),
         findsOneWidget);
   });
+
+  // ---- Regresi audit APK (desimal, nominal, cache, allowlist, PDF) ----
+
+  test('Qty/stok desimal tidak terpotong: 2,5 bukan 25', () {
+    expect(desimalDari('2,5'), 2.5);
+    expect(desimalDari('2.5'), 2.5);
+    expect(desimalDari(2.5), 2.5);
+    expect(desimalDari('1.000,5'), 1000.5);
+    expect(desimalDari('1.000'), 1000);
+    expect(desimalDariTeks(''), isNull);
+    expect(desimalDariTeks('0'), 0); // adjust ke 0 eksplisit
+    expect(desimalDariTeks('abc'), isNull);
+    expect(formatDesimal(2.5), '2,5');
+    expect(formatDesimal(10), '10');
+    expect(angkaKirimDesimal(2.5), 2.5);
+    expect(angkaKirimDesimal(10), 10);
+    final item = ManualInvoiceItem.dariJson(
+        {'description': 'Sewa 2,5 hari', 'qty': '2.50', 'rate': 400000});
+    expect(item.qty, 2.5);
+    expect(item.amount, 1000000);
+    expect(item.keJson()['qty'], 2.5);
+    final barang = InventoryItem.dariJson({
+      'id': 1, 'name': 'Snack', 'stock': '2.50', 'min_stock': '0.50',
+      'purchase_price': 10000,
+      'movements': [
+        {'id': 1, 'type': 'adjust', 'qty': '2.50', 'stock_after': '2.50'},
+      ],
+    });
+    expect(barang.stock, 2.5);
+    expect(barang.nilaiStok, 25000);
+    expect(barang.movements.single.qty, 2.5);
+  });
+
+  test('Discount/tax nominal Rp: persen null, total & PDF benar', () {
+    // Subtotal 1.000.000, discount nominal 50.000, tax nominal 25.000.
+    final h = hitungInvoiceManual(
+        subtotal: 1000000, discountAmount: 50000, taxAmount: 25000,
+        paid: 100000);
+    expect(h.discountAmount, 50000);
+    expect(h.taxAmount, 25000);
+    expect(h.total, 975000);
+    expect(h.sisa, 875000);
+    // Persen terisi tetap menang atas nominal (semantik server).
+    final hp = hitungInvoiceManual(
+        subtotal: 1000000, discountPercent: 10, discountAmount: 50000);
+    expect(hp.discountAmount, 100000);
+    final inv = ManualInvoice.dariJson({
+      'id': 11, 'invoice_no': 'INV-011', 'client_name': 'Klien Nominal',
+      'items': [
+        {'description': 'Paket', 'qty': 2.5, 'rate': 400000},
+      ],
+      'subtotal': 1000000,
+      'discount_percent': null, 'discount_amount': 50000,
+      'tax_percent': null, 'tax_amount': 25000,
+      'total': 975000, 'paid': 0, 'balance_due': 975000,
+      'status': 'belum', 'status_label': 'Belum Lunas',
+    });
+    expect(inv.discountPercent, isNull);
+    expect(inv.taxPercent, isNull);
+    expect(inv.total, 975000);
+    final baris = barisInvoiceManualPdf(inv).join('\n');
+    expect(baris, contains('x2,5'));
+    expect(baris, contains('Discount: -Rp50.000'));
+    expect(baris, contains('Tax: Rp25.000'));
+    expect(baris, isNot(contains('(0%)')));
+  });
+
+  testWidgets('Form edit invoice nominal: mode Rp terisi, total benar',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final inv = ManualInvoice.dariJson({
+      'id': 11, 'invoice_no': 'INV-011', 'client_name': 'Klien Nominal',
+      'category': 'Sewa Bus', 'invoice_date': '2026-12-17',
+      'items': [
+        {'description': 'Paket', 'qty': 1, 'rate': 1000000},
+      ],
+      'subtotal': 1000000,
+      'discount_percent': null, 'discount_amount': 50000,
+      'tax_percent': null, 'tax_amount': 25000,
+      'total': 975000, 'paid': 0, 'balance_due': 975000,
+      'status': 'belum', 'status_label': 'Belum Lunas',
+    });
+    await tester.pumpWidget(MaterialApp(
+      home: InvoiceAdvanceFormPage(invoice: inv, signersAwal: const []),
+    ));
+    await tester.pump();
+    // Mode nominal aktif: kolom Rp terisi nominal lama, bukan 0%.
+    expect(find.byKey(const ValueKey('advance-discount-nominal')),
+        findsOneWidget);
+    expect(find.text('50000'), findsOneWidget);
+    expect(find.text('25000'), findsOneWidget);
+    expect(find.text('-Rp50.000'), findsWidgets);
+    expect(find.text('Rp975.000'), findsWidgets);
+    expect(find.textContaining('Discount (0%)'), findsNothing);
+  });
+
+  test('Item PO ter-link Inventory terbaca & terkirim', () {
+    final po = PurchaseOrder.dariJson({
+      'id': 4, 'po_no': 'PO-004', 'vendor_name': 'Vendor',
+      'items': [
+        {
+          'description': 'Air mineral', 'qty': 2.5, 'rate': 3000,
+          'inventory_item_id': 5, 'inventory_item_name': 'Air mineral 600ml',
+        },
+        {'description': 'Jasa antar', 'qty': 1, 'rate': 100000},
+      ],
+      'subtotal': 107500, 'total': 107500, 'paid': 0,
+      'balance_due': 107500, 'status': 'draft', 'status_label': 'Draft',
+    });
+    expect(po.items.first.inventoryItemId, 5);
+    expect(po.items.first.inventoryItemName, 'Air mineral 600ml');
+    expect(po.items.first.keJson()['inventory_item_id'], 5);
+    expect(po.items.last.keJson().containsKey('inventory_item_id'), isFalse);
+    final baris = barisPurchaseOrderPdf(po).join('\n');
+    expect(baris, contains('Inventory: Air mineral 600ml'));
+    expect(baris, contains('x2,5'));
+  });
+
+  testWidgets('Form PO: pilih Inventory untuk item', (tester) async {
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: PurchaseOrderFormPage(inventoryAwal: [
+        InventoryItem.dariJson({
+          'id': 5, 'name': 'Air mineral 600ml', 'sku': 'AM-600',
+          'unit': 'dus', 'stock': 2.5, 'purchase_price': 30000,
+        }),
+      ]),
+    ));
+    await tester.pump();
+    expect(find.textContaining('Belum terhubung ke Inventory'),
+        findsOneWidget);
+    await tester.ensureVisible(
+        find.byKey(const ValueKey('temple-item-inventory-0')));
+    await tester.tap(find.byKey(const ValueKey('temple-item-inventory-0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pilih Barang Inventory'), findsOneWidget);
+    expect(find.textContaining('stok 2,5 dus'), findsOneWidget);
+    await tester.tap(find.text('Air mineral 600ml'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Inventory: Air mineral 600ml'),
+        findsOneWidget);
+  });
+
+  test('Cache offline: token, sidik, dan kedaluwarsa divalidasi', () {
+    final kini = DateTime(2026, 12, 17, 12);
+    Map<String, dynamic> cache(DateTime disimpan, String token) => {
+          '_cache_disimpan_pada': disimpan.millisecondsSinceEpoch,
+          '_cache_token_sidiki': sidikToken(token),
+        };
+    expect(cacheOfflineValid(cache(kini, 'token-a'), 'token-a',
+        sekarang: kini), isTrue);
+    expect(cacheOfflineValid(cache(kini, 'token-a'), 'token-b',
+        sekarang: kini), isFalse); // milik sesi lain
+    expect(cacheOfflineValid(cache(kini, 'token-a'), '',
+        sekarang: kini), isFalse); // tanpa token
+    expect(
+        cacheOfflineValid(
+            cache(kini.subtract(const Duration(days: 4)), 'token-a'),
+            'token-a',
+            sekarang: kini),
+        isFalse); // kedaluwarsa > 3 hari
+    expect(cacheOfflineValid({'waktu': 'lama'}, 'token-a',
+        sekarang: kini), isFalse); // cache lama tanpa metadata
+    expect(cacheOfflineValid(null, 'token-a', sekarang: kini), isFalse);
+  });
+
+  test('Allowlist link eksternal & gambar TTD/foto', () {
+    expect(linkEksternalDiizinkan('https://wa.me/6285900000007?text=halo'),
+        isTrue);
+    expect(linkEksternalDiizinkan(
+        'https://manifest.barokahevent.com/invoice/1'), isTrue);
+    expect(linkEksternalDiizinkan('http://wa.me/6285900000007'), isFalse);
+    expect(linkEksternalDiizinkan('https://jahat.example/wa.me'), isFalse);
+    expect(linkEksternalDiizinkan('intent://scan'), isFalse);
+    expect(linkEksternalDiizinkan('https://wa.me@jahat.example/'), isFalse);
+    expect(urlGambarDiizinkan(
+        'https://manifest.barokahevent.com/storage/ttd.png?signature=x'),
+        isTrue);
+    expect(urlGambarDiizinkan('https://jahat.example/ttd.png'), isFalse);
+    expect(urlGambarDiizinkan('http://manifest.barokahevent.com/ttd.png'),
+        isFalse);
+    expect(urlGambarDiizinkan(''), isFalse);
+  });
+
+  test('Kunci idempotency form: retry sama, isi berubah kunci baru', () {
+    final kunci = KunciIdempotencyForm();
+    final a = kunci.untuk('receipt', {'amount': 1000});
+    expect(kunci.untuk('receipt', {'amount': 1000}), a);
+    expect(kunci.untuk('receipt', {'amount': 2000}), isNot(a));
+  });
+
+  test('PDF Estimate/PO/Receipt terbentuk dengan total benar', () {
+    final est = Estimate.dariJson({
+      'id': 3, 'estimate_no': 'EST-003', 'client_name': 'PT Contoh',
+      'items': [
+        {'description': 'Sewa bus', 'qty': 1, 'rate': 1000000},
+      ],
+      'subtotal': 1000000, 'discount_percent': null,
+      'discount_amount': 50000, 'tax_percent': 11, 'tax_amount': 104500,
+      'total': 1054500, 'status': 'open', 'status_label': 'Open',
+    });
+    final barisEst = barisEstimatePdf(est).join('\n');
+    expect(barisEst, contains('Estimate No: EST-003'));
+    expect(barisEst, contains('Discount: -Rp50.000'));
+    expect(barisEst, contains('Tax (11%): Rp104.500'));
+    expect(barisEst, contains('Total: Rp1.054.500'));
+    final rc = Receipt.dariJson({
+      'id': 6, 'receipt_no': 'RCP-006', 'client_name': 'PT Contoh',
+      'invoice_no': 'INV-007', 'amount': 798700,
+      'method': 'Transfer Bank', 'receipt_date': '2026-12-17',
+    });
+    final barisRc = barisReceiptPdf(rc).join('\n');
+    expect(barisRc, contains('Receipt No: RCP-006'));
+    expect(barisRc, contains('Nominal diterima: Rp798.700'));
+    expect(buatPdfTeks('ESTIMATE', barisEstimatePdf(est)).length,
+        greaterThan(100));
+  });
+
+  testWidgets('Receipt dari invoice lunas: nominal kosong + peringatan',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final inv = ManualInvoice.dariJson({
+      'id': 8, 'invoice_no': 'INV-008', 'client_name': 'Kantor Camat',
+      'items': [
+        {'description': 'Paket', 'qty': 1, 'rate': 1000000},
+      ],
+      'subtotal': 1000000, 'total': 1000000, 'paid': 1000000,
+      'balance_due': 0, 'status': 'lunas', 'status_label': 'Lunas',
+    });
+    await tester.pumpWidget(
+        MaterialApp(home: ReceiptFormPage(invoiceAwal: inv)));
+    await tester.pump();
+    expect(find.textContaining('sudah LUNAS'), findsWidgets);
+    // Nominal tidak terisi total invoice lunas.
+    expect(find.text('1000000'), findsNothing);
+  });
 }

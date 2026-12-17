@@ -9,6 +9,7 @@ use App\Support\ManifestRules;
 use App\Support\ParticipantImport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -37,7 +38,7 @@ class ImportController extends Controller
     {
         return Idempotency::api($request, 'participants.import', function () use ($request) {
             $data = $request->validate([
-                'trip_id' => ['required', 'integer', 'exists:trips,id'],
+                'trip_id' => ['required', 'integer', Rule::exists('trips', 'id')->whereNull('deleted_at')],
                 'file' => ['nullable', 'file', 'max:5120'],
                 'rows' => ['nullable', 'array', 'max:'.self::MAX_ROWS],
                 'rows.*.name' => ['required_with:rows', 'string', 'max:'.ManifestRules::MAX_NAME],

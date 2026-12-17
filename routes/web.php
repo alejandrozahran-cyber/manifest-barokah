@@ -151,6 +151,16 @@ Route::middleware('auth')->group(function () {
     Route::delete('/sampah/trips/{trip}', [TrashController::class, 'forceDeleteTrip'])->whereNumber('trip')->name('trash.trips.forceDelete');
     Route::post('/sampah/participants/{participant}/pulihkan', [TrashController::class, 'restoreParticipant'])->whereNumber('participant')->name('trash.participants.restore');
     Route::delete('/sampah/participants/{participant}', [TrashController::class, 'forceDeleteParticipant'])->whereNumber('participant')->name('trash.participants.forceDelete');
+    Route::post('/sampah/manual-invoices/{manualInvoice}/pulihkan', [TrashController::class, 'restoreManualInvoice'])->whereNumber('manualInvoice')->name('trash.manual-invoices.restore');
+    Route::delete('/sampah/manual-invoices/{manualInvoice}', [TrashController::class, 'forceDeleteManualInvoice'])->whereNumber('manualInvoice')->name('trash.manual-invoices.forceDelete');
+    Route::post('/sampah/estimates/{estimate}/pulihkan', [TrashController::class, 'restoreEstimate'])->whereNumber('estimate')->name('trash.estimates.restore');
+    Route::delete('/sampah/estimates/{estimate}', [TrashController::class, 'forceDeleteEstimate'])->whereNumber('estimate')->name('trash.estimates.forceDelete');
+    Route::post('/sampah/purchase-orders/{purchaseOrder}/pulihkan', [TrashController::class, 'restorePurchaseOrder'])->whereNumber('purchaseOrder')->name('trash.purchase-orders.restore');
+    Route::delete('/sampah/purchase-orders/{purchaseOrder}', [TrashController::class, 'forceDeletePurchaseOrder'])->whereNumber('purchaseOrder')->name('trash.purchase-orders.forceDelete');
+    Route::post('/sampah/inventory-items/{inventoryItem}/pulihkan', [TrashController::class, 'restoreInventoryItem'])->whereNumber('inventoryItem')->name('trash.inventory-items.restore');
+    Route::delete('/sampah/inventory-items/{inventoryItem}', [TrashController::class, 'forceDeleteInventoryItem'])->whereNumber('inventoryItem')->name('trash.inventory-items.forceDelete');
+    Route::post('/sampah/receipts/{receipt}/pulihkan', [TrashController::class, 'restoreReceipt'])->whereNumber('receipt')->name('trash.receipts.restore');
+    Route::delete('/sampah/receipts/{receipt}', [TrashController::class, 'forceDeleteReceipt'])->whereNumber('receipt')->name('trash.receipts.forceDelete');
     // Token API aplikasi Flutter milik admin login: daftar + cabut.
     Route::get('/token-api', [ApiTokenController::class, 'index'])->name('api-tokens.index');
     Route::delete('/token-api/{token}', [ApiTokenController::class, 'destroy'])->whereNumber('token')->name('api-tokens.destroy');

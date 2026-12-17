@@ -9,6 +9,7 @@ use App\Support\ManifestRules;
 use App\Support\ParticipantActions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class ParticipantController extends Controller
@@ -66,7 +67,7 @@ class ParticipantController extends Controller
     public function reschedule(Request $request, Participant $participant): RedirectResponse
     {
         $data = $request->validate([
-            'to_trip_id' => ['required', 'integer', 'exists:trips,id'],
+            'to_trip_id' => ['required', 'integer', Rule::exists('trips', 'id')->whereNull('deleted_at')],
             'note' => ['nullable', 'string', 'max:255'],
         ]);
         if (Idempotency::webDuplicate($request, 'participant.reschedule')) {

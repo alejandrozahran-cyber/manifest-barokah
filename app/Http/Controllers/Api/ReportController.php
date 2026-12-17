@@ -10,6 +10,7 @@ use App\Models\Trip;
 use App\Support\TripReport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
@@ -24,7 +25,7 @@ class ReportController extends Controller
     public function leadSources(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'trip_id' => ['nullable', 'integer', 'exists:trips,id'],
+            'trip_id' => ['nullable', 'integer', Rule::exists('trips', 'id')->whereNull('deleted_at')],
         ]);
 
         // Agregat SQL per sumber lead (tanpa memuat semua pembayaran).

@@ -54,4 +54,12 @@
     <p class="muted">Buat pesanan ke vendor, convert saat barang diterima.</p></div>
 @endforelse
 </div>
+
+@if ($orders->hasPages())
+<div class="row between">
+    @if ($orders->previousPageUrl())<a class="btn ghost small" href="{{ $orders->previousPageUrl() }}">← Sebelumnya</a>@else<span></span>@endif
+    <span class="muted">Halaman {{ $orders->currentPage() }} dari {{ $orders->lastPage() }} • {{ $orders->total() }} data</span>
+    @if ($orders->nextPageUrl())<a class="btn ghost small" href="{{ $orders->nextPageUrl() }}">Berikutnya →</a>@else<span></span>@endif
+</div>
+@endif
 @endsection
