@@ -1213,7 +1213,12 @@ const TextStyle h1 = TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color:
 const TextStyle sub = TextStyle(fontSize: 13.5, height: 1.45, color: inkSoft);
 const TextStyle cardTitle = TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: ink, letterSpacing: -0.25);
 
-Widget liveBadge() => Container(
+/// Badge live; disembunyikan di layar sempit (<400) supaya tidak
+/// menjepit kolom judul header sampai overflow vertikal.
+Widget liveBadge() => Builder(
+      builder: (context) => MediaQuery.sizeOf(context).width < 400
+          ? const SizedBox.shrink()
+          : Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
         gradient: const LinearGradient(colors: [Color(0xFFFFE29A), gold]),
@@ -1221,7 +1226,8 @@ Widget liveBadge() => Container(
         border: Border.all(color: const Color(0xFFE0A800)),
         boxShadow: [BoxShadow(color: gold.withValues(alpha: 0.35), blurRadius: 16, offset: const Offset(0, 6))],
       ),
-      child: const Text('Data server live', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: navy)),
+              child: const Text('Data server live', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: navy)),
+            ),
     );
 
 
@@ -5044,7 +5050,7 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                 border: Border.all(color: lineSoft),
               ),
               child: LayoutBuilder(builder: (context, c) {
-                final sempit = c.maxWidth < 170;
+                final sempit = c.maxWidth < 260;
                 return Row(
                 children: [
                   const Icon(
@@ -6859,7 +6865,7 @@ Widget kolomTanggalTemple(
                 border: Border.all(color: lineSoft),
               ),
               child: LayoutBuilder(builder: (context, c) {
-                final sempit = c.maxWidth < 170;
+                final sempit = c.maxWidth < 260;
                 return Row(
                 children: [
                   const Icon(CupertinoIcons.calendar,
@@ -12723,7 +12729,10 @@ Widget halamanTurunan(BuildContext context, String judul, String keterangan,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 18, 0),
-            child: Row(children: [
+            // Layar sempit: badge live disembunyikan supaya kolom
+            // judul/keterangan tidak terjepit sampai overflow vertikal.
+            child: LayoutBuilder(
+              builder: (context, c) => Row(children: [
               CupertinoButton(
                 padding: const EdgeInsets.all(8),
                 onPressed: () => Navigator.pop(context),
@@ -12744,8 +12753,9 @@ Widget halamanTurunan(BuildContext context, String judul, String keterangan,
                         Text(keterangan, style: sub),
                     ]),
               ),
-              liveBadge(),
-            ]),
+              if (c.maxWidth >= 340) liveBadge(),
+              ]),
+            ),
           ),
           const SizedBox(height: 10),
           Expanded(child: isi),

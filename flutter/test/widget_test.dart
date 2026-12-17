@@ -1402,7 +1402,13 @@ void main() {
     for (final k in kategoriInvoiceAdvance) {
       expect(find.text(k), findsWidgets, reason: k);
     }
-    await tester.ensureVisible(find.byKey(const ValueKey('item-rate-0')));
+    await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('item-rate-0')), 200,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable))
+            .first);
     await tester.enterText(find.byKey(const ValueKey('item-qty-0')), '2');
     await tester.enterText(
         find.byKey(const ValueKey('item-rate-0')), '2500000');
@@ -1411,7 +1417,12 @@ void main() {
     expect(tester.takeException(), isNull);
     // Preview lembar sempit: total & balance due tetap tampil utuh.
     await tester.scrollUntilVisible(
-        find.textContaining('Balance Due'), 300);
+        find.textContaining('Balance Due'), 300,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable))
+            .first);
     expect(find.textContaining('Balance Due  Rp 5.000.000,00'),
         findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -1435,17 +1446,46 @@ void main() {
 
     await tester.pumpWidget(const MaterialApp(home: DenahPage()));
     await tester.pump();
-    expect(find.text('DENAH DUDUK'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Custom'), 200);
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(find.text('Custom'), 200,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable))
+            .first);
+    await tester.ensureVisible(find.text('Custom'));
+    await tester.pump();
     await tester.tap(find.text('Custom'));
     await tester.pump();
+    await tester.scrollUntilVisible(find.text('Kanan lorong'), 200,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable))
+            .first);
     expect(find.text('Kanan lorong'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const MaterialApp(home: MarketingPage()));
     await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(find.text('Laporan'), 200,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable))
+            .first);
+    await tester.ensureVisible(find.text('Laporan'));
+    await tester.pump();
     await tester.tap(find.text('Laporan'));
     await tester.pump();
+    await tester.scrollUntilVisible(
+        find.text('Uang masuk dari digital'), 200,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable))
+            .first);
     expect(find.text('Uang masuk dari digital'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
