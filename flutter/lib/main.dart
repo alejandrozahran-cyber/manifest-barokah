@@ -1041,9 +1041,9 @@ Widget refreshable(BuildContext context, Widget child, VoidCallback segarkan) =>
       child: child,
     );
 
-TextStyle h1 = const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: ink, letterSpacing: -0.9, height: 1.08);
-TextStyle sub = const TextStyle(fontSize: 13.5, height: 1.45, color: inkSoft);
-TextStyle cardTitle = const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: ink, letterSpacing: -0.25);
+const TextStyle h1 = TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: ink, letterSpacing: -0.9, height: 1.08);
+const TextStyle sub = TextStyle(fontSize: 13.5, height: 1.45, color: inkSoft);
+const TextStyle cardTitle = TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: ink, letterSpacing: -0.25);
 
 Widget liveBadge() => Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
@@ -2629,23 +2629,6 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
         _ => const Color(0xFFD63A55),
       };
 
-  Widget _stat(String label, String nilai, String ket, Color warna) => Glass(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(width: 9, height: 9,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: warna)),
-            const SizedBox(width: 7),
-            Expanded(child: Text(label.toUpperCase(),
-                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700,
-                    letterSpacing: 1.1, color: ink.withValues(alpha: 0.72)))),
-          ]),
-          const SizedBox(height: 7),
-          Text(nilai, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: ink)),
-          const SizedBox(height: 3),
-          Text(ket, maxLines: 2, overflow: TextOverflow.ellipsis, style: sub),
-        ]),
-      );
 
   Widget _chip(String nilai, String label) {
     final aktif = _status == nilai;
