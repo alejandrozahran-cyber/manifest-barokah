@@ -78,7 +78,6 @@ Route::middleware('auth')->group(function () {
     Route::get('/trips/{trip}/import/template', [ParticipantImportController::class, 'template'])->name('participants.import.template');
     Route::post('/trips/{trip}/import/preview', [ParticipantImportController::class, 'preview'])->name('participants.import.preview');
     Route::post('/trips/{trip}/import', [ParticipantImportController::class, 'store'])->name('participants.import.store');
-    Route::post('/participants/{participant}/check-in', [ParticipantController::class, 'checkIn'])->name('participants.checkIn');
     Route::post('/participants/{participant}/refund', [ParticipantController::class, 'refund'])->name('participants.refund');
     Route::post('/participants/{participant}/reschedule', [ParticipantController::class, 'reschedule'])->name('participants.reschedule');
     Route::get('/participants/{participant}/pilih-kursi', [SeatMapController::class, 'pick'])->name('participants.seats.pick');

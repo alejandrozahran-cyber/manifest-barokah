@@ -62,27 +62,6 @@ class ParticipantController extends Controller
     }
 
     /**
-     * POST /api/participants/{participant}/check-in
-     * Body opsional {"checked_in": true|false}; tanpa body = toggle,
-     * sama seperti tombol check-in di web.
-     */
-    public function checkIn(Request $request, Participant $participant): JsonResponse
-    {
-        $data = $request->validate([
-            'checked_in' => ['nullable', 'boolean'],
-        ]);
-
-        $checkedIn = array_key_exists('checked_in', $data) && $data['checked_in'] !== null
-            ? (bool) $data['checked_in']
-            : $participant->checked_in_at === null;
-
-        $participant->update(['checked_in_at' => $checkedIn ? now() : null]);
-        $participant->load('trip', 'payments');
-
-        return response()->json(['data' => $this->participantArray($participant)]);
-    }
-
-    /**
      * PUT /api/participants/{participant}
      * Validasi sama persis form edit peserta di web.
      */
@@ -134,7 +113,7 @@ class ParticipantController extends Controller
     /**
      * POST /api/participants/{participant}/refund
      * Body {refund_amount, refund_note?} — logika sama dengan web:
-     * status refund, check-in dibatalkan, riwayat + audit log tercatat.
+     * status refund, riwayat + audit log tercatat.
      */
     public function refund(Request $request, Participant $participant): JsonResponse
     {
@@ -145,7 +124,7 @@ class ParticipantController extends Controller
         DB::transaction(function () use ($participant, $data) {
             $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
             Trip::whereKey($locked->trip_id)->lockForUpdate()->first();
-            $locked->update(['booking_status' => 'refund', 'refund_amount' => $data['refund_amount'], 'refund_note' => $data['refund_note'] ?? null, 'refunded_at' => now(), 'checked_in_at' => null]);
+            $locked->update(['booking_status' => 'refund', 'refund_amount' => $data['refund_amount'], 'refund_note' => $data['refund_note'] ?? null, 'refunded_at' => now()]);
             $locked->histories()->create(['type' => 'refund', 'from_trip_id' => $locked->trip_id, 'amount' => $data['refund_amount'], 'note' => $data['refund_note'] ?? null]);
             AuditLog::record('participant.refund',
                 'Refund '.Rupiah::format($data['refund_amount']).' untuk '.$locked->name.' tercatat lewat API.',
@@ -162,7 +141,7 @@ class ParticipantController extends Controller
     /**
      * POST /api/participants/{participant}/reschedule
      * Body {to_trip_id, note?} — logika sama dengan web: peserta pindah
-     * trip, status kembali aktif, check-in dibatalkan, riwayat tercatat.
+     * trip, status kembali aktif, riwayat tercatat.
      */
     public function reschedule(Request $request, Participant $participant): JsonResponse
     {
@@ -176,7 +155,7 @@ class ParticipantController extends Controller
             Trip::whereIn('id', [$locked->trip_id, $data['to_trip_id']])
                 ->orderBy('id')->lockForUpdate()->get();
             $from = $locked->trip_id;
-            $locked->update(['trip_id' => $data['to_trip_id'], 'booking_status' => 'aktif', 'checked_in_at' => null]);
+            $locked->update(['trip_id' => $data['to_trip_id'], 'booking_status' => 'aktif']);
             $locked->histories()->create(['type' => 'reschedule', 'from_trip_id' => $from, 'to_trip_id' => $data['to_trip_id'], 'note' => $data['note'] ?? null]);
             AuditLog::record('participant.reschedule',
                 $locked->name.' dipindah (reschedule) dari trip #'.$from.' ke trip #'.$data['to_trip_id'].' lewat API.',

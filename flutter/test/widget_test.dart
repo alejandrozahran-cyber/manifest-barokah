@@ -27,6 +27,45 @@ void main() {
     expect(find.text('15'), findsWidgets);
   });
 
+  testWidgets('Denah: ketuk kursi & sel tabel NO/NAMA membuka isi nama',
+      (tester) async {
+    livePeserta.clear();
+    tester.view.physicalSize = const Size(1080, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: DenahPage()));
+    await tester.pump();
+    // Ketuk kursi 1 -> lembar isi nama kursi itu.
+    await tester.ensureVisible(find.byKey(const ValueKey('kursi-1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('kursi-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Kursi 1 (kosong)'), findsOneWidget);
+    await tester.enterText(
+        find.byType(CupertinoTextField).first, 'Peserta Uji');
+    await tester.tap(find.text('Simpan Kursi'));
+    await tester.pumpAndSettle();
+    // Nama tampil di sel tabel NAMA kursi 1.
+    expect(find.text('Peserta Uji'), findsOneWidget);
+    // Ketuk sel NAMA kursi 2 -> lembar isi nama kursi 2.
+    await tester.ensureVisible(find.byKey(const ValueKey('sel-nama-2')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('sel-nama-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('Kursi 2 (kosong)'), findsOneWidget);
+    await tester.tap(find.text('Kosongkan'));
+    await tester.pumpAndSettle();
+    // Ketuk sel NO kursi 1 -> lembar kursi 1 yang sudah terisi.
+    await tester.ensureVisible(find.byKey(const ValueKey('sel-no-1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('sel-no-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Kursi 1 — Peserta Uji'), findsOneWidget);
+    await tester.tap(find.text('Kosongkan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Peserta Uji'), findsNothing);
+  });
+
   testWidgets('Digital Marketing: KPI, pengingat, bank ide, laporan tampil', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: MarketingPage()));
     expect(find.text('Digital Marketing'), findsOneWidget);
@@ -111,7 +150,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LainnyaPage())));
     expect(find.text('Laporan'), findsOneWidget);
-    expect(find.text('Check-in Hari H'), findsOneWidget);
+    expect(find.text('Check-in Hari H'), findsNothing);
     expect(find.text('Import Peserta'), findsOneWidget);
     expect(find.text('Refund & Reschedule'), findsOneWidget);
     expect(find.text('Backup'), findsOneWidget);
@@ -187,17 +226,12 @@ void main() {
     expect(parseCsvPeserta(''), isEmpty);
   });
 
-  testWidgets('Check-in Hari H & Laporan & Ganti Password tampil',
-      (tester) async {
+  testWidgets('Laporan & Ganti Password tampil', (tester) async {
     liveTrips.clear();
     livePeserta.clear();
     tester.view.physicalSize = const Size(1080, 2600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: CheckInPage()));
-    expect(find.text('Check-in Hari H'), findsOneWidget);
-    expect(find.textContaining('Sudah naik: 0 dari 0'), findsOneWidget);
-
     await tester.pumpWidget(const MaterialApp(home: LaporanPage()));
     await tester.pump();
     expect(find.text('Laporan'), findsOneWidget);

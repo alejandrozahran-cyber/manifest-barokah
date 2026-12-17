@@ -44,12 +44,18 @@ class BarokahManifestFeaturesTest extends TestCase {
         $this->actingAs($this->admin)->get(route('trips.report',$this->trip))->assertOk()
             ->assertSee('Per sumber lead:')->assertSee('Instagram: 1 nama')->assertSee('uang masuk Rp50.000');
     }
-    public function test_check_in_toggle(): void {
+    public function test_tidak_ada_fitur_check_in_hari_h(): void {
         $p=$this->participant();
-        $this->actingAs($this->admin)->post(route('participants.checkIn',$p))->assertRedirect();
-        $this->assertNotNull($p->fresh()->checked_in_at);
-        $this->actingAs($this->admin)->post(route('participants.checkIn',$p))->assertRedirect();
-        $this->assertNull($p->fresh()->checked_in_at);
+        // Route check-in web sudah dihapus.
+        $this->actingAs($this->admin)->post('/participants/'.$p->id.'/check-in')->assertNotFound();
+        // Tidak ada tombol/stat/label check-in di halaman trip & laporan.
+        $this->actingAs($this->admin)->get(route('trips.show',$this->trip))->assertOk()
+            ->assertDontSee('Check-in hari H')->assertDontSee('Check-in Naik Bus');
+        $this->actingAs($this->admin)->get(route('trips.report',$this->trip))->assertOk()
+            ->assertDontSee('Check-in hari H');
+        // Kolom Check-in tidak ada lagi di CSV laporan web.
+        $csv=$this->actingAs($this->admin)->get(route('trips.csv',$this->trip))->assertOk();
+        $this->assertStringNotContainsString('Check-in', $csv->streamedContent());
     }
     public function test_refund_dan_reschedule_tercatat(): void {
         $p=$this->participant(); $p->payments()->create(['amount'=>200000,'paid_at'=>now()->toDateString()]);

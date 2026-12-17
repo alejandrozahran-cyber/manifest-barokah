@@ -86,6 +86,12 @@
   .names th{background:#00a3e0;color:#fff;padding:5px 8px;text-align:left;font-weight:700}
   .names th.no,.names td.no{text-align:center;width:38px}
   .names td{border:1px solid #7fb8d8;padding:2.5px 8px;height:23px}
+  .names td.seat-cell{cursor:pointer}
+  .names td.seat-cell:hover{outline:2.5px solid #00AAFF;outline-offset:-2.5px}
+  .names td.seat-cell:focus-visible{outline:3px solid #00AAFF;outline-offset:-3px}
+  .names td.seat-cell.selected{outline:3px solid #f28c13;outline-offset:-3px;font-weight:700}
+  .names td.seat-cell.pick-selected{outline:3.5px solid #f28c13;outline-offset:-3.5px;background:#FFBC11 !important;font-weight:800}
+  .names td.seat-cell.occupied-other{opacity:.45;cursor:not-allowed}
   .bottom{display:flex;align-items:flex-end;gap:20px;margin-top:8px}
   .facilities{flex:0 0 42%;padding-left:22%}
   .facilities b{font-size:14px;letter-spacing:.4px}
@@ -112,6 +118,7 @@
   @media print{
     body{background:#fff}
     .no-print{display:none !important}
+    .names td.seat-cell{cursor:default;outline:none !important}
     .sheet{box-shadow:none;margin:0;max-width:none;padding:18px 22px}
     @page{size:A4 landscape;margin:8mm}
   }
@@ -220,10 +227,10 @@
         @for ($i = 1; $i <= $half; $i++)
           @php $a = $map[$i] ?? null; $j = $i + $half; $b = $j <= $seatMap->total_seats ? ($map[$j] ?? null) : null; @endphp
           <tr>
-            <td class="no" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $i }}</td>
-            <td @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayName() }}</td>
-            <td class="no" @if ($b?->color) style="background:{{ $b->color }}" @endif>{{ $j <= $seatMap->total_seats ? ($b?->displayLabel() ?? $j) : '' }}</td>
-            <td @if ($b?->color) style="background:{{ $b->color }}" @endif>{{ $b?->displayName() }}</td>
+            <td class="no{{ $public ? '' : ' seat-cell' }}{{ $pick && in_array($i, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @unless ($public) data-seat="{{ $i }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="0" role="button" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $i }}" @endunless @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $i }}</td>
+            <td class="{{ $public ? '' : 'seat-cell' }}{{ $pick && in_array($i, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @unless ($public) data-seat="{{ $i }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="0" role="button" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $i }}" @endunless @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayName() }}</td>
+            <td class="no{{ ! $public && $j <= $seatMap->total_seats ? ' seat-cell' : '' }}{{ $pick && $j <= $seatMap->total_seats && in_array($j, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @if (! $public && $j <= $seatMap->total_seats) data-seat="{{ $j }}" data-occupied-other="{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="0" role="button" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $j }}" @endif @if ($b?->color) style="background:{{ $b->color }}" @endif>{{ $j <= $seatMap->total_seats ? ($b?->displayLabel() ?? $j) : '' }}</td>
+            <td class="{{ ! $public && $j <= $seatMap->total_seats ? 'seat-cell' : '' }}{{ $pick && $j <= $seatMap->total_seats && in_array($j, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @if (! $public && $j <= $seatMap->total_seats) data-seat="{{ $j }}" data-occupied-other="{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="0" role="button" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $j }}" @endif @if ($b?->color) style="background:{{ $b->color }}" @endif>{{ $b?->displayName() }}</td>
           </tr>
         @endfor
       </table>
@@ -359,7 +366,9 @@
     </div>
   </div>
 </div>
+@endif
 
+@if (! $public)
 <script>
   const pickMode = @json((bool) $pick);
   if (pickMode) {
@@ -367,7 +376,7 @@
     const terpilih = new Set(@json($pickSeats));
     const inputs = document.getElementById('pick-inputs');
     function gambarPilihan() {
-      document.querySelectorAll('button.seat').forEach(b =>
+      document.querySelectorAll('button.seat, td.seat-cell').forEach(b =>
         b.classList.toggle('pick-selected', terpilih.has(+b.dataset.seat)));
       inputs.innerHTML = [...terpilih].sort((a,b)=>a-b)
         .map(n => '<input type="hidden" name="seats[]" value="'+n+'">').join('');
@@ -375,7 +384,7 @@
       document.getElementById('pick-summary').textContent =
         terpilih.size ? [...terpilih].sort((a,b)=>a-b).join(', ') : 'belum ada';
     }
-    document.querySelectorAll('button.seat').forEach(b =>
+    document.querySelectorAll('button.seat, td.seat-cell').forEach(b =>
       b.addEventListener('click', () => {
         const n = +b.dataset.seat;
         if (b.dataset.occupiedOther) { alert('Kursi ' + n + ' sudah dipilih peserta lain.'); return; }
@@ -395,7 +404,7 @@
   let selected = null;
   function pickSeat(n) {
     selected = n;
-    document.querySelectorAll('button.seat').forEach(b =>
+    document.querySelectorAll('button.seat, td.seat-cell').forEach(b =>
       b.classList.toggle('selected', +b.dataset.seat === n));
     const s = seats[n] || {};
     document.getElementById('seat-title').textContent =
@@ -408,10 +417,17 @@
     if (s.color) document.getElementById('f-color').value = s.color;
     markSwatch();
   }
-  document.querySelectorAll('button.seat').forEach(b =>
+  document.querySelectorAll('button.seat, td.seat-cell').forEach(b =>
     b.addEventListener('click', () => {
-      pickSeat(+b.dataset.seat);
+      const n = +b.dataset.seat;
+      pickSeat(n);
       document.getElementById('editor-kursi').scrollIntoView({behavior:'smooth', block:'nearest'});
+      // Fokus ke field peserta (atau nama manual bila kursi belum
+      // terhubung peserta) supaya admin langsung bisa mengisi.
+      const target = (seats[n] && seats[n].participant_id)
+        ? document.getElementById('f-participant')
+        : document.getElementById('f-name');
+      setTimeout(() => target.focus({preventScroll: true}), 350);
     }));
   function markSwatch() {
     const c = document.getElementById('f-color').value.toLowerCase();
@@ -437,6 +453,10 @@
     document.getElementById(id).addEventListener('input', () => preset.value = 'custom'));
   pickSeat(1);
   }
+  document.querySelectorAll('td.seat-cell').forEach(td =>
+    td.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); td.click(); }
+    }));
 </script>
 @endif
 </body>

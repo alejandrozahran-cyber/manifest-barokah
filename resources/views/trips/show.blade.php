@@ -22,7 +22,6 @@
     <div class="stat"><div class="label">Peserta</div><div class="value">{{ $trip->seatsTaken() }} <small>org / {{ $stats->participants_count }} nama</small></div></div>
     <div class="stat"><div class="label">Sisa kursi</div><div class="value">{{ $trip->seatsLeft() }} <small>dari {{ $trip->seat_quota }}</small></div></div>
     <div class="stat"><div class="label">Uang masuk</div><div class="value">{{ Rupiah::format($trip->moneyIn()) }}</div></div>
-    <div class="stat"><div class="label">Check-in hari H</div><div class="value">{{ $stats->checked_in_count }} <small>sudah • {{ $stats->not_checked_in_count }} belum datang</small></div></div>
     <div class="stat"><div class="label">Belum lunas</div><div class="value">{{ Rupiah::format($trip->moneyOutstanding()) }}</div></div>
 </div>
 
@@ -47,12 +46,9 @@
                     <strong>{{ $p->name }}</strong>
                     <span class="badge {{ $badge[$p->status()] }}">{{ $p->status() }}</span>
                     @if ($p->importantNotesCount() > 0)<span class="badge important">★ {{ $p->importantNotesCount() }} catatan penting</span>@endif
-                    <div class="muted">{{ $p->whatsapp }} • {{ $p->pax }} orang{{ $p->meeting_point ? ' • '.$p->meeting_point : '' }} • Sumber: {{ $p->lead_source }}{{ $p->seatNumbers() ? ' • Kursi '.$p->seatNumbers() : '' }}{{ $p->checked_in_at ? ' • ✓ Check-in '.$p->checked_in_at->format('H:i') : '' }}</div>
+                    <div class="muted">{{ $p->whatsapp }} • {{ $p->pax }} orang{{ $p->meeting_point ? ' • '.$p->meeting_point : '' }} • Sumber: {{ $p->lead_source }}{{ $p->seatNumbers() ? ' • Kursi '.$p->seatNumbers() : '' }}</div>
                 </div>
                 <div class="row">
-                @if (! $p->isRefunded())
-                <form method="POST" action="{{ route('participants.checkIn', $p) }}">@csrf<button class="btn {{ $p->checked_in_at ? 'ghost':'yellow' }} small" type="submit">{{ $p->checked_in_at ? 'Batal Check-in':'Check-in Naik Bus' }}</button></form>
-                @endif
                 @if ($p->totalPaid() > 0)
                     <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->invoiceLink() }}">Kirim Invoice WA</a>
                 @endif

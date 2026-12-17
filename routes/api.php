@@ -78,8 +78,6 @@ Route::middleware('api.token')->group(function () {
     Route::put('/invoice-signers/{signer}', [InvoiceSettingController::class, 'updateSigner'])->name('api.invoice-signers.update');
     Route::delete('/invoice-signers/{signer}', [InvoiceSettingController::class, 'destroySigner'])->name('api.invoice-signers.destroy');
     Route::post('/invoice-signers/{signer}/default', [InvoiceSettingController::class, 'makeDefaultSigner'])->name('api.invoice-signers.default');
-    Route::post('/participants/{participant}/check-in', [ParticipantController::class, 'checkIn'])
-        ->name('api.participants.checkIn');
 
     Route::post('/participants/{participant}/seats', [SeatMapController::class, 'pickForParticipant'])->name('api.participants.seats');
     Route::get('/trips/{trip}/seat-map', [SeatMapController::class, 'show'])->name('api.seat-maps.show');

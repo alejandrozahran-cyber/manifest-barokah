@@ -35,8 +35,6 @@ class TripReport
         }
         $lines = array_merge($lines, [
             '',
-            'Check-in hari H: '.$trip->participants->whereNotNull('checked_in_at')->count().' sudah hadir, '.$trip->participants->whereNull('checked_in_at')->where('booking_status','!=','refund')->count().' belum datang',
-            '',
             'Rincian peserta:',
         ]);
 

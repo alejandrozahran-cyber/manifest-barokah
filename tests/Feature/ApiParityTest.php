@@ -160,12 +160,10 @@ class ApiParityTest extends TestCase
         $other = $this->trip(['name' => 'Trip Tujuan', 'departure_date' => '2027-02-01']);
         $refund = $trip->participants()->create([
             'name' => 'Batal Ikut', 'whatsapp' => '081200000001', 'pax' => 1,
-            'checked_in_at' => now(),
         ]);
         $refund->payments()->create(['amount' => 100000, 'paid_at' => '2027-01-01']);
         $pindah = $trip->participants()->create([
             'name' => 'Pindah Tanggal', 'whatsapp' => '081200000002', 'pax' => 2,
-            'checked_in_at' => now(),
         ]);
 
         $this->withHeaders($this->auth($token))
@@ -179,7 +177,7 @@ class ApiParityTest extends TestCase
             ->assertJsonPath('data.status', 'Refund')
             ->assertJsonPath('data.booking_status', 'refund')
             ->assertJsonPath('data.refund_amount', 80000)
-            ->assertJsonPath('data.checked_in_at', null)
+            ->assertJsonMissingPath('data.checked_in_at')
             ->assertJsonPath('data.balance', 0);
         $this->assertDatabaseHas('participant_histories', [
             'participant_id' => $refund->id, 'type' => 'refund', 'amount' => 80000,
@@ -198,7 +196,7 @@ class ApiParityTest extends TestCase
             ])->assertOk()
             ->assertJsonPath('data.trip_id', $other->id)
             ->assertJsonPath('data.booking_status', 'aktif')
-            ->assertJsonPath('data.checked_in_at', null);
+            ->assertJsonMissingPath('data.checked_in_at');
         $this->assertDatabaseHas('participant_histories', [
             'participant_id' => $pindah->id, 'type' => 'reschedule',
             'from_trip_id' => $trip->id, 'to_trip_id' => $other->id,
@@ -385,7 +383,7 @@ class ApiParityTest extends TestCase
 
         $lunas = $trip->participants()->create([
             'name' => 'Sudah Lunas', 'whatsapp' => '081200000001', 'pax' => 2,
-            'lead_source' => 'Instagram', 'checked_in_at' => now(),
+            'lead_source' => 'Instagram',
         ]);
         $lunas->payments()->create(['amount' => 200000, 'paid_at' => '2027-01-01']);
         $dp = $trip->participants()->create([
@@ -418,8 +416,9 @@ class ApiParityTest extends TestCase
             ->assertJsonPath('data.summary.refund_total', 80000)
             ->assertJsonPath('data.summary.money_in', 270000)
             ->assertJsonPath('data.summary.money_outstanding', 350000)
-            ->assertJsonPath('data.summary.checked_in_count', 1)
-            ->assertJsonPath('data.summary.not_checked_in_count', 2)
+            ->assertJsonMissingPath('data.summary.checked_in_count')
+            ->assertJsonMissingPath('data.summary.not_checked_in_count')
+            ->assertJsonMissingPath('data.participants.0.checked_in_at')
             ->assertJsonPath('data.status_counts.Belum DP', 1)
             ->assertJsonPath('data.status_counts.Sudah DP', 1)
             ->assertJsonPath('data.status_counts.Lunas', 1)
@@ -433,6 +432,7 @@ class ApiParityTest extends TestCase
         $this->assertSame(0, $bySource['Facebook']['pax']);
         $this->assertStringContainsString('LAPORAN BAROKAH MANIFEST', $report->json('data.report_text'));
         $this->assertStringContainsString('Uang masuk: Rp270.000', $report->json('data.report_text'));
+        $this->assertStringNotContainsString('Check-in', $report->json('data.report_text'));
 
         // Laporan tidak menerbitkan invoice peserta.
         $this->assertSame(0, $trip->participants()->whereNotNull('invoice_no')->count());
@@ -452,6 +452,7 @@ class ApiParityTest extends TestCase
         $this->assertStringStartsWith("\xEF\xBB\xBF", $content);
         $this->assertStringContainsString('Nama,WhatsApp,"Jumlah Orang"', $content);
         $this->assertStringContainsString("'=Rumus", $content);
+        $this->assertStringNotContainsString('Check-in', $content);
         $this->assertStringContainsString('Refund', $content);
     }
 

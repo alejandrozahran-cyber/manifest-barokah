@@ -57,7 +57,6 @@ trait PresentsManifest
             'total_paid' => $participant->totalPaid(),
             'refund_amount' => (int) $participant->refund_amount,
             'balance' => $participant->balance(),
-            'checked_in_at' => $participant->checked_in_at?->toIso8601String(),
             'seat_numbers' => $participant->seatNumbers(),
             'billing_link' => $participant->balance() > 0 ? $participant->billingLink() : null,
             'invoice_number' => $participant->invoiceNumber(),

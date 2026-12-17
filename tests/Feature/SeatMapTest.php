@@ -360,6 +360,39 @@ class SeatMapTest extends TestCase
             ->assertOk()->assertJsonPath('seat_numbers', '');
     }
 
+    public function test_klik_kursi_editor_dan_pilih_kursi_memuat_script_dan_sel_tabel_bisa_diklik(): void
+    {
+        [$admin, $trip, $zahran] = $this->scenario();
+        $map = SeatMap::forTrip($trip);
+        $map->assignSeat(1, ['participant_id' => $zahran->id]);
+
+        // Editor: script klik ter-render, sel NO + NAMA tabel punya
+        // data-seat yang sama dengan tombol kursi di grid.
+        $this->actingAs($admin)->get(route('seat-maps.show', $trip))
+            ->assertOk()
+            ->assertSee('const pickMode = false', false)
+            ->assertSee("querySelectorAll('button.seat, td.seat-cell')", false)
+            ->assertSee('<td class="no seat-cell" data-seat="1"', false)
+            ->assertSee('<td class="seat-cell" data-seat="1"', false)
+            ->assertSee('td.seat-cell{cursor:pointer}', false);
+
+        // Mode Pilih Kursi: script klik HARUS ikut ter-render (dulu
+        // script terjebak di dalam @if editor sehingga klik mati).
+        $this->actingAs($admin)->get(route('participants.seats.pick', $zahran))
+            ->assertOk()
+            ->assertSee('Pilih Kursi untuk Zahran')
+            ->assertSee('const pickMode = true', false)
+            ->assertSee('gambarPilihan', false)
+            ->assertSee("querySelectorAll('button.seat, td.seat-cell')", false)
+            ->assertSee('data-seat="2"', false)
+            ->assertSee('<td class="no seat-cell" data-seat="2"', false);
+
+        // Publik read-only: tidak ada data-seat / script klik sama sekali.
+        $this->get($map->shareUrl())->assertOk()
+            ->assertDontSee('data-seat=', false)
+            ->assertDontSee('const pickMode', false);
+    }
+
     public function test_header_logo_kecil_tanpa_maskot_dan_login_maskot_bergerak(): void
     {
         [$admin, $trip] = $this->scenario();

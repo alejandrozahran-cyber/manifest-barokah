@@ -153,7 +153,6 @@ Admin klik kursi lalu pilih
   `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
 - **Sumber lead per peserta** (Instagram/TikTok/Facebook/WhatsApp/Lainnya)
   + laporan peserta dan uang masuk per sumber.
-- **Check-in hari H**: tandai peserta sudah naik bus, hitungan belum datang.
 - **Refund & reschedule tercatat**: status, nominal refund, pindah trip,
   riwayat per peserta; kursi dan laporan uang menyesuaikan.
 - **Backup database**: otomatis mingguan (Senin 02.00, butuh cron
@@ -271,7 +270,6 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `PUT /api/invoice-signers/{id}` | Edit profil penanda tangan (upload TTD: multipart POST + `_method=PUT`) |
 | `DELETE /api/invoice-signers/{id}` | Hapus profil penanda tangan |
 | `POST /api/invoice-signers/{id}/default` | Jadikan penanda tangan default invoice baru |
-| `POST /api/participants/{id}/check-in` | Check-in hari H; body opsional `{"checked_in": true/false}`, tanpa body = toggle |
 | `GET /api/reminders` | Peserta belum lunas H-5 s.d. H-0 + `billing_link` WA |
 | `GET/POST /api/participants/{id}/notes` | Catatan peserta (`body`, `is_important`) |
 | `PUT/DELETE /api/notes/{id}` | Edit/hapus catatan peserta |
@@ -304,8 +302,8 @@ php artisan test
 
 Mencakup alur Belum DP → Sudah DP → Lunas, sisa kursi, uang masuk,
 tautan tagih WA, laporan, export CSV, import CSV anti duplikat,
-reminder H-5, sumber lead, check-in, refund/reschedule, backup,
-dan API Flutter (login/token, trips, peserta, pembayaran, check-in,
+reminder H-5, sumber lead, refund/reschedule, backup,
+dan API Flutter (login/token, trips, peserta, pembayaran,
 reminder, laporan sumber lead, import, backup, parity web: hapus
 trip/peserta/pembayaran, refund/reschedule/pelunasan, terbitkan
 invoice, profil penanda tangan, backup list/download + checksum,

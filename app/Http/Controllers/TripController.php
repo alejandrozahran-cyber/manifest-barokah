@@ -72,12 +72,9 @@ class TripController extends Controller
             'select (select count(*) from participants where trip_id = ?) as participants_count,'
             .' ('.self::seatsTakenSql().') as seats_taken,'
             .' ('.self::moneyInSql().') as money_in,'
-            .' ('.self::moneyOutstandingSql().') as money_outstanding,'
-            .' (select count(*) from participants where trip_id = ? and checked_in_at is not null) as checked_in_count,'
-            .' (select count(*) from participants where trip_id = ? and checked_in_at is null'
-            .' and coalesce(booking_status,\'\') <> \'refund\') as not_checked_in_count'
+            .' ('.self::moneyOutstandingSql().') as money_outstanding'
             .' from trips where trips.id = ?',
-            [$trip->id, $trip->id, $trip->id, $trip->id]
+            [$trip->id, $trip->id]
         );
         $trip->forceFill([
             'seats_taken' => (int) $stats->seats_taken,

@@ -119,7 +119,7 @@ class ApiManifestTest extends TestCase
             ->assertJsonPath('data.0.lead_source', 'Instagram');
     }
 
-    public function test_pembayaran_dan_check_in(): void
+    public function test_pembayaran(): void
     {
         $token = $this->loginToken();
         $trip = Trip::create([
@@ -137,7 +137,8 @@ class ApiManifestTest extends TestCase
                 'amount' => 200000, 'method' => 'Transfer',
             ])->assertCreated()
             ->assertJsonPath('participant.status', 'Sudah DP')
-            ->assertJsonPath('participant.balance', 490000);
+            ->assertJsonPath('participant.balance', 490000)
+            ->assertJsonMissingPath('participant.checked_in_at');
 
         $this->withHeaders($this->auth($token))
             ->postJson("/api/participants/{$participant->id}/payments", [
@@ -151,15 +152,10 @@ class ApiManifestTest extends TestCase
             ->postJson("/api/participants/{$participant->id}/payments", ['amount' => 0])
             ->assertUnprocessable();
 
+        // Fitur check-in hari H sudah dihapus dari API.
         $this->withHeaders($this->auth($token))
             ->postJson("/api/participants/{$participant->id}/check-in", ['checked_in' => true])
-            ->assertOk()
-            ->assertJsonPath('data.checked_in_at', fn ($v) => $v !== null);
-        $this->assertNotNull($participant->fresh()->checked_in_at);
-
-        $this->withHeaders($this->auth($token))
-            ->postJson("/api/participants/{$participant->id}/check-in", ['checked_in' => false])
-            ->assertOk()->assertJsonPath('data.checked_in_at', null);
+            ->assertNotFound();
     }
 
     public function test_reminders_dan_laporan_sumber_lead(): void

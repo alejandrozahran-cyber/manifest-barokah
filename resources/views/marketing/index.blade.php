@@ -76,7 +76,7 @@
             @for ($d = 1; $d <= 7; $d++)
                 @php $cellDay = $w * 7 + $d - ($firstWeekday - 1); @endphp
                 @if ($cellDay < 1 || $cellDay > $daysInMonth)
-                    <td style="background:rgba(255,255,255,.04)"></td>
+                    <td style="background:rgba(11,60,90,.04)"></td>
                 @else
                     <td class="{{ $month === now()->format('Y-m') && $cellDay === (int) now()->format('j') ? 'today' : '' }}">
                         <span class="daynum">{{ $cellDay }}</span>

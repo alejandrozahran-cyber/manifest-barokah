@@ -64,7 +64,7 @@
                 </div>
                 <div class="muted">
                     Jatuh tempo pelunasan {{ $row['due_date']->translatedFormat('d F Y') }} (H-5)
-                    @if ($row['status'] === 'overdue') • <strong style="color:#FFDCE3">sudah lewat jatuh tempo</strong>
+                    @if ($row['status'] === 'overdue') • <strong style="color:#B4233F">sudah lewat jatuh tempo</strong>
                     @elseif ($row['balance'] > 0 && $row['days_left'] >= 0) • keberangkatan H-{{ $row['days_left'] }}
                     @endif
                 </div>

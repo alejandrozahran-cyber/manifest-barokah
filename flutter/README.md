@@ -7,9 +7,9 @@ premium mewah, aksen Vivid Azure #00AAFF + kuning #FFBC11, ikon Barokah.
 ## Layar
 Login admin • Dashboard (uang masuk, trip aktif, peserta, sisa kursi) •
 Daftar Trip dari server •
-Manifest Peserta (filter Belum DP/Sudah DP/Lunas, Tagih WA, Catat Bayar, Check-in, catatan peserta tambah/edit/hapus + tanda ★ penting) •
+Manifest Peserta (filter Belum DP/Sudah DP/Lunas, Tagih WA, Catat Bayar, catatan peserta tambah/edit/hapus + tanda ★ penting) •
 Notifikasi admin (lonceng + badge di header, peserta baru/pembayaran/reminder H-5, tandai dibaca) •
-Reminder H-5 • Lainnya: Laporan lengkap, Check-in Hari H, Import Peserta
+Reminder H-5 • Lainnya: Laporan lengkap, Import Peserta
 (tempel CSV + template), Refund & Reschedule, Backup (daftar/buat/unduh),
 Penanda Tangan Invoice (termasuk upload gambar TTD dari galeri, edit via multipart POST _method=PUT), Audit Log berpaginasi, Ganti Password. Buat/edit/hapus trip dan
 peserta, pelunasan, hapus pembayaran, dan terbitkan invoice juga native
@@ -32,7 +32,7 @@ dengan banner jujur. Semua fitur admin kini native di aplikasi.
 Endpoint yang dipakai: GET/POST /api/trips, PUT/DELETE /api/trips/{id},
 GET/POST /api/trips/{id}/participants, PUT/DELETE /api/participants/{id},
 POST /api/participants/{id}/payments, DELETE /api/payments/{id},
-POST /api/participants/{id}/pay-off, /refund, /reschedule, /check-in,
+POST /api/participants/{id}/pay-off, /refund, /reschedule,
 POST /api/participants/{id}/invoice/issue, GET/PUT /api/invoice-settings,
 GET/POST /api/invoice-signers, PUT/DELETE /api/invoice-signers/{id},
 POST /api/invoice-signers/{id}/default, GET /api/reminders,

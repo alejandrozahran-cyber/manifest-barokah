@@ -75,10 +75,10 @@ class ReportController extends Controller
         return response()->streamDownload(function () use ($trip) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // BOM supaya Excel membaca UTF-8
-            \App\Support\Csv::put($out, ['Nama', 'WhatsApp', 'Jumlah Orang', 'Meeting Point', 'Sumber Lead', 'Check-in', 'Total Tagihan', 'Terbayar', 'Refund', 'Sisa', 'Status']);
+            \App\Support\Csv::put($out, ['Nama', 'WhatsApp', 'Jumlah Orang', 'Meeting Point', 'Sumber Lead', 'Total Tagihan', 'Terbayar', 'Refund', 'Sisa', 'Status']);
             foreach ($trip->participants as $p) {
                 \App\Support\Csv::put($out, [
-                    $p->name, $p->whatsapp, $p->pax, $p->meeting_point, $p->lead_source, $p->checked_in_at ? 'Sudah' : 'Belum',
+                    $p->name, $p->whatsapp, $p->pax, $p->meeting_point, $p->lead_source,
                     $p->totalDue(), $p->totalPaid(), $p->refund_amount, $p->balance(), $p->status(),
                 ]);
             }
@@ -125,8 +125,6 @@ class ReportController extends Controller
                 'refund_total' => (int) $participants->sum('refund_amount'),
                 'money_in' => $trip->moneyIn(),
                 'money_outstanding' => $trip->moneyOutstanding(),
-                'checked_in_count' => $participants->whereNotNull('checked_in_at')->count(),
-                'not_checked_in_count' => $active->whereNull('checked_in_at')->count(),
             ],
             'status_counts' => $statusCounts,
             'lead_sources' => collect(Participant::LEAD_SOURCES)->map(function (string $source) use ($participants) {
@@ -152,7 +150,6 @@ class ReportController extends Controller
                 'total_paid' => $p->totalPaid(),
                 'refund_amount' => (int) $p->refund_amount,
                 'balance' => $p->balance(),
-                'checked_in_at' => $p->checked_in_at?->toIso8601String(),
                 'seat_numbers' => $p->seatNumbers(),
             ])->values()->all(),
             'report_text' => TripReport::text($trip),

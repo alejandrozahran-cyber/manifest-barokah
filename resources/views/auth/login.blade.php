@@ -10,37 +10,37 @@
      ============================================================ */
   .login-shell{position:relative;z-index:1;max-width:960px;margin:24px auto;display:grid;
     grid-template-columns:1.06fr .94fr;border-radius:36px;overflow:hidden;
-    box-shadow:0 40px 90px rgba(0,10,28,.55),0 0 0 1px rgba(255,255,255,.35),
-      inset 0 1px 0 rgba(255,255,255,.5)}
+    box-shadow:0 24px 60px rgba(11,60,90,.16),0 0 0 1px rgba(11,60,90,.10),
+      inset 0 1px 0 rgba(255,255,255,.9)}
   .login-shell.shake{animation:loginShake .6s cubic-bezier(.36,.07,.19,.97)}
   @keyframes loginShake{10%,90%{transform:translateX(-2px)}20%,80%{transform:translateX(5px)}
     30%,50%,70%{transform:translateX(-9px)}40%,60%{transform:translateX(9px)}}
 
   .login-hero{position:relative;overflow:hidden;padding:30px 36px 34px;min-height:580px;
     background:
-      radial-gradient(120% 90% at 50% -10%,rgba(140,225,255,.55),transparent 55%),
-      radial-gradient(90% 70% at 85% 110%,rgba(0,60,120,.55),transparent 60%),
-      linear-gradient(168deg,#1FB6FF 0%,#0096E8 34%,#0068B8 68%,#003E73 100%)}
+      radial-gradient(120% 90% at 50% -10%,rgba(255,255,255,.9),transparent 55%),
+      radial-gradient(90% 70% at 85% 110%,rgba(0,170,255,.16),transparent 60%),
+      linear-gradient(168deg,#F4FBFF 0%,#E3F4FE 46%,#CFECFD 100%)}
   /* Cahaya mengikuti kursor + aurora lembut */
   .login-hero::before{content:"";position:absolute;inset:0;pointer-events:none;
     background:radial-gradient(420px circle at var(--mx,50%) var(--my,32%),
-      rgba(255,255,255,.22),rgba(160,225,255,.08) 45%,transparent 70%)}
+      rgba(255,255,255,.75),rgba(0,170,255,.10) 45%,transparent 70%)}
   .login-hero::after{content:"";position:absolute;inset:-40%;pointer-events:none;opacity:.5;
     background:
-      radial-gradient(38% 30% at 22% 18%,rgba(94,234,212,.35),transparent 70%),
-      radial-gradient(34% 28% at 82% 30%,rgba(167,139,250,.30),transparent 70%),
-      radial-gradient(40% 32% at 60% 88%,rgba(255,188,17,.20),transparent 70%);
+      radial-gradient(38% 30% at 22% 18%,rgba(94,234,212,.20),transparent 70%),
+      radial-gradient(34% 28% at 82% 30%,rgba(0,170,255,.14),transparent 70%),
+      radial-gradient(40% 32% at 60% 88%,rgba(255,188,17,.16),transparent 70%);
     }
   @keyframes auroraDrift{from{transform:translate3d(-2%,-1%,0) rotate(-2deg)}
     to{transform:translate3d(2%,2%,0) rotate(2deg)}}
-  .login-hero .cloud{position:absolute;z-index:1;background:rgba(255,255,255,.30);
+  .login-hero .cloud{position:absolute;z-index:1;background:rgba(255,255,255,.85);
     border-radius:999px}
   .login-hero .cloud::before,.login-hero .cloud::after{content:"";position:absolute;
     background:inherit;border-radius:50%}
   .login-hero .c1{width:200px;height:56px;top:52px;left:-56px}
   .login-hero .c1::before{width:88px;height:88px;top:-42px;left:32px}
   .login-hero .c1::after{width:60px;height:60px;top:-26px;right:20px}
-  .login-hero .c2{width:240px;height:64px;top:110px;right:-84px;background:rgba(255,255,255,.22);
+  .login-hero .c2{width:240px;height:64px;top:110px;right:-84px;background:rgba(255,255,255,.65);
 }
   .login-hero .c2::before{width:100px;height:100px;top:-48px;left:42px}
   .login-hero .c2::after{width:66px;height:66px;top:-28px;right:28px}
@@ -53,12 +53,12 @@
   #login-maskot{height:308px;width:auto;will-change:transform;transform-origin:50% 88%;
     }
   .mascot-shadow{width:190px;height:24px;margin-top:-6px;border-radius:50%;will-change:transform,opacity;
-    background:radial-gradient(ellipse,rgba(0,32,68,.5),transparent 68%)}
-  .login-hero h2{position:relative;z-index:2;margin:18px 0 7px;color:#fff;font-size:32px;
-    line-height:1.15;letter-spacing:-.03em;text-shadow:0 3px 20px rgba(0,36,76,.45)}
-  .login-hero h2 .grad{background:linear-gradient(92deg,#FFF3C4,#FFBC11 55%,#FFE29A);
+    background:radial-gradient(ellipse,rgba(11,60,90,.28),transparent 68%)}
+  .login-hero h2{position:relative;z-index:2;margin:18px 0 7px;color:#0B2B40;font-size:32px;
+    line-height:1.15;letter-spacing:-.03em}
+  .login-hero h2 .grad{background:linear-gradient(92deg,#0077CC,#00AAFF 60%,#E07B00);
     -webkit-background-clip:text;background-clip:text;color:transparent}
-  .login-hero p{position:relative;z-index:2;margin:0;color:rgba(255,255,255,.92);
+  .login-hero p{position:relative;z-index:2;margin:0;color:#33566B;
     font-size:14.5px;line-height:1.6;max-width:42ch}
 
   .login-form{position:relative;padding:44px 42px;color:#12303F;display:flex;
@@ -68,7 +68,7 @@
   .login-form h1{color:#0B2B40;text-shadow:none;margin:4px 0 6px}
   .login-form .muted{color:#5B7A8A}
   .login-form label{color:#23485E}
-  .login-form input{color:#12303F;background:#fff;border:1.5px solid #CFEAF7;
+  .login-form input{color:#12303F;background:#fff;border:1.5px solid #D7E6EE;
     box-shadow:inset 0 1px 4px rgba(0,90,140,.07);transition:border-color .2s,box-shadow .2s,transform .2s}
   .login-form input:focus{border-color:#00AAFF;box-shadow:0 0 0 4px rgba(0,170,255,.18),0 8px 22px rgba(0,140,220,.14);
     transform:translateY(-1px);outline:none}
@@ -184,9 +184,9 @@
     <div class="cloud c1"></div><div class="cloud c2"></div>
     <div class="landscape" aria-hidden="true">
       <svg viewBox="0 0 520 118" preserveAspectRatio="none">
-        <path d="M0 118 96 44l52 44 66-72 74 66 58-40 74 48 100-34v62Z" fill="rgba(3,48,86,.38)"/>
-        <path d="M0 104c44-16 88-16 132 0s88 16 132 0 88-16 132 0 84 15 124 2v12H0Z" fill="rgba(255,255,255,.30)"/>
-        <path d="M0 114c44-13 88-13 132 0s88 13 132 0 88-13 132 0 84 12 124 1v3H0Z" fill="rgba(255,255,255,.48)"/>
+        <path d="M0 118 96 44l52 44 66-72 74 66 58-40 74 48 100-34v62Z" fill="rgba(0,119,204,.16)"/>
+        <path d="M0 104c44-16 88-16 132 0s88 16 132 0 88-16 132 0 84 15 124 2v12H0Z" fill="rgba(255,255,255,.55)"/>
+        <path d="M0 114c44-13 88-13 132 0s88 13 132 0 88-13 132 0 84 12 124 1v3H0Z" fill="rgba(255,255,255,.80)"/>
       </svg>
     </div>
     <div class="mascot-stage">
