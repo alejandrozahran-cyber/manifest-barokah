@@ -131,7 +131,14 @@ void main() {
     expect(find.text('Buat Trip Baru'), findsOneWidget);
     expect(find.text('Nama trip'), findsOneWidget);
     expect(find.text('Tanggal keberangkatan'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Buat Trip'), 300);
+    // Halaman form punya banyak Scrollable (ListView + kolom teks), jadi
+    // scrollable harus dikunci ke ListView utama agar tidak "Too many elements".
+    await tester.scrollUntilVisible(find.text('Buat Trip').first, 300,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable))
+            .first);
     expect(find.text('Buat Trip'), findsOneWidget);
 
     await tester.pumpWidget(const MaterialApp(home: PesertaFormPage()));
@@ -149,7 +156,13 @@ void main() {
     expect(find.text('Import Peserta'), findsOneWidget);
     expect(find.text('Template CSV'), findsOneWidget);
     expect(find.textContaining('nama,whatsapp,jumlah'), findsWidgets);
-    await tester.scrollUntilVisible(find.text('Import Sekarang'), 300);
+    // Kolom CSV multiline menambah Scrollable kedua; kunci ke ListView utama.
+    await tester.scrollUntilVisible(find.text('Import Sekarang').first, 300,
+        scrollable: find
+            .descendant(
+                of: find.byType(ListView).first,
+                matching: find.byType(Scrollable))
+            .first);
     expect(find.text('Import Sekarang'), findsOneWidget);
   });
 
