@@ -14,17 +14,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-// Barokah Manifest — Flutter, iOS-style glassmorphism premium.
-// Role: Admin saja. Bahasa Indonesia. Aksen Vivid Azure #00AAFF.
+// Barokah Manifest — Flutter, tema terang premium (latar putih/abu sangat
+// muda, kartu putih, aksen Vivid Azure #00AAFF secukupnya; Zahran: jangan
+// terlalu biru). Tanpa blur berat, ringan untuk HP RAM 4GB.
+// Role: Admin saja. Bahasa Indonesia.
 const azure = Color(0xFF00AAFF);
 const azureDeep = Color(0xFF0077CC);
-const navy = Color(0xFF06283D);
+const navy = Color(0xFF06283D); // teks lembar denah/invoice & tombol gold
 const gold = Color(0xFFFFBC11);
-// Kombinasi warna artistik (aurora art) di atas dasar biru glass premium.
+const ink = Color(0xFF12242E); // teks utama gelap di latar terang
+const inkSoft = Color(0xFF5B7180); // teks pendukung
+const paper = Color(0xFFF4F7FA); // latar layar
+const lineSoft = Color(0xFFDCE7EF); // garis/border kartu & kolom
+const goldText = Color(0xFF9A6B00); // gold yang terbaca sebagai teks/ikon
+// Kombinasi warna artistik (aurora art) hanya untuk banner pengganti foto.
 const artPink = Color(0xFFFF6EC7);
 const artViolet = Color(0xFF7C5DFA);
 const artCoral = Color(0xFFFF8A65);
-const artTeal = Color(0xFF2EE6A8);
+const artTeal = Color(0xFF0A9D74);
 const artCyan = Color(0xFF00E5FF);
 const auroraGradient = LinearGradient(
   begin: Alignment.topLeft, end: Alignment.bottomRight,
