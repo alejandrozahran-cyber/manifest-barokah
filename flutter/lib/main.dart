@@ -2565,7 +2565,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                               color: _tripId == 0 ? azureDeep : azure.withValues(alpha: 0.08),
                               borderRadius: BorderRadius.circular(99),
                               border: Border.all(color: lineSoft)),
-                            child: const Text('Semua Trip',
+                            child: Text('Semua Trip',
                                 style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _tripId == 0 ? Colors.white : ink)),
                           ),
                         ),
