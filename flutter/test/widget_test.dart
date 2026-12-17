@@ -315,14 +315,14 @@ void main() {
     expect(find.text('Audit Log'), findsOneWidget);
   });
 
-  testWidgets('Dashboard Invoice tampil (error jujur tanpa server)',
+  testWidgets('Invoice per orang tampil (error jujur tanpa server)',
       (tester) async {
     liveTrips.clear();
     livePeserta.clear();
     await tester.pumpWidget(const MaterialApp(home: InvoiceDashboardPage()));
     await tester.pump();
-    expect(find.text('Dashboard Invoice'), findsOneWidget);
-    expect(find.textContaining('ala InvoiceTemple'), findsOneWidget);
+    expect(find.text('Invoice'), findsOneWidget);
+    expect(find.textContaining('Satu orang satu invoice'), findsOneWidget);
   });
 
   testWidgets('Manifest: cari, filter trip, nama trip di kartu, aksi invoice',

@@ -1,37 +1,34 @@
 @extends('layouts.app')
-@section('title', 'Dashboard Invoice')
+@section('title', 'Invoice')
 @section('content')
 @php use App\Support\Rupiah; @endphp
-<span class="eyebrow">Keuangan</span>
-<h1>Dashboard Invoice</h1>
-<p class="muted">Semua invoice peserta dalam satu tempat, ala InvoiceTemple: yang sudah lunas, yang baru DP, yang belum DP, dan yang overdue lewat jatuh tempo pelunasan H-5 keberangkatan.
-@if ($tripId) Ringkasan di bawah untuk trip terpilih. @else Ringkasan di bawah untuk semua trip. @endif</p>
-
-<div class="grid">
-    <div class="stat"><div class="label">Total Invoice</div><div class="value">{{ $summary['total_count'] }} <small>invoice</small></div><div class="muted">Total tagihan {{ Rupiah::format($summary['total_bill']) }}</div></div>
-    <div class="stat"><div class="label">Sudah Lunas</div><div class="value">{{ $summary['lunas_count'] }} <small>invoice</small></div><div class="muted">{{ Rupiah::format($summary['lunas_amount']) }} terbayar penuh</div></div>
-    <div class="stat"><div class="label">Belum Lunas (DP Sebagian)</div><div class="value">{{ $summary['dp_count'] }} <small>invoice</small></div><div class="muted">Masuk {{ Rupiah::format($summary['dp_paid']) }} • sisa {{ Rupiah::format($summary['dp_balance']) }}</div></div>
-    <div class="stat"><div class="label">Belum DP</div><div class="value">{{ $summary['belum_count'] }} <small>invoice</small></div><div class="muted">Sisa tagihan {{ Rupiah::format($summary['belum_balance']) }}</div></div>
-    <div class="stat"><div class="label">Overdue (Lewat H-5)</div><div class="value">{{ $summary['overdue_count'] }} <small>invoice</small></div><div class="muted">Sisa tagihan {{ Rupiah::format($summary['overdue_balance']) }}</div></div>
-    <div class="stat"><div class="label">Uang Masuk</div><div class="value">{{ Rupiah::format($summary['money_in']) }}</div><div class="muted">Sisa belum terbayar {{ Rupiah::format($summary['outstanding']) }} dari {{ $summary['unpaid_count'] }} invoice</div></div>
+<div class="row between">
+    <div>
+        <span class="eyebrow">Keuangan</span>
+        <h1 style="margin-bottom:4px">Invoice</h1>
+        <p class="muted" style="margin-top:0">Satu orang satu invoice, ala InvoiceTemple. Klik nama orangnya untuk lihat invoice-nya.</p>
+    </div>
+    <a class="btn ghost small" href="{{ route('invoice-settings.edit') }}" title="Kop, bank, terms & penanda tangan">⚙ Pengaturan</a>
 </div>
 
-@if ($summary['total_bill'] > 0)
-<div class="card">
-    <div class="row between"><strong>Progres pelunasan</strong><span class="muted">{{ Rupiah::format($summary['money_in']) }} dari {{ Rupiah::format($summary['total_bill']) }} ({{ round($summary['money_in'] / $summary['total_bill'] * 100) }}%)</span></div>
-    <div class="progress" style="margin-top:10px"><div style="width:{{ min(100, round($summary['money_in'] / $summary['total_bill'] * 100)) }}%"></div></div>
+<div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
+    <span class="badge lunas">Lunas {{ $summary['lunas_count'] }} orang</span>
+    <span class="badge dp">Belum Lunas {{ $summary['dp_count'] + $summary['belum_count'] }} orang</span>
+    <span class="badge overdue">Overdue {{ $summary['overdue_count'] }} orang</span>
+    <span class="muted">Uang masuk <strong>{{ Rupiah::format($summary['money_in']) }}</strong> • sisa belum terbayar {{ Rupiah::format($summary['outstanding']) }}</span>
 </div>
-@endif
 
 <form method="GET" action="{{ route('invoices.dashboard') }}" class="card">
     <div class="grid">
-        <div><label style="margin-top:0">Status invoice</label>
+        <div><label style="margin-top:0">Cari nama orangnya</label>
+            <input name="q" value="{{ $search }}" placeholder="cth. Zahran"></div>
+        <div><label style="margin-top:0">Status</label>
             <select name="status">
-                <option value="">Semua status</option>
+                <option value="">Semua</option>
                 <option value="lunas" @selected($status === 'lunas')>Lunas</option>
-                <option value="dp" @selected($status === 'dp')>Sudah DP (belum lunas)</option>
-                <option value="belum" @selected($status === 'belum')>Belum DP</option>
-                <option value="overdue" @selected($status === 'overdue')>Overdue (lewat H-5)</option>
+                <option value="dp" @selected($status === 'dp')>Belum Lunas (sudah DP)</option>
+                <option value="belum" @selected($status === 'belum')>Belum Lunas (belum DP)</option>
+                <option value="overdue" @selected($status === 'overdue')>Overdue</option>
             </select></div>
         <div><label style="margin-top:0">Trip</label>
             <select name="trip_id">
@@ -40,13 +37,11 @@
                     <option value="{{ $trip->id }}" @selected($tripId === $trip->id)>{{ $trip->name }} — {{ $trip->departure_date->translatedFormat('d M Y') }}</option>
                 @endforeach
             </select></div>
-        <div><label style="margin-top:0">Cari nama / no. invoice / WA</label>
-            <input name="q" value="{{ $search }}" placeholder="cth. Zahran atau 01100502028"></div>
     </div>
     <div class="row" style="margin-top:14px">
         <button class="btn small" type="submit">Tampilkan</button>
-        @if ($status || $tripId || $search)<a class="btn ghost small" href="{{ route('invoices.dashboard') }}">Reset filter</a>@endif
-        <span class="muted">{{ $rows->total() }} invoice tampil</span>
+        @if ($status || $tripId || $search)<a class="btn ghost small" href="{{ route('invoices.dashboard') }}">Reset</a>@endif
+        <span class="muted">{{ $rows->total() }} orang</span>
     </div>
 </form>
 
@@ -56,23 +51,17 @@
     <div class="participant">
         <div class="row between">
             <div>
-                <strong>{{ $p->name }}</strong>
+                <a href="{{ route('participants.invoice', $p) }}" style="font-size:19px;font-weight:800;color:inherit;text-decoration:none">{{ $p->name }}</a>
                 <span class="badge {{ $row['status'] }}">{{ $row['label'] }}</span>
-                <div class="muted">
-                    Invoice {{ $p->invoice_no ? 'No. '.$p->invoice_no : 'belum diterbitkan' }} •
-                    {{ $p->trip->name }} • {{ $p->trip->departure_date->translatedFormat('d F Y') }} • {{ $p->pax }} orang
-                </div>
-                <div class="muted">
-                    Jatuh tempo pelunasan {{ $row['due_date']->translatedFormat('d F Y') }} (H-5)
-                    @if ($row['status'] === 'overdue') • <strong style="color:#B4233F">sudah lewat jatuh tempo</strong>
-                    @elseif ($row['balance'] > 0 && $row['days_left'] >= 0) • keberangkatan H-{{ $row['days_left'] }}
-                    @endif
-                </div>
+                <div class="muted">{{ $p->trip->name }} • {{ $p->trip->departure_date->translatedFormat('d F Y') }} • Invoice {{ $p->invoice_no ? 'No. '.$p->invoice_no : 'belum diterbitkan' }}</div>
+                <div class="muted">{{ $row['qty'] }} orang × {{ Rupiah::format($row['rate']) }} = Total {{ Rupiah::format($row['total']) }} • Sisa = Total − Dibayar</div>
+                @if ($row['status'] === 'overdue')<div style="color:#B4233F;font-weight:700">Overdue — lewat jatuh tempo pelunasan {{ $row['due_date']->translatedFormat('d F Y') }} (H-5)</div>@endif
             </div>
             <div style="text-align:right">
-                <div class="muted">Total {{ Rupiah::format($row['total']) }}</div>
-                <div class="muted">Dibayar {{ Rupiah::format($row['paid']) }}</div>
-                <strong>{{ $row['balance'] > 0 ? 'Sisa '.Rupiah::format($row['balance']) : 'LUNAS' }}</strong>
+                <div class="muted">Sudah bayar</div>
+                <div style="font-size:22px;font-weight:800">{{ Rupiah::format($row['paid']) }}</div>
+                <div class="muted">dari Total {{ Rupiah::format($row['total']) }}</div>
+                <strong style="color:{{ $row['balance'] > 0 ? '#9A6B00' : '#0A9D74' }}">{{ $row['balance'] > 0 ? 'Sisa '.Rupiah::format($row['balance']) : 'LUNAS' }}</strong>
             </div>
         </div>
         <div class="row" style="margin-top:10px">
@@ -105,7 +94,7 @@
 @empty
     <div class="empty" style="padding:34px 20px">
         <strong>Tidak ada invoice</strong>
-        <p class="muted">Belum ada invoice yang cocok dengan filter ini. Peserta yang ditambahkan ke manifest otomatis punya invoice di sini.</p>
+        <p class="muted">Belum ada orang yang cocok. Peserta yang ditambahkan ke manifest otomatis punya invoice di sini, satu orang satu invoice.</p>
     </div>
 @endforelse
 </div>

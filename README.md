@@ -25,16 +25,17 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
 - **Kombinasi warna artistik**: dasar biru Vivid Azure/navy glass premium
   ditambah aurora multiwarna (cyan, violet, pink, coral, emas, teal)
   di web & Flutter, teks tetap terbaca.
-- **Dashboard Invoice ala InvoiceTemple** (menu **Dashboard Invoice** di
-  web, menu Lainnya di Flutter): ringkasan total invoice, sudah lunas
-  (jumlah + nominal), belum lunas/DP sebagian (jumlah + sisa), belum DP,
-  overdue lewat jatuh tempo pelunasan H-5 keberangkatan, dan uang masuk;
-  daftar invoice semua peserta/trip (nomor, peserta, trip, total, dibayar,
-  sisa, status Lunas/Sudah DP/Belum DP/Overdue) dengan filter
-  status/trip/pencarian, klik ke invoice peserta, kirim/tagih WA, dan
-  catat pembayaran/lunasi langsung dari daftar. Peserta refund tidak
-  ikut. Format lembar invoice tetap sama persis contoh Barokah.
-  API: `GET /api/invoices?status=&trip_id=&q=`.
+- **Invoice per orang ala InvoiceTemple** (menu **Invoice** di web &
+  Flutter): satu orang satu invoice — nama peserta, sudah bayar berapa,
+  total, sisa, status Lunas/Belum Lunas/Overdue (lewat jatuh tempo H-5).
+  Rumus sama InvoiceTemple: subtotal = qty (pax) × rate (harga/orang),
+  total = subtotal, balance due/sisa = total − paid. Klik nama orangnya
+  untuk lihat invoice format Barokah yang sama persis, kirim/tagih WA,
+  catat pembayaran/lunasi dari daftar. Pengaturan kop/bank/terms/TTD
+  jadi tombol kecil **⚙ Pengaturan** di halaman Invoice, bukan menu
+  utama. Peserta refund tidak ikut.
+  API: `GET /api/invoices?status=&trip_id=&q=` (field qty/rate/amount/
+  subtotal/total/paid/balance_due).
 - **Preview invoice**: tombol **Preview Invoice** di manifest peserta
   membuka modal pratinjau invoice persis tampilannya sebelum kirim
   WA/cetak (muat ulang untuk data/custom terbaru); di Flutter sheet

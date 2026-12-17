@@ -119,9 +119,9 @@ class InvoiceDashboardTest extends TestCase
         $this->get(route('invoices.dashboard'))->assertRedirect('/login');
         $this->actingAs($admin)->get(route('invoices.dashboard'))
             ->assertOk()
-            ->assertSee('Dashboard Invoice')
-            ->assertSee('Sudah Lunas')->assertSee('Belum Lunas (DP Sebagian)')
-            ->assertSee('Belum DP')->assertSee('Overdue (Lewat H-5)')
+            ->assertSee('Invoice')->assertSee('Satu orang satu invoice')
+            ->assertSee('Lunas')->assertSee('Belum Lunas')->assertSee('Overdue')
+            ->assertSee('Sudah bayar')
             ->assertSee('Uang Masuk')
             ->assertSee('Peserta Lunas')->assertSee('Peserta DP')
             ->assertSee('Peserta Belum')->assertSee('Peserta Overdue')
@@ -156,7 +156,14 @@ class InvoiceDashboardTest extends TestCase
             ->assertJsonPath('data.summary.money_in', 1935000)
             ->assertJsonPath('data.total', 4)
             ->assertJsonPath('data.invoices.0.status', 'overdue')
-            ->assertJsonPath('data.invoices.0.balance', 600000);
+            ->assertJsonPath('data.invoices.0.balance', 600000)
+            // Rumus InvoiceTemple: subtotal = qty x rate, balance_due = total - paid.
+            ->assertJsonPath('data.invoices.0.qty', 2)
+            ->assertJsonPath('data.invoices.0.rate', 345000)
+            ->assertJsonPath('data.invoices.0.subtotal', 690000)
+            ->assertJsonPath('data.invoices.0.total', 690000)
+            ->assertJsonPath('data.invoices.0.paid', 90000)
+            ->assertJsonPath('data.invoices.0.balance_due', 600000);
 
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/invoices?status=lunas')

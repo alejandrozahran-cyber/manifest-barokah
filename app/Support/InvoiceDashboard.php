@@ -32,8 +32,8 @@ class InvoiceDashboard
 
     public const LABELS = [
         'lunas' => 'Lunas',
-        'dp' => 'Sudah DP',
-        'belum' => 'Belum DP',
+        'dp' => 'Belum Lunas',
+        'belum' => 'Belum Lunas',
         'overdue' => 'Overdue',
     ];
 
@@ -111,6 +111,11 @@ class InvoiceDashboard
             'participant' => $p,
             'status' => $status,
             'label' => self::LABELS[$status],
+            // Rumus InvoiceTemple: amount/subtotal = qty x rate,
+            // total = subtotal, balance due = total - paid.
+            'qty' => (int) $p->pax,
+            'rate' => (int) $p->pricePerPerson(),
+            'subtotal' => (int) ($p->total_amount ?? $p->totalDue()),
             'total' => (int) ($p->total_amount ?? $p->totalDue()),
             'paid' => (int) ($p->paid_amount ?? $p->totalPaid()),
             'balance' => (int) ($p->balance_amount ?? $p->balance()),
@@ -315,6 +320,13 @@ class InvoiceDashboard
             'days_left' => $row['days_left'],
             'status' => $row['status'],
             'status_label' => $row['label'],
+            'qty' => $row['qty'],
+            'rate' => $row['rate'],
+            'amount' => $row['subtotal'],
+            'subtotal' => $row['subtotal'],
+            'total' => $row['total'],
+            'paid' => $row['paid'],
+            'balance_due' => $row['balance'],
             'total_due' => $row['total'],
             'total_paid' => $row['paid'],
             'balance' => $row['balance'],

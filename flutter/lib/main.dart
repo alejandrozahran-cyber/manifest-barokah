@@ -2789,11 +2789,17 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
       child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_teks(inv['name']), style: cardTitle),
+            GestureDetector(
+              onTap: () => _lihatInvoice(inv),
+              child: Text(_teks(inv['name']),
+                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: ink)),
+            ),
             const SizedBox(height: 3),
-            Text(nomor.isEmpty ? 'Invoice belum diterbitkan' : 'Invoice No. $nomor', style: sub),
-            Text('${_teks(inv['trip_name'])} • ${_tanggalId(inv['departure_date'])} • ${_angka(inv['pax'])} orang', style: sub),
-            Text('Jatuh tempo ${_tanggalId(inv['due_date'])} (H-5)', style: sub),
+            Text('${_teks(inv['trip_name'])} • ${_tanggalId(inv['departure_date'])} • ${nomor.isEmpty ? 'Invoice belum diterbitkan' : 'Invoice No. $nomor'}', style: sub),
+            Text('${_angka(inv['qty'])} orang × ${rp(_angka(inv['rate']))} = Total ${rp(_angka(inv['total_due']))}', style: sub),
+            if (status == 'overdue')
+              Text('Overdue — lewat jatuh tempo ${_tanggalId(inv['due_date'])} (H-5)',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFFD63A55))),
           ])),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
@@ -2807,8 +2813,10 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
           ),
         ]),
         const SizedBox(height: 10),
-        Text('Total ${rp(_angka(inv['total_due']))} • Dibayar ${rp(_angka(inv['total_paid']))}',
-            style: sub),
+        const Text('Sudah bayar', style: sub),
+        Text(rp(_angka(inv['total_paid'])),
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: ink)),
+        Text('dari Total ${rp(_angka(inv['total_due']))} • Sisa = Total − Dibayar', style: sub),
         Text(sisa > 0 ? 'Sisa ${rp(sisa)}' : 'LUNAS',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800,
                 color: sisa > 0 ? goldText : artTeal)),
@@ -2882,49 +2890,40 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                       ]),
                     ),
                     const Spacer(),
-                    Image.asset('assets/logo-barokah.png', height: 26),
+                    CupertinoButton(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      onPressed: () => Navigator.push(context,
+                          CupertinoPageRoute(builder: (_) => const InvoiceSettingsPage())),
+                      child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(CupertinoIcons.gear, color: inkSoft, size: 16),
+                        SizedBox(width: 4),
+                        Text('Pengaturan', style: TextStyle(color: inkSoft, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                      ]),
+                    ),
                   ]),
                 ),
-                pageHeader(context, 'Dashboard Invoice',
-                    'Lunas, belum lunas & overdue ala InvoiceTemple. Jatuh tempo pelunasan H-5 keberangkatan.'),
+                pageHeader(context, 'Invoice',
+                    'Satu orang satu invoice ala InvoiceTemple. Ketuk nama orangnya untuk lihat invoice-nya.'),
                 const SizedBox(height: 8),
                 if (_memuat)
                   const Padding(padding: EdgeInsets.all(28),
                       child: Center(child: CupertinoActivityIndicator(color: azureDeep)))
                 else if (_error.isNotEmpty)
                   Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                      child: Glass(child: Text('Gagal memuat dashboard invoice: $_error\nTarik layar untuk mencoba lagi.', style: sub)))
+                      child: Glass(child: Text('Gagal memuat invoice: $_error\nTarik layar untuk mencoba lagi.', style: sub)))
                 else ...[
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 18),
-                    child: GridView.count(
-                      crossAxisCount: 2, shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 12, crossAxisSpacing: 12,
-                      childAspectRatio: 1.02,
-                      children: [
-                        _stat('Invoice Sesuai Filter', '${_angka(s['total_count'])} invoice',
-                            'Tagihan ${rp(_angka(s['total_bill']))} • ringkasan mengikuti filter aktif', azure),
-                        _stat('Sudah Lunas', '${_angka(s['lunas_count'])} invoice',
-                            rp(_angka(s['lunas_amount'])), artTeal),
-                        _stat('Belum Lunas (DP)', '${_angka(s['dp_count'])} invoice',
-                            'Sisa ${rp(_angka(s['dp_balance']))}', gold),
-                        _stat('Belum DP', '${_angka(s['belum_count'])} invoice',
-                            'Sisa ${rp(_angka(s['belum_balance']))}', artCoral),
-                        _stat('Overdue Lewat H-5', '${_angka(s['overdue_count'])} invoice',
-                            'Sisa ${rp(_angka(s['overdue_balance']))}',
-                            const Color(0xFFD63A55)),
-                        _stat('Uang Masuk (Filter)', rp(_angka(s['money_in'])),
-                            'Sisa ${rp(_angka(s['outstanding']))} • bukan total semua trip bila filter aktif', artCyan),
-                      ],
-                    ),
+                    child: Text(
+                      'Lunas ${_angka(s['lunas_count'])} orang • Belum Lunas ${_angka(s['dp_count']) + _angka(s['belum_count'])} orang • Overdue ${_angka(s['overdue_count'])} orang\nUang masuk ${rp(_angka(s['money_in']))} • sisa ${rp(_angka(s['outstanding']))}',
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: ink)),
                   ),
                   const SizedBox(height: 14),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 18),
                     child: CupertinoTextField(
                       controller: _cari,
-                      placeholder: 'Cari nama / no. invoice / WA',
+                      placeholder: 'Cari nama orangnya',
                       placeholderStyle: TextStyle(color: ink.withValues(alpha: 0.55)),
                       style: const TextStyle(color: ink),
                       prefix: const Padding(padding: EdgeInsets.only(left: 12),
@@ -2944,8 +2943,8 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                     child: Row(children: [
                       _chip('', 'Semua'), const SizedBox(width: 8),
                       _chip('lunas', 'Lunas'), const SizedBox(width: 8),
-                      _chip('dp', 'Sudah DP'), const SizedBox(width: 8),
-                      _chip('belum', 'Belum DP'), const SizedBox(width: 8),
+                      _chip('dp', 'Belum Lunas (DP)'), const SizedBox(width: 8),
+                      _chip('belum', 'Belum Lunas (belum DP)'), const SizedBox(width: 8),
                       _chip('overdue', 'Overdue'),
                     ]),
                   ),
@@ -4829,14 +4828,10 @@ class _LainnyaPageState extends State<LainnyaPage> {
       _menu(context, CupertinoIcons.speaker_2_fill, 'Digital Marketing',
           'Pusat konten & KPI 20–25, pengingat posting, bank ide/hook, laporan bulanan',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const MarketingPage()))),
-      _menu(context, CupertinoIcons.doc_text_fill, 'Dashboard Invoice',
-          'Semua invoice peserta: lunas, belum lunas, belum DP & overdue lewat H-5, plus uang masuk',
+      _menu(context, CupertinoIcons.doc_text_fill, 'Invoice',
+          'Satu orang satu invoice: nama, sudah bayar berapa, sisa, lunas/belum lunas/overdue',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceDashboardPage()))),
-      _menu(context, CupertinoIcons.doc_text_fill, 'Pengaturan Invoice',
-          'Edit kop, alamat, bank, terms & penanda tangan dengan preview invoice live',
-          onTap: () => Navigator.push(context,
-              CupertinoPageRoute(builder: (_) => const InvoiceSettingsPage()))),
       _menu(context, CupertinoIcons.exclamationmark_triangle_fill, 'Log Error Aplikasi',
           'Catatan error lokal di HP ini (tanpa layanan eksternal), bisa dibagikan ke developer',
           onTap: () => Navigator.push(context,
