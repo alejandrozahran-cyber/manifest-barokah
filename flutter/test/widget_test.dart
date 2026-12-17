@@ -106,6 +106,9 @@ void main() {
 
   testWidgets('Lainnya: semua menu native, tanpa label eksternal',
       (tester) async {
+    tester.view.physicalSize = const Size(1080, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LainnyaPage())));
     expect(find.text('Laporan'), findsOneWidget);
     expect(find.text('Check-in Hari H'), findsOneWidget);
@@ -121,6 +124,9 @@ void main() {
 
   testWidgets('Buat Trip & Tambah Peserta tampil sebagai form native',
       (tester) async {
+    tester.view.physicalSize = const Size(1080, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(const MaterialApp(home: TripFormPage()));
     expect(find.text('Buat Trip Baru'), findsOneWidget);
     expect(find.text('Nama trip'), findsOneWidget);
@@ -136,6 +142,9 @@ void main() {
 
   testWidgets('Import Peserta: template CSV tampil dan bisa dipakai',
       (tester) async {
+    tester.view.physicalSize = const Size(1080, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(const MaterialApp(home: ImportPesertaPage()));
     expect(find.text('Import Peserta'), findsOneWidget);
     expect(find.text('Template CSV'), findsOneWidget);
@@ -169,6 +178,9 @@ void main() {
       (tester) async {
     liveTrips.clear();
     livePeserta.clear();
+    tester.view.physicalSize = const Size(1080, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(const MaterialApp(home: CheckInPage()));
     expect(find.text('Check-in Hari H'), findsOneWidget);
     expect(find.textContaining('Sudah naik: 0 dari 0'), findsOneWidget);
@@ -177,7 +189,7 @@ void main() {
     await tester.pump();
     expect(find.text('Laporan'), findsOneWidget);
     expect(find.text('Per Sumber Lead'), findsOneWidget);
-    expect(find.text('Uang masuk'), findsOneWidget);
+    expect(find.text('Uang masuk bersih'), findsOneWidget);
 
     await tester.pumpWidget(const MaterialApp(home: GantiPasswordPage()));
     expect(find.text('Ganti Password'), findsWidgets);
