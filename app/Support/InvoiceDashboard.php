@@ -3,21 +3,28 @@
 namespace App\Support;
 
 use App\Models\Participant;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Dashboard Invoice ala InvoiceTemple: daftar invoice semua peserta
  * dengan status per invoice + laporan ringkasan paid/unpaid/overdue.
  *
- * Satu invoice = satu peserta manifest (nomor invoice acak 11 digit
- * yang sudah ada, format lembar invoice tidak berubah). Status:
- *  - lunas   : sudah dibayar >= total tagihan
- *  - overdue : masih ada sisa dan sudah lewat jatuh tempo pelunasan
- *              (H-5 keberangkatan, sesuai terms invoice)
+ * Satu invoice = satu peserta manifest. Status:
+ *  - lunas   : sisa 0 (termasuk harga 0/gratis)
+ *  - overdue : masih ada sisa dan sudah lewat jatuh tempo H-5
  *  - dp      : sudah bayar sebagian, belum jatuh tempo
  *  - belum   : belum DP sama sekali, belum jatuh tempo
- * Peserta refund dikeluarkan dari dashboard (bukan tagihan aktif).
+ * Peserta refund & sampah dikeluarkan dari daftar tagihan aktif.
+ *
+ * Query efisien: total/terbayar/status dihitung agregat SQL
+ * (subquery pembayaran), daftar dipaginasi di server — tidak lagi
+ * memuat semua peserta + pembayaran ke memori (tanpa N+1).
+ * Definisi uang masuk konsisten di mana-mana: total pembayaran
+ * dikurangi total refund (termasuk peserta refund dalam cakupan).
  */
 class InvoiceDashboard
 {
@@ -49,42 +56,135 @@ class InvoiceDashboard
         return $participant->totalPaid() > 0 ? 'dp' : 'belum';
     }
 
+    private static function paidSql(): string
+    {
+        return '(select coalesce(sum(amount),0) from payments where payments.participant_id = participants.id)';
+    }
+
+    private static function totalSql(): string
+    {
+        return '(coalesce(participants.invoice_price_per_person, trips.price_per_person) * participants.pax)';
+    }
+
+    private static function balanceSql(): string
+    {
+        return '(case when '.self::totalSql().' > '.self::paidSql()
+            .' then '.self::totalSql().' - '.self::paidSql().' else 0 end)';
+    }
+
     /**
-     * Semua baris invoice (peserta aktif), sudah terurut:
-     * overdue dulu, lalu belum DP, DP, lunas terakhir; di dalam grup
-     * yang sama keberangkatan terdekat dulu.
-     *
-     * @return Collection<int, array{participant: Participant, status: string, label: string, total: int, paid: int, balance: int, due_date: Carbon, days_left: int}>
+     * Query dasar baris invoice aktif dengan kolom hitungan SQL:
+     * paid_amount, total_amount, balance_amount, invoice_status.
+     * Overdue = sisa > 0 dan keberangkatan < hari ini + 5 hari
+     * (hari ini sudah melewati H-5; tepat H-5 belum overdue).
+     */
+    private static function baseQuery(?int $tripId = null): Builder
+    {
+        $overdueBefore = now()->startOfDay()->addDays(5)->toDateString();
+        $statusSql = '(case when '.self::balanceSql().' <= 0 then \'lunas\''
+            .' when trips.departure_date < ? then \'overdue\''
+            .' when '.self::paidSql().' > 0 then \'dp\' else \'belum\' end)';
+
+        return Participant::query()
+            ->join('trips', 'trips.id', '=', 'participants.trip_id')
+            ->whereNull('trips.deleted_at')
+            ->where(fn ($q) => $q->whereNull('participants.booking_status')
+                ->orWhere('participants.booking_status', '!=', 'refund'))
+            ->when($tripId, fn ($q) => $q->where('participants.trip_id', $tripId))
+            ->select('participants.*')
+            ->selectRaw(self::paidSql().' as paid_amount')
+            ->selectRaw(self::totalSql().' as total_amount')
+            ->selectRaw(self::balanceSql().' as balance_amount')
+            ->selectRaw($statusSql.' as invoice_status', [$overdueBefore])
+            ->with('trip', 'seatAssignments');
+    }
+
+    private static function rowFromParticipant(Participant $p, Carbon $today): array
+    {
+        // Hindari query pembayaran per baris saat membuat link WA.
+        if (isset($p->paid_amount)) {
+            $p->setAttribute('payments_sum_amount', (int) $p->paid_amount);
+        }
+        $status = $p->invoice_status ?? self::statusOf($p, $today);
+
+        return [
+            'participant' => $p,
+            'status' => $status,
+            'label' => self::LABELS[$status],
+            'total' => (int) ($p->total_amount ?? $p->totalDue()),
+            'paid' => (int) ($p->paid_amount ?? $p->totalPaid()),
+            'balance' => (int) ($p->balance_amount ?? $p->balance()),
+            'due_date' => self::dueDate($p),
+            'days_left' => (int) $today->diffInDays(Carbon::parse($p->trip->departure_date->toDateString()), false),
+        ];
+    }
+
+    /**
+     * Semua baris invoice aktif terurut overdue → belum → DP → lunas,
+     * keberangkatan terdekat dulu. Untuk ringkasan/tes; halaman &
+     * API memakai paginate() supaya tidak memuat semuanya.
      */
     public static function rows(?int $tripId = null): Collection
     {
         $today = now()->startOfDay();
-        $priority = ['overdue' => 0, 'belum' => 1, 'dp' => 2, 'lunas' => 3];
 
-        return Participant::query()
-            ->with('trip', 'payments')
-            ->where(fn ($q) => $q->whereNull('booking_status')->orWhere('booking_status', '!=', 'refund'))
-            ->when($tripId, fn ($q) => $q->where('trip_id', $tripId))
-            ->get()
-            ->map(function (Participant $p) use ($today) {
-                $status = self::statusOf($p, $today);
-
-                return [
-                    'participant' => $p,
-                    'status' => $status,
-                    'label' => self::LABELS[$status],
-                    'total' => $p->totalDue(),
-                    'paid' => $p->totalPaid(),
-                    'balance' => $p->balance(),
-                    'due_date' => self::dueDate($p),
-                    'days_left' => (int) $today->diffInDays(Carbon::parse($p->trip->departure_date->toDateString()), false),
-                ];
-            })
-            ->sortBy(fn (array $row) => [$priority[$row['status']], $row['participant']->trip->departure_date->timestamp, $row['participant']->id])
+        return self::ordered(self::baseQuery($tripId))->get()
+            ->map(fn (Participant $p) => self::rowFromParticipant($p, $today))
             ->values();
     }
 
-    /** Filter daftar: status, pencarian nama/nomor invoice/WA/trip. */
+    private static function ordered(Builder $query): Builder
+    {
+        return $query->orderByRaw(
+            "(case invoice_status when 'overdue' then 0 when 'belum' then 1 when 'dp' then 2 else 3 end)"
+        )->orderBy('trips.departure_date')->orderBy('participants.id');
+    }
+
+    /** Filter status/pencarian di SQL (nama, nomor invoice, WA, trip). */
+    private static function applyFilters(Builder $query, ?string $status, ?string $search): Builder
+    {
+        if ($status && in_array($status, self::STATUSES, true)) {
+            $overdueBefore = now()->startOfDay()->addDays(5)->toDateString();
+            $query->whereRaw(
+                '(case when '.self::balanceSql().' <= 0 then \'lunas\''
+                .' when trips.departure_date < ? then \'overdue\''
+                .' when '.self::paidSql().' > 0 then \'dp\' else \'belum\' end) = ?',
+                [$overdueBefore, $status]
+            );
+        }
+        $search = trim((string) $search);
+        if ($search !== '') {
+            $like = '%'.$search.'%';
+            $digits = preg_replace('/\D+/', '', $search);
+            $query->where(function ($q) use ($like, $digits) {
+                $q->where('participants.name', 'like', $like)
+                    ->orWhere('participants.invoice_no', 'like', $like)
+                    ->orWhere('trips.name', 'like', $like);
+                if ($digits !== '') {
+                    $q->orWhere('participants.whatsapp', 'like', '%'.$digits.'%');
+                }
+            });
+        }
+
+        return $query;
+    }
+
+    /** Daftar invoice terpaginasi di server (web + API). */
+    public static function paginate(?int $tripId, ?string $status, ?string $search, int $perPage = 50, int $page = 1): LengthAwarePaginator
+    {
+        $today = now()->startOfDay();
+        $paginator = self::ordered(self::applyFilters(self::baseQuery($tripId), $status, $search))
+            ->paginate(max(1, min(500, $perPage)), ['*'], 'page', max(1, $page));
+        $paginator->setCollection(
+            $paginator->getCollection()
+                ->map(fn (Participant $p) => self::rowFromParticipant($p, $today))
+                ->values()
+        );
+
+        return $paginator;
+    }
+
+    /** Filter koleksi baris (kompatibilitas pemanggil lama/tes). */
     public static function filter(Collection $rows, ?string $status, ?string $search): Collection
     {
         if ($status && in_array($status, self::STATUSES, true)) {
@@ -107,10 +207,71 @@ class InvoiceDashboard
     }
 
     /**
-     * Laporan ringkasan ala InvoiceTemple (paid / unpaid / overdue).
-     * Dihitung dari baris yang diberikan (semua invoice, atau satu trip
-     * bila filter trip aktif) — filter status/pencarian tidak mengubahnya.
+     * Laporan ringkasan dari query agregat (satu query), bukan dari
+     * memuat semua baris. money_in = pembayaran - refund dalam
+     * cakupan trip (konsisten dengan uang masuk trip/dashboard).
      */
+    public static function summaryFor(?int $tripId = null): array
+    {
+        $overdueBefore = now()->startOfDay()->addDays(5)->toDateString();
+        $paid = self::paidSql();
+        $total = self::totalSql();
+        $balance = self::balanceSql();
+        $status = "(case when $balance <= 0 then 'lunas'"
+            ." when trips.departure_date < '$overdueBefore' then 'overdue'"
+            ." when $paid > 0 then 'dp' else 'belum' end)";
+
+        $row = DB::table('participants')
+            ->join('trips', 'trips.id', '=', 'participants.trip_id')
+            ->whereNull('participants.deleted_at')
+            ->whereNull('trips.deleted_at')
+            ->where(fn ($q) => $q->whereNull('participants.booking_status')
+                ->orWhere('participants.booking_status', '!=', 'refund'))
+            ->when($tripId, fn ($q) => $q->where('participants.trip_id', $tripId))
+            ->selectRaw('count(*) as total_count')
+            ->selectRaw("coalesce(sum($total),0) as total_bill")
+            ->selectRaw("coalesce(sum($balance),0) as outstanding")
+            ->selectRaw("coalesce(sum(case when $status = 'lunas' then 1 else 0 end),0) as lunas_count")
+            ->selectRaw("coalesce(sum(case when $status = 'lunas' then $total else 0 end),0) as lunas_amount")
+            ->selectRaw("coalesce(sum(case when $status = 'dp' then 1 else 0 end),0) as dp_count")
+            ->selectRaw("coalesce(sum(case when $status = 'dp' then $paid else 0 end),0) as dp_paid")
+            ->selectRaw("coalesce(sum(case when $status = 'dp' then $balance else 0 end),0) as dp_balance")
+            ->selectRaw("coalesce(sum(case when $status = 'belum' then 1 else 0 end),0) as belum_count")
+            ->selectRaw("coalesce(sum(case when $status = 'belum' then $balance else 0 end),0) as belum_balance")
+            ->selectRaw("coalesce(sum(case when $status = 'overdue' then 1 else 0 end),0) as overdue_count")
+            ->selectRaw("coalesce(sum(case when $status = 'overdue' then $balance else 0 end),0) as overdue_balance")
+            ->first();
+
+        $money = DB::table('participants')
+            ->join('trips', 'trips.id', '=', 'participants.trip_id')
+            ->whereNull('participants.deleted_at')
+            ->whereNull('trips.deleted_at')
+            ->when($tripId, fn ($q) => $q->where('participants.trip_id', $tripId))
+            ->selectRaw("coalesce(sum($paid),0) - coalesce(sum(participants.refund_amount),0) as money_in")
+            ->first();
+
+        $unpaidCount = (int) $row->total_count - (int) $row->lunas_count;
+
+        return [
+            'total_count' => (int) $row->total_count,
+            'total_bill' => (int) $row->total_bill,
+            'money_in' => (int) $money->money_in,
+            'outstanding' => (int) $row->outstanding,
+            'lunas_count' => (int) $row->lunas_count,
+            'lunas_amount' => (int) $row->lunas_amount,
+            'dp_count' => (int) $row->dp_count,
+            'dp_paid' => (int) $row->dp_paid,
+            'dp_balance' => (int) $row->dp_balance,
+            'belum_count' => (int) $row->belum_count,
+            'belum_balance' => (int) $row->belum_balance,
+            'overdue_count' => (int) $row->overdue_count,
+            'overdue_balance' => (int) $row->overdue_balance,
+            'unpaid_count' => $unpaidCount,
+            'unpaid_balance' => (int) $row->outstanding,
+        ];
+    }
+
+    /** Ringkasan dari koleksi baris (kompatibilitas pemanggil lama/tes). */
     public static function summary(Collection $rows): array
     {
         $by = fn (string $status) => $rows->where('status', $status);
@@ -130,7 +291,6 @@ class InvoiceDashboard
             'belum_balance' => $sum($by('belum'), 'balance'),
             'overdue_count' => $by('overdue')->count(),
             'overdue_balance' => $sum($by('overdue'), 'balance'),
-            // Belum lunas = DP sebagian + belum DP + overdue.
             'unpaid_count' => $rows->where('status', '!=', 'lunas')->count(),
             'unpaid_balance' => $sum($rows->where('status', '!=', 'lunas'), 'balance'),
         ];

@@ -103,11 +103,13 @@ class ApiParityTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.id', $trip->id)
             ->assertJsonPath('data.participants_count', 1)
-            ->assertJsonPath('message', 'Trip beserta manifestnya dihapus.');
+            ->assertJsonPath('message', 'Trip dihapus (masuk Sampah, bisa dipulihkan).');
 
-        $this->assertDatabaseMissing('trips', ['id' => $trip->id]);
-        $this->assertDatabaseMissing('participants', ['id' => $participant->id]);
-        $this->assertDatabaseMissing('payments', ['participant_id' => $participant->id]);
+        // Soft-delete: baris tetap ada dengan deleted_at, tidak tampil lagi.
+        $this->assertSoftDeleted('trips', ['id' => $trip->id]);
+        $this->assertSame(0, Trip::count());
+        $this->assertDatabaseHas('participants', ['id' => $participant->id]);
+        $this->assertDatabaseHas('payments', ['participant_id' => $participant->id]);
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'trip.deleted', 'user_name' => 'Admin Uji',
         ]);
@@ -148,8 +150,8 @@ class ApiParityTest extends TestCase
             ->deleteJson("/api/participants/{$participant->id}")
             ->assertOk()
             ->assertJsonPath('data.name', 'Nama Baru')
-            ->assertJsonPath('message', 'Peserta dihapus dari manifest.');
-        $this->assertDatabaseMissing('participants', ['id' => $participant->id]);
+            ->assertJsonPath('message', 'Peserta dihapus dari manifest (masuk Sampah, bisa dipulihkan).');
+        $this->assertSoftDeleted('participants', ['id' => $participant->id]);
         $this->assertDatabaseHas('audit_logs', ['action' => 'participant.deleted']);
     }
 

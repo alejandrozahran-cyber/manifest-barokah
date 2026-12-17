@@ -12,7 +12,7 @@
         'invoice_date' => $participant->invoiceDate(),
         'description' => $participant->trip->name.' ('.$participant->trip->departure_date->translatedFormat('d F Y').')',
         'qty' => $participant->pax,
-        'rate' => $participant->trip->price_per_person,
+        'rate' => $participant->pricePerPerson(),
         'total' => $participant->totalDue(),
         'paid' => $participant->totalPaid(),
         'paid_date' => $participant->lastPaymentDate(),

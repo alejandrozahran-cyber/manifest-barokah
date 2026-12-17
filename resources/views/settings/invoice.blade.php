@@ -95,7 +95,7 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
                 </form>
             @endunless
             <form method="POST" action="{{ route('invoice-signers.destroy', $signer) }}"
-                  onsubmit="return confirm('Hapus profil penanda tangan {{ $signer->name }}?')">
+                  data-confirm="Hapus profil penanda tangan {{ $signer->name }}?">
                 @csrf @method('DELETE')
                 <button class="btn danger small" type="submit">Hapus Profil</button>
             </form>
@@ -127,4 +127,11 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
 </aside>
 </div>
 @include('invoices._live-preview-js')
+<script>
+document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+        if (!confirm(form.dataset.confirm)) e.preventDefault();
+    });
+});
+</script>
 @endsection

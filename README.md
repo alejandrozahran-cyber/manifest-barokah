@@ -10,13 +10,14 @@ vendor, dan fitur bisa disesuaikan dengan cara kerja admin.
 
 ## Fitur
 
-- **Login admin** — data peserta hanya tampil setelah login; halaman publik hanya link denah duduk bertoken (kedaluwarsa 30 hari, `noindex`). Login web dibatasi 10 percobaan/menit. Menu **Ganti Password** untuk mengganti password sendiri (token API Flutter ikut dicabut) dan menu **Audit Log** untuk catatan pembayaran/refund/reschedule/pengaturan invoice/backup/ganti password.
+- **Login admin** — data peserta hanya tampil setelah login; halaman publik hanya link denah duduk bertoken (kedaluwarsa 30 hari, `noindex`). Login web dibatasi 10 percobaan/menit. Menu **Ganti Password** untuk mengganti password sendiri (token API Flutter ikut dicabut) dan menu **Audit Log** untuk catatan login/CRUD/import/denah/invoice/export/marketing/catatan/backup/ganti password (retensi 365 hari, di-prune terjadwal), menu **Sampah** untuk pulihkan/hapus permanen trip & peserta yang dihapus (soft-delete), dan menu **Token API** untuk melihat & mencabut token aktif.
 - **Daftar trip** per keberangkatan: tanggal, harga, peserta, sisa kursi,
   uang masuk, belum lunas (per trip dan total keseluruhan).
 - **Foto event/trip**: admin upload foto saat membuat/mengedit trip
   (JPG/PNG/WebP maks 5 MB), tampil di kartu trip dashboard, halaman
   manifest, dan Flutter (`photo_url` di API, upload multipart `photo`,
-  ganti/hapus lewat edit trip / `PUT /api/trips/{id}`). Foto upload-an
+  ganti/hapus lewat edit trip, `PUT /api/trips/{id}`, atau
+  `POST`/`DELETE /api/trips/{id}/photo`). Foto upload-an
   tersimpan di `public/images/trips/` dan tidak ikut ter-commit.
   Jenis file diverifikasi dari isi file (MIME server), ekstensi akhir
   mengikuti MIME itu dan nama file acak; folder upload melarang
@@ -122,7 +123,7 @@ Admin klik kursi lalu pilih
      dari manifest; teks siap salin, **Cetak/Simpan PDF**, **Export CSV**.
 - **Laporan per trip** yang bisa disalin atau dikirim via WhatsApp ke
   manajemen, plus **export CSV** manifest (siap dibuka di Excel).
-- **Import peserta CSV/Excel** (simpan Excel sebagai CSV): template kolom
+- **Import peserta CSV saja** (file Excel disimpan sebagai CSV dulu): template kolom
   nama/whatsapp/jumlah/titik_kumpul/sumber_lead, preview + error per baris,
   anti duplikat nomor WA di trip yang sama, maksimal 1.000 baris per import.
   Export CSV dilindungi dari formula injection Excel.
@@ -157,18 +158,42 @@ Admin klik kursi lalu pilih
   riwayat per peserta; kursi dan laporan uang menyesuaikan.
 - **Backup database**: otomatis mingguan (Senin 02.00, butuh cron
   `schedule:run`) + tombol backup manual dan download, retensi 12 terakhir.
-  Setiap backup disertai checksum SHA-256 (`.sha256`) dan metadata
-  (`.meta.json`); backup JSON mencakup tabel penting tanpa password user
-  dan tanpa token API. File backup **tidak terenkripsi** dan berisi data
-  peserta — simpan unduhan di tempat aman. Kegagalan backup ditampilkan
-  ke admin dan dicatat ke log. Role tetap satu: Admin.
+  Format JSON konsisten untuk SQLite/MySQL, disertai checksum SHA-256
+  (`.sha256`) dan metadata (`.meta.json`); mencakup tabel penting (tanpa
+  password user dan tanpa token API) **plus foto trip dan tanda tangan**
+  sebagai base64. Bila `APP_KEY` terisi, isi backup terenkripsi
+  AES-256-GCM (`.json.enc`, kunci turunan `APP_KEY` — restore harus di
+  aplikasi dengan `APP_KEY` yang sama); tanpa `APP_KEY` backup JSON polos
+  dan metadata jujur `encrypted: false`. Restore terprogram:
+  `php artisan backup:restore` (backup terbaru, minta konfirmasi) atau
+  `php artisan backup:restore <path> --force`; password user yang sudah
+  ada dipertahankan, user baru dari backup mendapat password acak.
+  Kegagalan backup ditampilkan ke admin dan dicatat ke log. Role tetap
+  satu: Admin.
+- **Aturan manifest**: kuota kursi ditegakkan (tambah/edit/import/
+  reschedule; kuota 0 = belum diatur), pax 1–100, format WA Indonesia
+  divalidasi, duplikat nama+WA sama di trip sama ditolak (WA sama beda
+  nama untuk keluarga/rombongan boleh, peserta refund boleh daftar
+  ulang), pembayaran tidak melebihi sisa dan tidak bertanggal masa
+  depan, harga invoice di-snapshot saat terbit, refund membebaskan
+  kursi dan tidak bisa dobel, reschedule membersihkan refund/kursi lama.
+  GET API tidak menerbitkan invoice; terbit hanya lewat aksi eksplisit.
+  API pembayaran/import mendukung header `Idempotency-Key`
+  (field body `idempotency_key` diterima sebagai cadangan).
+- **Scheduler** (butuh cron `schedule:run` di server): reminder H-5
+  harian 07.00, backup Senin 02.00, prune audit/notifikasi/idempotency
+  Senin 03.00. Notifikasi per-admin; reminder dibersihkan setelah
+  lunas/refund/reschedule/hapus.
 - Tampilan mobile-first Bahasa Indonesia, warna brand Barokah
   (Vivid Azure `#00AAFF`, aksen kuning `#FFBC11`, font Poppins).
 
 ## Stack
 
-Laravel 13 + SQLite (bawaan) atau MySQL, PHP 8.3+.
-Skema database dan rencana fitur ada di folder `docs/`.
+Laravel 13 + SQLite (bawaan) atau MySQL, PHP 8.3+ (produksi Hostinger
+PHP 8.4). Skema database, use case, status fitur, dan runbook deploy/
+rollback Hostinger ada di folder `docs/` (`docs/deploy-hostinger.md`).
+Tidak ada QR/check-in peserta, link pendaftaran publik, guidebook di
+dalam Manifest, atau log lead manual (keputusan Zahran).
 
 ## Cara menjalankan (lokal)
 
@@ -249,7 +274,15 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `GET /api/trips` | Daftar trip + sisa kursi, uang masuk, belum lunas |
 | `POST /api/trips` | Buat trip (`name`, `departure_date`, `price_per_person`, `seat_quota`, `meeting_points`, `notes`) |
 | `PUT /api/trips/{id}` | Edit trip (+ ganti/hapus foto: multipart `photo` / `remove_photo`) |
-| `DELETE /api/trips/{id}` | Hapus trip beserta manifestnya (permanen, tercatat di audit log) |
+| `DELETE /api/trips/{id}` | Hapus trip ke Sampah (soft-delete, tercatat di audit log) |
+| `GET /api/trash` | Daftar Sampah (trip & peserta terhapus) |
+| `POST /api/trash/trips/{id}/restore` | Pulihkan trip dari Sampah |
+| `DELETE /api/trash/trips/{id}` | Hapus permanen trip dari Sampah |
+| `POST /api/trash/participants/{id}/restore` | Pulihkan peserta dari Sampah |
+| `DELETE /api/trash/participants/{id}` | Hapus permanen peserta dari Sampah |
+| `GET /api/tokens` | Daftar token API aktif milik sendiri |
+| `DELETE /api/tokens/{id}` | Cabut satu token API milik sendiri |
+| `POST /api/tokens/revoke-others` | Cabut semua token lain (sesi ini tetap) |
 | `GET /api/trips/{id}/report` | Laporan lengkap trip: ringkasan peserta/pax/uang masuk/refund/sisa, `status_counts`, per sumber lead, rincian peserta, `report_text` siap kirim WA |
 | `GET /api/trips/{id}/manifest.csv` | Export CSV manifest (kolom sama export web) |
 | `GET /api/trips/{id}/manifest.json` | Export manifest JSON (isi sama laporan lengkap) |
@@ -258,16 +291,16 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `POST /api/trips/{id}/participants` | Tambah peserta (`name`, `whatsapp`, `pax`, `meeting_point`, `lead_source`) |
 | `POST /api/participants/{id}/payments` | Catat pembayaran (`amount`, `paid_at` opsional, `method`, `note`) → pembayaran + peserta terbaru |
 | `PUT /api/participants/{id}` | Edit peserta (`name`, `whatsapp`, `pax`, `meeting_point`, `lead_source`) |
-| `DELETE /api/participants/{id}` | Hapus peserta dari manifest (permanen, tercatat di audit log) |
+| `DELETE /api/participants/{id}` | Hapus peserta ke Sampah (soft-delete, kursi dibebaskan, tercatat di audit log) |
 | `POST /api/participants/{id}/refund` | Refund (`refund_amount`, `refund_note` opsional) → status Refund + riwayat |
 | `POST /api/participants/{id}/reschedule` | Pindah trip (`to_trip_id`, `note` opsional) → status aktif + riwayat |
-| `POST /api/participants/{id}/pay-off` | Lunasi sisa sekaligus; sudah lunas → `already_paid_off: true` tanpa pembayaran baru |
+| `POST /api/participants/{id}/pay-off` | Lunasi sisa sekaligus (`method`, `paid_at`, `note`, `idempotency_key` opsional); sudah lunas → `already_paid_off: true` tanpa pembayaran baru |
 | `DELETE /api/payments/{id}` | Hapus satu catatan pembayaran → pembayaran terhapus + peserta terbaru |
 | `POST /api/participants/{id}/invoice/issue` | Terbitkan nomor invoice (idempotent, `already_issued` bila sudah ada) |
-| `GET /api/invoices` | Dashboard Invoice: ringkasan lunas/belum lunas/overdue + daftar invoice (filter status/trip/q) |
+| `GET /api/invoices` | Dashboard Invoice: ringkasan lunas/belum lunas/overdue + daftar invoice terpaginasi server (filter `status`/`trip_id`/`q`, `page`/`per_page` atau `limit`/`offset`, respons membawa `total`) |
 | `GET/PUT /api/invoice-settings` | Pengaturan invoice (kop, bank, terms, penanda tangan) |
 | `GET/POST /api/invoice-signers` | Profil penanda tangan invoice (nama + gambar TTD) |
-| `PUT /api/invoice-signers/{id}` | Edit profil penanda tangan (upload TTD: multipart POST + `_method=PUT`) |
+| `PUT /api/invoice-signers/{id}` | Edit profil penanda tangan (upload TTD: multipart POST + `_method=PUT`; `remove_signature: true` menghapus gambar TTD) |
 | `DELETE /api/invoice-signers/{id}` | Hapus profil penanda tangan |
 | `POST /api/invoice-signers/{id}/default` | Jadikan penanda tangan default invoice baru |
 | `GET /api/reminders` | Peserta belum lunas H-5 s.d. H-0 + `billing_link` WA |
@@ -290,9 +323,15 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `POST /api/marketing/ideas/{id}/convert` | Jadikan item kalender konten (`platform`, `scheduled_at` opsional) |
 | `GET /api/marketing/report?month=YYYY-MM` | Laporan bulanan + teks siap kirim |
 | `PUT /api/marketing/monthly-stat` | Follower bulanan manual (`month`, `new_followers`, `total_followers`, `notes`) |
+| `POST`/`DELETE /api/trips/{id}/photo` | Upload/ganti (multipart `photo`) / hapus foto trip |
+| `PUT /api/participants/{id}/invoice/custom` | Custom invoice per peserta (`description`, `due_date`, `terms`, `note`); tidak menerbitkan invoice |
+| `GET /api/trips/{id}/seat-map/share-link` | Link publik denah (`url`/`share_url`, kedaluwarsa, teks WA) |
+| `GET /api/reports/refund-reschedule` | Riwayat refund & reschedule terbaru (`?limit=`) |
+| `POST /api/marketing/followers` | Catat total follower per platform (`platform`, `followers`, `recorded_at`) |
 
-Syarat aplikasi HP nyambung beneran: server ini ter-deploy dengan HTTPS,
-lalu URL-nya diisi di menu Pengaturan API Server pada aplikasi Flutter.
+Syarat aplikasi HP nyambung beneran: server ini ter-deploy dengan HTTPS
+di `manifest.barokahevent.com` — alamat itu terkunci di aplikasi Flutter
+(host lain ditolak demi keamanan token), tidak ada menu ganti server.
 
 ## Tes
 
@@ -308,7 +347,7 @@ reminder, laporan sumber lead, import, backup, parity web: hapus
 trip/peserta/pembayaran, refund/reschedule/pelunasan, terbitkan
 invoice, profil penanda tangan, backup list/download + checksum,
 laporan trip + export manifest CSV/JSON, template import, audit log,
-ganti password + pencabutan token), digital marketing: pusat
+ganti password + daftar/cabut token, Sampah soft-delete, idempotency, digital marketing: pusat
 konten/KPI, pengingat posting, bank ide jadi konten, laporan bulanan +
 CSV, API marketing) di database testing
 terpisah — database utama tetap kosong dari data contoh.

@@ -1,77 +1,116 @@
 # Barokah Manifest — Flutter
 
-Aplikasi HP Barokah Manifest (Admin saja, Bahasa Indonesia) dengan desain
-iOS-style rapi, glassmorphism (kaca buram, blur, border tipis transparan),
-premium mewah, aksen Vivid Azure #00AAFF + kuning #FFBC11, ikon Barokah.
+Aplikasi HP Barokah Manifest (Admin saja, Bahasa Indonesia), versi
+**1.1.0+2**. Desain terang premium: latar putih/abu sangat muda, kartu
+putih, aksen Vivid Azure #00AAFF secukupnya + kuning #FFBC11 (chip,
+banner, dan overlay login memakai azure muda, tidak biru kuat), ringan
+untuk HP RAM 4GB (list lazy `ListView.builder`, decode foto dibatasi
+`cacheWidth`, reload parsial, tanpa blur berat).
 
-## Layar
-Login admin • Dashboard (uang masuk, trip aktif, peserta, sisa kursi) •
-Daftar Trip dari server •
-Manifest Peserta (filter Belum DP/Sudah DP/Lunas, Tagih WA, Catat Bayar, catatan peserta tambah/edit/hapus + tanda ★ penting) •
-Notifikasi admin (lonceng + badge di header, peserta baru/pembayaran/reminder H-5, tandai dibaca) •
-Reminder H-5 • Lainnya: Laporan lengkap, Import Peserta
-(tempel CSV + template), Refund & Reschedule, Backup (daftar/buat/unduh),
-Penanda Tangan Invoice (termasuk upload gambar TTD dari galeri, edit via multipart POST _method=PUT), Audit Log berpaginasi, Ganti Password. Buat/edit/hapus trip dan
-peserta, pelunasan, hapus pembayaran, dan terbitkan invoice juga native
-langsung di aplikasi (konfirmasi sebelum hapus/refund).
-Navigasi bawah kaca melayang ala iOS.
+QR Code & check-in **ditunda/dihapus** (keputusan Zahran): tidak ada
+kode QR/check-in di aplikasi ini.
 
-## Data & API
-Server aplikasi DIKUNCI ke https://manifest.barokahevent.com (tidak ada
-field ganti URL bebas, demi keamanan token). Login memakai akun admin
-server; token Bearer tersimpan di secure storage (Android Keystore),
-bukan SharedPreferences plaintext, dan tidak ikut backup Android.
-Auto-login memvalidasi token ke GET /api/me; Logout di menu Lainnya
-mencabut token di server + menghapusnya dari HP. Dashboard, trip,
-peserta, reminder H-5, notifikasi, denah duduk, pengaturan invoice
-(GET/PUT /api/invoice-settings), dan digital marketing dimuat dari API
-secara paralel. Tidak ada data dummy: endpoint non-kritis yang gagal
-menampilkan banner peringatan, dan bila server tak terjangkau aplikasi
-menampilkan snapshot data terakhir tersimpan (tanpa token/password)
-dengan banner jujur. Semua fitur admin kini native di aplikasi.
-Endpoint yang dipakai: GET/POST /api/trips, PUT/DELETE /api/trips/{id},
-GET/POST /api/trips/{id}/participants, PUT/DELETE /api/participants/{id},
-POST /api/participants/{id}/payments, DELETE /api/payments/{id},
-POST /api/participants/{id}/pay-off, /refund, /reschedule,
-POST /api/participants/{id}/invoice/issue, GET/PUT /api/invoice-settings,
-GET/POST /api/invoice-signers, PUT/DELETE /api/invoice-signers/{id},
-POST /api/invoice-signers/{id}/default, GET /api/reminders,
-GET/POST /api/participants/{id}/notes, PUT/DELETE /api/notes/{id},
-GET /api/notifications, POST /api/notifications/{id}/read,
-POST /api/notifications/read-all, GET /api/reports/lead-sources,
-GET /api/trips/{id}/report, POST /api/import, GET /api/backups,
-POST /api/backup, GET /api/backups/{name}/download, GET /api/audit-log,
-POST /api/change-password, GET /api/me, POST /api/logout.
-Auth token bearer (hash SHA-256 di DB, kedaluwarsa 30 hari, bisa revoke) —
-bukan Sanctum, karena Sanctum tidak bisa diinstall di lingkungan build
-saat itu; kontrak JSON lengkap ada di README proyek Laravel.
-Server Laravel live HTTPS di manifest.barokahevent.com; ganti password
-bawaan admin sebelum dipakai operasional.
+## Layar & fitur
+- Login admin + auto-login offline-first (cache terenkripsi langsung
+  dibuka, validasi `/api/me` di latar belakang).
+- Dashboard lazy, Daftar Trip: buat/edit/hapus, **upload/ganti/hapus
+  foto trip**, **duplikat/template trip** (salin dari trip tersimpan,
+  tanggal baru dipilih admin), tujuan trip.
+- Manifest Peserta: **cari nama/WA/trip + filter trip + nama trip di
+  kartu**, filter status, Tagih WA (nomor dinormalisasi ke 62),
+  **catat pembayaran dengan metode/tanggal/catatan**, pelunasan
+  (metode/tanggal/catatan), catatan peserta, pilih kursi (denah membawa
+  trip asli peserta), preview invoice, **custom invoice per peserta**,
+  **cetak/bagikan PDF invoice** (PDF dibuat lokal), kirim invoice WA,
+  riwayat pembayaran, terbitkan invoice, refund/reschedule + riwayatnya.
+- Denah Duduk dari kartu trip, manifest, atau Lainnya (pilih trip asli,
+  kursi terisi terlihat): preset/custom 1–100, edit label
+  DASHBOARD/CO DRIVER/TL/DRIVER, judul & fasilitas **hanya dari server**
+  (tidak dikarang), tukar kursi, isi otomatis, **kosongkan semua
+  kursi**, bagikan WA, **bagikan link denah** (dari `share_url` server;
+  bila server belum menyediakan, teks denah dibagikan dan dikatakan
+  jujur — URL tidak dikarang).
+- Dashboard Invoice berpaginasi `limit/offset` (50/halaman, tombol Muat
+  Lebih Banyak, label "menampilkan X dari Y sesuai filter"; ringkasan
+  diberi label mengikuti filter).
+- Digital Marketing lengkap: konten **tambah/edit/hapus**, platform/
+  format/status/**jadwal tanggal+jam**/**caption** (lihat & salin),
+  **insight** (views/engagement/likes/komentar/share/save/follower
+  baru), bank ide tambah/edit/hapus/jadikan konten, laporan + export
+  CSV/PDF, **catat total follower** manual (tidak dikarang), target KPI
+  dari laporan server bila tersedia.
+- Notifikasi: ketuk membuka tujuan (manifest/invoice/reminder/denah)
+  sekaligus menandai dibaca.
+- Lainnya: Laporan (+export CSV/PDF), Import Peserta (**preview baris
+  + status duplikat/invalid sebelum import, pilih file CSV dari HP**,
+  tempel CSV, baris contoh template tidak ikut terimport, sumber lead
+  tidak peka huruf), Refund & Reschedule + riwayat, Backup,
+  Penanda Tangan Invoice (upload PNG **byte asli tanpa kompresi ulang
+  agar transparansi terjaga**, opsi **hapus gambar TTD**), Audit Log
+  berpaginasi, **Log Error Aplikasi** (crash reporting lokal, tanpa
+  layanan eksternal), Ganti Password (setelah sukses diarahkan login
+  ulang dengan jelas).
 
-## Build
-Flutter 3.35.1 (Dart 3.9) di VM lebih tua dari constraint pubspec
-(url_launcher ^6.3.3/shared_preferences ^2.5.6 butuh Dart ^3.11, CI
-memakai stable terbaru), jadi `flutter pub get` di VM gagal version
-solving dan pubspec.lock belum bisa diregenerasi di VM — regenerasi
-lock di CI/Flutter terbaru. Verifikasi audit dilakukan di salinan
-sementara dengan constraint diturunkan: analyze tanpa error
-(7 info use_build_context_synchronously lama) dan test lolos.
-APK BELUM berhasil di-build di VM ini: Gradle daemon tidak bisa connect
-ke proses daemon-nya sendiri ("first result from the daemon was empty")
-meski sudah dicoba --no-daemon, GRADLE_USER_HOME khusus, memori kecil,
-nonProxyHosts localhost. Build di laptop dengan perintah:
-  flutter build apk --release
+## Keandalan mutasi
+- Guard double-tap semua aksi mutasi (kunci per aksi).
+- Simpan sukses tapi reload gagal **tidak** dilaporkan gagal simpan;
+  pesan membedakan dan melarang mengulang agar tidak dobel.
+- Idempotency key (header `Idempotency-Key` + field `idempotency_key`)
+  pada pembayaran, pelunasan, dan import; key sama dipakai ulang untuk
+  retry isi yang sama.
+- Reload parsial per bagian (peserta/notifikasi/reminder/marketing/
+  pengaturan invoice), bukan muat ulang penuh setiap simpan.
 
-## Build APK lewat GitHub Actions (CI)
-Workflow `.github/workflows/build-apk.yml` sudah disiapkan: trigger manual
-(workflow_dispatch, tombol "Run workflow" di tab Actions) + otomatis tiap
-push ke branch main. Isinya: setup Java 21 + Flutter stable, pub get,
-analyze, test, `flutter build apk --release`, lalu upload artifact
-`barokah-manifest-apk` berisi file `barokah-manifest.apk` yang bisa
-diunduh dari halaman run Actions.
-Catatan jujur:
-- Push perubahan flutter/** ke main menjalankan build APK otomatis.
-- APK hasil CI ditandatangani debug key (signingConfig debug di
-  android/app/build.gradle.kts) sampai keystore rilis diatur. Cukup untuk
-  install manual di HP admin, belum untuk Play Store.
+## Data, cache & API
+Server DIKUNCI ke https://manifest.barokahevent.com. Token Bearer di
+secure storage (Android Keystore). Snapshot cache offline
+**terenkripsi** di `flutter_secure_storage` + gzip (bukan
+SharedPreferences plaintext; cache plaintext lama dimigrasikan sekali
+lalu dihapus), tanpa token/password, dan bisa dibuka offline tanpa
+validasi online dulu.
+
+Endpoint yang dulu diasumsikan aplikasi kini **sudah nyata di backend
+Laravel** (rekonsiliasi 17 Desember 2026, dites di
+`tests/Feature/ApiReconciliationTest.php`):
+- `POST /api/trips/{id}/photo` multipart field `photo`,
+  `DELETE /api/trips/{id}/photo`
+- `PUT /api/participants/{id}/invoice/custom`
+  `{description, due_date, terms, note}`; field peserta
+  `invoice_custom_description/terms`, `invoice_due_date`
+- `GET /api/trips/{id}/seat-map/share-link` → `{data:{url, share_url,
+  share_expires_at, share_text, share_wa_link}}`
+- `PUT/DELETE /api/marketing/contents/{id}`,
+  `PUT/DELETE /api/marketing/ideas/{id}` dengan field caption,
+  scheduled_at, views, engagement, likes, comments, shares, saves,
+  new_followers
+- `POST /api/marketing/followers` `{platform, followers, recorded_at}`
+  (snapshot per platform; laporan marketing mengembalikan
+  `followers_by_platform`)
+- `GET /api/reports/refund-reschedule`; field peserta `refund_note`,
+  `refunded_at` ikut di respons peserta
+- `PUT /api/invoice-signers/{id}` menerima `remove_signature: true`
+- Pembayaran/pelunasan menerima `method`, `paid_at`, `note`,
+  `idempotency_key`; import menerima `idempotency_key`;
+  invoice menerima `limit`/`offset` dan mengembalikan total.
+
+## Signing rilis
+`android/app/build.gradle.kts` membaca keystore dari env CI
+(`KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` —
+GitHub Actions secrets, keystore di-decode ke file sementara runner)
+atau `android/key.properties` lokal (di-.gitignore; contoh di
+`android/key.properties.example`). **Keystore/sandi tidak pernah
+di-commit.** Bila secret belum ada, build release tetap jalan dengan
+debug key + peringatan di log Gradle: cukup install manual, **belum
+layak Play Store** sampai keystore rilis diatur.
+
+## Build & verifikasi
+Audit 1.1.0 diverifikasi dengan Flutter 3.50.3 / Dart 3.14.3:
+`flutter pub get` sukses (`pubspec.lock` diregenerasi; dependensi baru
+`file_picker`, `qr_flutter` dihapus), `flutter analyze` **0 error**
+(12 info: deprecation cupertino/material + use_build_context_synchronously),
+`flutter test` **24/24 lolos**. Build APK release dicoba tetapi gagal
+di Gradle daemon VM ("new daemon was started but could not be
+connected to", masalah lama VM ini) sebelum signing terverifikasi —
+build APK tetap perlu CI/laptop:
+`flutter build apk --release`.
 Mockup UI ada di folder mockup/.

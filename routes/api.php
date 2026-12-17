@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\ParticipantNoteController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\SeatMapController;
+use App\Http\Controllers\Api\TrashController;
 use App\Http\Controllers\Api\TripController;
 use Illuminate\Support\Facades\Route;
 
@@ -40,6 +41,8 @@ Route::middleware('api.token')->group(function () {
     Route::post('/trips', [TripController::class, 'store'])->name('api.trips.store');
     Route::put('/trips/{trip}', [TripController::class, 'update'])->name('api.trips.update');
     Route::delete('/trips/{trip}', [TripController::class, 'destroy'])->name('api.trips.destroy');
+    Route::post('/trips/{trip}/photo', [TripController::class, 'storePhoto'])->name('api.trips.photo.store');
+    Route::delete('/trips/{trip}/photo', [TripController::class, 'destroyPhoto'])->name('api.trips.photo.destroy');
     Route::get('/trips/{trip}/report', [ReportController::class, 'show'])->name('api.trips.report');
     Route::get('/trips/{trip}/manifest.csv', [ReportController::class, 'csv'])->name('api.trips.csv');
     Route::get('/trips/{trip}/manifest.json', [ReportController::class, 'manifestJson'])->name('api.trips.manifestJson');
@@ -70,6 +73,8 @@ Route::middleware('api.token')->group(function () {
         ->name('api.participants.invoice');
     Route::put('/participants/{participant}/invoice', [InvoiceSettingController::class, 'updateParticipantInvoice'])
         ->name('api.participants.invoice.update');
+    Route::put('/participants/{participant}/invoice/custom', [InvoiceSettingController::class, 'updateParticipantCustomInvoice'])
+        ->name('api.participants.invoice.custom');
     Route::get('/invoices', [InvoiceDashboardController::class, 'index'])->name('api.invoices.index');
     Route::get('/invoice-settings', [InvoiceSettingController::class, 'show'])->name('api.invoice-settings.show');
     Route::put('/invoice-settings', [InvoiceSettingController::class, 'update'])->name('api.invoice-settings.update');
@@ -81,6 +86,7 @@ Route::middleware('api.token')->group(function () {
 
     Route::post('/participants/{participant}/seats', [SeatMapController::class, 'pickForParticipant'])->name('api.participants.seats');
     Route::get('/trips/{trip}/seat-map', [SeatMapController::class, 'show'])->name('api.seat-maps.show');
+    Route::get('/trips/{trip}/seat-map/share-link', [SeatMapController::class, 'shareLink'])->name('api.seat-maps.shareLink');
     Route::put('/trips/{trip}/seat-map', [SeatMapController::class, 'update'])->name('api.seat-maps.update');
     Route::put('/trips/{trip}/seat-map/seats/{seat}', [SeatMapController::class, 'assign'])->whereNumber('seat')->name('api.seat-maps.assign');
     Route::delete('/trips/{trip}/seat-map/seats/{seat}', [SeatMapController::class, 'clear'])->whereNumber('seat')->name('api.seat-maps.clear');
@@ -97,6 +103,8 @@ Route::middleware('api.token')->group(function () {
     Route::get('/notifications', [NotificationController::class, 'index'])->name('api.notifications.index');
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('api.notifications.readAll');
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('api.notifications.read');
+    Route::get('/reports/refund-reschedule', [ReportController::class, 'refundReschedule'])
+        ->name('api.reports.refundReschedule');
     Route::get('/reports/lead-sources', [ReportController::class, 'leadSources'])
         ->name('api.reports.leadSources');
 
@@ -114,6 +122,19 @@ Route::middleware('api.token')->group(function () {
     Route::post('/marketing/ideas/{idea}/convert', [MarketingController::class, 'convertIdea'])->name('api.marketing.ideas.convert');
     Route::get('/marketing/report', [MarketingController::class, 'report'])->name('api.marketing.report');
     Route::put('/marketing/monthly-stat', [MarketingController::class, 'updateMonthlyStat'])->name('api.marketing.monthlyStat');
+    Route::post('/marketing/followers', [MarketingController::class, 'storeFollowers'])->name('api.marketing.followers.store');
+
+    // Sampah: daftar, pulihkan, hapus permanen (soft-delete).
+    Route::get('/trash', [TrashController::class, 'index'])->name('api.trash.index');
+    Route::post('/trash/trips/{trip}/restore', [TrashController::class, 'restoreTrip'])->whereNumber('trip')->name('api.trash.trips.restore');
+    Route::delete('/trash/trips/{trip}', [TrashController::class, 'forceDeleteTrip'])->whereNumber('trip')->name('api.trash.trips.forceDelete');
+    Route::post('/trash/participants/{participant}/restore', [TrashController::class, 'restoreParticipant'])->whereNumber('participant')->name('api.trash.participants.restore');
+    Route::delete('/trash/participants/{participant}', [TrashController::class, 'forceDeleteParticipant'])->whereNumber('participant')->name('api.trash.participants.forceDelete');
+
+    // Token API aktif milik admin login: daftar + cabut.
+    Route::get('/tokens', [AuthController::class, 'tokens'])->name('api.tokens.index');
+    Route::post('/tokens/revoke-others', [AuthController::class, 'revokeOtherTokens'])->name('api.tokens.revokeOthers');
+    Route::delete('/tokens/{token}', [AuthController::class, 'revokeToken'])->whereNumber('token')->name('api.tokens.destroy');
 
     Route::post('/import', [ImportController::class, 'store'])->name('api.import.store');
     Route::post('/backup', [BackupController::class, 'store'])->name('api.backup.store');

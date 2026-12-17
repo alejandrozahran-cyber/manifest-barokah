@@ -9,10 +9,11 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Header keamanan untuk semua respons web + API.
  *
- * CSP sengaja hanya direktif yang tidak memecah inline script/style
- * yang sudah ada (frame-ancestors, base-uri, object-src, form-action).
- * X-Frame-Options SAMEORIGIN (bukan DENY) karena pratinjau invoice
- * memakai iframe satu origin yang sama.
+ * CSP: default-src 'self' dengan pengecualian seperlunya — inline
+ * script/style yang sudah ada ('unsafe-inline'), font Google Fonts,
+ * gambar data:/blob:. X-Frame-Options SAMEORIGIN (bukan DENY)
+ * karena pratinjau invoice memakai iframe satu origin yang sama.
+ * Seluruh aplikasi privat: X-Robots-Tag noindex (termasuk login).
  */
 class SecurityHeaders
 {
@@ -25,7 +26,22 @@ class SecurityHeaders
         $headers->set('X-Content-Type-Options', 'nosniff');
         $headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
-        $headers->set('Content-Security-Policy', "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'");
+        $headers->set('Content-Security-Policy', implode('; ', [
+            "default-src 'self'",
+            "script-src 'self' 'unsafe-inline'",
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "font-src 'self' https://fonts.gstatic.com data:",
+            "img-src 'self' data: blob:",
+            "connect-src 'self'",
+            "frame-src 'self'",
+            "frame-ancestors 'self'",
+            "base-uri 'self'",
+            "object-src 'none'",
+            "form-action 'self'",
+            "worker-src 'self' blob:",
+            "manifest-src 'self'",
+        ]));
+        $headers->set('X-Robots-Tag', 'noindex, nofollow');
 
         if ($request->isSecure()) {
             $headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');

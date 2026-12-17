@@ -75,6 +75,8 @@ class InvoiceSignerController extends Controller
     public function makeDefault(InvoiceSigner $signer): RedirectResponse
     {
         $signer->makeDefault();
+        AuditLog::record('invoice_signer.default',
+            '"'.$signer->name.'" dijadikan penanda tangan default invoice.', $signer);
 
         return redirect()->route('invoice-settings.edit')
             ->with('success', '"'.$signer->name.'" sekarang penanda tangan default invoice baru.');

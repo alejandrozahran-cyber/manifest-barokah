@@ -18,6 +18,8 @@ use App\Http\Controllers\MarketingReportController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ParticipantNoteController;
 use App\Http\Controllers\SeatMapController;
+use App\Http\Controllers\ApiTokenController;
+use App\Http\Controllers\TrashController;
 use App\Http\Controllers\TripController;
 use Illuminate\Support\Facades\Route;
 
@@ -106,6 +108,16 @@ Route::middleware('auth')->group(function () {
     Route::get('/marketing/laporan', [MarketingReportController::class, 'show'])->name('marketing.report');
     Route::put('/marketing/laporan/follower', [MarketingReportController::class, 'updateStat'])->name('marketing.report.stat');
     Route::get('/marketing/laporan.csv', [MarketingReportController::class, 'csv'])->name('marketing.report.csv');
+    // Sampah: pulihkan / hapus permanen trip & peserta soft-deleted.
+    Route::get('/sampah', [TrashController::class, 'index'])->name('trash.index');
+    Route::post('/sampah/trips/{trip}/pulihkan', [TrashController::class, 'restoreTrip'])->whereNumber('trip')->name('trash.trips.restore');
+    Route::delete('/sampah/trips/{trip}', [TrashController::class, 'forceDeleteTrip'])->whereNumber('trip')->name('trash.trips.forceDelete');
+    Route::post('/sampah/participants/{participant}/pulihkan', [TrashController::class, 'restoreParticipant'])->whereNumber('participant')->name('trash.participants.restore');
+    Route::delete('/sampah/participants/{participant}', [TrashController::class, 'forceDeleteParticipant'])->whereNumber('participant')->name('trash.participants.forceDelete');
+    // Token API aplikasi Flutter milik admin login: daftar + cabut.
+    Route::get('/token-api', [ApiTokenController::class, 'index'])->name('api-tokens.index');
+    Route::delete('/token-api/{token}', [ApiTokenController::class, 'destroy'])->whereNumber('token')->name('api-tokens.destroy');
+    Route::post('/token-api/cabut-semua', [ApiTokenController::class, 'revokeAll'])->name('api-tokens.revokeAll');
     Route::get('/trips/{trip}/report', [ReportController::class, 'show'])->name('trips.report');
     Route::get('/trips/{trip}/manifest.csv', [ReportController::class, 'csv'])->name('trips.csv');
 });

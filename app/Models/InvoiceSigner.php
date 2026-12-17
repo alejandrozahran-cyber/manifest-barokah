@@ -27,8 +27,12 @@ class InvoiceSigner extends Model
         }
         $syifa = static::firstOrCreate(
             ['name' => 'Syifa Indah'],
-            ['signature_path' => 'images/tanda-tangan-syifa.jpg']
+            ['signature_path' => 'private-default/tanda-tangan-syifa.jpg']
         );
+        // Path lama yang publik diarahkan ke berkas privat bawaan.
+        if ($syifa->signature_path === 'images/tanda-tangan-syifa.jpg') {
+            $syifa->update(['signature_path' => 'private-default/tanda-tangan-syifa.jpg']);
+        }
         $syifa->update(['is_default' => true]);
         return $syifa;
     }
@@ -51,28 +55,43 @@ class InvoiceSigner extends Model
      * storage/app/private/signatures/ dan disajikan lewat route
      * bertanda tangan sementara (7 hari) supaya invoice print di web
      * maupun aplikasi Flutter tetap bisa memuatnya tanpa file-nya
-     * bisa diakses publik selamanya. File lama di public/images/
-     * (termasuk TTD bawaan Syifa) tetap tampil seperti sebelumnya.
+     * bisa diakses publik selamanya. TTD bawaan Syifa juga privat:
+     * berkasnya di resources/private (di luar docroot) dan hanya
+     * disajikan lewat signed URL yang sama.
      */
     public function signatureUrl(): ?string
     {
         if (! $this->signature_path) {
             return null;
         }
-        if (str_starts_with($this->signature_path, 'private/signatures/')) {
+        if (str_starts_with($this->signature_path, 'private/signatures/')
+            || str_starts_with($this->signature_path, 'private-default/')
+            || $this->signature_path === 'images/tanda-tangan-syifa.jpg'
+            || str_starts_with($this->signature_path, 'images/signatures/')) {
             return URL::temporarySignedRoute('invoice-signers.signature', now()->addDays(7), ['signer' => $this->id]);
         }
 
-        return asset($this->signature_path);
+        return null;
     }
 
-    /** Path absolut file TTD privat, atau null bila bukan file privat. */
+    /** Path absolut file TTD privat, atau null bila tidak ada. */
     public function privateSignatureFile(): ?string
     {
-        if (! $this->signature_path || ! str_starts_with($this->signature_path, 'private/signatures/')) {
+        if (! $this->signature_path) {
             return null;
         }
-        $full = storage_path('app/'.str_replace('/', DIRECTORY_SEPARATOR, $this->signature_path));
+        if (str_starts_with($this->signature_path, 'private/signatures/')) {
+            $full = storage_path('app/'.str_replace('/', DIRECTORY_SEPARATOR, $this->signature_path));
+        } elseif (str_starts_with($this->signature_path, 'private-default/')
+            || $this->signature_path === 'images/tanda-tangan-syifa.jpg') {
+            $full = resource_path('private/tanda-tangan-syifa.jpg');
+        } elseif (str_starts_with($this->signature_path, 'images/signatures/')) {
+            // Upload lama di public/: tetap disajikan lewat signed URL
+            // (file fisik lama sebaiknya dipindah admin ke privat).
+            $full = public_path($this->signature_path);
+        } else {
+            return null;
+        }
 
         return is_file($full) ? $full : null;
     }

@@ -43,7 +43,9 @@ class SeatMap extends Model
 
     public const MAX_SEATS = 100;
 
-    public const DEFAULT_FACILITIES = "AC\nTV LCD\nKaraoke\nReclining Seat\nCharger HP";
+    // Fasilitas tidak dikarang: denah baru kosong sampai admin mengisi
+    // fasilitas bus yang sebenarnya.
+    public const DEFAULT_FACILITIES = '';
 
     /** Palet warna rombongan pastel seperti contoh denah. */
     public const PALETTE = [
@@ -103,7 +105,7 @@ class SeatMap extends Model
                 'seats_left' => 2,
                 'seats_right' => 2,
                 'back_row_seats' => 6,
-                'facilities' => self::DEFAULT_FACILITIES,
+                'facilities' => null,
                 'co_driver_label' => 'CO DRIVER',
                 'tl_label' => 'TL',
                 'driver_label' => 'DRIVER',
@@ -201,29 +203,120 @@ class SeatMap extends Model
      */
     public function assignSeat(int $seatNumber, array $data): SeatAssignment
     {
-        $participantId = $data['participant_id'] ?? null;
-        $color = $data['color'] ?? null;
-        if (($color === null || $color === '') && $participantId) {
-            $color = self::colorForParticipant((int) $participantId);
+        if ($seatNumber < 1 || $seatNumber > (int) $this->total_seats) {
+            throw ValidationException::withMessages([
+                'seat' => 'Kursi '.$seatNumber.' di luar denah (1-'.$this->total_seats.').',
+            ]);
         }
+        $participantId = ! empty($data['participant_id']) ? (int) $data['participant_id'] : null;
+        $occupantName = self::clean($data['occupant_name'] ?? null);
 
-        $assignment = $this->assignments()->updateOrCreate(
-            ['seat_number' => $seatNumber],
-            [
-                'label' => self::clean($data['label'] ?? null),
-                'participant_id' => $participantId ?: null,
-                'occupant_name' => self::clean($data['occupant_name'] ?? null),
-                'color' => $color ?: null,
-            ]
-        );
+        try {
+            return DB::transaction(function () use ($seatNumber, $data, $participantId, $occupantName) {
+                // Kunci denah: dua admin mengatur kursi bersamaan tidak
+                // saling menimpa diam-diam / tidak melempar 500.
+                static::whereKey($this->id)->lockForUpdate()->first();
+                $existing = $this->assignments()->where('seat_number', $seatNumber)
+                    ->lockForUpdate()->first();
 
-        if (! empty($data['apply_color_to_group']) && $participantId && $color) {
-            $this->assignments()
-                ->where('participant_id', $participantId)
-                ->update(['color' => $color]);
+                if ($participantId) {
+                    $participant = Participant::whereKey($participantId)->lockForUpdate()->first();
+                    if (! $participant || (int) $participant->trip_id !== (int) $this->trip_id) {
+                        throw ValidationException::withMessages([
+                            'participant_id' => 'Peserta bukan dari trip ini.',
+                        ]);
+                    }
+                    if ($participant->isRefunded()) {
+                        throw ValidationException::withMessages([
+                            'participant_id' => $participant->name.' sudah refund dan tidak bisa ditempatkan di denah.',
+                        ]);
+                    }
+                    $alreadySeated = $this->assignments()
+                        ->where('participant_id', $participantId)
+                        ->where('seat_number', '!=', $seatNumber)
+                        ->count();
+                    if ($alreadySeated >= (int) $participant->pax) {
+                        throw ValidationException::withMessages([
+                            'participant_id' => $participant->name.' hanya '.$participant->pax
+                                .' orang dan sudah menempati '.$alreadySeated
+                                .' kursi; tidak bisa ditempatkan melebihi jumlah orangnya.',
+                        ]);
+                    }
+                }
+
+                // Menimpa kursi orang lain wajib konfirmasi eksplisit.
+                if ($existing && $existing->isOccupied() && empty($data['confirm_overwrite'])) {
+                    $sameOccupant = $participantId
+                        ? (int) $existing->participant_id === $participantId
+                        : ($existing->participant_id === null
+                            && $occupantName !== null
+                            && $existing->occupant_name === $occupantName);
+                    if (! $sameOccupant) {
+                        throw ValidationException::withMessages([
+                            'seat' => 'Kursi '.$seatNumber.' sudah ditempati '
+                                .($existing->displayName() ?? 'peserta lain')
+                                .'. Konfirmasi dulu untuk menimpanya (confirm_overwrite).',
+                        ]);
+                    }
+                }
+
+                $color = $data['color'] ?? null;
+                if (($color === null || $color === '') && $participantId) {
+                    $color = self::colorForParticipant($participantId);
+                }
+                $assignment = $this->assignments()->updateOrCreate(
+                    ['seat_number' => $seatNumber],
+                    [
+                        'label' => self::clean($data['label'] ?? null),
+                        'participant_id' => $participantId,
+                        'occupant_name' => $occupantName,
+                        'color' => $color ?: null,
+                    ]
+                );
+                if (! empty($data['apply_color_to_group']) && $participantId && $color) {
+                    $this->assignments()
+                        ->where('participant_id', $participantId)
+                        ->update(['color' => $color]);
+                }
+
+                return $assignment->fresh('participant');
+            });
+        } catch (\Illuminate\Database\QueryException $e) {
+            // Balapan unik (seat_map_id, seat_number) dari admin lain.
+            throw ValidationException::withMessages([
+                'seat' => 'Kursi '.$seatNumber.' baru saja diatur admin lain. Muat ulang denah lalu coba lagi.',
+            ]);
         }
+    }
 
-        return $assignment->fresh('participant');
+    /** Kursi terisi di luar jumlah kursi baru (untuk guard mengecilkan layout). */
+    public function occupiedBeyond(int $totalSeats): \Illuminate\Support\Collection
+    {
+        return $this->assignments()
+            ->where('seat_number', '>', $totalSeats)
+            ->with('participant')
+            ->get()
+            ->filter(fn (SeatAssignment $a) => $a->isOccupied())
+            ->values();
+    }
+
+    /**
+     * Mengecilkan layout tidak boleh menghapus kursi terisi diam-diam:
+     * tanpa konfirmasi eksplisit ditolak dengan daftar kursi terdampak.
+     */
+    public function assertLayoutShrink(int $newTotalSeats, bool $confirmed): void
+    {
+        if ($newTotalSeats >= (int) $this->total_seats || $confirmed) {
+            return;
+        }
+        $affected = $this->occupiedBeyond($newTotalSeats);
+        if ($affected->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'total_seats' => 'Mengecilkan denah ke '.$newTotalSeats.' kursi akan mengosongkan kursi terisi: '
+                    .$affected->map(fn (SeatAssignment $a) => $a->seat_number.' ('.$a->displayName().')')->implode(', ')
+                    .'. Konfirmasi dulu (confirm_shrink) bila memang disengaja.',
+            ]);
+        }
     }
 
     /**
@@ -251,7 +344,9 @@ class SeatMap extends Model
                 throw ValidationException::withMessages(['seats' => 'Kursi '.$seat.' di luar denah (1-'.$this->total_seats.').']);
             }
         }
+        try {
         DB::transaction(function () use ($participant, $seats) {
+            static::whereKey($this->id)->lockForUpdate()->first();
             $existing = $this->assignments()->lockForUpdate()->get()->keyBy('seat_number');
             foreach ($seats as $seat) {
                 $a = $existing->get($seat);
@@ -280,6 +375,11 @@ class SeatMap extends Model
                 );
             }
         });
+        } catch (\Illuminate\Database\QueryException $e) {
+            throw ValidationException::withMessages([
+                'seats' => 'Kursi baru saja dipilih admin lain. Muat ulang denah lalu pilih kursi kosong lain.',
+            ]);
+        }
         $this->load('assignments.participant');
         $participant->load('seatAssignments');
     }
@@ -287,15 +387,19 @@ class SeatMap extends Model
     /** Kosongkan penghuni kursi (label nomor custom tetap dipertahankan bila ada). */
     public function clearSeat(int $seatNumber): void
     {
-        $assignment = $this->assignments()->where('seat_number', $seatNumber)->first();
-        if (! $assignment) {
-            return;
-        }
-        if ($assignment->label) {
-            $assignment->update(['participant_id' => null, 'occupant_name' => null, 'color' => null]);
-        } else {
-            $assignment->delete();
-        }
+        DB::transaction(function () use ($seatNumber) {
+            static::whereKey($this->id)->lockForUpdate()->first();
+            $assignment = $this->assignments()->where('seat_number', $seatNumber)
+                ->lockForUpdate()->first();
+            if (! $assignment) {
+                return;
+            }
+            if ($assignment->label) {
+                $assignment->update(['participant_id' => null, 'occupant_name' => null, 'color' => null]);
+            } else {
+                $assignment->delete();
+            }
+        });
     }
 
     /** Tukar penghuni dua kursi (pindah ke kursi kosong = tukar dengan kosong). */
@@ -304,21 +408,26 @@ class SeatMap extends Model
         if ($a === $b) {
             return;
         }
-        $first = $this->assignments()->firstOrNew(['seat_number' => $a]);
-        $second = $this->assignments()->firstOrNew(['seat_number' => $b]);
-        $fields = ['participant_id', 'occupant_name', 'color'];
-        $temp = $first->only($fields);
-        foreach ($fields as $field) {
-            $first->{$field} = $second->{$field};
-            $second->{$field} = $temp[$field];
-        }
-        foreach ([$first, $second] as $assignment) {
-            if ($assignment->participant_id || $assignment->occupant_name || $assignment->color || $assignment->label) {
-                $assignment->save();
-            } elseif ($assignment->exists) {
-                $assignment->delete();
+        DB::transaction(function () use ($a, $b) {
+            static::whereKey($this->id)->lockForUpdate()->first();
+            $first = $this->assignments()->where('seat_number', $a)->lockForUpdate()->first()
+                ?? new SeatAssignment(['seat_map_id' => $this->id, 'seat_number' => $a]);
+            $second = $this->assignments()->where('seat_number', $b)->lockForUpdate()->first()
+                ?? new SeatAssignment(['seat_map_id' => $this->id, 'seat_number' => $b]);
+            $fields = ['participant_id', 'occupant_name', 'color'];
+            $temp = $first->only($fields);
+            foreach ($fields as $field) {
+                $first->{$field} = $second->{$field};
+                $second->{$field} = $temp[$field];
             }
-        }
+            foreach ([$first, $second] as $assignment) {
+                if ($assignment->participant_id || $assignment->occupant_name || $assignment->color || $assignment->label) {
+                    $assignment->save();
+                } elseif ($assignment->exists) {
+                    $assignment->delete();
+                }
+            }
+        });
     }
 
     /**
@@ -329,7 +438,9 @@ class SeatMap extends Model
      */
     public function autoFill(): int
     {
-        $this->loadMissing('trip.participants', 'assignments');
+        return DB::transaction(function () {
+        static::whereKey($this->id)->lockForUpdate()->first();
+        $this->load('trip.participants', 'assignments');
         $occupied = $this->assignments
             ->filter(fn (SeatAssignment $a) => $a->isOccupied())
             ->pluck('seat_number')->all();
@@ -356,6 +467,7 @@ class SeatMap extends Model
         $this->load('assignments.participant');
 
         return $filled;
+        });
     }
 
     /** Peserta manifest yang belum kebagian kursi penuh (untuk panel editor). */

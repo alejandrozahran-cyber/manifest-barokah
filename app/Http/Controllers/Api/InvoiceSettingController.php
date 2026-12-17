@@ -64,6 +64,9 @@ class InvoiceSettingController extends Controller
             $data['invoice_signer_id'] ?? null,
             $data['invoice_signer_name'] ?? null
         );
+        AuditLog::record('invoice.updated',
+            'Invoice No. '.$participant->invoice_no.' untuk '.$participant->name.' di-custom lewat API.',
+            $participant);
 
         return response()->json(['data' => [
             'invoice_number' => $participant->invoice_no,
@@ -76,10 +79,48 @@ class InvoiceSettingController extends Controller
         ]]);
     }
 
+    /**
+     * PUT /api/participants/{participant}/invoice/custom
+     * Custom invoice per peserta: deskripsi, jatuh tempo, terms khusus,
+     * catatan internal. Field yang dikirim null/kosong = dikosongkan
+     * (balik ke bawaan trip/pengaturan umum). TIDAK menerbitkan invoice.
+     */
+    public function updateParticipantCustomInvoice(Request $request, Participant $participant): JsonResponse
+    {
+        $data = $request->validate([
+            'description' => ['nullable', 'string', 'max:1000'],
+            'due_date' => ['nullable', 'date'],
+            'terms' => ['nullable', 'string', 'max:2000'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $participant->update([
+            'invoice_custom_description' => trim((string) ($data['description'] ?? '')) ?: null,
+            'invoice_due_date' => $data['due_date'] ?? null,
+            'invoice_custom_terms' => trim((string) ($data['terms'] ?? '')) ?: null,
+            'invoice_custom_note' => trim((string) ($data['note'] ?? '')) ?: null,
+        ]);
+        AuditLog::record('invoice.custom_updated',
+            'Custom invoice '.$participant->name.' diperbarui lewat API.', $participant);
+        $participant->load('trip', 'payments');
+
+        return response()->json(['data' => [
+            'participant_id' => $participant->id,
+            'description' => $participant->invoice_custom_description,
+            'invoice_custom_description' => $participant->invoice_custom_description,
+            'due_date' => $participant->invoice_due_date?->toDateString(),
+            'invoice_due_date' => $participant->invoice_due_date?->toDateString(),
+            'terms' => $participant->invoice_custom_terms,
+            'invoice_custom_terms' => $participant->invoice_custom_terms,
+            'note' => $participant->invoice_custom_note,
+            'invoice_text' => $participant->invoiceText(),
+        ]]);
+    }
+
     /** GET /api/invoice-signers — profil penanda tangan (nama + gambar TTD). */
     public function signers(): JsonResponse
     {
-        InvoiceSigner::ensureDefault();
+        // GET tidak menulis: profil default dibuat migrasi / saat
+        // invoice pertama diterbitkan, bukan saat daftar dibuka.
         return response()->json(['data' => InvoiceSigner::orderByDesc('is_default')->orderBy('name')
             ->get()->map(fn (InvoiceSigner $s) => $this->signerArray($s))->values()->all()]);
     }
@@ -117,11 +158,16 @@ class InvoiceSettingController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'signature' => \App\Support\SecureImageUpload::rules(2048),
+            'remove_signature' => ['nullable', 'boolean'],
         ]);
 
         if ($request->hasFile('signature')) {
             $signer->deleteSignatureFile();
             $signer->signature_path = InvoiceSigner::storeSignature($request->file('signature'));
+        } elseif ($request->boolean('remove_signature')) {
+            // Hapus gambar TTD profil ini (file bawaan tidak ikut terhapus).
+            $signer->deleteSignatureFile();
+            $signer->signature_path = null;
         }
         $signer->name = $data['name'];
         $signer->save();

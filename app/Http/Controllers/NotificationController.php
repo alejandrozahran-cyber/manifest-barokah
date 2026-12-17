@@ -4,51 +4,59 @@ namespace App\Http\Controllers;
 
 use App\Models\AdminNotification;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 
 class NotificationController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
         AdminNotification::syncReminders();
 
         return view('notifications.index', [
-            'notifications' => AdminNotification::with('trip', 'participant')->latest()->limit(100)->get(),
-            'unreadCount' => AdminNotification::unreadCount(),
+            'notifications' => AdminNotification::with('trip', 'participant')
+                ->forUser($request->user()?->id)
+                ->latest()->paginate(50),
+            'unreadCount' => AdminNotification::unreadCount($request->user()?->id),
         ]);
     }
 
     /** Klik notifikasi: tandai sudah dibaca lalu buka tujuannya. */
-    public function open(AdminNotification $notification): RedirectResponse
+    public function open(Request $request, AdminNotification $notification): RedirectResponse
     {
+        abort_unless($notification->user_id === null
+            || $notification->user_id === $request->user()?->id, 404);
         $notification->markRead();
 
         return redirect($notification->url ?: route('notifications.index'));
     }
 
-    public function markRead(AdminNotification $notification): RedirectResponse
+    public function markRead(Request $request, AdminNotification $notification): RedirectResponse
     {
+        abort_unless($notification->user_id === null
+            || $notification->user_id === $request->user()?->id, 404);
         $notification->markRead();
 
         return back()->with('success', 'Notifikasi ditandai sudah dibaca.');
     }
 
-    public function markAllRead(): RedirectResponse
+    public function markAllRead(Request $request): RedirectResponse
     {
-        AdminNotification::unread()->update(['read_at' => now()]);
+        AdminNotification::unread()->forUser($request->user()?->id)
+            ->update(['read_at' => now()]);
 
         return back()->with('success', 'Semua notifikasi ditandai sudah dibaca.');
     }
 
     /** Dipolling layout untuk badge lonceng + notifikasi browser. */
-    public function unread(): JsonResponse
+    public function unread(Request $request): JsonResponse
     {
         AdminNotification::syncReminders();
-        $latest = AdminNotification::unread()->latest()->first();
+        $latest = AdminNotification::unread()->forUser($request->user()?->id)->latest()->first();
 
         return response()->json([
-            'unread_count' => AdminNotification::unreadCount(),
+            'unread_count' => AdminNotification::unreadCount($request->user()?->id),
             'latest' => $latest ? [
                 'id' => $latest->id,
                 'type' => $latest->type,

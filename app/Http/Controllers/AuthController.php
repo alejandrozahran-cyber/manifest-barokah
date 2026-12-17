@@ -37,6 +37,9 @@ class AuthController extends Controller
             ->first();
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
+            AuditLog::record('auth.login_failed',
+                'Login web gagal untuk username "'.mb_substr($login, 0, 100).'".',
+                $user, $user, $login !== '' ? $login : null);
             return back()
                 ->withErrors(['username' => 'Username atau password salah.'])
                 ->onlyInput('username');
@@ -44,6 +47,7 @@ class AuthController extends Controller
 
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
+        AuditLog::record('auth.login', 'Admin login ke web.', $user);
         return redirect()->intended(route('trips.index'));
     }
 
@@ -78,6 +82,9 @@ class AuthController extends Controller
 
     public function logout(Request $request): RedirectResponse
     {
+        if ($request->user()) {
+            AuditLog::record('auth.logout', 'Admin logout dari web.', $request->user());
+        }
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

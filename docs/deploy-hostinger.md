@@ -1,0 +1,85 @@
+# Runbook deploy & rollback — Barokah Manifest (Hostinger)
+
+Target: `manifest.barokahevent.com` (subdomain terpisah, PHP 8.4).
+**Batas keras:** situs guidebook `barokahevent.com` tidak disentuh sama
+sekali — folder, database, dan cron-nya terpisah dari aplikasi ini.
+
+## Struktur di server
+
+- Kode aplikasi di folder di luar docroot bila memungkinkan, mis.
+  `~/domains/barokahevent.com/manifest-app/`; docroot subdomain
+  `manifest.barokahevent.com` diarahkan ke `manifest-app/public`.
+- Bila panel hanya mengizinkan docroot = folder subdomain, taruh kode di
+  folder itu dan arahkan docroot ke subfolder `public/`-nya. Yang tidak
+  boleh: `.env`, `storage/`, dan `vendor/` bisa diakses dari browser.
+- Binary PHP 8.4 Hostinger biasanya `/usr/bin/php8.4` atau
+  `/opt/alt/php84/usr/bin/php` — verifikasi dulu: `php8.4 -v` /
+  `which php`. Semua perintah artisan di bawah memakai binary itu
+  (ditulis `php8.4`); jangan pakai `php` bawaan bila versinya bukan 8.4.
+
+## Deploy (update dari GitHub)
+
+1. **Backup dulu**: dari aplikasi (menu Backup) atau
+   `php8.4 artisan backup:database`. Pastikan file `.json.enc` +
+   `.sha256` terbuat. Simpan juga salinan `.env` dan database di luar
+   folder aplikasi.
+2. Ambil kode terbaru ke folder aplikasi (git pull / upload), **tanpa**
+   menimpa `.env`, `storage/`, `public/images/trips/`, dan database.
+3. `php8.4 $(which composer) install --no-dev --optimize-autoloader`
+   (atau `composer install` bila composer memakai PHP 8.4 yang sama).
+4. Periksa `.env`: `APP_ENV=production`, `APP_DEBUG=false`,
+   `APP_URL=https://manifest.barokahevent.com`, `APP_KEY` **tetap yang
+   lama** (backup terenkripsi + signed URL TTD bergantung padanya —
+   mengganti `APP_KEY` membuat backup lama tidak bisa di-restore).
+5. Migrasi: `php8.4 artisan migrate --force`
+   (migrasi audit bersifat aditif: soft-delete, snapshot harga,
+   idempotency, custom invoice, snapshot follower).
+6. **Pindah TTD lama dari public** (sekali saja): upload tanda tangan
+   lama di `public/images/signatures/` dipindah ke
+   `storage/app/private/signatures/`, lalu path di tabel
+   `invoice_signers` diubah dari `images/signatures/<file>` menjadi
+   `private/signatures/<file>`. Setelah itu file di `public/` dihapus
+   agar tidak bisa diakses langsung; aplikasi menyajikannya lewat
+   signed URL sementara. TTD bawaan Syifa sudah privat
+   (`resources/private/`), tidak perlu dipindah.
+7. Permission: `storage/` dan `bootstrap/cache/` writable oleh user
+   web server (umumnya `755` folder / `644` file, kepemilikan user
+   hosting); `public/images/trips/` writable untuk upload foto trip.
+8. Cache: `php8.4 artisan config:cache && php8.4 artisan route:cache
+   && php8.4 artisan view:cache`.
+9. **Cron scheduler** (wajib agar reminder/backup/prune jalan):
+   di hPanel → Cron Jobs, tiap menit:
+   `* * * * * cd /path/ke/manifest-app && /usr/bin/php8.4 artisan schedule:run >> /dev/null 2>&1`
+   Tanpa cron ini reminder H-5 terjadwal, backup mingguan Senin 02.00,
+   dan pruning Senin 03.00 **tidak berjalan** (reminder juga ter-sync
+   saat halaman notifikasi dibuka, tapi jangan mengandalkan itu).
+10. Verifikasi: buka situs (login admin), cek daftar trip, buka satu
+    invoice + gambar TTD tampil, buka denah + link publiknya, cek menu
+    Sampah, dan `POST /api/login` dari APK (login Flutter berhasil,
+    data trip tampil). Cek `storage/logs/laravel.log` tidak ada error
+    baru.
+
+## Rollback
+
+1. Kembalikan kode ke commit sebelumnya (git checkout commit lama /
+   upload ulang), tanpa menimpa `.env`/`storage`/database.
+2. `composer install --no-dev --optimize-autoloader`, lalu cache ulang
+   (langkah 8 di atas).
+3. Migrasi audit tidak perlu di-rollback untuk kode lama (kolom/tabel
+   tambahan diabaikan kode lama). Jangan menjalankan
+   `migrate:rollback` di produksi tanpa backup terverifikasi —
+   rollback migrasi soft-delete/custom invoice menghapus kolomnya.
+4. Bila data rusak: restore backup sebelum deploy —
+   `php8.4 artisan backup:restore <file-backup> --force`
+   (checksum + dekripsi `APP_KEY` diverifikasi; password user yang
+   sudah ada dipertahankan).
+5. Verifikasi ulang seperti langkah 10.
+
+## Catatan jujur
+
+- Password admin bawaan di repo publik **belum diganti** atas keputusan
+  pemilik; runbook ini tidak mengubahnya. Ganti lewat menu Ganti
+  Password / `.env` sebelum seed di server baru.
+- 2FA dan reset password via email belum ada.
+- APK masih ditandatangani debug key sampai keystore rilis dibuat;
+  install manual saja, belum untuk Play Store.

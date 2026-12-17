@@ -5,12 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Trip;
 use App\Support\InvoiceDashboard;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\View\View;
 
 /**
- * Dashboard Invoice ala InvoiceTemple: ringkasan lunas / belum lunas /
- * overdue + daftar invoice semua peserta dengan filter.
+ * Dashboard Invoice: ringkasan agregat SQL + daftar terpaginasi
+ * di server (tidak memuat semua invoice ke memori).
  */
 class InvoiceDashboardController extends Controller
 {
@@ -19,22 +18,13 @@ class InvoiceDashboardController extends Controller
         $tripId = $request->integer('trip_id') ?: null;
         $status = $request->string('status')->toString() ?: null;
         $search = $request->string('q')->toString() ?: null;
-
-        $all = InvoiceDashboard::rows($tripId);
-        $filtered = InvoiceDashboard::filter($all, $status, $search);
-
-        $perPage = 50;
         $page = max(1, $request->integer('page', 1));
-        $rows = new LengthAwarePaginator(
-            $filtered->slice(($page - 1) * $perPage, $perPage)->values(),
-            $filtered->count(),
-            $perPage,
-            $page,
-            ['path' => $request->url(), 'query' => $request->query()],
-        );
+
+        $rows = InvoiceDashboard::paginate($tripId, $status, $search, 50, $page);
+        $rows->withPath($request->url())->appends($request->query());
 
         return view('invoices.dashboard', [
-            'summary' => InvoiceDashboard::summary($all),
+            'summary' => InvoiceDashboard::summaryFor($tripId),
             'rows' => $rows,
             'trips' => Trip::orderBy('departure_date')->get(['id', 'name', 'departure_date']),
             'tripId' => $tripId,

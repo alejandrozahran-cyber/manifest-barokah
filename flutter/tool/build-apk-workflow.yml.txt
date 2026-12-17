@@ -1,6 +1,6 @@
-name: Build APK Barokah Manifest
+name: CI Barokah Manifest (APK + Laravel)
 
-# Jalan otomatis saat push ke main yang menyentuh folder flutter/,
+# Jalan otomatis saat push ke main yang menyentuh Flutter/Laravel,
 # atau manual lewat tab Actions (tombol "Run workflow").
 on:
   workflow_dispatch:
@@ -8,9 +8,42 @@ on:
     branches: [main]
     paths:
       - "flutter/**"
+      - "app/**"
+      - "routes/**"
+      - "database/**"
+      - "resources/**"
+      - "tests/**"
+      - "composer.json"
+      - "composer.lock"
+      - "phpunit.xml"
       - ".github/workflows/build-apk.yml"
 
 jobs:
+  test-laravel:
+    name: Tes Laravel (PHP 8.4)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, xml, curl, zip, sqlite3, pdo_sqlite, gd, bcmath, intl
+          coverage: none
+
+      - name: Ambil dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Siapkan .env testing
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Jalankan tes Laravel
+        run: php artisan test
+
   build-apk:
     name: Build APK release
     runs-on: ubuntu-latest
@@ -21,7 +54,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Pulihkan file biner (ikon, logo, maskot, font Poppins + gradle wrapper)
+      - name: Pulihkan file biner (ikon + gradle wrapper)
         run: python3 tool/restore_binaries.py
 
       - name: Setup Java 21
@@ -30,9 +63,12 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Setup Flutter
+      # Versi dipin persis versi verifikasi audit 1.1.0 (analyze 0 error,
+      # test 24/24) agar build tidak berubah diam-diam mengikuti stable.
+      - name: Setup Flutter 3.50.3
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: "3.50.3"
           channel: stable
           cache: true
 
@@ -46,7 +82,8 @@ jobs:
         run: flutter test
 
       # APK release ditandatangani debug key sampai keystore rilis
-      # Barokah diatur. Cukup untuk install manual di HP admin.
+      # Barokah diatur (secret KEYSTORE_*). Cukup untuk install manual
+      # di HP admin, belum untuk Play Store.
       - name: Build APK release
         run: flutter build apk --release
 

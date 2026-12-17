@@ -25,16 +25,19 @@ class AuditLog extends Model
         return $this->belongsTo(User::class);
     }
 
-    public static function record(string $action, string $summary, ?Model $subject = null): void
+    /** Retensi audit log: catatan lebih tua dari ini dipruning terjadwal. */
+    public const RETENTION_DAYS = 365;
+
+    public static function record(string $action, string $summary, ?Model $subject = null, ?User $actor = null, ?string $actorName = null): void
     {
         try {
             if (! Schema::hasTable('audit_logs')) {
                 return; // instalasi lama belum migrasi: jangan pecahkan aksi utama
             }
-            $user = auth()->user();
+            $user = $actor ?? auth()->user();
             static::create([
                 'user_id' => $user?->id,
-                'user_name' => $user?->name,
+                'user_name' => $actorName ?? $user?->name,
                 'action' => $action,
                 'subject_type' => $subject ? class_basename($subject) : null,
                 'subject_id' => $subject?->getKey(),
@@ -44,5 +47,15 @@ class AuditLog extends Model
         } catch (\Throwable $e) {
             Log::warning('Audit log gagal dicatat: '.$e->getMessage(), ['action' => $action]);
         }
+    }
+
+    /** Hapus audit log lebih tua dari retensi. Mengembalikan jumlah terhapus. */
+    public static function prune(int $days = self::RETENTION_DAYS): int
+    {
+        if (! Schema::hasTable('audit_logs')) {
+            return 0;
+        }
+
+        return static::where('created_at', '<', now()->subDays($days))->delete();
     }
 }

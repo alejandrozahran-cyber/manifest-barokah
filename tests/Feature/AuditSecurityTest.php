@@ -192,19 +192,20 @@ class AuditSecurityTest extends TestCase
         $this->assertTrue(DatabaseBackup::verify($path));
         $this->assertFileExists($path.'.meta.json');
 
-        $json = json_decode(File::get($path), true);
+        // Backup terenkripsi APP_KEY: dibaca lewat DatabaseBackup::read.
+        $json = DatabaseBackup::read($path);
         foreach (['users', 'trips', 'participants', 'payments', 'invoice_settings', 'seat_maps', 'audit_logs'] as $table) {
             $this->assertArrayHasKey($table, $json['data'], "tabel $table ikut dibackup");
         }
         $this->assertArrayNotHasKey('password', $json['data']['users'][0]);
         $this->assertArrayNotHasKey('api_tokens', $json['data']);
 
-        // Restore terprogram: hapus peserta, masukkan kembali dari JSON.
-        $row = $json['data']['participants'][0];
-        $participant->delete();
-        $this->assertSame(0, Participant::count());
-        DB::table('participants')->insert($row);
+        // Restore terprogram: ubah data, pulihkan dari backup.
+        $participant->update(['name' => 'Nama Diubah']);
+        $result = DatabaseBackup::restore($path);
+        $this->assertGreaterThan(0, $result['tables']['participants']);
         $this->assertSame('Peserta Backup', Participant::first()->name);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'backup.restored']);
     }
 
     public function test_csv_anti_formula_injection(): void

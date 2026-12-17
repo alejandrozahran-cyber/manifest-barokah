@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\InvoiceSetting;
 use App\Models\InvoiceSigner;
 use App\Models\Participant;
@@ -54,6 +55,9 @@ class InvoiceController extends Controller
             $data['invoice_signer_id'] ?? null,
             $data['invoice_signer_name'] ?? null
         );
+        AuditLog::record('invoice.updated',
+            'Invoice No. '.$participant->invoice_no.' untuk '.$participant->name.' di-custom.',
+            $participant);
 
         return redirect()->route('participants.invoice', $participant)
             ->with('success', 'Invoice ini diperbarui: dibuat oleh '.$participant->invoice_issued_by

@@ -18,8 +18,9 @@ void main() {
     expect(find.text('DENAH DUDUK'), findsOneWidget);
     expect(find.text('DASHBOARD'), findsOneWidget);
     expect(find.text('CO DRIVER'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('FASILITAS BUS :'), 300);
-    expect(find.text('FASILITAS BUS :'), findsOneWidget);
+    // Fasilitas tidak dikarang: tanpa data server, bagian fasilitas sembunyi.
+    expect(find.text('FASILITAS BUS :'), findsNothing);
+    expect(find.textContaining('AC\nTV LCD'), findsNothing);
     expect(find.text('PANDAWA'), findsNothing);
     await tester.scrollUntilVisible(find.text('Hiace 15'), -300);
     await tester.tap(find.text('Hiace 15'));
@@ -151,6 +152,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LainnyaPage())));
     expect(find.text('Laporan'), findsOneWidget);
     expect(find.text('Check-in Hari H'), findsNothing);
+    expect(find.text('QR Code'), findsNothing);
     expect(find.text('Import Peserta'), findsOneWidget);
     expect(find.text('Refund & Reschedule'), findsOneWidget);
     expect(find.text('Backup'), findsOneWidget);
@@ -203,14 +205,21 @@ void main() {
                 matching: find.byType(Scrollable))
             .first);
     expect(find.text('Import Sekarang'), findsOneWidget);
+    expect(find.text('Pilih File CSV dari HP'), findsOneWidget);
   });
 
   test('parseCsvPeserta: header, titik koma, petik, tanpa header', () {
-    final rows = parseCsvPeserta(templateImportCsv);
-    expect(rows.length, 2);
-    expect(rows.first['name'], 'Contoh Peserta');
+    // Baris contoh template TIDAK ikut terimport.
+    expect(parseCsvPeserta(templateImportCsv), isEmpty);
+    final rows = parseCsvPeserta(
+        'nama,whatsapp,jumlah,titik_kumpul,sumber_lead\n'
+        'Sari,085900000009,2,Alun-alun Cisaat,instagram');
+    expect(rows.length, 1);
+    expect(rows.first['name'], 'Sari');
     expect(rows.first['pax'], 2);
+    // Sumber lead tidak peka huruf + WA dinormalisasi ke 62.
     expect(rows.first['lead_source'], 'Instagram');
+    expect(rows.first['whatsapp'], '6285900000009');
 
     final titikKoma = parseCsvPeserta(
         'nama;whatsapp;jumlah;titik_kumpul;sumber_lead\n'
@@ -224,6 +233,51 @@ void main() {
     expect(tanpaHeader.single['name'], 'Budi');
     expect(tanpaHeader.single['lead_source'], 'Facebook');
     expect(parseCsvPeserta(''), isEmpty);
+    expect(
+        parseCsvPeserta('Budi,085900000004,1,Sukaraja,TIK TOK')
+            .single['lead_source'],
+        'TikTok');
+    expect(
+        parseCsvPeserta('Budi,085900000004,1,Sukaraja,wa')
+            .single['lead_source'],
+        'WhatsApp');
+  });
+
+  test('normalisasiWa ke format internasional 62', () {
+    expect(normalisasiWa('0859-3000-5544'), '6285930005544');
+    expect(normalisasiWa('+62 859-3000-5544'), '6285930005544');
+    expect(normalisasiWa('85930005544'), '6285930005544');
+    expect(normalisasiWa('006285930005544'), '6285930005544');
+    expect(normalisasiLinkWa('https://wa.me/085930005544?text=Halo'),
+        'https://wa.me/6285930005544?text=Halo');
+  });
+
+  test('guard double-tap & idempotency key unik', () async {
+    var jalan = 0;
+    final hasil = await Future.wait([
+      jagaSekali('uji-guard', () async {
+        jalan++;
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        return jalan;
+      }),
+      jagaSekali('uji-guard', () async {
+        jalan++;
+        return jalan;
+      }),
+    ]);
+    expect(jalan, 1);
+    expect(hasil.where((e) => e != null).length, 1);
+    expect(buatIdempotencyKey('bayar-1'),
+        isNot(buatIdempotencyKey('bayar-1')));
+  });
+
+  test('PDF lokal invoice/laporan terbentuk', () {
+    final pdf = buatPdfTeks('INVOICE Uji', ['Total: Rp345.000', 'Lunas']);
+    final teks = String.fromCharCodes(pdf);
+    expect(teks.startsWith('%PDF-1.4'), isTrue);
+    expect(teks.contains('INVOICE Uji'), isTrue);
+    expect(teks.contains('%%EOF'), isTrue);
+    expect(selCsv('a,b'), '"a,b"');
   });
 
   testWidgets('Laporan & Ganti Password tampil', (tester) async {
@@ -269,5 +323,104 @@ void main() {
     await tester.pump();
     expect(find.text('Dashboard Invoice'), findsOneWidget);
     expect(find.textContaining('ala InvoiceTemple'), findsOneWidget);
+  });
+
+  testWidgets('Manifest: cari, filter trip, nama trip di kartu, aksi invoice',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    liveTrips
+      ..clear()
+      ..add(Trip('Open Trip Dufan', '20 Des 2026', 'Ancol', 345000, 50, 1,
+          100000, id: 7));
+    livePeserta
+      ..clear()
+      ..add(Peserta('Sari Dewi', '085900000009', 'Cisaat', 'Instagram', 2,
+          100000, 690000,
+          id: 11, tripId: 7, tripNama: 'Open Trip Dufan',
+          tripTanggal: '20 Des 2026'));
+    addTearDown(() { liveTrips.clear(); livePeserta.clear(); });
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: ManifestPage())));
+    expect(find.textContaining('Open Trip Dufan'), findsWidgets);
+    expect(find.text('Sari Dewi'), findsOneWidget);
+    expect(find.text('Custom Invoice'), findsOneWidget);
+    expect(find.text('Cetak / PDF Invoice'), findsOneWidget);
+    expect(find.text('QR Peserta'), findsNothing);
+    await tester.enterText(
+        find.byType(CupertinoSearchTextField), 'tidak-ada');
+    await tester.pump();
+    expect(find.text('Sari Dewi'), findsNothing);
+    await tester.enterText(find.byType(CupertinoSearchTextField), 'sari');
+    await tester.pump();
+    expect(find.text('Sari Dewi'), findsOneWidget);
+  });
+
+  testWidgets('Denah: kosongkan semua, share link, label kru tampil',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+        home: DenahPage(
+            trip: Trip('Trip Uji', '20 Des 2026', 'Ancol', 1, 50, 0, 0,
+                id: 3))));
+    expect(find.text('Bagikan Link Denah'), findsOneWidget);
+    expect(find.text('Kosongkan Semua Kursi'), findsOneWidget);
+    expect(find.text('CO DRIVER'), findsOneWidget);
+    expect(find.text('TL'), findsOneWidget);
+    expect(find.text('DRIVER'), findsOneWidget);
+  });
+
+  testWidgets('Marketing: edit/hapus/caption & follower tampil',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    liveKonten
+      ..clear()
+      ..add(KontenLive('Konten Uji', 'Instagram', 'Reels', 'Draft',
+          DateTime.now().add(const Duration(days: 1)),
+          id: 5, caption: 'Caption uji Barokah'));
+    addTearDown(liveKonten.clear);
+    await tester.pumpWidget(const MaterialApp(home: MarketingPage()));
+    expect(find.text('Konten Uji'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Caption'), findsOneWidget);
+    expect(find.text('Hapus'), findsOneWidget);
+    await tester.tap(find.text('Laporan'));
+    await tester.pump();
+    expect(find.text('Catat Follower'), findsOneWidget);
+    expect(find.text('Export CSV'), findsOneWidget);
+    expect(find.text('Export PDF'), findsOneWidget);
+  });
+
+  testWidgets('Import: preview baris & status duplikat tampil',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 3200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    liveTrips
+      ..clear()
+      ..add(Trip('Trip Import', '20 Des 2026', 'Ancol', 1, 50, 0, 0, id: 9));
+    addTearDown(liveTrips.clear);
+    await tester.pumpWidget(const MaterialApp(home: ImportPesertaPage()));
+    await tester.enterText(
+        find.byType(CupertinoTextField).first,
+        'nama,whatsapp,jumlah,titik_kumpul,sumber_lead\n'
+        'Sari,085900000009,2,Cisaat,instagram\n'
+        'Sari Lagi,085900000009,1,Cisaat,TikTok');
+    await tester.pump();
+    expect(find.textContaining('Preview Import (2 baris)'), findsOneWidget);
+    expect(find.text('siap'), findsOneWidget);
+    expect(find.textContaining('duplikat di file'), findsOneWidget);
+  });
+
+  testWidgets('Log Error Aplikasi tampil kosong jujur', (tester) async {
+    logErrorMemori.clear();
+    await tester.pumpWidget(const MaterialApp(home: LogErrorPage()));
+    await tester.pump();
+    expect(find.text('Log Error Aplikasi'), findsOneWidget);
   });
 }

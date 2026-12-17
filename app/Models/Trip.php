@@ -4,11 +4,14 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\UploadedFile;
 use App\Support\SecureImageUpload;
 
 class Trip extends Model
 {
+    use SoftDeletes;
+
     protected $fillable = [
         'name', 'departure_date', 'price_per_person',
         'seat_quota', 'meeting_points', 'notes', 'photo_path',
@@ -53,38 +56,63 @@ class Trip extends Model
 
     public function seatsTaken(): int
     {
-        if (array_key_exists('seats_taken', $this->attributes)) {
+        if (array_key_exists('seats_taken', $this->attributes) && $this->attributes['seats_taken'] !== null) {
             return (int) $this->attributes['seats_taken'];
         }
-        return (int) $this->participants->where('booking_status','!=','refund')->sum('pax');
+        if ($this->relationLoaded('participants')) {
+            return (int) $this->participants->where('booking_status','!=','refund')->sum('pax');
+        }
+        return \App\Support\ManifestRules::seatsTaken($this->id);
     }
 
     public function seatsLeft(): int
     {
-        return $this->seat_quota - $this->seatsTaken();
+        // Kuota 0 = belum diatur: sisa tidak negatif menyesatkan.
+        return max(0, (int) $this->seat_quota - $this->seatsTaken());
     }
 
+    /** Uang masuk bersih: semua pembayaran peserta trip ini dikurangi refund. */
     public function moneyIn(): int
     {
-        if (array_key_exists('money_in', $this->attributes)) {
+        if (array_key_exists('money_in', $this->attributes) && $this->attributes['money_in'] !== null) {
             return (int) $this->attributes['money_in'];
         }
-        return (int) $this->participants->sum(fn (Participant $p) => $p->netPaid());
+        if ($this->relationLoaded('participants')) {
+            return (int) $this->participants->sum(fn (Participant $p) => $p->netPaid());
+        }
+        $paid = (int) \Illuminate\Support\Facades\DB::table('payments')
+            ->join('participants', 'participants.id', '=', 'payments.participant_id')
+            ->where('participants.trip_id', $this->id)
+            ->whereNull('participants.deleted_at')
+            ->sum('payments.amount');
+        $refunded = (int) $this->participants()->sum('refund_amount');
+        return $paid - $refunded;
     }
 
     public function moneyOutstanding(): int
     {
-        if (array_key_exists('money_outstanding', $this->attributes)) {
+        if (array_key_exists('money_outstanding', $this->attributes) && $this->attributes['money_outstanding'] !== null) {
             return (int) $this->attributes['money_outstanding'];
         }
-        return (int) $this->participants->sum(fn (Participant $p) => $p->balance());
+        if ($this->relationLoaded('participants')) {
+            return (int) $this->participants->sum(fn (Participant $p) => $p->balance());
+        }
+        return (int) $this->participants()
+            ->where(fn ($q) => $q->whereNull('booking_status')->orWhere('booking_status', '!=', 'refund'))
+            ->withSum('payments', 'amount')
+            ->get()
+            ->sum(fn (Participant $p) => $p->balance());
     }
 
     public function totalBill(): int
     {
-        if (array_key_exists('total_bill', $this->attributes)) {
+        if (array_key_exists('total_bill', $this->attributes) && $this->attributes['total_bill'] !== null) {
             return (int) $this->attributes['total_bill'];
         }
-        return (int) $this->participants->where('booking_status','!=','refund')->sum(fn (Participant $p) => $p->totalDue());
+        $participants = $this->relationLoaded('participants')
+            ? $this->participants
+            : $this->participants()->get();
+        return (int) $participants->where('booking_status','!=','refund')
+            ->sum(fn (Participant $p) => $p->setRelation('trip', $this)->totalDue());
     }
 }

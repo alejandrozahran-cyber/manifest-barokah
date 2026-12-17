@@ -82,9 +82,15 @@ class InvoiceTest extends TestCase
         $this->assertStringContainsString('LUNAS', $p->invoiceText());
         $this->assertStringContainsString('Sisa pelunasan: Rp0', $p->invoiceText());
         [, $token] = \App\Models\ApiToken::issue($admin);
+        // GET invoice tidak menerbitkan; terbitkan eksplisit dulu.
         $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/participants/'.$p->id.'/invoice')
-            ->assertOk()->assertJsonPath('data.invoice_number', $p->invoiceNumber())
+            ->assertOk()->assertJsonPath('data.invoice_number', null)
+            ->assertJsonPath('data.invoice_issued', false);
+        $p->issueInvoice($admin->name);
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/participants/'.$p->id.'/invoice')
+            ->assertOk()->assertJsonPath('data.invoice_number', $p->fresh()->invoice_no)
             ->assertJsonPath('data.participant.status', 'Lunas');
     }
 
@@ -124,7 +130,8 @@ class InvoiceTest extends TestCase
         $this->actingAs($admin)->post(route('participants.invoice.issue', $p))->assertRedirect();
         $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
             ->assertSee('Dibuat oleh: Zahran Admin')->assertSee('Syifa Indah')
-            ->assertSee('tanda-tangan-syifa.jpg');
+            // TTD default privat lewat signed URL, bukan file publik.
+            ->assertSee('tanda-tangan/')->assertDontSee('images/tanda-tangan-syifa.jpg');
         $this->assertSame('Zahran Admin', $p->fresh()->invoice_issued_by);
 
         // Upload profil penanda tangan baru (PNG transparan) lalu pilih per invoice.

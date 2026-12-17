@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\ContentIdea;
 use App\Models\ContentItem;
 use Illuminate\Http\RedirectResponse;
@@ -74,6 +75,7 @@ class MarketingController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $item = ContentItem::create($this->validated($request));
+        AuditLog::record('marketing.content_created', 'Konten marketing "'.$item->title.'" ditambahkan.', $item);
 
         return redirect()->route('marketing.index', ['month' => $this->monthOf($item)])
             ->with('success', 'Konten "'.$item->title.'" ditambahkan ke kalender.');
@@ -87,6 +89,7 @@ class MarketingController extends Controller
     public function update(Request $request, ContentItem $content): RedirectResponse
     {
         $content->update($this->validated($request));
+        AuditLog::record('marketing.content_updated', 'Konten marketing "'.$content->title.'" diperbarui.', $content);
 
         return redirect()->route('marketing.index', ['month' => $this->monthOf($content)])
             ->with('success', 'Konten diperbarui.');
@@ -95,6 +98,7 @@ class MarketingController extends Controller
     public function destroy(ContentItem $content): RedirectResponse
     {
         $month = $this->monthOf($content);
+        AuditLog::record('marketing.content_deleted', 'Konten marketing "'.$content->title.'" dihapus.', $content);
         $content->delete();
 
         return redirect()->route('marketing.index', ['month' => $month])
@@ -110,6 +114,7 @@ class MarketingController extends Controller
             'posted_at' => $content->posted_at ?? now(),
             'post_url' => $data['post_url'] ?? $content->post_url,
         ]);
+        AuditLog::record('marketing.content_posted', 'Konten marketing "'.$content->title.'" ditandai terposting.', $content);
 
         return back()->with('success', '"'.$content->title.'" ditandai terposting. Isi views/engagement-nya di Edit Konten setelah insight keluar.');
     }

@@ -10,22 +10,33 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Notifikasi admin di dalam aplikasi (lonceng + halaman notifikasi).
+ * Notifikasi admin di dalam aplikasi (lonceng + halaman notifikasi),
+ * per-admin: tiap admin punya kotak & status baca sendiri
+ * (baris lama tanpa user_id dianggap milik bersama/legacy).
  * Jenis: peserta_baru, pembayaran, reminder_h5.
  *
- * Batas jujur: ini notifikasi in-app (+ notifikasi browser saat tab
- * aplikasi terbuka dan izin diberikan). Push ke HP saat aplikasi tertutup
+ * Reminder H-5 dibuat terjadwal (scheduler harian, perintah
+ * reminders:sync) dan dibersihkan begitu peserta lunas/refund/
+ * dihapus/reschedule. Batas jujur: push ke HP saat aplikasi tertutup
  * butuh server online + FCM/APNs, belum termasuk di sini.
  */
 class AdminNotification extends Model
 {
     protected $fillable = [
-        'type', 'title', 'body', 'url', 'trip_id', 'participant_id', 'dedupe_key', 'read_at',
+        'user_id', 'type', 'title', 'body', 'url', 'trip_id', 'participant_id', 'dedupe_key', 'read_at',
     ];
 
     protected $casts = ['read_at' => 'datetime'];
 
     public const TYPES = ['peserta_baru', 'pembayaran', 'reminder_h5'];
+
+    /** Matikan sementara saat import massal (cukup audit log import). */
+    public static bool $suppress = false;
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
 
     public function trip(): BelongsTo
     {
@@ -40,6 +51,16 @@ class AdminNotification extends Model
     public function scopeUnread(Builder $query): Builder
     {
         return $query->whereNull('read_at');
+    }
+
+    /** Hanya notifikasi milik admin ini (+ baris legacy tanpa pemilik). */
+    public function scopeForUser(Builder $query, ?int $userId): Builder
+    {
+        if (! Schema::hasColumn('admin_notifications', 'user_id')) {
+            return $query;
+        }
+
+        return $query->where(fn ($q) => $q->where('user_id', $userId)->orWhereNull('user_id'));
     }
 
     public function isUnread(): bool
@@ -60,18 +81,53 @@ class AdminNotification extends Model
         return Schema::hasTable('admin_notifications');
     }
 
-    public static function unreadCount(): int
+    public static function unreadCount(?int $userId = null): int
     {
-        return static::ready() ? static::unread()->count() : 0;
+        if (! static::ready()) {
+            return 0;
+        }
+        $userId ??= auth()->id();
+
+        return static::unread()->forUser($userId)->count();
+    }
+
+    /** Buat satu notifikasi untuk tiap admin (atau satu legacy bila belum ada user). */
+    private static function fanOut(array $attributes): void
+    {
+        if (! static::ready() || static::$suppress) {
+            return;
+        }
+        $hasUserColumn = Schema::hasColumn('admin_notifications', 'user_id');
+        $userIds = $hasUserColumn ? User::query()->pluck('id')->all() : [];
+        if ($userIds === []) {
+            static::create($attributes);
+
+            return;
+        }
+        foreach ($userIds as $userId) {
+            $row = $attributes;
+            $row['user_id'] = $userId;
+            if (! empty($row['dedupe_key'])) {
+                $row['dedupe_key'] = $row['dedupe_key'].':u'.$userId;
+            }
+            if (! empty($row['dedupe_key'])) {
+                static::firstOrCreate(['dedupe_key' => $row['dedupe_key']], $row);
+            } else {
+                static::create($row);
+            }
+        }
     }
 
     public static function participantCreated(Participant $participant): void
     {
-        if (! static::ready()) {
+        if (! static::ready() || static::$suppress) {
             return;
         }
         $participant->loadMissing('trip');
-        static::create([
+        if (! $participant->trip) {
+            return;
+        }
+        static::fanOut([
             'type' => 'peserta_baru',
             'title' => 'Peserta baru: '.$participant->name,
             'body' => $participant->pax.' orang • '.$participant->trip->name
@@ -80,17 +136,21 @@ class AdminNotification extends Model
             'url' => route('trips.show', $participant->trip_id),
             'trip_id' => $participant->trip_id,
             'participant_id' => $participant->id,
+            'dedupe_key' => 'peserta_baru:'.$participant->id,
         ]);
     }
 
     public static function paymentCreated(Payment $payment): void
     {
-        if (! static::ready()) {
+        if (! static::ready() || static::$suppress) {
             return;
         }
         $payment->loadMissing('participant.trip', 'participant.payments');
         $participant = $payment->participant;
-        static::create([
+        if (! $participant || ! $participant->trip) {
+            return;
+        }
+        static::fanOut([
             'type' => 'pembayaran',
             'title' => 'Pembayaran masuk: '.$participant->name,
             'body' => Rupiah::format($payment->amount).' • '.$participant->trip->name
@@ -99,19 +159,38 @@ class AdminNotification extends Model
             'url' => route('trips.show', $participant->trip_id),
             'trip_id' => $participant->trip_id,
             'participant_id' => $participant->id,
+            'dedupe_key' => 'pembayaran:'.$payment->id,
         ]);
+        // Sudah lunas: reminder H-5 peserta ini tidak relevan lagi.
+        if ($participant->balance() <= 0) {
+            static::clearRemindersForParticipant($participant->id);
+        }
+    }
+
+    /** Hapus reminder H-5 peserta (lunas/refund/hapus/reschedule). */
+    public static function clearRemindersForParticipant(int $participantId): void
+    {
+        if (static::ready()) {
+            static::where('type', 'reminder_h5')
+                ->where('participant_id', $participantId)
+                ->delete();
+        }
+    }
+
+    public static function clearRemindersForTrip(int $tripId): void
+    {
+        if (static::ready()) {
+            static::where('type', 'reminder_h5')->where('trip_id', $tripId)->delete();
+        }
     }
 
     /**
-     * Buat notifikasi reminder H-5 untuk peserta belum lunas yang
-     * berangkat 5 hari ke depan. Satu notifikasi per peserta per hari
-     * (dedupe_key), jadi hitung mundurnya H-5, H-4, ... H-0.
-     * Dipanggil saat halaman/badge notifikasi dibuka.
-     */
-    /**
-     * Di-throttle lewat cache: maksimal sekali per 15 menit, supaya
-     * polling badge / buka halaman tidak memindai trip tiap kali.
-     * $force untuk pemanggilan eksplisit (mis. tes / perintah manual).
+     * Buat notifikasi reminder H-5 per-admin untuk peserta belum lunas
+     * yang berangkat 5 hari ke depan (satu per peserta per hari), dan
+     * bersihkan reminder basi (peserta lunas/refund/terhapus, trip
+     * lewat/terhapus). Dipanggil terjadwal harian (reminders:sync)
+     * dan sebagai jaring pengaman saat badge/halaman dibuka
+     * (di-throttle cache 15 menit).
      */
     public static function syncReminders(bool $force = false): int
     {
@@ -122,6 +201,24 @@ class AdminNotification extends Model
             return 0;
         }
         $today = now()->startOfDay();
+
+        // Bersihkan reminder yang sudah tidak berlaku.
+        static::where('type', 'reminder_h5')
+            ->where(function ($q) use ($today) {
+                $q->whereNotExists(fn ($sub) => $sub->selectRaw('1')
+                        ->from('participants')
+                        ->whereColumn('participants.id', 'admin_notifications.participant_id')
+                        ->whereNull('participants.deleted_at')
+                        ->where(fn ($w) => $w->whereNull('participants.booking_status')
+                            ->orWhere('participants.booking_status', '!=', 'refund')))
+                    ->orWhereNotExists(fn ($sub) => $sub->selectRaw('1')
+                        ->from('trips')
+                        ->whereColumn('trips.id', 'admin_notifications.trip_id')
+                        ->whereNull('trips.deleted_at')
+                        ->whereDate('trips.departure_date', '>=', $today));
+            })
+            ->delete();
+
         $trips = Trip::with('participants.payments', 'participants.trip')
             ->whereDate('departure_date', '>=', $today)
             ->whereDate('departure_date', '<=', $today->copy()->addDays(5))
@@ -132,26 +229,39 @@ class AdminNotification extends Model
             $days = (int) $today->diffInDays($trip->departure_date->startOfDay());
             foreach ($trip->participants as $participant) {
                 if ($participant->isRefunded() || $participant->balance() <= 0) {
+                    static::clearRemindersForParticipant($participant->id);
                     continue;
                 }
-                $notification = static::firstOrCreate(
-                    ['dedupe_key' => 'reminder_h5:'.$participant->id.':'.$today->toDateString()],
-                    [
-                        'type' => 'reminder_h5',
-                        'title' => 'Belum lunas H-'.$days.': '.$participant->name,
-                        'body' => $trip->name.' berangkat '.$trip->departure_date->translatedFormat('d F Y')
-                            .' • Sisa '.Rupiah::format($participant->balance()),
-                        'url' => route('reminders.index'),
-                        'trip_id' => $trip->id,
-                        'participant_id' => $participant->id,
-                    ]
-                );
-                if ($notification->wasRecentlyCreated) {
-                    $created++;
-                }
+                $before = static::where('dedupe_key', 'like',
+                    'reminder_h5:'.$participant->id.':'.$today->toDateString().'%')->count();
+                static::fanOut([
+                    'type' => 'reminder_h5',
+                    'title' => 'Belum lunas H-'.$days.': '.$participant->name,
+                    'body' => $trip->name.' berangkat '.$trip->departure_date->translatedFormat('d F Y')
+                        .' • Sisa '.Rupiah::format($participant->balance()),
+                    'url' => route('reminders.index'),
+                    'trip_id' => $trip->id,
+                    'participant_id' => $participant->id,
+                    'dedupe_key' => 'reminder_h5:'.$participant->id.':'.$today->toDateString(),
+                ]);
+                $after = static::where('dedupe_key', 'like',
+                    'reminder_h5:'.$participant->id.':'.$today->toDateString().'%')->count();
+                $created += max(0, $after - $before);
             }
         }
 
         return $created;
+    }
+
+    /** Pruning notifikasi lama yang sudah dibaca (>90 hari). */
+    public static function prune(int $days = 90): int
+    {
+        if (! static::ready()) {
+            return 0;
+        }
+
+        return static::whereNotNull('read_at')
+            ->where('read_at', '<', now()->subDays($days))
+            ->delete();
     }
 }

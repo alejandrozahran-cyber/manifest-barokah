@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\ContentIdea;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,6 +41,7 @@ class ContentIdeaController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $idea = ContentIdea::create($this->validated($request));
+        AuditLog::record('marketing.idea_created', 'Ide marketing "'.$idea->title.'" ditambahkan.', $idea);
 
         return redirect()->route('marketing.ideas.index', ['type' => $idea->type])
             ->with('success', $idea->typeLabel().' "'.$idea->title.'" masuk bank ide.');
@@ -48,12 +50,14 @@ class ContentIdeaController extends Controller
     public function update(Request $request, ContentIdea $idea): RedirectResponse
     {
         $idea->update($this->validated($request, updating: true));
+        AuditLog::record('marketing.idea_updated', 'Ide marketing "'.$idea->title.'" diperbarui.', $idea);
 
         return back()->with('success', 'Bank ide diperbarui.');
     }
 
     public function destroy(ContentIdea $idea): RedirectResponse
     {
+        AuditLog::record('marketing.idea_deleted', 'Ide marketing "'.$idea->title.'" dihapus.', $idea);
         $idea->delete();
 
         return back()->with('success', 'Dihapus dari bank ide.');
@@ -71,6 +75,7 @@ class ContentIdeaController extends Controller
             'scheduled_at' => $data['scheduled_at'] ?? null,
             'status' => ! empty($data['scheduled_at']) ? 'scheduled' : 'draft',
         ]));
+        AuditLog::record('marketing.idea_converted', 'Ide marketing "'.$idea->title.'" dijadikan konten.', $item);
 
         return redirect()->route('marketing.contents.edit', $item)
             ->with('success', '"'.$idea->title.'" jadi konten draft di kalender. Lengkapi script & caption-nya di sini.');

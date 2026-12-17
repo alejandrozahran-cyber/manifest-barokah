@@ -2,76 +2,84 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AuditLog;
 use App\Models\Participant;
-use App\Support\Rupiah;
-use Illuminate\Support\Facades\DB;
 use App\Models\Trip;
+use App\Support\Idempotency;
+use App\Support\ManifestRules;
+use App\Support\ParticipantActions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ParticipantController extends Controller
 {
     public function store(Request $request, Trip $trip): RedirectResponse
     {
-        $data=$this->validated($request); $data['lead_source']=$data['lead_source'] ?? 'Lainnya'; $trip->participants()->create($data);
+        $data = $request->validate(ManifestRules::participantRules());
+        if (Idempotency::webDuplicate($request, 'participant.store')) {
+            return back()->with('success', 'Peserta sudah ditambahkan (kiriman dobel diabaikan).');
+        }
+        try {
+            ParticipantActions::createParticipant($trip, $data);
+        } catch (ValidationException $e) {
+            Idempotency::webRelease($request, 'participant.store');
+            throw $e;
+        }
+
         return back()->with('success', 'Peserta ditambahkan ke manifest.');
     }
 
     public function update(Request $request, Participant $participant): RedirectResponse
     {
-        $participant->update($this->validated($request));
+        $data = $request->validate(ManifestRules::participantRules());
+        ParticipantActions::updateParticipant($participant, $data);
+
         return back()->with('success', 'Data peserta diperbarui.');
     }
 
     public function destroy(Participant $participant): RedirectResponse
     {
-        $participant->delete();
-        return back()->with('success', 'Peserta dihapus dari manifest.');
+        ParticipantActions::deleteParticipant($participant);
+
+        return back()->with('success', 'Peserta dihapus dari manifest (masuk Sampah, bisa dipulihkan).');
     }
 
     public function refund(Request $request, Participant $participant): RedirectResponse
     {
-        $data = $request->validate(['refund_amount'=>['required','integer','min:0'],'refund_note'=>['nullable','string','max:255']]);
-        DB::transaction(function () use ($participant, $data) {
-            $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
-            Trip::whereKey($locked->trip_id)->lockForUpdate()->first();
-            $locked->update(['booking_status'=>'refund','refund_amount'=>$data['refund_amount'],'refund_note'=>$data['refund_note'] ?? null,'refunded_at'=>now()]);
-            $locked->histories()->create(['type'=>'refund','from_trip_id'=>$locked->trip_id,'amount'=>$data['refund_amount'],'note'=>$data['refund_note'] ?? null]);
-            AuditLog::record('participant.refund',
-                'Refund '.Rupiah::format($data['refund_amount']).' untuk '.$locked->name.' tercatat.',
-                $locked);
-        });
-        return back()->with('success', 'Refund '.$participant->name.' tercatat.');
+        $data = $request->validate([
+            'refund_amount' => ['required', 'integer', 'min:0'],
+            'refund_note' => ['nullable', 'string', 'max:255'],
+        ]);
+        if (Idempotency::webDuplicate($request, 'participant.refund')) {
+            return back()->with('success', 'Refund sudah tercatat (kiriman dobel diabaikan).');
+        }
+        try {
+            ParticipantActions::refund($participant, (int) $data['refund_amount'], $data['refund_note'] ?? null);
+        } catch (ValidationException $e) {
+            Idempotency::webRelease($request, 'participant.refund');
+            throw $e;
+        }
+
+        return back()->with('success', 'Refund '.$participant->name.' tercatat; kursinya dibebaskan.');
     }
 
     public function reschedule(Request $request, Participant $participant): RedirectResponse
     {
-        $data = $request->validate(['to_trip_id'=>['required','exists:trips,id'],'note'=>['nullable','string','max:255']]);
-        DB::transaction(function () use ($participant, $data) {
-            $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
-            // Kunci kedua trip dengan urutan id menaik untuk hindari deadlock.
-            Trip::whereIn('id', [$locked->trip_id, $data['to_trip_id']])
-                ->orderBy('id')->lockForUpdate()->get();
-            $from = $locked->trip_id;
-            $locked->update(['trip_id'=>$data['to_trip_id'],'booking_status'=>'aktif']);
-            $locked->histories()->create(['type'=>'reschedule','from_trip_id'=>$from,'to_trip_id'=>$data['to_trip_id'],'note'=>$data['note'] ?? null]);
-            AuditLog::record('participant.reschedule',
-                $locked->name.' dipindah (reschedule) dari trip #'.$from.' ke trip #'.$data['to_trip_id'].'.',
-                $locked);
-        });
-        return redirect()->route('trips.show', $data['to_trip_id'])->with('success', $participant->name.' dipindah (reschedule) ke trip ini.');
-    }
-
-    private function validated(Request $request): array
-    {
-        return $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'whatsapp' => ['required', 'string', 'max:30'],
-            'pax' => ['required', 'integer', 'min:1'],
-            'meeting_point' => ['nullable', 'string', 'max:255'],
-            'lead_source' => ['nullable', Rule::in(Participant::LEAD_SOURCES)],
+        $data = $request->validate([
+            'to_trip_id' => ['required', 'integer', 'exists:trips,id'],
+            'note' => ['nullable', 'string', 'max:255'],
         ]);
+        if (Idempotency::webDuplicate($request, 'participant.reschedule')) {
+            return back()->with('success', 'Reschedule sudah tercatat (kiriman dobel diabaikan).');
+        }
+        try {
+            ParticipantActions::reschedule($participant, (int) $data['to_trip_id'], $data['note'] ?? null);
+        } catch (ValidationException $e) {
+            Idempotency::webRelease($request, 'participant.reschedule');
+            throw $e;
+        }
+
+        return redirect()->route('trips.show', $data['to_trip_id'])
+            ->with('success', $participant->name.' dipindah (reschedule) ke trip ini; kursi lama dibebaskan.');
     }
 }

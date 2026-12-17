@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\ContentIdeaController;
 use App\Http\Controllers\MarketingController as WebMarketingController;
+use App\Models\AuditLog;
 use App\Models\ContentIdea;
 use App\Models\ContentItem;
+use App\Models\MarketingFollowerSnapshot;
 use App\Models\MarketingMonthlyStat;
 use App\Support\MarketingReport;
 use Illuminate\Http\JsonResponse;
@@ -54,6 +56,7 @@ class MarketingController extends Controller
         $item = ContentItem::create(WebMarketingController::normalizeContent(
             $request->validate(WebMarketingController::contentRules())
         ));
+        AuditLog::record('marketing.content_created', 'Konten marketing "'.$item->title.'" ditambahkan lewat API.', $item);
 
         return response()->json(['data' => $item->toApiArray()], 201);
     }
@@ -63,12 +66,14 @@ class MarketingController extends Controller
         $content->update(WebMarketingController::normalizeContent(
             $request->validate(WebMarketingController::contentRules())
         ));
+        AuditLog::record('marketing.content_updated', 'Konten marketing "'.$content->title.'" diperbarui lewat API.', $content);
 
         return response()->json(['data' => $content->fresh()->toApiArray()]);
     }
 
     public function destroyContent(ContentItem $content): JsonResponse
     {
+        AuditLog::record('marketing.content_deleted', 'Konten marketing "'.$content->title.'" dihapus lewat API.', $content);
         $content->delete();
 
         return response()->json(['ok' => true]);
@@ -82,6 +87,7 @@ class MarketingController extends Controller
             'posted_at' => $content->posted_at ?? now(),
             'post_url' => $data['post_url'] ?? $content->post_url,
         ]);
+        AuditLog::record('marketing.content_posted', 'Konten marketing "'.$content->title.'" ditandai terposting lewat API.', $content);
 
         return response()->json(['data' => $content->fresh()->toApiArray()]);
     }
@@ -105,6 +111,7 @@ class MarketingController extends Controller
         $data = $request->validate(ContentIdeaController::ideaRules());
         $data['status'] ??= 'baru';
         $idea = ContentIdea::create($data);
+        AuditLog::record('marketing.idea_created', 'Ide marketing "'.$idea->title.'" ditambahkan lewat API.', $idea);
 
         return response()->json(['data' => $idea->toApiArray()], 201);
     }
@@ -113,12 +120,14 @@ class MarketingController extends Controller
     {
         $data = $request->validate(ContentIdeaController::ideaRules(updating: true));
         $idea->update($data);
+        AuditLog::record('marketing.idea_updated', 'Ide marketing "'.$idea->title.'" diperbarui lewat API.', $idea);
 
         return response()->json(['data' => $idea->fresh()->toApiArray()]);
     }
 
     public function destroyIdea(ContentIdea $idea): JsonResponse
     {
+        AuditLog::record('marketing.idea_deleted', 'Ide marketing "'.$idea->title.'" dihapus lewat API.', $idea);
         $idea->delete();
 
         return response()->json(['ok' => true]);
@@ -136,6 +145,7 @@ class MarketingController extends Controller
             'scheduled_at' => $data['scheduled_at'] ?? null,
             'status' => ! empty($data['scheduled_at']) ? 'scheduled' : 'draft',
         ]));
+        AuditLog::record('marketing.idea_converted', 'Ide marketing "'.$idea->title.'" dijadikan konten lewat API.', $item);
 
         return response()->json(['data' => $item->toApiArray()], 201);
     }
@@ -160,6 +170,7 @@ class MarketingController extends Controller
             'engagement' => $r['engagement'],
             'new_followers' => $r['new_followers'],
             'total_followers' => $r['total_followers'],
+            'followers_by_platform' => MarketingFollowerSnapshot::latestPerPlatform(),
             'best_content' => $r['best_content']?->toApiArray(),
             'digital_participants' => $r['digital_participants'],
             'digital_pax' => $r['digital_pax'],
@@ -168,6 +179,36 @@ class MarketingController extends Controller
             'contents' => $r['contents']->map->toApiArray()->values(),
             'text' => MarketingReport::text($r),
         ]);
+    }
+
+    /**
+     * POST /api/marketing/followers {platform, followers, recorded_at}
+     * Catat total follower satu platform pada satu tanggal (snapshot;
+     * kiriman ulang platform+tanggal yang sama memperbarui angka).
+     * Angka per platform tidak menimpa total follower bulanan manual
+     * di monthly-stat — keduanya ditampilkan terpisah di laporan.
+     */
+    public function storeFollowers(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'platform' => ['required', Rule::in(ContentItem::PLATFORMS)],
+            'followers' => ['required', 'integer', 'min:0', 'max:1000000000'],
+            'recorded_at' => ['nullable', 'date', 'before_or_equal:today'],
+        ], [
+            'recorded_at.before_or_equal' => 'Tanggal pencatatan follower tidak boleh di masa depan.',
+        ]);
+        $snapshot = MarketingFollowerSnapshot::updateOrCreate(
+            [
+                'platform' => $data['platform'],
+                'recorded_at' => $data['recorded_at'] ?? now()->toDateString(),
+            ],
+            ['followers' => $data['followers']]
+        );
+        AuditLog::record('marketing.followers_recorded',
+            'Total follower '.$snapshot->platform.' dicatat '.number_format($snapshot->followers, 0, ',', '.')
+            .' per '.$snapshot->recorded_at->toDateString().' lewat API.', $snapshot);
+
+        return response()->json(['data' => $snapshot->toApiArray()], 201);
     }
 
     /** PUT /api/marketing/monthly-stat — follower bulanan manual. */
@@ -187,6 +228,7 @@ class MarketingController extends Controller
                 'notes' => $data['notes'] ?? null,
             ]
         );
+        AuditLog::record('marketing.stat_updated', 'Statistik follower '.$data['month'].' diperbarui lewat API.', $stat);
 
         return response()->json(['data' => $stat]);
     }

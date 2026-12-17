@@ -8,6 +8,9 @@
     $titleLine1 = $seatMap->tripTitleLine1();
     $titleLine2 = $seatMap->tripTitleLine2();
     $dateText = $seatMap->tripDateText();
+    $occupiedSeats = collect($map)->filter(fn ($a) => $a && $a->isOccupied())
+        ->map(fn ($a) => ['seat' => (int) $a->seat_number, 'name' => $a->displayName()])
+        ->values()->all();
     $seatJson = [];
     foreach (range(1, $seatMap->total_seats) as $n) {
         $a = $map[$n] ?? null;
@@ -256,6 +259,7 @@
     <p class="muted">Pilih peserta dari manifest trip ini, atau isi nama manual. Warna = warna rombongan, nomor tampil bisa di-custom.</p>
     <form method="POST" id="seat-form" action="{{ route('seat-maps.assign', [$trip, 1]) }}">
       @csrf @method('PUT')
+      <input type="hidden" name="confirm_overwrite" id="f-confirm-overwrite" value="">
       <div class="grid">
         <div>
           <label>Peserta manifest</label>
@@ -313,8 +317,9 @@
   <div class="card">
     <h2>Layout Kendaraan</h2>
     <p class="muted">Preset bus besar / medium / Hiace / Elf, atau custom bebas 1–100 kursi: jumlah kursi, kiri–kanan lorong, baris belakang menyambung, judul denah, judul trip &amp; tanggal teks bebas, posisi tabel nama, fasilitas bebas diedit + tampil/sembunyi, label dashboard dan kru.</p>
-    <form method="POST" action="{{ route('seat-maps.update', $trip) }}" >
+    <form method="POST" id="layout-form" action="{{ route('seat-maps.update', $trip) }}" >
       @csrf @method('PUT')
+      <input type="hidden" name="confirm_shrink" id="f-confirm-shrink" value="">
       <div class="grid">
         <div><label>Preset kendaraan</label>
           <select name="preset" id="preset">
@@ -452,6 +457,37 @@
   ['in-total','in-left','in-right','in-back'].forEach(id =>
     document.getElementById(id).addEventListener('input', () => preset.value = 'custom'));
   pickSeat(1);
+  // Menimpa kursi orang lain wajib konfirmasi eksplisit.
+  document.getElementById('seat-form').addEventListener('submit', function (e) {
+    const s = seats[selected] || {};
+    const newParticipant = document.getElementById('f-participant').value;
+    const newName = document.getElementById('f-name').value.trim();
+    const occupied = !!(s.participant_id || s.occupant_name);
+    const same = newParticipant
+      ? String(s.participant_id || '') === String(newParticipant)
+      : (!s.participant_id && newName !== '' && s.occupant_name === newName);
+    if (occupied && !same) {
+      if (!confirm('Kursi ' + selected + ' sudah ditempati ' + (s.display_name || 'peserta lain') + '. Timpa kursi ini?')) {
+        e.preventDefault();
+        return;
+      }
+      document.getElementById('f-confirm-overwrite').value = '1';
+    }
+  });
+  // Mengecilkan layout yang mengosongkan kursi terisi wajib konfirmasi.
+  const occupiedSeats = @json($occupiedSeats);
+  document.getElementById('layout-form').addEventListener('submit', function (e) {
+    const total = parseInt(document.getElementById('in-total').value, 10) || 0;
+    const affected = occupiedSeats.filter(o => o.seat > total);
+    if (affected.length) {
+      const list = affected.map(o => o.seat + ' (' + o.name + ')').join(', ');
+      if (!confirm('Mengecilkan denah ke ' + total + ' kursi akan mengosongkan kursi terisi: ' + list + '. Lanjutkan?')) {
+        e.preventDefault();
+        return;
+      }
+      document.getElementById('f-confirm-shrink').value = '1';
+    }
+  });
   }
   document.querySelectorAll('td.seat-cell').forEach(td =>
     td.addEventListener('keydown', e => {

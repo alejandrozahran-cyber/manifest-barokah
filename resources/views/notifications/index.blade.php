@@ -7,7 +7,7 @@
 @endphp
 <span class="eyebrow">Admin</span>
 <h1>Notifikasi</h1>
-<p class="muted">Peserta baru, pembayaran masuk, dan reminder H-5 belum lunas muncul di sini.
+<p class="muted">Peserta baru, pembayaran masuk, dan reminder H-5 belum lunas muncul di sini (kotak notifikasi per-admin).
 @if ($unreadCount > 0) Ada <strong>{{ $unreadCount }} belum dibaca</strong>. @else Semua sudah dibaca. @endif</p>
 
 <div class="row" style="margin:14px 0">
@@ -51,5 +51,6 @@
         <p class="muted">Peserta baru, pembayaran masuk, dan reminder H-5 akan muncul di sini.</p>
     </div>
 @endforelse
+{{ $notifications->links() }}
 </div>
 @endsection

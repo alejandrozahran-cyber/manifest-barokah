@@ -18,7 +18,11 @@ trait PresentsManifest
 {
     protected function tripArray(Trip $trip): array
     {
-        $trip->loadMissing('participants.payments');
+        // Agregat SQL/atribut, tanpa memuat semua peserta+pembayaran.
+        $participantsCount = $trip->participants_count
+            ?? ($trip->relationLoaded('participants')
+                ? $trip->participants->count()
+                : $trip->participants()->count());
 
         return [
             'id' => $trip->id,
@@ -28,7 +32,7 @@ trait PresentsManifest
             'seat_quota' => (int) $trip->seat_quota,
             'seats_taken' => $trip->seatsTaken(),
             'seats_left' => $trip->seatsLeft(),
-            'participants_count' => $trip->participants->count(),
+            'participants_count' => (int) $participantsCount,
             'total_bill' => $trip->totalBill(),
             'money_in' => $trip->moneyIn(),
             'money_outstanding' => $trip->moneyOutstanding(),
@@ -41,7 +45,11 @@ trait PresentsManifest
 
     protected function participantArray(Participant $participant): array
     {
-        $participant->loadMissing('trip', 'payments', 'seatAssignments', 'notes');
+        $participant->loadMissing('trip', 'seatAssignments', 'notes');
+        if (! $participant->relationLoaded('payments')
+            && ! isset($participant->payments_sum_amount)) {
+            $participant->load('payments');
+        }
 
         return [
             'id' => $participant->id,
@@ -56,17 +64,29 @@ trait PresentsManifest
             'total_due' => $participant->totalDue(),
             'total_paid' => $participant->totalPaid(),
             'refund_amount' => (int) $participant->refund_amount,
+            'refund_note' => $participant->refund_note,
+            'refunded_at' => $participant->refunded_at?->toIso8601String(),
+            'invoice_custom_description' => $participant->invoice_custom_description,
+            'invoice_custom_terms' => $participant->invoice_custom_terms,
+            'invoice_due_date' => $participant->invoice_due_date?->toDateString(),
+            'invoice_custom_note' => $participant->invoice_custom_note,
             'balance' => $participant->balance(),
             'seat_numbers' => $participant->seatNumbers(),
             'billing_link' => $participant->balance() > 0 ? $participant->billingLink() : null,
-            'invoice_number' => $participant->invoiceNumber(),
+            // GET tidak menerbitkan invoice: nomor hanya tampil bila
+            // sudah diterbitkan eksplisit (POST invoice/issue).
+            'invoice_number' => $participant->invoice_no,
+            'invoice_issued' => $participant->invoice_no !== null,
+            'price_per_person' => $participant->pricePerPerson(),
             'invoice_issued_by' => $participant->invoice_issued_by,
             'invoice_signer_name' => $participant->invoiceSigner(),
             'invoice_signer_id' => $participant->invoice_signer_id,
             'invoice_signature_url' => $participant->invoiceSignatureUrl(),
             'invoice_text' => $participant->invoiceText(),
             'invoice_link' => $participant->invoiceLink(),
-            'payments' => $participant->payments
+            'payments' => ($participant->relationLoaded('payments')
+                ? $participant->payments
+                : $participant->payments()->get())
                 ->map(fn (Payment $payment) => $this->paymentArray($payment))
                 ->values()
                 ->all(),

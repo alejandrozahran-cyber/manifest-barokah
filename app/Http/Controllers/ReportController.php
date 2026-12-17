@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\Trip;
 use App\Support\TripReport;
 use Illuminate\View\View;
@@ -20,6 +21,7 @@ class ReportController extends Controller
 
     public function csv(Trip $trip): StreamedResponse
     {
+        AuditLog::record('manifest.exported', 'Manifest trip "'.$trip->name.'" diexport CSV.', $trip);
         $trip->load('participants.payments');
         $filename = 'manifest-'.str($trip->name)->slug().'-'.$trip->departure_date->format('Y-m-d').'.csv';
 

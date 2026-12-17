@@ -1,0 +1,7 @@
+# Salin ke android/key.properties (sudah di-.gitignore, JANGAN commit)
+# atau atur env CI: KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD.
+# Keystore (.jks) dibuat & disimpan di luar repo.
+storeFile=/path/ke/barokah-release.jks
+storePassword=GANTI_DENGAN_SANDI_KEYSTORE
+keyAlias=barokah
+keyPassword=GANTI_DENGAN_SANDI_KEY

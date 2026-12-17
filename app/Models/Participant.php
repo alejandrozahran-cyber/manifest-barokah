@@ -6,11 +6,17 @@ use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Participant extends Model
 {
+    use SoftDeletes;
+
+    // Kolom qr_token/checked_in_at lama dibiarkan di DB (fitur QR
+    // ditunda & check-in dihapus) tetapi tidak lagi dipakai kode.
     protected $fillable = [
-        'trip_id', 'name', 'whatsapp', 'pax', 'meeting_point', 'lead_source', 'checked_in_at', 'booking_status', 'refund_amount', 'refunded_at', 'refund_note', 'invoice_no', 'invoice_issued_at', 'invoice_issued_by', 'invoice_signer_name', 'invoice_signer_id',
+        'trip_id', 'name', 'whatsapp', 'pax', 'meeting_point', 'lead_source', 'booking_status', 'refund_amount', 'refunded_at', 'refund_note', 'invoice_no', 'invoice_issued_at', 'invoice_issued_by', 'invoice_signer_name', 'invoice_signer_id', 'invoice_price_per_person',
+        'invoice_custom_description', 'invoice_custom_terms', 'invoice_due_date', 'invoice_custom_note',
     ];
 
     public function trip(): BelongsTo
@@ -32,9 +38,14 @@ class Participant extends Model
 
     public function importantNotesCount(): int
     {
-        $this->loadMissing('notes');
+        if ($this->relationLoaded('notes')) {
+            return $this->notes->where('is_important', true)->count();
+        }
+        if (array_key_exists('important_notes_count', $this->attributes)) {
+            return (int) $this->attributes['important_notes_count'];
+        }
 
-        return $this->notes->where('is_important', true)->count();
+        return $this->exists ? $this->notes()->where('is_important', true)->count() : 0;
     }
 
     public function invoiceSignerProfile(): BelongsTo
@@ -51,14 +62,29 @@ class Participant extends Model
     /** Nomor kursi peserta ini, mis. "3, 4" (kosong bila belum ditempatkan). */
     public function seatNumbers(): string
     {
-        $this->loadMissing('seatAssignments');
+        $assignments = $this->relationLoaded('seatAssignments')
+            ? $this->seatAssignments
+            : ($this->exists ? $this->seatAssignments()->get() : collect());
 
-        return $this->seatAssignments
+        return $assignments
             ->map(fn (SeatAssignment $a) => $a->displayLabel())
             ->implode(', ');
     }
 
-    protected $casts = ['checked_in_at' => 'datetime', 'refunded_at' => 'datetime', 'invoice_issued_at' => 'date'];
+    /** Bebaskan semua kursi peserta ini di denah (label nomor custom tetap). */
+    public function freeSeats(): void
+    {
+        foreach ($this->seatAssignments()->get() as $assignment) {
+            if ($assignment->label) {
+                $assignment->update(['participant_id' => null, 'occupant_name' => null, 'color' => null]);
+            } else {
+                $assignment->delete();
+            }
+        }
+        $this->unsetRelation('seatAssignments');
+    }
+
+    protected $casts = ['refunded_at' => 'datetime', 'invoice_issued_at' => 'date', 'invoice_price_per_person' => 'integer', 'invoice_due_date' => 'date'];
     public const LEAD_SOURCES = ['Instagram','TikTok','Facebook','WhatsApp','Lainnya'];
     public function histories(): HasMany { return $this->hasMany(ParticipantHistory::class)->latest(); }
     public function isRefunded(): bool { return $this->booking_status === 'refund'; }
@@ -68,14 +94,37 @@ class Participant extends Model
         return $this->hasMany(Payment::class)->orderBy('paid_at');
     }
 
+    /**
+     * Harga per orang yang berlaku untuk peserta ini: snapshot saat
+     * invoice diterbitkan (edit harga trip sesudahnya tidak mengubah
+     * invoice/tagihan lama), sebelum itu mengikuti harga trip.
+     */
+    public function pricePerPerson(): int
+    {
+        if ($this->invoice_price_per_person !== null) {
+            return (int) $this->invoice_price_per_person;
+        }
+        $this->loadMissing('trip');
+
+        return (int) ($this->trip?->price_per_person ?? 0);
+    }
+
     public function totalDue(): int
     {
-        return $this->trip->price_per_person * $this->pax;
+        return $this->pricePerPerson() * (int) $this->pax;
     }
 
     public function totalPaid(): int
     {
-        return (int) $this->payments->sum('amount');
+        if (array_key_exists('payments_sum_amount', $this->attributes)
+            && $this->attributes['payments_sum_amount'] !== null) {
+            return (int) $this->attributes['payments_sum_amount'];
+        }
+        if ($this->relationLoaded('payments')) {
+            return (int) $this->payments->sum('amount');
+        }
+
+        return $this->exists ? (int) $this->payments()->sum('amount') : 0;
     }
 
     public function balance(): int
@@ -86,6 +135,9 @@ class Participant extends Model
     public function status(): string
     {
         if ($this->isRefunded()) return 'Refund';
+        // Harga 0 (gratis/komplimen) = tidak ada tagihan = Lunas,
+        // konsisten dengan dashboard invoice.
+        if ($this->totalDue() <= 0) return 'Lunas';
         $paid = $this->totalPaid();
         if ($paid <= 0) {
             return 'Belum DP';
@@ -140,6 +192,7 @@ class Participant extends Model
                 $this->forceFill($locked->only([
                     'invoice_no', 'invoice_issued_at', 'invoice_issued_by',
                     'invoice_signer_id', 'invoice_signer_name',
+                    'invoice_price_per_person',
                 ]));
 
                 return $number;
@@ -152,7 +205,8 @@ class Participant extends Model
     private function issueInvoiceLocked(?string $issuedBy = null): string
     {
         $changed = false;
-        if (! $this->invoice_no) {
+        $newlyIssued = ! $this->invoice_no;
+        if ($newlyIssued) {
             do {
                 $candidate = str_pad((string) random_int(0, 99999999999), 11, '0', STR_PAD_LEFT);
             } while (static::where('invoice_no', $candidate)->exists());
@@ -170,8 +224,20 @@ class Participant extends Model
             $this->invoice_signer_name = $default->name;
             $changed = true;
         }
+        if ($this->invoice_price_per_person === null) {
+            // Snapshot harga saat invoice terbit.
+            $this->loadMissing('trip');
+            $this->invoice_price_per_person = (int) ($this->trip?->price_per_person ?? 0);
+            $changed = true;
+        }
         if ($changed && $this->exists) {
             $this->saveQuietly();
+        }
+        if ($newlyIssued && $this->exists) {
+            AuditLog::record('invoice.issued',
+                'Invoice No. '.$this->invoice_no.' diterbitkan untuk '.$this->name
+                .($this->invoice_issued_by ? ' oleh '.$this->invoice_issued_by : '').'.',
+                $this);
         }
         return $this->invoice_no;
     }
@@ -198,9 +264,17 @@ class Participant extends Model
         if ($this->invoiceSignerProfile) {
             return $this->invoiceSignerProfile->signatureUrl();
         }
-        // Nama manual tanpa profil: hanya Syifa Indah yang punya TTD bawaan.
-        return $this->invoiceSigner() === 'Syifa Indah'
-            ? asset('images/tanda-tangan-syifa.jpg')
+        // Nama manual tanpa profil: hanya Syifa Indah yang punya TTD
+        // bawaan, dan itu pun privat lewat signed URL (bukan file publik).
+        if ($this->invoiceSigner() !== 'Syifa Indah') {
+            return null;
+        }
+        $defaultId = InvoiceSigner::where('is_default', true)->value('id')
+            ?? InvoiceSigner::where('name', 'Syifa Indah')->value('id');
+
+        return $defaultId
+            ? \Illuminate\Support\Facades\URL::temporarySignedRoute(
+                'invoice-signers.signature', now()->addDays(7), ['signer' => $defaultId])
             : null;
     }
 
@@ -261,10 +335,16 @@ class Participant extends Model
             'Trip: '.$this->trip->name,
             'Tanggal keberangkatan: '.$this->trip->departure_date->translatedFormat('l, d F Y'),
             "Jumlah peserta: {$this->pax} orang",
-            ...($this->seatNumbers() !== '' ? ['Nomor kursi: '.$this->seatNumbers()] : []),
+            ...(! $this->isRefunded() && $this->seatNumbers() !== '' ? ['Nomor kursi: '.$this->seatNumbers()] : []),
         ];
         if ($this->meeting_point) {
             $lines[] = 'Titik kumpul: '.$this->meeting_point;
+        }
+        if (! empty($this->invoice_custom_description)) {
+            $lines[] = 'Deskripsi: '.$this->invoice_custom_description;
+        }
+        if (! empty($this->invoice_due_date)) {
+            $lines[] = 'Jatuh tempo pelunasan: '.$this->invoice_due_date->translatedFormat('d F Y');
         }
         $lines[] = '';
         $lines[] = 'Total tagihan: '.Rupiah::format($this->totalDue());
@@ -290,6 +370,12 @@ class Participant extends Model
         if ($this->invoice_issued_by) {
             $lines[] = '';
             $lines[] = 'Dibuat oleh: '.$this->invoice_issued_by;
+        }
+        // Hanya terms khusus peserta yang masuk teks WA; terms umum tetap di invoice cetak.
+        $terms = $this->invoice_custom_terms;
+        if ($terms) {
+            $lines[] = '';
+            $lines[] = 'Ketentuan: '.$terms;
         }
         $lines[] = '';
         $lines[] = '— Barokah Tour Indonesia';

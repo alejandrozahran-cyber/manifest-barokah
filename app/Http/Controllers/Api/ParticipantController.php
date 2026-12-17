@@ -5,54 +5,52 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Participant;
-use App\Models\Trip;
-use App\Support\Rupiah;
-use Illuminate\Support\Facades\DB;
+use App\Support\Idempotency;
+use App\Support\ManifestRules;
+use App\Support\ParticipantActions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class ParticipantController extends Controller
 {
     use PresentsManifest;
 
-    /** POST /api/participants/{participant}/payments */
+    /** POST /api/participants/{participant}/payments (dukung Idempotency-Key). */
     public function storePayment(Request $request, Participant $participant): JsonResponse
     {
-        $data = $request->validate([
-            'amount' => ['required', 'integer', 'min:1'],
-            'paid_at' => ['nullable', 'date'],
-            'method' => ['nullable', 'string', 'max:100'],
-            'note' => ['nullable', 'string', 'max:255'],
-        ]);
-        $data['paid_at'] = $data['paid_at'] ?? now()->toDateString();
+        return Idempotency::api($request, 'payment.store', function () use ($request, $participant) {
+            $data = $request->validate([
+                'amount' => ['required', 'integer', 'min:1'],
+                'paid_at' => ['nullable', 'date', 'before_or_equal:today'],
+                'method' => ['nullable', 'string', 'max:100'],
+                'note' => ['nullable', 'string', 'max:255'],
+            ], [
+                'paid_at.before_or_equal' => 'Tanggal bayar tidak boleh di masa depan.',
+            ]);
+            $data['paid_at'] = $data['paid_at'] ?? now()->toDateString();
 
-        $payment = DB::transaction(function () use ($participant, $data) {
-            $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
-            $payment = $locked->payments()->create($data);
-            AuditLog::record('payment.created',
-                'Pembayaran '.Rupiah::format($payment->amount).' untuk '.$locked->name.' tercatat lewat API.',
-                $payment);
+            $payment = ParticipantActions::recordPayment($participant, $data, ' lewat API');
+            $participant->refresh()->load('trip', 'payments');
 
-            return $payment;
+            return response()->json([
+                'data' => $this->paymentArray($payment),
+                'participant' => $this->participantArray($participant),
+            ], 201);
         });
-        $participant->load('trip', 'payments');
-
-        return response()->json([
-            'data' => $this->paymentArray($payment),
-            'participant' => $this->participantArray($participant),
-        ], 201);
     }
 
-    /** GET /api/participants/{participant}/invoice */
+    /**
+     * GET /api/participants/{participant}/invoice
+     * Hanya membaca: TIDAK menerbitkan invoice. Terbitkan lewat
+     * POST /api/participants/{participant}/invoice/issue.
+     */
     public function invoice(Request $request, Participant $participant): JsonResponse
     {
         $participant->load('trip', 'payments');
-        // Admin login yang menerbitkan invoice tercatat sebagai pembuat.
-        $participant->issueInvoice($request->user()?->name);
 
         return response()->json(['data' => [
             'invoice_number' => $participant->invoice_no,
+            'invoice_issued' => $participant->invoice_no !== null,
             'invoice_issued_by' => $participant->invoice_issued_by,
             'invoice_signer_name' => $participant->invoiceSigner(),
             'participant' => $this->participantArray($participant),
@@ -61,36 +59,20 @@ class ParticipantController extends Controller
         ]]);
     }
 
-    /**
-     * PUT /api/participants/{participant}
-     * Validasi sama persis form edit peserta di web.
-     */
+    /** PUT /api/participants/{participant} */
     public function update(Request $request, Participant $participant): JsonResponse
     {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'whatsapp' => ['required', 'string', 'max:30'],
-            'pax' => ['required', 'integer', 'min:1'],
-            'meeting_point' => ['nullable', 'string', 'max:255'],
-            'lead_source' => ['nullable', Rule::in(Participant::LEAD_SOURCES)],
-        ]);
-        $participant->update($data);
-        AuditLog::record('participant.updated',
-            'Data peserta '.$participant->name.' ('.$participant->pax.' org) diperbarui lewat API.',
-            $participant);
-        $participant->load('trip', 'payments');
+        $data = $request->validate(ManifestRules::participantRules());
+        $updated = ParticipantActions::updateParticipant($participant, $data, ' lewat API');
+        $updated->load('trip', 'payments');
 
         return response()->json([
-            'data' => $this->participantArray($participant),
+            'data' => $this->participantArray($updated),
             'message' => 'Data peserta diperbarui.',
         ]);
     }
 
-    /**
-     * DELETE /api/participants/{participant}
-     * Sama seperti web: peserta beserta pembayaran/catatan/riwayatnya
-     * (cascade FK) dihapus permanen; kursi denah jadi kosong (nullOnDelete).
-     */
+    /** DELETE /api/participants/{participant} — soft-delete ke Sampah. */
     public function destroy(Participant $participant): JsonResponse
     {
         $deleted = [
@@ -99,96 +81,66 @@ class ParticipantController extends Controller
             'name' => $participant->name,
             'pax' => (int) $participant->pax,
         ];
-        AuditLog::record('participant.deleted',
-            'Peserta '.$participant->name.' dihapus dari manifest lewat API.',
-            $participant);
-        $participant->delete();
+        ParticipantActions::deleteParticipant($participant, ' lewat API');
 
         return response()->json([
             'data' => $deleted,
-            'message' => 'Peserta dihapus dari manifest.',
+            'message' => 'Peserta dihapus dari manifest (masuk Sampah, bisa dipulihkan).',
         ]);
     }
 
-    /**
-     * POST /api/participants/{participant}/refund
-     * Body {refund_amount, refund_note?} — logika sama dengan web:
-     * status refund, riwayat + audit log tercatat.
-     */
+    /** POST /api/participants/{participant}/refund */
     public function refund(Request $request, Participant $participant): JsonResponse
     {
         $data = $request->validate([
             'refund_amount' => ['required', 'integer', 'min:0'],
             'refund_note' => ['nullable', 'string', 'max:255'],
         ]);
-        DB::transaction(function () use ($participant, $data) {
-            $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
-            Trip::whereKey($locked->trip_id)->lockForUpdate()->first();
-            $locked->update(['booking_status' => 'refund', 'refund_amount' => $data['refund_amount'], 'refund_note' => $data['refund_note'] ?? null, 'refunded_at' => now()]);
-            $locked->histories()->create(['type' => 'refund', 'from_trip_id' => $locked->trip_id, 'amount' => $data['refund_amount'], 'note' => $data['refund_note'] ?? null]);
-            AuditLog::record('participant.refund',
-                'Refund '.Rupiah::format($data['refund_amount']).' untuk '.$locked->name.' tercatat lewat API.',
-                $locked);
-        });
-        $participant->refresh()->load('trip', 'payments');
+        $updated = ParticipantActions::refund(
+            $participant, (int) $data['refund_amount'], $data['refund_note'] ?? null, ' lewat API'
+        );
+        $updated->load('trip', 'payments');
 
         return response()->json([
-            'data' => $this->participantArray($participant),
-            'message' => 'Refund '.$participant->name.' tercatat.',
+            'data' => $this->participantArray($updated),
+            'message' => 'Refund '.$updated->name.' tercatat; kursinya dibebaskan.',
         ]);
     }
 
-    /**
-     * POST /api/participants/{participant}/reschedule
-     * Body {to_trip_id, note?} — logika sama dengan web: peserta pindah
-     * trip, status kembali aktif, riwayat tercatat.
-     */
+    /** POST /api/participants/{participant}/reschedule */
     public function reschedule(Request $request, Participant $participant): JsonResponse
     {
         $data = $request->validate([
-            'to_trip_id' => ['required', 'exists:trips,id'],
+            'to_trip_id' => ['required', 'integer', 'exists:trips,id'],
             'note' => ['nullable', 'string', 'max:255'],
         ]);
-        DB::transaction(function () use ($participant, $data) {
-            $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
-            // Kunci kedua trip dengan urutan id menaik untuk hindari deadlock.
-            Trip::whereIn('id', [$locked->trip_id, $data['to_trip_id']])
-                ->orderBy('id')->lockForUpdate()->get();
-            $from = $locked->trip_id;
-            $locked->update(['trip_id' => $data['to_trip_id'], 'booking_status' => 'aktif']);
-            $locked->histories()->create(['type' => 'reschedule', 'from_trip_id' => $from, 'to_trip_id' => $data['to_trip_id'], 'note' => $data['note'] ?? null]);
-            AuditLog::record('participant.reschedule',
-                $locked->name.' dipindah (reschedule) dari trip #'.$from.' ke trip #'.$data['to_trip_id'].' lewat API.',
-                $locked);
-        });
-        $participant->refresh()->load('trip', 'payments');
+        $updated = ParticipantActions::reschedule(
+            $participant, (int) $data['to_trip_id'], $data['note'] ?? null, ' lewat API'
+        );
+        $updated->load('trip', 'payments');
 
         return response()->json([
-            'data' => $this->participantArray($participant),
-            'message' => $participant->name.' dipindah (reschedule) ke trip '.$participant->trip->name.'.',
+            'data' => $this->participantArray($updated),
+            'message' => $updated->name.' dipindah (reschedule) ke trip '.$updated->trip->name
+                .'; kursi lama dibebaskan.',
         ]);
     }
 
     /**
      * POST /api/participants/{participant}/invoice/issue
-     * Terbitkan nomor invoice (aksi eksplisit, sama seperti tombol
-     * "Terbitkan Invoice" di web). Idempotent: nomor yang sudah ada
-     * tidak diganti. Respons sama dengan GET invoice + message.
+     * Terbitkan nomor invoice eksplisit (audit log + pembuat tercatat
+     * di Participant::issueInvoice). Idempotent.
      */
     public function issueInvoice(Request $request, Participant $participant): JsonResponse
     {
         $alreadyIssued = (bool) $participant->invoice_no;
         $participant->load('trip', 'payments');
         $participant->issueInvoice($request->user()?->name);
-        if (! $alreadyIssued) {
-            AuditLog::record('invoice.issued',
-                'Invoice No. '.$participant->invoice_no.' diterbitkan untuk '.$participant->name.' lewat API.',
-                $participant);
-        }
 
         return response()->json([
             'data' => [
                 'invoice_number' => $participant->invoice_no,
+                'invoice_issued' => true,
                 'invoice_issued_by' => $participant->invoice_issued_by,
                 'invoice_signer_name' => $participant->invoiceSigner(),
                 'invoice_signer_id' => $participant->invoice_signer_id,

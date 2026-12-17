@@ -142,7 +142,7 @@ class ApiManifestTest extends TestCase
 
         $this->withHeaders($this->auth($token))
             ->postJson("/api/participants/{$participant->id}/payments", [
-                'amount' => 490000, 'paid_at' => '2027-01-10',
+                'amount' => 490000, 'paid_at' => now()->toDateString(),
             ])->assertCreated()
             ->assertJsonPath('participant.status', 'Lunas')
             ->assertJsonPath('participant.balance', 0);

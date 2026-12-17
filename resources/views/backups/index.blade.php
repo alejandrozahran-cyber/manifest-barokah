@@ -3,7 +3,7 @@
 @section('content')
 <span class="eyebrow">Keamanan Data</span>
 <h1>Backup Database</h1>
-<p class="muted">Backup otomatis terjadwal tiap Senin 02.00 (KPI backup mingguan, butuh cron <code>schedule:run</code> di server). Simpan salinan unduhan di tempat aman di luar server. <strong>Peringatan:</strong> file backup tidak terenkripsi dan berisi data peserta — perlakukan seperti file rahasia. Setiap backup baru disertai checksum SHA-256 untuk memastikan file tidak rusak/diubah.</p>
+<p class="muted">Backup otomatis terjadwal tiap Senin 02.00 (KPI backup mingguan, butuh cron <code>schedule:run</code> di server). Simpan salinan unduhan di tempat aman di luar server. <strong>Peringatan:</strong> backup baru terenkripsi (AES-256-GCM, kunci turunan APP_KEY server) dan berisi data peserta — tetap perlakukan seperti file rahasia; restore lewat <code>php artisan backup:restore</code> di aplikasi dengan APP_KEY yang sama. Setiap backup baru disertai checksum SHA-256 untuk memastikan file tidak rusak/diubah.</p>
 <form method="POST" action="{{ route('backups.store') }}">@csrf<button class="btn yellow" type="submit">Buat Backup Sekarang</button></form>
 <div class="card">
 @forelse($backups as $b)

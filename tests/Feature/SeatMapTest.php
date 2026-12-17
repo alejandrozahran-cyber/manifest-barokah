@@ -46,7 +46,8 @@ class SeatMapTest extends TestCase
         $this->assertSame(['back' => false, 'left' => [4, 3], 'right' => [2, 1]], $rows[0]);
         $this->assertSame(['back' => false, 'left' => [44, 43], 'right' => [42, 41]], $rows[10]);
         $this->assertSame(['back' => true, 'left' => [50, 49, 48, 47, 46, 45], 'right' => []], $rows[11]);
-        $this->assertSame(['AC', 'TV LCD', 'Karaoke', 'Reclining Seat', 'Charger HP'], $map->facilityList());
+        // Fasilitas tidak dikarang: denah baru kosong sampai admin mengisi.
+        $this->assertSame([], $map->facilityList());
     }
 
     public function test_presets_hiace_medium_and_custom_1_to_100(): void
@@ -147,9 +148,14 @@ class SeatMapTest extends TestCase
         // Isi otomatis kedua tidak menggandakan.
         $this->assertSame(0, $map->autoFill());
 
-        // Mengecilkan denah membersihkan penempatan di luar jumlah baru.
+        // Mengecilkan denah yang mengosongkan kursi terisi ditolak
+        // tanpa konfirmasi, lalu berhasil dengan confirm_shrink.
         $map->assignSeat(50, ['occupant_name' => 'Paling Belakang']);
-        $this->actingAs($admin)->put(route('seat-maps.update', $trip), ['preset' => 'hiace'])->assertRedirect();
+        $this->actingAs($admin)->put(route('seat-maps.update', $trip), ['preset' => 'hiace'])
+            ->assertSessionHasErrors('total_seats');
+        $this->assertNotNull($map->fresh('assignments')->assignmentFor(50));
+        $this->actingAs($admin)->put(route('seat-maps.update', $trip),
+            ['preset' => 'hiace', 'confirm_shrink' => 1])->assertRedirect();
         $this->assertNull($map->fresh('assignments')->assignmentFor(50));
     }
 
@@ -164,7 +170,7 @@ class SeatMapTest extends TestCase
             ->assertOk()
             ->assertSee('DENAH DUDUK')->assertSee('DASHBOARD')
             ->assertSee('CO DRIVER')->assertSee('TL')->assertSee('DRIVER')
-            ->assertSee('FASILITAS BUS')->assertDontSee('PANDAWA')
+            ->assertDontSee('FASILITAS BUS')->assertDontSee('PANDAWA')
             ->assertSee('Zahran')->assertSee('Isi Otomatis dari Manifest')
             ->assertSee('Preset kendaraan')->assertSee('Bagikan via WA');
         $this->actingAs($admin)->get(route('trips.show', $trip))

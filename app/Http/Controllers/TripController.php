@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\ContentItem;
+use App\Support\ParticipantActions;
 use App\Models\Trip;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,14 +29,20 @@ class TripController extends Controller
             'trips' => $trips,
             'templates' => config('trip_templates'),
             'totalMoneyIn' => (int) \Illuminate\Support\Facades\DB::selectOne(
-                'select coalesce((select sum(amount) from payments),0)'
-                .' - coalesce((select sum(refund_amount) from participants),0) as total'
+                'select coalesce((select sum(payments.amount) from payments'
+                .' join participants on participants.id = payments.participant_id'
+                .' join trips on trips.id = participants.trip_id'
+                .' where participants.deleted_at is null and trips.deleted_at is null),0)'
+                .' - coalesce((select sum(refund_amount) from participants'
+                .' join trips on trips.id = participants.trip_id'
+                .' where participants.deleted_at is null and trips.deleted_at is null),0) as total'
             )->total,
             'totalOutstanding' => (int) \Illuminate\Support\Facades\DB::selectOne(
                 'select coalesce(sum(case when coalesce(p.booking_status,\'\') <> \'refund\''
-                .' and t.price_per_person * p.pax > coalesce((select sum(amount) from payments where participant_id = p.id),0)'
-                .' then t.price_per_person * p.pax - coalesce((select sum(amount) from payments where participant_id = p.id),0)'
+                .' and coalesce(p.invoice_price_per_person, t.price_per_person) * p.pax > coalesce((select sum(amount) from payments where participant_id = p.id),0)'
+                .' then coalesce(p.invoice_price_per_person, t.price_per_person) * p.pax - coalesce((select sum(amount) from payments where participant_id = p.id),0)'
                 .' else 0 end),0) as total from participants p join trips t on t.id = p.trip_id'
+                .' where p.deleted_at is null and t.deleted_at is null'
             )->total,
             // Pengingat posting digital marketing di dashboard utama.
             'contentDueToday' => ContentItem::dueToday()->get(),
@@ -61,6 +69,7 @@ class TripController extends Controller
             $data['photo_path'] = Trip::storePhoto($request->file('photo'));
         }
         $trip = Trip::create($data);
+        AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat.', $trip);
         return redirect()->route('trips.show', $trip)
             ->with('success', 'Trip berhasil dibuat.');
     }
@@ -69,7 +78,7 @@ class TripController extends Controller
     {
         // Statistik dari agregat SQL; daftar peserta dipaginasi 50/halaman.
         $stats = \Illuminate\Support\Facades\DB::selectOne(
-            'select (select count(*) from participants where trip_id = ?) as participants_count,'
+            'select (select count(*) from participants where trip_id = ? and deleted_at is null) as participants_count,'
             .' ('.self::seatsTakenSql().') as seats_taken,'
             .' ('.self::moneyInSql().') as money_in,'
             .' ('.self::moneyOutstandingSql().') as money_outstanding'
@@ -99,23 +108,23 @@ class TripController extends Controller
     private static function seatsTakenSql(): string
     {
         return "select coalesce(sum(pax),0) from participants"
-            ." where trip_id = trips.id and coalesce(booking_status,'') <> 'refund'";
+            ." where trip_id = trips.id and deleted_at is null and coalesce(booking_status,'') <> 'refund'";
     }
 
     private static function moneyInSql(): string
     {
         return 'select coalesce((select sum(payments.amount) from payments'
             .' join participants on participants.id = payments.participant_id'
-            .' where participants.trip_id = trips.id),0)'
-            .' - coalesce((select sum(refund_amount) from participants where trip_id = trips.id),0)';
+            .' where participants.trip_id = trips.id and participants.deleted_at is null),0)'
+            .' - coalesce((select sum(refund_amount) from participants where trip_id = trips.id and deleted_at is null),0)';
     }
 
     private static function moneyOutstandingSql(): string
     {
         return "select coalesce(sum(case when coalesce(p.booking_status,'') <> 'refund'"
-            .' and trips.price_per_person * p.pax > coalesce((select sum(amount) from payments where participant_id = p.id),0)'
-            .' then trips.price_per_person * p.pax - coalesce((select sum(amount) from payments where participant_id = p.id),0)'
-            .' else 0 end),0) from participants p where p.trip_id = trips.id';
+            .' and coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax > coalesce((select sum(amount) from payments where participant_id = p.id),0)'
+            .' then coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax - coalesce((select sum(amount) from payments where participant_id = p.id),0)'
+            .' else 0 end),0) from participants p where p.trip_id = trips.id and p.deleted_at is null';
     }
 
     public function edit(Trip $trip): View
@@ -126,6 +135,7 @@ class TripController extends Controller
     public function update(Request $request, Trip $trip): RedirectResponse
     {
         $data = $this->validated($request);
+        ParticipantActions::assertTripQuota($trip, (int) $data['seat_quota']);
         if ($request->hasFile('photo')) {
             $trip->deletePhotoFile();
             $data['photo_path'] = Trip::storePhoto($request->file('photo'));
@@ -134,16 +144,16 @@ class TripController extends Controller
             $data['photo_path'] = null;
         }
         $trip->update($data);
+        AuditLog::record('trip.updated', 'Trip "'.$trip->name.'" diperbarui.', $trip);
         return redirect()->route('trips.show', $trip)
             ->with('success', 'Trip berhasil diperbarui.');
     }
 
     public function destroy(Trip $trip): RedirectResponse
     {
-        $trip->deletePhotoFile();
-        $trip->delete();
+        ParticipantActions::deleteTrip($trip);
         return redirect()->route('trips.index')
-            ->with('success', 'Trip beserta manifestnya dihapus.');
+            ->with('success', 'Trip dihapus (masuk Sampah, bisa dipulihkan).');
     }
 
     private function validated(Request $request): array
@@ -151,8 +161,8 @@ class TripController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'departure_date' => ['required', 'date'],
-            'price_per_person' => ['required', 'integer', 'min:0'],
-            'seat_quota' => ['required', 'integer', 'min:0'],
+            'price_per_person' => ['required', 'integer', 'min:0', 'max:100000000'],
+            'seat_quota' => ['required', 'integer', 'min:0', 'max:1000'],
             'meeting_points' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
             'photo' => \App\Support\SecureImageUpload::rules(5120),

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Participant;
 use App\Models\ParticipantNote;
 use Illuminate\Http\JsonResponse;
@@ -26,6 +27,7 @@ class ParticipantNoteController extends Controller
         $note = $participant->notes()->create(
             $this->validated($request) + ['author_name' => $request->user()?->name]
         );
+        AuditLog::record('participant_note.created', 'Catatan ditambahkan untuk '.$participant->name.' lewat API.', $note);
 
         return response()->json(['data' => $this->noteArray($note)], 201);
     }
@@ -34,6 +36,7 @@ class ParticipantNoteController extends Controller
     public function update(Request $request, ParticipantNote $note): JsonResponse
     {
         $note->update($this->validated($request));
+        AuditLog::record('participant_note.updated', 'Catatan peserta #'.$note->participant_id.' diperbarui lewat API.', $note);
 
         return response()->json(['data' => $this->noteArray($note->fresh())]);
     }
@@ -41,6 +44,7 @@ class ParticipantNoteController extends Controller
     /** DELETE /api/notes/{note} */
     public function destroy(ParticipantNote $note): JsonResponse
     {
+        AuditLog::record('participant_note.deleted', 'Catatan peserta #'.$note->participant_id.' dihapus lewat API.', $note);
         $note->delete();
 
         return response()->json(['message' => 'Catatan peserta dihapus.']);

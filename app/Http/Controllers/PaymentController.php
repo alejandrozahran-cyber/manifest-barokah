@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AuditLog;
 use App\Models\Participant;
 use App\Models\Payment;
-use App\Support\Rupiah;
+use App\Support\Idempotency;
+use App\Support\ParticipantActions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class PaymentController extends Controller
 {
@@ -16,60 +16,45 @@ class PaymentController extends Controller
     {
         $data = $request->validate([
             'amount' => ['required', 'integer', 'min:1'],
-            'paid_at' => ['required', 'date'],
+            'paid_at' => ['required', 'date', 'before_or_equal:today'],
             'method' => ['nullable', 'string', 'max:100'],
             'note' => ['nullable', 'string', 'max:255'],
+        ], [
+            'paid_at.before_or_equal' => 'Tanggal bayar tidak boleh di masa depan.',
         ]);
-
-        DB::transaction(function () use ($participant, $data) {
-            // Kunci baris peserta supaya pembayaran bersamaan dengan
-            // refund/reschedule/pelunasan tidak saling menimpa.
-            $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
-            $payment = $locked->payments()->create($data);
-            AuditLog::record('payment.created',
-                'Pembayaran '.Rupiah::format($payment->amount).' untuk '.$locked->name.' tercatat.',
-                $payment);
-        });
+        if (Idempotency::webDuplicate($request, 'payment.store')) {
+            return back()->with('success', 'Pembayaran sudah tercatat (kiriman dobel diabaikan).');
+        }
+        try {
+            ParticipantActions::recordPayment($participant, $data);
+        } catch (ValidationException $e) {
+            Idempotency::webRelease($request, 'payment.store');
+            throw $e;
+        }
 
         return back()->with('success', 'Pembayaran '.$participant->name.' tercatat.');
     }
 
-    public function payOff(Participant $participant): RedirectResponse
+    public function payOff(Request $request, Participant $participant): RedirectResponse
     {
-        $result = DB::transaction(function () use ($participant) {
-            $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
-            $locked->load('trip', 'payments');
-            $balance = $locked->balance();
-            if ($balance <= 0) {
-                return ['already' => true, 'name' => $locked->name];
-            }
-            $payment = $locked->payments()->create([
-                'amount' => $balance,
-                'paid_at' => now()->toDateString(),
-                'note' => 'Pelunasan sekaligus',
-            ]);
-            AuditLog::record('payment.pay_off',
-                'Pelunasan '.Rupiah::format($balance).' untuk '.$locked->name.' tercatat.',
-                $payment);
-
-            return ['already' => false, 'name' => $locked->name];
-        });
+        if (Idempotency::webDuplicate($request, 'payment.payOff')) {
+            return back()->with('success', $participant->name.' sudah lunas (kiriman dobel diabaikan).');
+        }
+        try {
+            $result = ParticipantActions::payOff($participant);
+        } catch (ValidationException $e) {
+            Idempotency::webRelease($request, 'payment.payOff');
+            throw $e;
+        }
 
         return back()->with('success', $result['already']
-            ? $result['name'].' sudah lunas.'
-            : $result['name'].' sekarang LUNAS.');
+            ? $participant->name.' sudah lunas.'
+            : $participant->name.' sekarang LUNAS.');
     }
 
     public function destroy(Payment $payment): RedirectResponse
     {
-        DB::transaction(function () use ($payment) {
-            Participant::whereKey($payment->participant_id)->lockForUpdate()->first();
-            $locked = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
-            AuditLog::record('payment.deleted',
-                'Catatan pembayaran '.Rupiah::format($locked->amount).' (peserta #'.$locked->participant_id.') dihapus.',
-                $locked);
-            $locked->delete();
-        });
+        ParticipantActions::deletePayment($payment);
 
         return back()->with('success', 'Catatan pembayaran dihapus.');
     }

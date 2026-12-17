@@ -6,23 +6,57 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Participant;
 use App\Models\Trip;
+use App\Support\ManifestRules;
+use App\Support\ParticipantActions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class TripController extends Controller
 {
     use PresentsManifest;
 
-    /** GET /api/trips */
-    public function index(): JsonResponse
+    /**
+     * GET /api/trips?page=&per_page=
+     * Paginasi + agregat SQL (tanpa memuat semua peserta/pembayaran).
+     */
+    public function index(Request $request): JsonResponse
     {
-        $trips = Trip::with('participants.payments')
+        $perPage = min(100, max(1, $request->integer('per_page', 50)));
+        $trips = Trip::query()
+            ->withCount('participants')
+            ->addSelect(['trips.*'])
+            ->selectSub(
+                "select coalesce(sum(pax),0) from participants where trip_id = trips.id and deleted_at is null and coalesce(booking_status,'') <> 'refund'",
+                'seats_taken'
+            )
+            ->selectSub(
+                'select coalesce((select sum(payments.amount) from payments join participants on participants.id = payments.participant_id where participants.trip_id = trips.id and participants.deleted_at is null),0)'
+                .' - coalesce((select sum(refund_amount) from participants where trip_id = trips.id and deleted_at is null),0)',
+                'money_in'
+            )
+            ->selectSub(
+                "select coalesce(sum(case when coalesce(p.booking_status,'') <> 'refund'"
+                .' and coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax > coalesce((select sum(amount) from payments where participant_id = p.id),0)'
+                .' then coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax - coalesce((select sum(amount) from payments where participant_id = p.id),0)'
+                .' else 0 end),0) from participants p where p.trip_id = trips.id and p.deleted_at is null',
+                'money_outstanding'
+            )
+            ->selectSub(
+                "select coalesce(sum(coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax),0)"
+                ." from participants p where p.trip_id = trips.id and p.deleted_at is null and coalesce(p.booking_status,'') <> 'refund'",
+                'total_bill'
+            )
             ->orderBy('departure_date')
-            ->get();
+            ->paginate($perPage);
 
         return response()->json([
-            'data' => $trips->map(fn (Trip $trip) => $this->tripArray($trip))->values(),
+            'data' => $trips->getCollection()->map(fn (Trip $trip) => $this->tripArray($trip))->values()->all(),
+            'meta' => [
+                'current_page' => $trips->currentPage(),
+                'per_page' => $trips->perPage(),
+                'total' => $trips->total(),
+                'last_page' => $trips->lastPage(),
+            ],
         ]);
     }
 
@@ -32,8 +66,8 @@ class TripController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'departure_date' => ['required', 'date'],
-            'price_per_person' => ['required', 'integer', 'min:0'],
-            'seat_quota' => ['nullable', 'integer', 'min:0'],
+            'price_per_person' => ['required', 'integer', 'min:0', 'max:100000000'],
+            'seat_quota' => ['nullable', 'integer', 'min:0', 'max:1000'],
             'meeting_points' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
             'photo' => \App\Support\SecureImageUpload::rules(5120),
@@ -45,23 +79,27 @@ class TripController extends Controller
         unset($data['photo']);
 
         $trip = Trip::create($data);
+        AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat lewat API.', $trip);
 
         return response()->json(['data' => $this->tripArray($trip)], 201);
     }
 
-    /** PUT /api/trips/{trip} — edit trip + ganti/hapus foto event. */
+    /** PUT /api/trips/{trip} */
     public function update(Request $request, Trip $trip): JsonResponse
     {
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'departure_date' => ['sometimes', 'date'],
-            'price_per_person' => ['sometimes', 'integer', 'min:0'],
-            'seat_quota' => ['sometimes', 'integer', 'min:0'],
+            'price_per_person' => ['sometimes', 'integer', 'min:0', 'max:100000000'],
+            'seat_quota' => ['sometimes', 'integer', 'min:0', 'max:1000'],
             'meeting_points' => ['nullable', 'string'],
             'notes' => ['nullable', 'string'],
             'photo' => \App\Support\SecureImageUpload::rules(5120),
             'remove_photo' => ['nullable', 'boolean'],
         ]);
+        if (array_key_exists('seat_quota', $data) && $data['seat_quota'] !== null) {
+            ParticipantActions::assertTripQuota($trip, (int) $data['seat_quota']);
+        }
         if ($request->hasFile('photo')) {
             $trip->deletePhotoFile();
             $data['photo_path'] = Trip::storePhoto($request->file('photo'));
@@ -71,15 +109,35 @@ class TripController extends Controller
         }
         unset($data['photo'], $data['remove_photo']);
         $trip->update($data);
+        AuditLog::record('trip.updated', 'Trip "'.$trip->name.'" diperbarui lewat API.', $trip);
 
         return response()->json(['data' => $this->tripArray($trip->fresh())]);
     }
 
-    /**
-     * DELETE /api/trips/{trip}
-     * Sama seperti web: trip beserta manifestnya (peserta, pembayaran,
-     * denah duduk — cascade FK) dan file foto event dihapus permanen.
-     */
+    /** POST /api/trips/{trip}/photo — upload/ganti foto trip (multipart, field photo). */
+    public function storePhoto(Request $request, Trip $trip): JsonResponse
+    {
+        $request->validate([
+            'photo' => ['required', ...array_values(array_diff(\App\Support\SecureImageUpload::rules(5120), ['nullable']))],
+        ]);
+        $trip->deletePhotoFile();
+        $trip->update(['photo_path' => Trip::storePhoto($request->file('photo'))]);
+        AuditLog::record('trip.photo_updated', 'Foto trip "'.$trip->name.'" diperbarui lewat API.', $trip);
+
+        return response()->json(['data' => $this->tripArray($trip->fresh())]);
+    }
+
+    /** DELETE /api/trips/{trip}/photo — hapus foto trip. */
+    public function destroyPhoto(Trip $trip): JsonResponse
+    {
+        $trip->deletePhotoFile();
+        $trip->update(['photo_path' => null]);
+        AuditLog::record('trip.photo_deleted', 'Foto trip "'.$trip->name.'" dihapus lewat API.', $trip);
+
+        return response()->json(['data' => $this->tripArray($trip->fresh())]);
+    }
+
+    /** DELETE /api/trips/{trip} — soft-delete ke Sampah. */
     public function destroy(Trip $trip): JsonResponse
     {
         $deleted = [
@@ -88,44 +146,47 @@ class TripController extends Controller
             'departure_date' => $trip->departure_date->toDateString(),
             'participants_count' => $trip->participants()->count(),
         ];
-        AuditLog::record('trip.deleted',
-            'Trip "'.$trip->name.'" ('.$deleted['participants_count'].' peserta) beserta manifestnya dihapus lewat API.',
-            $trip);
-        $trip->deletePhotoFile();
-        $trip->delete();
+        ParticipantActions::deleteTrip($trip, ' lewat API');
 
         return response()->json([
             'data' => $deleted,
-            'message' => 'Trip beserta manifestnya dihapus.',
+            'message' => 'Trip dihapus (masuk Sampah, bisa dipulihkan).',
         ]);
     }
 
-    /** GET /api/trips/{trip}/participants */
-    public function participants(Trip $trip): JsonResponse
+    /**
+     * GET /api/trips/{trip}/participants?page=&per_page=
+     * Paginasi; GET ini TIDAK menerbitkan invoice peserta.
+     */
+    public function participants(Request $request, Trip $trip): JsonResponse
     {
-        $trip->load('participants.payments', 'participants.trip', 'participants.notes');
+        $perPage = min(500, max(1, $request->integer('per_page', 100)));
+        $participants = $trip->participants()
+            ->with('payments', 'notes', 'seatAssignments')
+            ->orderBy('id')
+            ->paginate($perPage);
+        $participants->getCollection()->each(fn (Participant $p) => $p->setRelation('trip', $trip));
 
         return response()->json([
             'trip' => $this->tripArray($trip),
-            'data' => $trip->participants
+            'data' => $participants->getCollection()
                 ->map(fn (Participant $p) => $this->participantArray($p))
-                ->values(),
+                ->values()->all(),
+            'meta' => [
+                'current_page' => $participants->currentPage(),
+                'per_page' => $participants->perPage(),
+                'total' => $participants->total(),
+                'last_page' => $participants->lastPage(),
+            ],
         ]);
     }
 
     /** POST /api/trips/{trip}/participants */
     public function storeParticipant(Request $request, Trip $trip): JsonResponse
     {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'whatsapp' => ['required', 'string', 'max:30'],
-            'pax' => ['required', 'integer', 'min:1'],
-            'meeting_point' => ['nullable', 'string', 'max:255'],
-            'lead_source' => ['nullable', Rule::in(Participant::LEAD_SOURCES)],
-        ]);
-        $data['lead_source'] = $data['lead_source'] ?? 'Lainnya';
-
-        $participant = $trip->participants()->create($data);
+        $data = $request->validate(ManifestRules::participantRules());
+        $participant = ParticipantActions::createParticipant($trip, $data, ' lewat API');
+        $participant->load('trip', 'payments');
 
         return response()->json(['data' => $this->participantArray($participant)], 201);
     }

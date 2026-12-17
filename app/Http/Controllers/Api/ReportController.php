@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Participant;
+use App\Models\ParticipantHistory;
 use App\Models\Trip;
 use App\Support\TripReport;
 use Illuminate\Http\JsonResponse;
@@ -25,18 +27,23 @@ class ReportController extends Controller
             'trip_id' => ['nullable', 'integer', 'exists:trips,id'],
         ]);
 
-        $participants = Participant::with('payments')
+        // Agregat SQL per sumber lead (tanpa memuat semua pembayaran).
+        $aggregates = Participant::query()
             ->when($data['trip_id'] ?? null, fn ($q, $tripId) => $q->where('trip_id', $tripId))
-            ->get();
+            ->groupBy('lead_source')
+            ->selectRaw('lead_source, count(*) as participants_count')
+            ->selectRaw("coalesce(sum(case when coalesce(booking_status,'') <> 'refund' then pax else 0 end),0) as pax")
+            ->selectRaw('coalesce(sum((select coalesce(sum(amount),0) from payments where payments.participant_id = participants.id) - refund_amount),0) as money_in')
+            ->get()->keyBy('lead_source');
 
-        $rows = collect(Participant::LEAD_SOURCES)->map(function (string $source) use ($participants) {
-            $group = $participants->where('lead_source', $source);
+        $rows = collect(Participant::LEAD_SOURCES)->map(function (string $source) use ($aggregates) {
+            $row = $aggregates->get($source);
 
             return [
                 'source' => $source,
-                'participants_count' => $group->count(),
-                'pax' => (int) $group->where('booking_status', '!=', 'refund')->sum('pax'),
-                'money_in' => (int) $group->sum(fn (Participant $p) => $p->netPaid()),
+                'participants_count' => (int) ($row->participants_count ?? 0),
+                'pax' => (int) ($row->pax ?? 0),
+                'money_in' => (int) ($row->money_in ?? 0),
             ];
         })->values();
 
@@ -44,6 +51,41 @@ class ReportController extends Controller
             'trip_id' => $data['trip_id'] ?? null,
             'data' => $rows,
         ]);
+    }
+
+    /**
+     * GET /api/reports/refund-reschedule?limit=
+     * Riwayat refund & reschedule terbaru (dari participant_histories),
+     * termasuk peserta yang kini di Sampah agar riwayat tidak hilang.
+     */
+    public function refundReschedule(Request $request): JsonResponse
+    {
+        $limit = min(200, max(1, $request->integer('limit', 50)));
+        $rows = ParticipantHistory::query()
+            ->with([
+                'participant' => fn ($q) => $q->withTrashed(),
+                'fromTrip' => fn ($q) => $q->withTrashed(),
+                'toTrip' => fn ($q) => $q->withTrashed(),
+            ])
+            ->whereIn('type', ['refund', 'reschedule'])
+            ->latest('id')
+            ->limit($limit)
+            ->get()
+            ->map(fn (ParticipantHistory $h) => [
+                'id' => $h->id,
+                'participant_id' => $h->participant_id,
+                'participant_name' => $h->participant?->name,
+                'type' => $h->type,
+                'amount' => (int) $h->amount,
+                'note' => $h->note,
+                'from_trip_id' => $h->from_trip_id,
+                'from_trip' => $h->fromTrip?->name,
+                'to_trip_id' => $h->to_trip_id,
+                'to_trip' => $h->toTrip?->name,
+                'created_at' => $h->created_at?->toIso8601String(),
+            ])->values()->all();
+
+        return response()->json(['data' => $rows]);
     }
 
     /**
@@ -69,6 +111,7 @@ class ReportController extends Controller
      */
     public function csv(Trip $trip): StreamedResponse
     {
+        AuditLog::record('manifest.exported', 'Manifest trip "'.$trip->name.'" diexport CSV lewat API.', $trip);
         $trip->load('participants.payments');
         $filename = 'manifest-'.str($trip->name)->slug().'-'.$trip->departure_date->format('Y-m-d').'.csv';
 
@@ -92,6 +135,8 @@ class ReportController extends Controller
      */
     public function manifestJson(Trip $trip): JsonResponse
     {
+        AuditLog::record('manifest.exported', 'Manifest trip "'.$trip->name.'" diexport JSON lewat API.', $trip);
+
         return response()->json([
             'data' => $this->reportData($trip),
             'message' => 'Export manifest trip '.$trip->name.'.',

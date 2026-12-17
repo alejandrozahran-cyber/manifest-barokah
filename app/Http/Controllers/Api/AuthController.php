@@ -30,12 +30,17 @@ class AuthController extends Controller
             ->first();
 
         if (! $user || ! Hash::check($data['password'], $user->password)) {
+            AuditLog::record('auth.login_failed',
+                'Login API gagal untuk username "'.mb_substr($login, 0, 100).'".',
+                $user, $user, $login !== '' ? $login : null);
             return response()->json([
                 'message' => 'Username atau password salah.',
             ], 401);
         }
 
         [$token, $plain] = ApiToken::issue($user, $data['device_name'] ?? null);
+        auth()->setUser($user);
+        AuditLog::record('auth.login', 'Admin login ke API (token diterbitkan).', $user);
 
         return response()->json([
             'token' => $plain,
@@ -54,6 +59,7 @@ class AuthController extends Controller
     /** POST /api/logout — token yang sedang dipakai di-revoke. */
     public function logout(Request $request): JsonResponse
     {
+        AuditLog::record('auth.logout', 'Admin logout dari API (token dicabut).', $request->user());
         $request->attributes->get('api_token')?->delete();
 
         return response()->json(['message' => 'Sudah logout. Token dinonaktifkan.']);
@@ -86,6 +92,52 @@ class AuthController extends Controller
         return response()->json([
             'data' => $this->userArray($user),
             'message' => 'Password berhasil diganti. Token API aplikasi Flutter dicabut, silakan login ulang di aplikasi.',
+        ]);
+    }
+
+    /** GET /api/tokens — daftar token aktif milik admin yang login. */
+    public function tokens(Request $request): JsonResponse
+    {
+        $currentId = $request->attributes->get('api_token')?->id;
+        $tokens = $request->user()->apiTokens()->latest()->get()
+            ->map(fn (ApiToken $t) => [
+                'id' => $t->id,
+                'name' => $t->name,
+                'last_used_at' => $t->last_used_at?->toIso8601String(),
+                'expires_at' => $t->expires_at?->toIso8601String(),
+                'created_at' => $t->created_at?->toIso8601String(),
+                'is_current' => $t->id === $currentId,
+                'is_expired' => $t->expires_at !== null && $t->expires_at->isPast(),
+            ])->values()->all();
+
+        return response()->json(['data' => $tokens, 'message' => 'Token API aktif.']);
+    }
+
+    /** DELETE /api/tokens/{token} — cabut satu token milik sendiri. */
+    public function revokeToken(Request $request, int $token): JsonResponse
+    {
+        $model = $request->user()->apiTokens()->whereKey($token)->firstOrFail();
+        $name = $model->name;
+        $model->delete();
+        AuditLog::record('api_token.revoked',
+            'Token API "'.$name.'" (#'.$token.') dicabut lewat API.', $request->user());
+
+        return response()->json(['message' => 'Token API dicabut. Perangkat itu harus login ulang.']);
+    }
+
+    /** POST /api/tokens/revoke-others — cabut semua token kecuali yang dipakai. */
+    public function revokeOtherTokens(Request $request): JsonResponse
+    {
+        $currentId = $request->attributes->get('api_token')?->id;
+        $count = $request->user()->apiTokens()
+            ->when($currentId, fn ($q) => $q->where('id', '!=', $currentId))
+            ->delete();
+        AuditLog::record('api_token.revoked_others',
+            $count.' token API lain dicabut lewat API.', $request->user());
+
+        return response()->json([
+            'data' => ['revoked' => $count],
+            'message' => $count.' token API lain dicabut.',
         ]);
     }
 

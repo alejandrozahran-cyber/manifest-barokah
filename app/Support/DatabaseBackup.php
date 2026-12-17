@@ -2,27 +2,27 @@
 
 namespace App\Support;
 
+use App\Models\AuditLog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
- * Backup database Barokah Manifest.
- *
- * - SQLite file: snapshot konsisten via VACUUM INTO.
- * - Selain itu (termasuk :memory:): JSON berisi tabel-tabel penting.
- *   Password user, remember_token, dan token API TIDAK ikut dibackup.
- * - Setiap backup disertai file .sha256 (checksum) dan .meta.json
- *   (metadata: waktu, format, jumlah baris per tabel, checksum).
- * - Error tidak ditelan: dicatat ke log lalu dilempar ke pemanggil
- *   supaya admin melihat kegagalan, bukan mengira backup berhasil.
- * - Retensi: 12 backup terakhir (beserta file pendampingnya).
- *
- * Batas jujur: file backup TIDAK terenkripsi (format dipertahankan
- * supaya tetap bisa dibuka/dipulihkan manual). Isinya data peserta
- * dan pengaturan rekening — simpan unduhan di tempat aman.
+ * Backup Barokah Manifest — format JSON konsisten untuk semua
+ * instalasi (SQLite/MySQL sama):
+ * - tabel penting (password user, remember_token, token API TIDAK
+ *   ikut; restore mempertahankan password user yang sudah ada);
+ * - file foto trip + gambar TTD penanda tangan ikut (base64);
+ * - terenkripsi AES-256-GCM dengan kunci turunan APP_KEY bila
+ *   APP_KEY tersedia (tanpa sandi baru). Tanpa APP_KEY backup
+ *   disimpan polos dan metadata menandainya jujur (encrypted=false);
+ * - checksum SHA-256 + metadata pendamping; retensi 12 terakhir;
+ * - restore terprogram: DatabaseBackup::restore() / perintah
+ *   `php artisan backup:restore` (verifikasi checksum, dekripsi,
+ *   transaksi, file ditulis kembali).
  */
 class DatabaseBackup
 {
@@ -55,36 +55,46 @@ class DatabaseBackup
         try {
             File::ensureDirectoryExists(self::directory());
             $stamp = now()->format('Ymd-His').'-'.Str::lower(Str::random(6));
-            $conn = config('database.default');
-            $dbPath = config("database.connections.$conn.database");
-            $meta = [
+            [$data, $counts, $skipped] = self::exportTables();
+            $files = self::collectFiles($data);
+            $payload = [
                 'app' => 'Barokah Manifest',
+                'format' => 'json',
                 'created_at' => now()->toIso8601String(),
-                'warning' => 'Backup tidak terenkripsi dan berisi data peserta; simpan di tempat aman. Password user dan token API tidak ikut dibackup.',
+                'data' => $data,
+                'files' => $files,
             ];
+            $json = json_encode($payload, JSON_UNESCAPED_UNICODE);
+            if ($json === false) {
+                throw new \RuntimeException('Gagal mengenkode backup JSON.');
+            }
 
-            if ($conn === 'sqlite' && $dbPath && $dbPath !== ':memory:' && File::exists($dbPath)) {
-                $target = self::directory()."/barokah-manifest-$stamp.sqlite";
-                // VACUUM INTO = snapshot konsisten walau DB sedang dipakai.
-                DB::statement("VACUUM INTO '".str_replace("'", "''", $target)."'");
-                $meta['format'] = 'sqlite';
-                $meta['note'] = 'Snapshot SQLite utuh (termasuk hash password di dalam file DB); perlakukan seperti file rahasia.';
+            $encrypted = self::encryptionKey() !== null;
+            if ($encrypted) {
+                $target = self::directory()."/barokah-manifest-$stamp.json.enc";
+                File::put($target, self::encrypt($json));
             } else {
                 $target = self::directory()."/barokah-manifest-$stamp.json";
-                [$data, $counts, $skipped] = self::exportTables();
-                $meta['format'] = 'json';
-                $meta['tables'] = $counts;
-                $meta['skipped_tables'] = $skipped;
-                File::put($target, json_encode(
-                    ['app' => 'Barokah Manifest', 'created_at' => $meta['created_at'], 'data' => $data],
-                    JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE
-                ));
+                File::put($target, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
             }
 
             $checksum = hash_file('sha256', $target);
-            $meta['file'] = basename($target);
-            $meta['sha256'] = $checksum;
-            $meta['size'] = File::size($target);
+            $meta = [
+                'app' => 'Barokah Manifest',
+                'created_at' => $payload['created_at'],
+                'format' => 'json',
+                'encrypted' => $encrypted,
+                'encryption' => $encrypted ? 'AES-256-GCM (kunci turunan APP_KEY)' : null,
+                'warning' => $encrypted
+                    ? 'Backup terenkripsi dengan APP_KEY aplikasi ini; restore lewat aplikasi yang sama (backup:restore). Password user dan token API tidak ikut dibackup.'
+                    : 'Backup TIDAK terenkripsi (APP_KEY tidak tersedia) dan berisi data peserta; simpan di tempat aman. Password user dan token API tidak ikut dibackup.',
+                'tables' => $counts,
+                'skipped_tables' => $skipped,
+                'files' => array_map(fn ($f) => $f['path'], $files),
+                'file' => basename($target),
+                'sha256' => $checksum,
+                'size' => File::size($target),
+            ];
             File::put($target.'.sha256', $checksum.'  '.basename($target)."\n");
             File::put($target.'.meta.json', json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 
@@ -114,12 +124,247 @@ class DatabaseBackup
                 continue;
             }
             $columns = array_values(array_diff(Schema::getColumnListing($table), $exclude));
-            $rows = DB::table($table)->select($columns)->get();
+            $rows = DB::table($table)->select($columns)->get()
+                ->map(fn ($row) => (array) $row)->all();
             $data[$table] = $rows;
-            $counts[$table] = $rows->count();
+            $counts[$table] = count($rows);
         }
 
         return [$data, $counts, $skipped];
+    }
+
+    /** Kumpulkan foto trip + TTD yang dirujuk data backup. */
+    private static function collectFiles(array $data): array
+    {
+        $files = [];
+        $add = function (string $kind, ?string $path, ?string $full) use (&$files) {
+            if (! $path || ! $full || ! is_file($full)) {
+                return;
+            }
+            foreach ($files as $existing) {
+                if ($existing['path'] === $path) {
+                    return;
+                }
+            }
+            $bytes = file_get_contents($full);
+            if ($bytes === false) {
+                return;
+            }
+            $files[] = [
+                'kind' => $kind,
+                'path' => $path,
+                'sha256' => hash('sha256', $bytes),
+                'content_base64' => base64_encode($bytes),
+            ];
+        };
+
+        foreach ($data['trips'] ?? [] as $trip) {
+            $path = $trip['photo_path'] ?? null;
+            if ($path && str_starts_with($path, 'images/trips/')) {
+                $add('trip_photo', $path, public_path($path));
+            }
+        }
+        foreach ($data['invoice_signers'] ?? [] as $signer) {
+            $path = $signer['signature_path'] ?? null;
+            if (! $path || str_starts_with($path, 'private-default/')) {
+                continue; // TTD bawaan ikut kode aplikasi
+            }
+            if (str_starts_with($path, 'private/signatures/')) {
+                $add('signature', $path, storage_path('app/'.str_replace('/', DIRECTORY_SEPARATOR, $path)));
+            } elseif (str_starts_with($path, 'images/signatures/')) {
+                $add('signature', $path, public_path($path));
+            }
+        }
+
+        return $files;
+    }
+
+    private static function encryptionKey(): ?string
+    {
+        $appKey = (string) config('app.key');
+        if ($appKey === '') {
+            return null;
+        }
+        if (str_starts_with($appKey, 'base64:')) {
+            $decoded = base64_decode(substr($appKey, 7), true);
+            if ($decoded !== false && $decoded !== '') {
+                $appKey = $decoded;
+            }
+        }
+
+        return hash('sha256', 'barokah-manifest-backup:'.$appKey, true);
+    }
+
+    private static function encrypt(string $plain): string
+    {
+        $key = self::encryptionKey();
+        $iv = random_bytes(12);
+        $tag = '';
+        $cipher = openssl_encrypt($plain, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+        if ($cipher === false) {
+            throw new \RuntimeException('Enkripsi backup gagal.');
+        }
+
+        return json_encode([
+            'app' => 'Barokah Manifest',
+            'format' => 'encrypted-json',
+            'cipher' => 'aes-256-gcm',
+            'iv' => base64_encode($iv),
+            'tag' => base64_encode($tag),
+            'data' => base64_encode($cipher),
+        ], JSON_PRETTY_PRINT);
+    }
+
+    private static function decrypt(string $envelopeJson): string
+    {
+        $envelope = json_decode($envelopeJson, true);
+        if (! is_array($envelope) || ($envelope['format'] ?? null) !== 'encrypted-json') {
+            throw new \RuntimeException('Format backup terenkripsi tidak dikenal.');
+        }
+        $key = self::encryptionKey();
+        if ($key === null) {
+            throw new \RuntimeException('APP_KEY tidak tersedia untuk membuka backup terenkripsi ini.');
+        }
+        $plain = openssl_decrypt(
+            base64_decode((string) ($envelope['data'] ?? ''), true) ?: '',
+            'aes-256-gcm',
+            $key,
+            OPENSSL_RAW_DATA,
+            base64_decode((string) ($envelope['iv'] ?? ''), true) ?: '',
+            base64_decode((string) ($envelope['tag'] ?? ''), true) ?: ''
+        );
+        if ($plain === false) {
+            throw new \RuntimeException('Backup tidak bisa didekripsi (APP_KEY berbeda atau file rusak).');
+        }
+
+        return $plain;
+    }
+
+    /** Baca isi backup (dekripsi bila perlu) menjadi array payload. */
+    public static function read(string $path): array
+    {
+        if (! is_file($path)) {
+            throw new \RuntimeException('File backup tidak ditemukan: '.$path);
+        }
+        if (self::verify($path) === false) {
+            throw new \RuntimeException('Checksum backup TIDAK cocok — file mungkin rusak/diubah.');
+        }
+        $contents = File::get($path);
+        $decoded = json_decode($contents, true);
+        if (is_array($decoded) && ($decoded['format'] ?? null) === 'encrypted-json') {
+            $decoded = json_decode(self::decrypt($contents), true);
+        }
+        if (! is_array($decoded) || ! isset($decoded['data']) || ! is_array($decoded['data'])) {
+            throw new \RuntimeException('Isi backup tidak valid (bukan backup Barokah Manifest).');
+        }
+
+        return $decoded;
+    }
+
+    /**
+     * Restore backup JSON (terenkripsi/polos) ke database saat ini.
+     * Tabel dalam backup dikosongkan lalu diisi ulang dalam satu
+     * transaksi; password user yang sudah ada dipertahankan, user
+     * baru dari backup mendapat password acak (harus direset admin).
+     * File foto trip/TTD ditulis kembali. Mengembalikan ringkasan.
+     */
+    public static function restore(string $path): array
+    {
+        $payload = self::read($path);
+        $data = $payload['data'];
+
+        // Password user saat ini dipertahankan (tidak ada di backup).
+        $existingPasswords = [];
+        if (Schema::hasTable('users')) {
+            foreach (DB::table('users')->get(['id', 'username', 'email', 'password']) as $user) {
+                $existingPasswords['id:'.$user->id] = $user->password;
+                if ($user->username) {
+                    $existingPasswords['username:'.$user->username] = $user->password;
+                }
+                if ($user->email) {
+                    $existingPasswords['email:'.$user->email] = $user->password;
+                }
+            }
+        }
+
+        $counts = [];
+        Schema::disableForeignKeyConstraints();
+        try {
+            DB::transaction(function () use ($data, $existingPasswords, &$counts) {
+                foreach (array_reverse(array_keys(self::TABLES)) as $table) {
+                    if (array_key_exists($table, $data) && Schema::hasTable($table)) {
+                        DB::table($table)->delete();
+                    }
+                }
+                foreach (self::TABLES as $table => $exclude) {
+                    if (! array_key_exists($table, $data) || ! Schema::hasTable($table)) {
+                        continue;
+                    }
+                    $columns = Schema::getColumnListing($table);
+                    $rows = [];
+                    foreach ($data[$table] as $row) {
+                        $row = array_intersect_key((array) $row, array_flip($columns));
+                        if ($table === 'users' && ! array_key_exists('password', $row)) {
+                            $row['password'] = $existingPasswords['id:'.($row['id'] ?? '')]
+                                ?? $existingPasswords['username:'.($row['username'] ?? '')]
+                                ?? $existingPasswords['email:'.($row['email'] ?? '')]
+                                ?? Hash::make(Str::random(32));
+                        }
+                        $rows[] = $row;
+                    }
+                    foreach (array_chunk($rows, 200) as $chunk) {
+                        if ($chunk !== []) {
+                            DB::table($table)->insert($chunk);
+                        }
+                    }
+                    $counts[$table] = count($rows);
+                }
+            });
+        } finally {
+            Schema::enableForeignKeyConstraints();
+        }
+
+        $filesWritten = self::restoreFiles($payload['files'] ?? []);
+        AuditLog::record('backup.restored',
+            'Backup dipulihkan dari '.basename($path).' ('.array_sum($counts).' baris, '
+            .$filesWritten.' file).');
+
+        return ['tables' => $counts, 'files' => $filesWritten];
+    }
+
+    private static function restoreFiles(array $files): int
+    {
+        $written = 0;
+        foreach ($files as $file) {
+            $path = (string) ($file['path'] ?? '');
+            $bytes = base64_decode((string) ($file['content_base64'] ?? ''), true);
+            if ($bytes === false || $path === '' || str_contains($path, '..')) {
+                continue;
+            }
+            if (isset($file['sha256']) && ! hash_equals((string) $file['sha256'], hash('sha256', $bytes))) {
+                continue;
+            }
+            if (($file['kind'] ?? null) === 'trip_photo' && str_starts_with($path, 'images/trips/')) {
+                $target = public_path('images/trips/'.basename($path));
+            } elseif (($file['kind'] ?? null) === 'signature'
+                && (str_starts_with($path, 'private/signatures/')
+                    || str_starts_with($path, 'images/signatures/'))) {
+                // TTD selalu dipulihkan ke penyimpanan privat.
+                $target = storage_path('app/private/signatures/'.basename($path));
+                if (str_starts_with($path, 'images/signatures/') && Schema::hasTable('invoice_signers')) {
+                    DB::table('invoice_signers')->where('signature_path', $path)
+                        ->update(['signature_path' => 'private/signatures/'.basename($path)]);
+                }
+            } else {
+                continue;
+            }
+            File::ensureDirectoryExists(dirname($target));
+            if (file_put_contents($target, $bytes) !== false) {
+                $written++;
+            }
+        }
+
+        return $written;
     }
 
     /** Verifikasi checksum file backup terhadap file .sha256 pendamping. */
@@ -169,6 +414,7 @@ class DatabaseBackup
                     'modified' => date('d M Y H:i', $f->getMTime()),
                     'sha256' => $meta['sha256'] ?? null,
                     'format' => $meta['format'] ?? pathinfo($f->getFilename(), PATHINFO_EXTENSION),
+                    'encrypted' => (bool) ($meta['encrypted'] ?? str_ends_with($f->getFilename(), '.enc')),
                 ];
             })->values()->all();
     }

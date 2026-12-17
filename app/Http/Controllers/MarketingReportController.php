@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\MarketingMonthlyStat;
 use App\Support\MarketingReport;
 use Illuminate\Http\RedirectResponse;
@@ -36,7 +37,7 @@ class MarketingReportController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
-        MarketingMonthlyStat::updateOrCreate(
+        $stat = MarketingMonthlyStat::updateOrCreate(
             ['month' => $data['month']],
             [
                 'new_followers' => $data['new_followers'] ?? null,
@@ -45,6 +46,8 @@ class MarketingReportController extends Controller
             ]
         );
 
+        AuditLog::record('marketing.stat_updated', 'Statistik follower '.$data['month'].' diperbarui.', $stat);
+
         return redirect()->route('marketing.report', ['month' => $data['month']])
             ->with('success', 'Angka follower bulan ini tersimpan, laporan diperbarui.');
     }
@@ -52,6 +55,7 @@ class MarketingReportController extends Controller
     public function csv(Request $request): StreamedResponse
     {
         $month = MarketingController::validMonth($request->query('month'));
+        AuditLog::record('marketing.report_exported', 'Laporan marketing '.$month.' diexport CSV.');
         $r = MarketingReport::build($month);
 
         return response()->streamDownload(function () use ($r) {
