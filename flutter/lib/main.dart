@@ -452,6 +452,121 @@ void bersihkanStateSesi() {
   livePeringatan.clear();
   liveInvoiceSettings = {}; invoiceSettingsDimuat = false;
   _kunciIdemStabil.clear();
+  // Widget layar utama ikut dibersihkan: sesudah logout/401 widget
+  // hanya menampilkan ajakan login, bukan sisa data akun sebelumnya.
+  unawaited(perbaruiWidgetLayarUtama());
+}
+
+/// Teks ringkasan widget layar utama Android, murni dari data yang
+/// diberikan (mudah dites). Role menentukan isi secara ketat:
+/// marketing HANYA ringkasan konten (data operasional tidak dibaca
+/// sama sekali), operasional trip terdekat + belum lunas + H-5,
+/// belum login/role tidak valid hanya ajakan login.
+({String judul, String baris1, String baris2, String baris3}) teksWidgetDariData({
+  required String? peran,
+  required List<Trip> trips,
+  required List<Peserta> peserta,
+  required List<ReminderItem> reminder,
+  required List<KontenLive> konten,
+  required List<IdeLive> ide,
+  required DateTime hariIni,
+}) {
+  const judul = 'Barokah Manifest';
+  if (peran == 'marketing') {
+    final senin = DateTime(hariIni.year, hariIni.month, hariIni.day)
+        .subtract(Duration(days: hariIni.weekday - 1));
+    final mingguDepan = senin.add(const Duration(days: 7));
+    bool mingguIni(DateTime? d) =>
+        d != null && !d.isBefore(senin) && d.isBefore(mingguDepan);
+    final terjadwal = konten
+        .where((k) => k.status != 'Terposting' &&
+            mingguIni(k.scheduledAt ?? k.jadwal))
+        .length;
+    final terposting = konten
+        .where((k) => mingguIni(k.postedAt) ||
+            (k.status == 'Terposting' && mingguIni(k.jadwal)))
+        .length;
+    final ideBelum = ide.where((i) => !i.dipakai).length;
+    return (
+      judul: judul,
+      baris1: '🎯 Konten terjadwal minggu ini: $terjadwal',
+      baris2: '✅ Sudah posting minggu ini: $terposting',
+      baris3: '💡 Ide belum dipakai: $ideBelum',
+    );
+  }
+  if (peran == 'operasional') {
+    final hari = DateTime(hariIni.year, hariIni.month, hariIni.day);
+    Trip? terdekat;
+    for (final t in trips) {
+      final b = t.berangkat;
+      if (b == null || t.isTemplate) continue;
+      final tanggal = DateTime(b.year, b.month, b.day);
+      if (tanggal.isBefore(hari)) continue;
+      if (terdekat == null ||
+          tanggal.isBefore(DateTime(terdekat.berangkat!.year,
+              terdekat.berangkat!.month, terdekat.berangkat!.day))) {
+        terdekat = t;
+      }
+    }
+    final String baris1;
+    if (terdekat == null) {
+      baris1 = '✈ Belum ada trip terjadwal';
+    } else {
+      final b = terdekat.berangkat!;
+      final selisih = DateTime(b.year, b.month, b.day).difference(hari).inDays;
+      final h = selisih == 0 ? 'hari ini' : 'H-$selisih';
+      baris1 = '✈ ${terdekat.nama} • ${terdekat.tanggal} ($h)';
+    }
+    final belumLunas = peserta.where((p) => !p.refund && p.sisaBayar > 0);
+    final jumlahBelum = belumLunas.length;
+    final totalSisa = belumLunas.fold<int>(0, (a, p) => a + p.sisaBayar);
+    return (
+      judul: judul,
+      baris1: baris1,
+      baris2: jumlahBelum == 0
+          ? '✅ Semua peserta lunas'
+          : '💰 $jumlahBelum peserta belum lunas • sisa ${rp(totalSisa)}',
+      baris3: reminder.isEmpty
+          ? '⏰ Tidak ada reminder H-5'
+          : '⏰ Reminder H-5: ${reminder.length} peserta',
+    );
+  }
+  return (
+    judul: judul,
+    baris1: 'Ketuk untuk login',
+    baris2: '',
+    baris3: '',
+  );
+}
+
+const _kanalWidget =
+    MethodChannel('id.barokahtour.barokah_manifest/widget');
+
+/// Tulis ringkasan widget ke SharedPreferences (dibaca
+/// ManifestWidgetProvider native) lalu minta widget menggambar
+/// ulang. Kegagalan widget tidak pernah menggagalkan aplikasi.
+Future<void> perbaruiWidgetLayarUtama() async {
+  try {
+    final teks = teksWidgetDariData(
+      peran: peranPengguna,
+      trips: liveTrips,
+      peserta: livePeserta,
+      reminder: liveReminder,
+      konten: liveKonten,
+      ide: liveIde,
+      hariIni: hariIniWib(),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('widget_judul', teks.judul);
+    await prefs.setString('widget_baris1', teks.baris1);
+    await prefs.setString('widget_baris2', teks.baris2);
+    await prefs.setString('widget_baris3', teks.baris3);
+    await prefs.setString('widget_kaki',
+        'Diperbarui ${waktuIdWib(DateTime.now().toUtc().toIso8601String())}');
+    await _kanalWidget.invokeMethod<void>('refresh');
+  } catch (_) {
+    // Widget opsional (mis. unit test / platform tanpa widget).
+  }
 }
 /// 401 global: hapus token lokal dan kembali ke layar login.
 Future<void> paksaKeLogin() async {
@@ -1034,6 +1149,7 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
     liveNotifikasi.clear(); liveKonten.clear(); liveIde.clear();
     liveMarketingReport = {}; liveStrategi = {};
     liveInvoiceSettings = {}; invoiceSettingsDimuat = false;
+    unawaited(perbaruiWidgetLayarUtama());
     return;
   }
   peranPengguna = peranSnap;
@@ -1152,6 +1268,9 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
   liveIde..clear()..addAll(ide);
   liveMarketingReport = _peta(snap['report']);
   liveStrategi = _peta(snap['strategi']);
+  // Snapshot baru = ringkasan widget layar utama ikut segar,
+  // selalu sesuai role snapshot ini.
+  unawaited(perbaruiWidgetLayarUtama());
 }
 
 /// Cache snapshot data terakhir TERENKRIPSI di flutter_secure_storage

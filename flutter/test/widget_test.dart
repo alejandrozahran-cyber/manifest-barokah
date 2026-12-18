@@ -21,6 +21,58 @@ void main() {
     expect(kursiDariApi([3, 3, 0, -1]), [3]);
   });
 
+  test('teks widget layar utama menghormati role', () {
+    final hariIni = DateTime(2026, 12, 18); // Jumat
+    final trips = [
+      Trip('Dufan Ancol', '20 Des 2026', 'Sukabumi', 335000, 50, 30, 0,
+          id: 1, berangkat: DateTime(2026, 12, 20)),
+      Trip('Bromo Jogja', '29 Jan 2027', 'Sukabumi', 1555000, 50, 0, 0,
+          id: 2, berangkat: DateTime(2027, 1, 29)),
+    ];
+    final peserta = [
+      Peserta('A', '08', 'Sukabumi', 'Instagram', 1, 100000, 335000),
+      Peserta('B', '08', 'Sukabumi', 'Instagram', 1, 335000, 335000),
+    ];
+    final operasional = teksWidgetDariData(
+      peran: 'operasional', trips: trips, peserta: peserta,
+      reminder: [ReminderItem(peserta.first, 2)],
+      konten: const [], ide: const [], hariIni: hariIni,
+    );
+    expect(operasional.baris1, contains('Dufan Ancol'));
+    expect(operasional.baris1, contains('H-2'));
+    expect(operasional.baris2, contains('1 peserta belum lunas'));
+    expect(operasional.baris2, contains('Rp235.000'));
+    expect(operasional.baris3, contains('Reminder H-5: 1 peserta'));
+
+    // Marketing: hanya konten, data operasional tidak boleh muncul
+    // walau daftarnya kebetulan terisi.
+    final marketing = teksWidgetDariData(
+      peran: 'marketing', trips: trips, peserta: peserta,
+      reminder: [ReminderItem(peserta.first, 2)],
+      konten: [
+        KontenLive('Carousel', 'Instagram', 'Carousel', 'Terjadwal', null,
+            scheduledAt: DateTime(2026, 12, 19)),
+        KontenLive('Reels', 'TikTok', 'Reels', 'Terposting', null,
+            postedAt: DateTime(2026, 12, 17)),
+      ],
+      ide: [IdeLive('Hook', 'Hook', 'Umum', 'isi')],
+      hariIni: hariIni,
+    );
+    expect(marketing.baris1, contains('terjadwal minggu ini: 1'));
+    expect(marketing.baris2, contains('posting minggu ini: 1'));
+    expect(marketing.baris3, contains('Ide belum dipakai: 1'));
+    expect(marketing.baris1, isNot(contains('Dufan')));
+    expect(marketing.baris2, isNot(contains('lunas')));
+
+    final belumLogin = teksWidgetDariData(
+      peran: null, trips: trips, peserta: peserta,
+      reminder: const [], konten: const [], ide: const [],
+      hariIni: hariIni,
+    );
+    expect(belumLogin.baris1, 'Ketuk untuk login');
+    expect(belumLogin.baris2, isEmpty);
+  });
+
   testWidgets('Login Barokah Manifest tampil', (tester) async {
     await tester.pumpWidget(const BarokahManifestApp());
     expect(find.text('Barokah Manifest'), findsOneWidget);
