@@ -99,7 +99,8 @@
        ikut disembunyikan. Tombol UI lain + field edit form tidak
        ikut tercetak (Ctrl+P di form tidak mencetak field edit). */
     .no-print,nav.mainnav,.nav-sub,button:not(.seat),.btn,input,select,textarea,
-    summary,label,.field-error{display:none!important}
+    summary,label,.field-error,.flash,.errors,
+    nav[aria-label="Pagination Navigation"],.pagination{display:none!important}
     button.seat{display:block!important}
     .print-only{display:block!important}
     details:not([open]){display:none!important}

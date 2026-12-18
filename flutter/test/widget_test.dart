@@ -1270,9 +1270,12 @@ void main() {
 
   test('Cache offline: token, sidik, dan kedaluwarsa divalidasi', () {
     final kini = DateTime(2026, 12, 17, 12);
-    Map<String, dynamic> cache(DateTime disimpan, String token) => {
+    Map<String, dynamic> cache(DateTime disimpan, String token,
+            {String? role = 'operasional'}) =>
+        {
           '_cache_disimpan_pada': disimpan.millisecondsSinceEpoch,
           '_cache_token_sidiki': sidikToken(token),
+          if (role != null) 'role': role,
         };
     expect(cacheOfflineValid(cache(kini, 'token-a'), 'token-a',
         sekarang: kini), isTrue);
@@ -1289,6 +1292,19 @@ void main() {
     expect(cacheOfflineValid({'waktu': 'lama'}, 'token-a',
         sekarang: kini), isFalse); // cache lama tanpa metadata
     expect(cacheOfflineValid(null, 'token-a', sekarang: kini), isFalse);
+    // Cache TANPA role / role tidak dikenal tidak boleh fail-open
+    // jadi operasional; role marketing yang sah tetap valid.
+    expect(cacheOfflineValid(cache(kini, 'token-a', role: null), 'token-a',
+        sekarang: kini), isFalse);
+    expect(cacheOfflineValid(cache(kini, 'token-a', role: ''), 'token-a',
+        sekarang: kini), isFalse);
+    expect(cacheOfflineValid(cache(kini, 'token-a', role: 'admin'), 'token-a',
+        sekarang: kini), isFalse);
+    expect(
+        cacheOfflineValid(cache(kini, 'token-a', role: ' Marketing '),
+            'token-a',
+            sekarang: kini),
+        isTrue);
   });
 
   test('Allowlist link eksternal & gambar TTD/foto', () {
@@ -1912,6 +1928,8 @@ void main() {
     tester.view.physicalSize = const Size(800, 1400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
+    peranPengguna = 'operasional';
+    addTearDown(() => peranPengguna = null);
     liveTrips.clear();
     livePeserta.clear();
     await tester.pumpWidget(const MaterialApp(home: Shell()));
@@ -1974,6 +1992,8 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
     // Shell 320px (font normal): bottom nav tidak overflow.
+    peranPengguna = 'operasional';
+    addTearDown(() => peranPengguna = null);
     await tester.pumpWidget(const MaterialApp(home: Shell()));
     await tester.pump();
     expect(find.text('Reminder'), findsOneWidget);
@@ -1986,7 +2006,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     peranPengguna = 'marketing';
-    addTearDown(() => peranPengguna = 'operasional');
+    addTearDown(() => peranPengguna = null);
     await tester.pumpWidget(const MaterialApp(home: Shell()));
     await tester.pump();
     expect(find.text('Marketing'), findsWidgets);
@@ -2015,5 +2035,109 @@ void main() {
     expect(find.text('Digital Marketing'), findsNothing);
     expect(find.text('Invoice'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('Role parsing fail-safe: tidak dikenal me-reset, bukan operasional',
+      () {
+    addTearDown(() => peranPengguna = null);
+    expect(parsePeran('marketing'), 'marketing');
+    expect(parsePeran(' Operasional '), 'operasional');
+    expect(parsePeran(''), isNull);
+    expect(parsePeran(null), isNull);
+    expect(parsePeran('admin'), isNull);
+
+    peranPengguna = 'operasional';
+    expect(terapkanPeran({'role': 'aneh'}), isFalse);
+    expect(peranPengguna, isNull); // sisa peran lama tidak dipakai
+    expect(hanyaOperasional, isFalse);
+    expect(terapkanPeran({'role': ' Marketing '}), isTrue);
+    expect(peranPengguna, 'marketing');
+    expect(terapkanPeran({}), isFalse);
+    expect(peranPengguna, isNull);
+    expect(terapkanPeran(null), isFalse);
+  });
+
+  test('Muat marketing gagal: data lama dipertahankan, cache tidak ditimpa',
+      () {
+    final lama = <String, dynamic>{
+      'role': 'marketing',
+      'konten': {'data': [{'id': 1, 'title': 'Konten Lama'}]},
+      'ide': {'data': [{'id': 2, 'title': 'Ide Lama'}]},
+      'report': {'digital_pax': 9},
+    };
+    final gagalSemua =
+        gabungHasilMarketing([null, null, null], lama, 'marketing', 'kini');
+    expect(gagalSemua.adaGagal, isTrue); // pemanggil tidak simpan cache
+    expect(gagalSemua.snap['konten'], lama['konten']);
+    expect(gagalSemua.snap['ide'], lama['ide']);
+    expect(gagalSemua.snap['report'], lama['report']);
+
+    final sebagian = gabungHasilMarketing(
+        [{'data': []}, null, {'digital_pax': 10}], lama, 'marketing', 'kini');
+    expect(sebagian.adaGagal, isTrue);
+    expect(sebagian.snap['ide'], lama['ide']);
+    expect((sebagian.snap['report'] as Map)['digital_pax'], 10);
+
+    final bersih = gabungHasilMarketing(
+        [{'data': []}, {'data': []}, {}], lama, 'marketing', 'kini');
+    expect(bersih.adaGagal, isFalse);
+  });
+
+  test('Shell idx clamp + log error dibersihkan saat sesi dibersihkan',
+      () async {
+    expect(idxShellAman(4, 2), 1);
+    expect(idxShellAman(4, 1), 0);
+    expect(idxShellAman(-1, 5), 0);
+    expect(idxShellAman(2, 5), 2);
+    expect(idxShellAman(0, 0), 0);
+
+    logErrorMemori.add('catatan sesi lama');
+    bersihkanStateSesi();
+    expect(logErrorMemori, isEmpty);
+    expect(peranPengguna, isNull);
+    await hapusLogErrorLokal();
+    expect(await bacaLogErrorLokal(), isEmpty);
+  });
+
+  testWidgets('Role tidak valid: Shell error jelas, bukan tab operasional',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    peranPengguna = null;
+    livePeringatan.clear();
+    await tester.pumpWidget(const MaterialApp(home: Shell()));
+    await tester.pump();
+    expect(find.text('Role Akun Tidak Valid'), findsOneWidget);
+    expect(find.textContaining('tidak valid atau belum diatur'),
+        findsOneWidget);
+    expect(find.text('Keluar / Login Ulang'), findsOneWidget);
+    expect(find.text('Beranda'), findsNothing);
+    expect(find.text('Marketing'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Badge live sembunyi saat offline / ada kegagalan muat',
+      (tester) async {
+    addTearDown(() {
+      dataDariCacheOffline = false;
+      livePeringatan.clear();
+    });
+    dataDariCacheOffline = false;
+    livePeringatan.clear();
+    await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: liveBadge())));
+    expect(find.text('Data server live'), findsOneWidget);
+
+    dataDariCacheOffline = true;
+    await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: liveBadge())));
+    expect(find.text('Data server live'), findsNothing);
+
+    dataDariCacheOffline = false;
+    livePeringatan.add('Konten marketing gagal dimuat: server sibuk');
+    await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: liveBadge())));
+    expect(find.text('Data server live'), findsNothing);
   });
 }

@@ -89,7 +89,7 @@
   <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
   <a href="{{ route('trash.index') }}">Sampah</a>
 </nav>
-<div class="topactions">
+<div class="topactions no-print">
   <h1>{{ $isEdit ? 'Edit Invoice Advance' : 'Buat Invoice' }}</h1>
   <a class="btn ghost" href="{{ route('invoices.advance.index') }}">← Invoice Advance</a>
   <a class="btn ghost" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>

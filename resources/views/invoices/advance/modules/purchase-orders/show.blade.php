@@ -2,9 +2,9 @@
 @section('title', 'Purchase Order '.$order->po_no)
 @section('content')
 @php use App\Support\Rupiah; @endphp
-<span class="eyebrow">Keuangan • Advance • Purchase Orders</span>
-<h1 style="margin-bottom:4px">{{ $order->vendor_name }}</h1>
-<p class="muted" style="margin-top:0">{{ $order->po_no }} • {{ $order->order_date->translatedFormat('d F Y') }}</p>
+<span class="eyebrow no-print">Keuangan • Advance • Purchase Orders</span>
+<h1 class="no-print" style="margin-bottom:4px">{{ $order->vendor_name }}</h1>
+<p class="muted no-print" style="margin-top:0">{{ $order->po_no }} • {{ $order->order_date->translatedFormat('d F Y') }}</p>
 <div class="card">
     <div class="doc-kop">
         <div><img src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90">

@@ -2,10 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Models\AdminNotification;
 use App\Models\ApiToken;
+use App\Models\Trip;
 use App\Models\User;
+use App\Support\DatabaseBackup;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Tests\TestCase;
 
 /**
@@ -139,5 +143,226 @@ class RoleAccessTest extends TestCase
         ])->assertForbidden();
         $this->assertDatabaseMissing('content_ideas', ['title' => 'Ide Ilegal']);
         $this->withHeaders($hs)->getJson('/api/tokens')->assertOk();
+    }
+
+    public function test_replay_idempotency_tidak_melewati_cek_role(): void
+    {
+        // Request pertama sah saat operasional, lalu role akun
+        // berubah jadi marketing: replay kunci yang sama ke endpoint
+        // operasional harus 403, BUKAN replay respons 201 tersimpan.
+        $user = User::factory()->operasional()->create();
+        [, $token] = ApiToken::issue($user);
+        $headers = ['Authorization' => 'Bearer '.$token,
+            'Idempotency-Key' => 'replay-role-1'];
+        $payload = ['name' => 'Trip Replay Role',
+            'departure_date' => '2027-01-17',
+            'price_per_person' => 100000, 'seat_quota' => 10];
+
+        $this->withHeaders($headers)->postJson('/api/trips', $payload)
+            ->assertCreated();
+        // Replay selagi role masih sah: tetap replay seperti biasa.
+        $this->withHeaders($headers)->postJson('/api/trips', $payload)
+            ->assertCreated()->assertHeader('Idempotent-Replay', 'true');
+
+        $user->update(['role' => 'marketing']);
+        $this->withHeaders($headers)->postJson('/api/trips', $payload)
+            ->assertForbidden()->assertHeaderMissing('Idempotent-Replay');
+        $this->assertSame(1, Trip::where('name', 'Trip Replay Role')->count());
+
+        // Arah sebaliknya: konten marketing lalu role jadi operasional.
+        $headers['Idempotency-Key'] = 'replay-role-2';
+        $konten = ['title' => 'Konten Replay Role', 'platform' => 'Instagram',
+            'format' => 'Carousel', 'status' => 'draft'];
+        $this->withHeaders($headers)->postJson('/api/marketing/contents', $konten)
+            ->assertCreated();
+        $user->update(['role' => 'operasional']);
+        $this->withHeaders($headers)->postJson('/api/marketing/contents', $konten)
+            ->assertForbidden()->assertHeaderMissing('Idempotent-Replay');
+        $this->assertSame(1,
+            \App\Models\ContentItem::where('title', 'Konten Replay Role')->count());
+    }
+
+    public function test_role_tidak_valid_fail_safe_tanpa_loop_dan_me_jujur(): void
+    {
+        foreach (['', 'admin', 'superuser'] as $roleAneh) {
+            $user = User::factory()->create(['role' => $roleAneh]);
+            $this->assertFalse($user->isMarketing());
+            $this->assertFalse($user->isOperasional());
+            $this->assertFalse($user->hasValidRole());
+            $this->assertSame('password.edit', $user->homeRouteName());
+
+            // Web: halaman role mana pun 403 ramah (bukan redirect
+            // loop), beranda aman ganti password tetap bisa dibuka.
+            $this->actingAs($user)->get(route('trips.index'))
+                ->assertForbidden()->assertSee('Role akun ini tidak valid')
+                ->assertSee('Ke Ganti Password');
+            $this->actingAs($user)->get(route('marketing.index'))
+                ->assertForbidden();
+            $this->actingAs($user)->get(route('password.edit'))->assertOk();
+            $this->actingAs($user)->get('/login')
+                ->assertRedirect(route('password.edit'));
+
+            // API: /api/me jujur (role null, bukan 'operasional'),
+            // endpoint kedua role sama-sama 403.
+            [, $token] = ApiToken::issue($user);
+            $headers = ['Authorization' => 'Bearer '.$token];
+            $this->withHeaders($headers)->getJson('/api/me')->assertOk()
+                ->assertJsonPath('data.role', null)
+                ->assertJsonPath('data.role_valid', false)
+                ->assertJsonPath('data.role_label', 'Role tidak valid');
+            $this->withHeaders($headers)->getJson('/api/trips')->assertForbidden();
+            $this->withHeaders($headers)->getJson('/api/marketing/dashboard')
+                ->assertForbidden();
+        }
+
+        // Kapitalisasi/spasi role sah tetap dikenali ternormalisasi.
+        $kapital = User::factory()->create(['role' => ' Marketing ']);
+        $this->assertTrue($kapital->isMarketing());
+        $this->actingAs($kapital)->get(route('marketing.index'))->assertOk();
+    }
+
+    public function test_notifikasi_hanya_untuk_operasional(): void
+    {
+        $operasional = User::factory()->operasional()->create();
+        $marketing = User::factory()->marketing()->create();
+        $aneh = User::factory()->create(['role' => 'admin']);
+        $trip = Trip::create(['name' => 'Trip Notifikasi Role',
+            'departure_date' => now()->addDays(3)->toDateString(),
+            'price_per_person' => 100000, 'seat_quota' => 10]);
+        $participant = $trip->participants()->create([
+            'name' => 'Peserta Notifikasi', 'whatsapp' => '081200000099', 'pax' => 1,
+        ]);
+        $participant->payments()->create([
+            'amount' => 50000, 'paid_at' => now()->toDateString(),
+        ]);
+        AdminNotification::syncReminders(force: true);
+
+        $penerima = AdminNotification::query()->pluck('user_id')->unique()->all();
+        $this->assertSame([$operasional->id], array_values($penerima));
+        $this->assertSame(0, AdminNotification::unreadCount($marketing->id));
+        $this->assertSame(0, AdminNotification::unreadCount($aneh->id));
+        $this->assertGreaterThan(0, AdminNotification::unreadCount($operasional->id));
+    }
+
+    public function test_root_marketing_redirect_diam_dan_404_sesuai_role(): void
+    {
+        $zahran = User::factory()->marketing()->create();
+        // Root '/': redirect ke Pusat Konten TANPA banner error.
+        $this->actingAs($zahran)->get('/')
+            ->assertRedirect(route('marketing.index'))
+            ->assertSessionMissing('error');
+        // Halaman operasional lain tetap dengan penjelasan.
+        $this->actingAs($zahran)->get(route('reminders.index'))
+            ->assertRedirect(route('marketing.index'))
+            ->assertSessionHas('error');
+
+        $this->actingAs($zahran)->get('/halaman-yang-tidak-ada')
+            ->assertNotFound()->assertSee('Ke Pusat Konten')
+            ->assertDontSee('Ke Daftar Trip')
+            ->assertDontSee('Ke Notifikasi')
+            ->assertDontSee('Cek Sampah');
+
+        $syifa = User::factory()->operasional()->create();
+        $this->actingAs($syifa)->get('/halaman-yang-tidak-ada')
+            ->assertNotFound()->assertSee('Ke Daftar Trip')
+            ->assertDontSee('Ke Pusat Konten');
+    }
+
+    public function test_seeder_email_bentrok_tidak_crash_dan_akun_kedua_tetap_dibuat(): void
+    {
+        // Email internal adminsyifa sudah dipakai akun ber-username lain.
+        $lama = User::factory()->create([
+            'username' => 'akun-lama',
+            'email' => 'adminsyifa@barokahtour.local',
+            'role' => 'marketing',
+        ]);
+
+        (new DatabaseSeeder)->run();
+
+        // Akun lama disamakan jadi operasional adminsyifa, dan
+        // adminzahran tetap dibuat (seed tidak berhenti di tengah).
+        $this->assertSame('adminsyifa', $lama->fresh()->username);
+        $this->assertSame('operasional', $lama->fresh()->role);
+        $this->assertSame('marketing',
+            User::where('username', 'adminzahran')->value('role'));
+        $this->assertSame(2, User::count());
+    }
+
+    public function test_migration_backfill_case_insensitive_dan_silang_tidak_operasional(): void
+    {
+        $kapital = User::factory()->create([
+            'username' => 'AdminZahran', 'email' => 'lain@barokahtour.local',
+            'role' => 'operasional',
+        ]);
+        // Identitas silang: username operasional, email marketing.
+        $silang = User::factory()->create([
+            'username' => 'adminsyifa',
+            'email' => 'AdminZahran@BarokahTour.local',
+            'role' => 'operasional',
+        ]);
+        $roleKapital = User::factory()->create([
+            'username' => 'akun-lain', 'email' => 'lain2@barokahtour.local',
+            'role' => ' Marketing ',
+        ]);
+
+        $migration = require database_path(
+            'migrations/2026_12_18_000003_normalize_user_roles.php');
+        $migration->up();
+
+        $this->assertSame('marketing', $kapital->fresh()->role);
+        $this->assertSame('marketing', $silang->fresh()->role);
+        $this->assertSame('marketing', $roleKapital->fresh()->role);
+    }
+
+    public function test_restore_backup_normalisasi_role_username_kustom_dan_silang(): void
+    {
+        $envLama = $_ENV['ADMIN_ZAHRAN_USERNAME'] ?? null;
+        $_ENV['ADMIN_ZAHRAN_USERNAME'] = 'BosMarketing';
+        $_SERVER['ADMIN_ZAHRAN_USERNAME'] = 'BosMarketing';
+        putenv('ADMIN_ZAHRAN_USERNAME=BosMarketing');
+        $path = null;
+        try {
+            // Username kustom .env (kapital beda) + role payload
+            // 'operasional': identitas marketing harus menang.
+            User::factory()->create([
+                'username' => 'BOSMARKETING',
+                'email' => 'bos@barokahtour.local',
+                'role' => 'operasional',
+            ]);
+            // Identitas silang: username syifa, email zahran.
+            User::factory()->create([
+                'username' => 'adminsyifa',
+                'email' => 'adminzahran@barokahtour.local',
+                'role' => 'operasional',
+            ]);
+            // Role payload kapital/spasi untuk akun tak dikenal.
+            User::factory()->create([
+                'username' => 'akun-lain',
+                'email' => 'lain@barokahtour.local',
+                'role' => ' Marketing ',
+            ]);
+
+            $path = DatabaseBackup::create();
+            DatabaseBackup::restore($path);
+
+            $this->assertSame('marketing',
+                User::where('username', 'BOSMARKETING')->value('role'));
+            $this->assertSame('marketing',
+                User::where('username', 'adminsyifa')->value('role'));
+            $this->assertSame('marketing',
+                User::where('username', 'akun-lain')->value('role'));
+        } finally {
+            if ($path !== null) {
+                File::delete([$path, $path.'.sha256', $path.'.meta.json']);
+            }
+            if ($envLama === null) {
+                unset($_ENV['ADMIN_ZAHRAN_USERNAME'], $_SERVER['ADMIN_ZAHRAN_USERNAME']);
+                putenv('ADMIN_ZAHRAN_USERNAME');
+            } else {
+                $_ENV['ADMIN_ZAHRAN_USERNAME'] = $envLama;
+                $_SERVER['ADMIN_ZAHRAN_USERNAME'] = $envLama;
+                putenv('ADMIN_ZAHRAN_USERNAME='.$envLama);
+            }
+        }
     }
 }

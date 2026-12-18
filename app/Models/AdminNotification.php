@@ -76,11 +76,22 @@ class AdminNotification extends Model
         return $query->whereNull('read_at');
     }
 
-    /** Hanya notifikasi milik admin ini (+ baris legacy tanpa pemilik). */
+    /**
+     * Hanya notifikasi milik admin operasional ini (+ baris legacy
+     * tanpa pemilik). Akun marketing / role tidak valid tidak
+     * pernah melihat notifikasi operasional, termasuk baris legacy
+     * user_id null, walau kelak ada route yang lupa middleware role.
+     */
     public function scopeForUser(Builder $query, ?int $userId): Builder
     {
         if (! Schema::hasColumn('admin_notifications', 'user_id')) {
             return $query;
+        }
+        if ($userId !== null && Schema::hasColumn('users', 'role')) {
+            $penerima = User::query()->find($userId);
+            if ($penerima !== null && ! $penerima->isOperasional()) {
+                return $query->whereRaw('1 = 0');
+            }
         }
 
         return $query->where(fn ($q) => $q->where('user_id', $userId)->orWhereNull('user_id'));
@@ -114,17 +125,31 @@ class AdminNotification extends Model
         return static::unread()->forUser($userId)->count();
     }
 
-    /** Buat satu notifikasi untuk tiap admin (atau satu legacy bila belum ada user). */
+    /**
+     * Buat satu notifikasi untuk tiap admin OPERASIONAL saja:
+     * peserta baru/pembayaran/reminder H-5 adalah data operasional,
+     * akun marketing (dan role tidak valid) tidak boleh menerima
+     * salinannya. Instalasi lama tanpa kolom role: semua user
+     * dianggap operasional seperti perilaku sebelum ada role.
+     * Tanpa penerima operasional, tidak dibuat baris legacy
+     * user_id null yang kelak bisa terbaca akun lain.
+     */
     private static function fanOut(array $attributes): void
     {
         if (! static::ready() || static::$suppress) {
             return;
         }
         $hasUserColumn = Schema::hasColumn('admin_notifications', 'user_id');
-        $userIds = $hasUserColumn ? User::query()->pluck('id')->all() : [];
-        if ($userIds === []) {
+        if (! $hasUserColumn) {
             static::create($attributes);
 
+            return;
+        }
+        $userIds = User::query()
+            ->when(Schema::hasColumn('users', 'role'),
+                fn ($q) => $q->whereRaw("LOWER(TRIM(role)) = 'operasional'"))
+            ->pluck('id')->all();
+        if ($userIds === []) {
             return;
         }
         foreach ($userIds as $userId) {

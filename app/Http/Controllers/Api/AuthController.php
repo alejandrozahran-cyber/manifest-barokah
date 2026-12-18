@@ -154,7 +154,11 @@ class AuthController extends Controller
             'name' => $user->name,
             'username' => $user->username,
             'email' => $user->email,
-            'role' => $user->role ?? 'operasional',
+            // Jujur apa adanya: role kosong/tidak dikenal TIDAK
+            // dilaporkan sebagai 'operasional'. Klien (APK) wajib
+            // menolak role di luar marketing/operasional.
+            'role' => $user->normalizedRole(),
+            'role_valid' => $user->hasValidRole(),
             'role_label' => $user->roleLabel(),
         ];
     }

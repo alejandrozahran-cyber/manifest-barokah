@@ -7,9 +7,9 @@
     $signerName = $estimate->signer_name ?: ($estimate->signerProfile?->name ?? $estimate->issued_by);
     $signatureUrl = $estimate->signer_name ? null : $estimate->signerProfile?->signatureUrl();
 @endphp
-<span class="eyebrow">Keuangan • Advance • Estimates</span>
-<h1 style="margin-bottom:4px">{{ $estimate->client_name }}</h1>
-<p class="muted" style="margin-top:0">{{ $estimate->estimate_no }} • {{ $estimate->estimate_date->translatedFormat('d F Y') }}@if ($estimate->expiry_date) • berlaku sampai {{ $estimate->expiry_date->translatedFormat('d F Y') }}@endif</p>
+<span class="eyebrow no-print">Keuangan • Advance • Estimates</span>
+<h1 class="no-print" style="margin-bottom:4px">{{ $estimate->client_name }}</h1>
+<p class="muted no-print" style="margin-top:0">{{ $estimate->estimate_no }} • {{ $estimate->estimate_date->translatedFormat('d F Y') }}@if ($estimate->expiry_date) • berlaku sampai {{ $estimate->expiry_date->translatedFormat('d F Y') }}@endif</p>
 <div class="card">
     <div class="doc-kop">
         <div><img src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90">

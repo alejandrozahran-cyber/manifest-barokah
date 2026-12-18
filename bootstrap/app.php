@@ -58,16 +58,23 @@ return Application::configure(basePath: dirname(__DIR__))
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
             AuthenticateApiToken::class,
         );
-        // Idempotency API sesudah auth (kunci terikat user), sebelum binding.
-        $middleware->prependToPriorityList(
-            \Illuminate\Routing\Middleware\SubstituteBindings::class,
-            ApiIdempotency::class,
-        );
-        // Role dicek sebelum binding: akun marketing yang menembak
-        // endpoint operasional selalu 403, bukan 404 dari ID tebakan.
+        // Role dicek sebelum binding DAN sebelum idempotency:
+        // akun marketing yang menembak endpoint operasional selalu
+        // 403, bukan 404 dari ID tebakan dan bukan replay respons
+        // tersimpan dari saat role-nya masih boleh. Urutan
+        // prependToPriorityList di bawah menghasilkan prioritas
+        // AuthenticateApiToken -> EnsureRole -> ApiIdempotency ->
+        // SubstituteBindings (yang di-prepend terakhir duduk paling
+        // dekat sebelum binding).
         $middleware->prependToPriorityList(
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
             EnsureRole::class,
+        );
+        // Idempotency API sesudah auth + role (kunci terikat user),
+        // sebelum binding.
+        $middleware->prependToPriorityList(
+            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            ApiIdempotency::class,
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {

@@ -323,7 +323,7 @@
             .invoice-preview-actions .btn{flex:1 1 auto}
         }
         @media print{
-            header,nav.mainnav,.no-print{display:none!important}
+            header,nav.mainnav,.no-print,.flash,.errors,nav[aria-label="Pagination Navigation"],.pagination{display:none!important}
             body{background:#fff;color:#12303f}
             main{max-width:100%;padding:0}
             main>*{animation:none}
@@ -373,13 +373,13 @@
 </header>
 <main>
     @if (session('success'))
-        <div class="flash">{{ session('success') }}</div>
+        <div class="flash no-print">{{ session('success') }}</div>
     @endif
     @if (session('error'))
-        <div class="errors"><div>{{ session('error') }}</div></div>
+        <div class="errors no-print"><div>{{ session('error') }}</div></div>
     @endif
     @if ($errors->any())
-        <div class="errors">
+        <div class="errors no-print">
             @foreach ($errors->all() as $error)
                 <div>{{ $error }}</div>
             @endforeach

@@ -22,31 +22,50 @@ return new class extends Migration
             });
         }
 
-        // Backfill akun yang sudah ada di server. Username bisa
-        // diganti lewat .env, jadi cek env + bawaan + email internal.
-        $marketingUsernames = array_unique(array_filter([
-            env('ADMIN_ZAHRAN_USERNAME', 'adminzahran'),
-            'adminzahran',
-        ]));
-        DB::table('users')
-            ->whereIn('username', $marketingUsernames)
-            ->orWhere('email', 'adminzahran@barokahtour.local')
-            ->update(['role' => 'marketing']);
+        // Backfill akun yang sudah ada di server, case-insensitive
+        // + trim (username/email/role ' AdminZahran ' / 'MARKETING'
+        // tetap dikenali). Username bisa diganti lewat .env, jadi
+        // cek env + bawaan + email internal (termasuk email turunan
+        // username kustom .env).
+        $normal = fn ($v) => strtolower(trim((string) ($v ?? '')));
+        $identitas = function (string $envKey, string $bawaan) use ($normal): array {
+            $usernameKustom = $normal(env($envKey, $bawaan));
 
-        $operasionalUsernames = array_unique(array_filter([
-            env('ADMIN_SYIFA_USERNAME', 'adminsyifa'),
-            'adminsyifa',
-        ]));
-        DB::table('users')
-            ->whereIn('username', $operasionalUsernames)
-            ->orWhere('email', 'adminsyifa@barokahtour.local')
-            ->update(['role' => 'operasional']);
+            return [
+                'username' => array_values(array_unique(array_filter([$usernameKustom, $bawaan]))),
+                'email' => array_values(array_unique(array_filter([
+                    $bawaan.'@barokahtour.local',
+                    $usernameKustom !== '' ? $usernameKustom.'@barokahtour.local' : '',
+                ]))),
+            ];
+        };
+        $marketing = $identitas('ADMIN_ZAHRAN_USERNAME', 'adminzahran');
+        $operasional = $identitas('ADMIN_SYIFA_USERNAME', 'adminsyifa');
 
-        // Nilai aneh/kosong dari data lama dinormalisasi.
-        DB::table('users')
-            ->whereNotIn('role', ['marketing', 'operasional'])
-            ->orWhereNull('role')
-            ->update(['role' => 'operasional']);
+        foreach (DB::table('users')->get(['id', 'username', 'email', 'role']) as $user) {
+            $username = $normal($user->username ?? '');
+            $email = $normal($user->email ?? '');
+            $cocokMarketing = in_array($username, $marketing['username'], true)
+                || in_array($email, $marketing['email'], true);
+            $cocokOperasional = in_array($username, $operasional['username'], true)
+                || in_array($email, $operasional['email'], true);
+            // Identitas silang (mis. username marketing tetapi email
+            // operasional, atau username kustom .env sama untuk
+            // kedua akun) TIDAK PERNAH jadi operasional: role yang
+            // lebih sempit (marketing) yang menang.
+            $roleLama = $normal($user->role ?? '');
+            $role = match (true) {
+                $cocokMarketing => 'marketing',
+                $cocokOperasional => 'operasional',
+                in_array($roleLama, ['marketing', 'operasional'], true) => $roleLama,
+                // Akun lain tanpa identitas dikenal: default
+                // operasional supaya tidak terkunci (keputusan awal).
+                default => 'operasional',
+            };
+            if ($role !== ($user->role ?? null)) {
+                DB::table('users')->where('id', $user->id)->update(['role' => $role]);
+            }
+        }
     }
 
     public function down(): void

@@ -11,9 +11,19 @@
         Data lain tetap aman, silakan kembali lewat menu di atas.</p>
     <div class="row" style="justify-content:center;margin-top:18px">
         @auth
-            <a class="btn" href="{{ route('trips.index') }}">Ke Daftar Trip</a>
-            <a class="btn ghost" href="{{ route('notifications.index') }}">Ke Notifikasi</a>
-            <a class="btn ghost" href="{{ route('trash.index') }}">Cek Sampah</a>
+            {{-- Tombol mengikuti role: marketing tidak diarahkan ke
+                 halaman operasional yang pasti menolaknya. --}}
+            @if (auth()->user()->isMarketing())
+                <a class="btn" href="{{ route('marketing.index') }}">Ke Pusat Konten</a>
+                <a class="btn ghost" href="{{ route('marketing.ideas.index') }}">Ke Bank Ide</a>
+                <a class="btn ghost" href="{{ route('marketing.report') }}">Ke Laporan Marketing</a>
+            @elseif (auth()->user()->isOperasional())
+                <a class="btn" href="{{ route('trips.index') }}">Ke Daftar Trip</a>
+                <a class="btn ghost" href="{{ route('notifications.index') }}">Ke Notifikasi</a>
+                <a class="btn ghost" href="{{ route('trash.index') }}">Cek Sampah</a>
+            @else
+                <a class="btn" href="{{ route('password.edit') }}">Ke Ganti Password</a>
+            @endif
         @else
             {{-- URL relatif (path saja): tombol selalu menuju /login di
                  host yang sama dengan halaman ini, tidak bergantung pada

@@ -44,6 +44,7 @@ const auroraGradient = LinearGradient(
 /// terbatas (maks 20, tanpa token/password) yang bisa dilihat/dibagikan
 /// dari menu Lainnya -> Log Error Aplikasi untuk dikirim manual ke developer.
 final logErrorMemori = <String>[];
+int _generasiLogError = 0;
 String _bersihkanLog(String t) => t
     .replaceAll(RegExp(r'Bearer\s+\S+'), 'Bearer [disembunyikan]')
     .replaceAll(
@@ -59,14 +60,28 @@ void catatErrorLokal(String sumber, Object error, [StackTrace? stack]) {
       '${_bersihkanLog(error.toString())}$jejak';
   logErrorMemori.insert(0, baris.length > 1600 ? baris.substring(0, 1600) : baris);
   if (logErrorMemori.length > 20) logErrorMemori.removeRange(20, logErrorMemori.length);
+  final generasi = _generasiLogError;
   unawaited(() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      // Log sudah dibersihkan (logout/ganti akun) selagi menulis:
+      // baris sesi lama tidak boleh hidup lagi di akun berikutnya.
+      if (generasi != _generasiLogError) return;
       final lama = prefs.getStringList('log_error_lokal') ?? const <String>[];
+      if (generasi != _generasiLogError) return;
       await prefs.setStringList(
-          'log_error_lokal', [logErrorMemori.first, ...lama].take(20).toList());
+          'log_error_lokal', [baris.length > 1600 ? baris.substring(0, 1600) : baris, ...lama].take(20).toList());
     } catch (_) {}
   }());
+}
+/// Hapus log error lokal (memori + tersimpan): wajib saat logout /
+/// ganti akun supaya catatan sesi sebelumnya tidak terbaca akun lain.
+Future<void> hapusLogErrorLokal() async {
+  _generasiLogError++;
+  logErrorMemori.clear();
+  try {
+    await (await SharedPreferences.getInstance()).remove('log_error_lokal');
+  } catch (_) {}
 }
 Future<List<String>> bacaLogErrorLokal() async {
   try {
@@ -312,14 +327,39 @@ final navigatorKey = GlobalKey<NavigatorState>();
 /// 'marketing' = HANYA Digital Marketing (adminzahran);
 /// 'operasional' = semua operasional tanpa marketing (adminsyifa).
 /// Server tetap menegakkan role di API; ini hanya tampilan/muat data.
-String peranPengguna = 'operasional';
+///
+/// Fail-safe: belum login / role kosong / role tidak dikenal =
+/// null, TIDAK PERNAH dianggap operasional. Layar hanya dibuka
+/// setelah role valid dari server atau cache ber-role valid.
+String? peranPengguna;
 bool get hanyaMarketing => peranPengguna == 'marketing';
-void terapkanPeran(dynamic user) {
-  if (user is Map) {
-    final r = '${user['role'] ?? ''}';
-    if (r == 'marketing' || r == 'operasional') peranPengguna = r;
-  }
+bool get hanyaOperasional => peranPengguna == 'operasional';
+bool get peranValid => hanyaMarketing || hanyaOperasional;
+
+/// Parse role mentah (trim + huruf kecil); di luar dua role sah
+/// hasilnya null (tidak valid), bukan default operasional.
+String? parsePeran(dynamic mentah) {
+  final r = '${mentah ?? ''}'.trim().toLowerCase();
+  return (r == 'marketing' || r == 'operasional') ? r : null;
 }
+
+/// Terapkan role dari payload user server. Role hilang/tidak
+/// dikenal ME-RESET peran lama (bukan memakai sisa akun sebelumnya)
+/// dan mengembalikan false supaya pemanggil menampilkan error
+/// jelas, bukan masuk Shell dengan peran tebakan.
+bool terapkanPeran(dynamic user) {
+  peranPengguna = user is Map ? parsePeran(user['role']) : null;
+  return peranValid;
+}
+
+const pesanPeranTidakValid =
+    'Role akun ini tidak valid atau belum diatur di server, jadi '
+    'akses ditolak. Hubungi admin untuk memperbaiki role akun, '
+    'lalu login ulang.';
+
+/// Data yang sedang tampil berasal dari cache offline (bukan server
+/// live): badge "Data server live" wajib disembunyikan.
+bool dataDariCacheOffline = false;
 
 /// Peringatan degradasi: endpoint non-kritis yang gagal dimuat.
 /// Ditampilkan sebagai banner jujur, bukan menggagalkan seluruh aplikasi.
@@ -402,7 +442,10 @@ bool _sedangKeLogin = false;
 /// banner, dan registry idempotency) agar tidak terbawa antar-sesi/
 /// antar-akun. Dipakai logout, 401 global, dan ganti password.
 void bersihkanStateSesi() {
-  peranPengguna = 'operasional';
+  peranPengguna = null;
+  dataDariCacheOffline = false;
+  _snapTerakhir = null;
+  unawaited(hapusLogErrorLokal());
   liveTrips.clear(); livePeserta.clear(); liveReminder.clear();
   liveNotifikasi.clear(); liveKonten.clear(); liveIde.clear();
   liveMarketingReport = {};
@@ -953,11 +996,20 @@ List<dynamic> _daftar(dynamic v) => v is List ? v : const [];
 }
 
 /// Terapkan snapshot JSON (dari server atau cache terakhir) ke state live.
+/// Snapshot tanpa role valid DITOLAK seluruhnya: peran di-reset dan
+/// data dikosongkan, tidak pernah fail-open jadi operasional dengan
+/// data snapshot itu (cache lama sebelum ada role wajib login online).
 void _terapkanSnapshot(Map<String, dynamic> snap) {
-  final peranSnap = '${snap['role'] ?? ''}';
-  if (peranSnap == 'marketing' || peranSnap == 'operasional') {
-    peranPengguna = peranSnap;
+  final peranSnap = parsePeran(snap['role']);
+  if (peranSnap == null) {
+    peranPengguna = null;
+    liveTrips.clear(); livePeserta.clear(); liveReminder.clear();
+    liveNotifikasi.clear(); liveKonten.clear(); liveIde.clear();
+    liveMarketingReport = {};
+    liveInvoiceSettings = {}; invoiceSettingsDimuat = false;
+    return;
   }
+  peranPengguna = peranSnap;
   final trips = <Trip>[];
   final peserta = <Peserta>[];
   final pesertaPerTrip = _peta(snap['peserta']);
@@ -1104,6 +1156,9 @@ String sidikToken(String token) {
 bool cacheOfflineValid(Map<String, dynamic>? cache, String token,
     {DateTime? sekarang}) {
   if (cache == null || token.isEmpty) return false;
+  // Role valid WAJIB ada di snapshot: cache tanpa role / role tidak
+  // dikenal tidak boleh dibuka offline (dulu fail-open operasional).
+  if (parsePeran(cache['role']) == null) return false;
   if ('${cache['_cache_token_sidiki'] ?? ''}' != sidikToken(token)) {
     return false;
   }
@@ -1113,6 +1168,27 @@ bool cacheOfflineValid(Map<String, dynamic>? cache, String token,
       .difference(DateTime.fromMillisecondsSinceEpoch(disimpan.toInt()));
   return !umur.isNegative && umur <= umurMaksCacheOffline;
 }
+/// Gabungkan hasil muat marketing dengan snapshot bagus terakhir:
+/// bagian yang gagal (null) memakai data lama, bukan dikosongkan.
+/// adaGagal=true berarti pemanggil tidak boleh menimpa cache bagus.
+({Map<String, dynamic> snap, bool adaGagal}) gabungHasilMarketing(
+    List<dynamic> hasil, Map<String, dynamic>? snapLama,
+    String? peran, String waktu) {
+  return (
+    snap: <String, dynamic>{
+      'waktu': waktu,
+      'role': peran,
+      'trips': null, 'peserta': <String, dynamic>{},
+      'notif': null, 'reminder': null,
+      'konten': hasil[0] ?? snapLama?['konten'],
+      'ide': hasil[1] ?? snapLama?['ide'],
+      'report': hasil[2] ?? snapLama?['report'],
+      'invoice': null,
+    },
+    adaGagal: hasil.any((h) => h == null),
+  );
+}
+
 Future<void> hapusCache() async {
   _snapTerakhir = null;
   try { await TokenStore._storage.delete(key: _cacheKeyV2); } catch (_) {}
@@ -1183,6 +1259,11 @@ Future<bool> bukaCacheOffline() async {
     return false;
   }
   _terapkanSnapshot(cache!);
+  if (!peranValid) {
+    await hapusCache();
+    return false;
+  }
+  dataDariCacheOffline = true;
   final disimpan = DateTime.fromMillisecondsSinceEpoch(
       (cache['_cache_disimpan_pada'] as num).toInt());
   livePeringatan
@@ -1259,6 +1340,9 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
     return;
   }
   livePeringatan.clear();
+  if (!peranValid) {
+    throw const ApiException(pesanPeranTidakValid, statusCode: 403);
+  }
   if (hanyaMarketing) {
     // Akun marketing: HANYA data Digital Marketing yang dimuat.
     // Endpoint operasional tidak disentuh sama sekali (server 403).
@@ -1271,22 +1355,34 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
         return null;
       }
     }
+    // Snapshot marketing terakhir yang bagus (memori/cache valid):
+    // bagian yang gagal dimuat TIDAK mengosongkan data yang sedang
+    // tampil dan TIDAK menimpa cache bagus dengan data kosong.
+    var snapLama = _snapTerakhir;
+    if (snapLama == null || parsePeran(snapLama['role']) != 'marketing') {
+      final dariCache = await _bacaCache();
+      snapLama = cacheOfflineValid(dariCache, tokenAwal) &&
+              parsePeran(dariCache?['role']) == 'marketing'
+          ? dariCache
+          : null;
+    }
     final hasilM = await Future.wait<dynamic>([
       amanM('Konten marketing', ApiClient.get('/api/marketing/contents')),
       amanM('Bank ide', ApiClient.get('/api/marketing/ideas')),
       amanM('Laporan marketing', ApiClient.get('/api/marketing/report')),
     ]);
     if (await TokenStore.read() != tokenAwal) return;
-    final snapM = <String, dynamic>{
-      'waktu': _tanggalId(DateTime.now().toIso8601String()),
-      'role': peranPengguna,
-      'trips': null, 'peserta': <String, dynamic>{},
-      'notif': null, 'reminder': null,
-      'konten': hasilM[0], 'ide': hasilM[1], 'report': hasilM[2],
-      'invoice': null,
-    };
+    final gabungan = gabungHasilMarketing(hasilM, snapLama, peranPengguna,
+        _tanggalId(DateTime.now().toIso8601String()));
+    final adaGagal = gabungan.adaGagal;
+    final snapM = gabungan.snap;
     _terapkanSnapshot(snapM);
-    await _simpanCache(snapM);
+    if (!adaGagal) {
+      dataDariCacheOffline = false;
+      await _simpanCache(snapM);
+    }
+    // Ada bagian gagal: cache lama dibiarkan utuh (termasuk umur
+    // offline-nya); banner peringatan sudah menjelaskan kegagalan.
     return;
   }
   dynamic tripsJson;
@@ -1341,6 +1437,7 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
   // dibuang, tidak menimpa state/cache sesi baru.
   if (await TokenStore.read() != tokenAwal) return;
   _terapkanSnapshot(snap);
+  dataDariCacheOffline = false;
   await _simpanCache(snap);
 }
 
@@ -1349,11 +1446,16 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
 /// bagian: 'peserta' (trip+peserta), 'notifikasi', 'reminder',
 /// 'marketing', 'invoiceSettings'.
 Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
-  // Bagian di luar role tidak pernah diminta ke server.
+  // Bagian di luar role tidak pernah diminta ke server. Role tidak
+  // valid: tidak ada bagian yang boleh dimuat sama sekali.
+  if (!peranValid) {
+    throw const ApiException(pesanPeranTidakValid, statusCode: 403);
+  }
   bagian = hanyaMarketing
       ? bagian.intersection({'marketing'})
       : bagian.difference({'marketing'});
   if (bagian.isEmpty) return;
+  final peringatanSebelum = livePeringatan.length;
   Map<String, dynamic>? dariCache;
   if (_snapTerakhir == null) {
     dariCache = await _bacaCache();
@@ -1415,7 +1517,14 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
   snap['role'] = peranPengguna;
   if (tokenAwal.isNotEmpty && await TokenStore.read() != tokenAwal) return;
   _terapkanSnapshot(snap);
-  await _simpanCache(snap);
+  if (livePeringatan.length == peringatanSebelum) {
+    // Reload parsial bersih: data bukan lagi murni cache offline.
+    dataDariCacheOffline = false;
+    livePeringatan.removeWhere((p) => p.startsWith('Mode offline:'));
+    await _simpanCache(snap);
+  }
+  // Ada bagian gagal: data lama dipertahankan di layar dan cache
+  // bagus tidak ditimpa (umur offline-nya tidak diperpanjang).
 }
 
 /// Setelah simpan SUKSES, reload yang gagal TIDAK boleh dilaporkan sebagai
@@ -1525,9 +1634,13 @@ const TextStyle sub = TextStyle(fontSize: 13.5, height: 1.45, color: inkSoft);
 const TextStyle cardTitle = TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: ink, letterSpacing: -0.25);
 
 /// Badge live; disembunyikan di layar sempit (<400) supaya tidak
-/// menjepit kolom judul header sampai overflow vertikal.
+/// menjepit kolom judul header sampai overflow vertikal, dan
+/// disembunyikan saat data berasal dari cache offline / ada bagian
+/// yang gagal dimuat (banner peringatan) — jangan mengklaim live.
 Widget liveBadge() => Builder(
-      builder: (context) => MediaQuery.sizeOf(context).width < 400
+      builder: (context) => MediaQuery.sizeOf(context).width < 400 ||
+              dataDariCacheOffline ||
+              livePeringatan.isNotEmpty
           ? const SizedBox.shrink()
           : Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
@@ -1585,10 +1698,20 @@ class _LoginScreenState extends State<LoginScreen>
     try {
       final token = await TokenStore.read();
       if (token.isEmpty || !masihBerlaku(token)) return;
+      peranPengguna = null; // jangan pakai sisa peran sesi sebelumnya
       try {
         final me = await ApiClient.get('/api/me',
             timeout: const Duration(seconds: 8));
-        terapkanPeran(_peta(me)['data']);
+        if (!terapkanPeran(_peta(me)['data'])) {
+          await TokenStore.clear();
+          await hapusCache();
+          bersihkanStateSesi();
+          if (masihBerlaku(token)) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                content: Text(pesanPeranTidakValid)));
+          }
+          return;
+        }
       } on ApiException catch (e) {
         if (e.unauthorized || !masihBerlaku(token)) return;
         if (await TokenStore.read() != token) return;
@@ -1651,12 +1774,15 @@ class _LoginScreenState extends State<LoginScreen>
       return;
     }
     // Login manual mengambil alih: auto-login yang masih jalan batal.
+    // State/peran/log akun sebelumnya dibersihkan dulu (ganti akun).
     _generasiLogin++;
+    bersihkanStateSesi();
     setState(() {
       sibuk = true;
       _cekSesi = false;
     });
     var tokenTersimpan = false;
+    String? pesanKhusus;
     try {
       final r = await ApiClient.post('/api/login', {
         'username': username.text.trim(),
@@ -1667,7 +1793,15 @@ class _LoginScreenState extends State<LoginScreen>
       if (token.isEmpty) throw const ApiException('Server tidak memberi token login.');
       await TokenStore.write(token);
       tokenTersimpan = true;
-      terapkanPeran(r['user']);
+      if (!terapkanPeran(r['user'])) {
+        // Role tidak dikenal/hilang: sesi tidak diteruskan ke Shell
+        // dengan peran tebakan; error jelas, token+cache dibersihkan.
+        pesanKhusus = pesanPeranTidakValid;
+        await TokenStore.clear();
+        await hapusCache();
+        bersihkanStateSesi();
+        throw const ApiException(pesanPeranTidakValid, statusCode: 403);
+      }
       // Cache milik token/sesi lain tidak boleh terbawa ke sesi ini.
       final cacheLama = await _bacaCache();
       if (cacheLama != null &&
@@ -1721,7 +1855,8 @@ class _LoginScreenState extends State<LoginScreen>
         setState(() => _overlay = null);
       }
       if (!mounted) return;
-      final pesan = tokenTersimpan
+      final pesan = pesanKhusus ??
+          (tokenTersimpan
           ? 'Sesi login ditolak server saat memuat data. Silakan masuk lagi.'
           : (e is ApiException
               ? (e.jaringan
@@ -1729,7 +1864,7 @@ class _LoginScreenState extends State<LoginScreen>
                   : (e.unauthorized
                       ? 'Username atau password salah, coba lagi ya.'
                       : 'Login gagal: ${e.message}'))
-              : 'Login gagal: $e');
+              : 'Login gagal: $e'));
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pesan)));
     } finally {
       if (mounted) setState(() => sibuk = false);
@@ -1940,6 +2075,44 @@ class _LoginScreenState extends State<LoginScreen>
 }
 
 // ---------- Kerangka + navigasi kaca melayang ala iOS ----------
+/// Indeks tab aman terhadap jumlah halaman saat ini (role berubah
+/// bisa menyusutkan pages dari 5 ke 2/1 selagi idx lama besar).
+int idxShellAman(int idx, int jumlahHalaman) =>
+    jumlahHalaman <= 0 ? 0 : idx.clamp(0, jumlahHalaman - 1);
+
+/// Layar role tidak valid: error jelas + jalan keluar, bukan Shell
+/// operasional tebakan dan bukan loop login.
+class PeranTidakValidPage extends StatelessWidget {
+  const PeranTidakValidPage({super.key});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Icon(CupertinoIcons.lock_shield_fill,
+                size: 52, color: azureDeep),
+            const SizedBox(height: 16),
+            const Text('Role Akun Tidak Valid',
+                textAlign: TextAlign.center, style: h1),
+            const SizedBox(height: 10),
+            const Text(pesanPeranTidakValid,
+                textAlign: TextAlign.center, style: sub),
+            const SizedBox(height: 22),
+            CupertinoButton(
+              color: azure,
+              borderRadius: BorderRadius.circular(16),
+              onPressed: () => paksaKeLogin(),
+              child: const Text('Keluar / Login Ulang',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w700, color: Colors.white)),
+            ),
+          ],
+        ),
+      );
+}
+
 class Shell extends StatefulWidget {
   const Shell({super.key});
   @override
@@ -1950,15 +2123,21 @@ class _ShellState extends State<Shell> {
   final _pernahDibuka = <int>{0};
   // Tab sesuai role: marketing hanya Digital Marketing + Lainnya
   // (akun/pengaturan); operasional tanpa tab marketing.
-  List<Widget> get pages => hanyaMarketing
-      ? const [MarketingPage(), LainnyaPage()]
-      : const [DashboardPage(), TripPage(), ManifestPage(), ReminderPage(), LainnyaPage()];
-  List<(IconData, String)> get items => hanyaMarketing
+  List<Widget> get pages => !peranValid
+      ? const [PeranTidakValidPage()]
+      : hanyaMarketing
+          ? const [MarketingPage(), LainnyaPage()]
+          : const [DashboardPage(), TripPage(), ManifestPage(), ReminderPage(), LainnyaPage()];
+  List<(IconData, String)> get items => !peranValid
       ? const [
-          (CupertinoIcons.speaker_2_fill, 'Marketing'),
-          (CupertinoIcons.ellipsis_circle_fill, 'Lainnya'),
+          (CupertinoIcons.lock_shield_fill, 'Akses'),
         ]
-      : const [
+      : hanyaMarketing
+          ? const [
+              (CupertinoIcons.speaker_2_fill, 'Marketing'),
+              (CupertinoIcons.ellipsis_circle_fill, 'Lainnya'),
+            ]
+          : const [
           (CupertinoIcons.square_grid_2x2_fill, 'Beranda'),
           (CupertinoIcons.bus, 'Trip'),
           (CupertinoIcons.person_2_fill, 'Peserta'),
@@ -1966,7 +2145,14 @@ class _ShellState extends State<Shell> {
           (CupertinoIcons.ellipsis_circle_fill, 'Lainnya'),
         ];
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    final daftarPages = pages;
+    final idxAman = idxShellAman(idx, daftarPages.length);
+    _pernahDibuka.removeWhere((i) => i >= daftarPages.length);
+    // Tab aktif hasil clamp wajib ikut dibangun walau belum pernah
+    // dibuka pada jumlah halaman yang baru (layar tidak kosong).
+    final dibuka = {..._pernahDibuka, idxAman};
+    return Scaffold(
         body: GlassBg(child: Column(children: [
           bannerPeringatan(),
           // Tab yang pernah dibuka dipertahankan (Offstage) agar state
@@ -1975,9 +2161,10 @@ class _ShellState extends State<Shell> {
           Expanded(
             child: Stack(
               children: [
-                for (final i in _pernahDibuka)
+                for (final i in dibuka)
                   Positioned.fill(
-                    child: Offstage(offstage: idx != i, child: pages[i]),
+                    child: Offstage(
+                        offstage: idxAman != i, child: daftarPages[i]),
                   ),
               ],
             ),
@@ -2002,18 +2189,18 @@ class _ShellState extends State<Shell> {
                     constraints: const BoxConstraints(minHeight: 48),
                     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
                     decoration: BoxDecoration(
-                      color: idx == i
+                      color: idxAman == i
                           ? azure.withValues(alpha: 0.20)
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(22),
-                      border: idx == i ? Border.all(color: Colors.white.withValues(alpha: 0.5)) : null,
-                      boxShadow: idx == i
+                      border: idxAman == i ? Border.all(color: Colors.white.withValues(alpha: 0.5)) : null,
+                      boxShadow: idxAman == i
                           ? [BoxShadow(color: azure.withValues(alpha: 0.18), blurRadius: 12, offset: const Offset(0, 5))]
                           : null),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(items[i].$1, size: 20, color: idx == i ? azureDeep : inkSoft),
+                      Icon(items[i].$1, size: 20, color: idxAman == i ? azureDeep : inkSoft),
                       Text(items[i].$2, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 10.5, color: idx == i ? ink : inkSoft, fontWeight: FontWeight.w700)),
+                          style: TextStyle(fontSize: 10.5, color: idxAman == i ? ink : inkSoft, fontWeight: FontWeight.w700)),
                     ]),
                   ),
                 )),
@@ -2021,6 +2208,7 @@ class _ShellState extends State<Shell> {
           ),
         ),
       );
+  }
 }
 
 Widget brandHeader(BuildContext context) => Padding(
@@ -2028,7 +2216,7 @@ Widget brandHeader(BuildContext context) => Padding(
       child: Row(children: [
         logoBarokah(height: 26),
         const Spacer(),
-        if (!hanyaMarketing) const _LoncengNotifikasi(),
+        if (hanyaOperasional) const _LoncengNotifikasi(),
       ]),
     );
 /// Lonceng notifikasi admin + badge belum dibaca di header.
@@ -11688,7 +11876,7 @@ class _InvoiceTempleHubPageState extends State<InvoiceTempleHubPage> {
           Expanded(
             child: Stack(
               children: [
-                for (final i in _pernahDibuka)
+                for (final i in dibuka)
                   Positioned.fill(
                     child: Offstage(
                       offstage: _aktif != i,
@@ -13879,75 +14067,75 @@ class _LainnyaPageState extends State<LainnyaPage> {
           ? 'Digital Marketing & pengaturan akun'
           : 'Laporan, operasional & pengaturan'),
       const SizedBox(height: 10),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.bell_fill, 'Notifikasi',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.bell_fill, 'Notifikasi',
           notifikasiBelumDibaca > 0
               ? '$notifikasiBelumDibaca belum dibaca • peserta baru, pembayaran, reminder H-5'
               : 'Peserta baru, pembayaran masuk & reminder H-5',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const NotifikasiPage()))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.chart_bar_fill, 'Laporan',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.chart_bar_fill, 'Laporan',
           'Laporan lengkap per trip & sumber lead, bisa dibagikan sebagai teks',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const LaporanPage()))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.arrow_down_doc_fill, 'Import Peserta',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.arrow_down_doc_fill, 'Import Peserta',
           'Tempel CSV peserta, anti duplikat nomor WA, ada template siap salin',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const ImportPesertaPage()))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.arrow_uturn_left_circle_fill, 'Refund & Reschedule',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.arrow_uturn_left_circle_fill, 'Refund & Reschedule',
           'Proses refund dan pindah trip peserta langsung dari aplikasi',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const RefundReschedulePage()))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.cloud_upload_fill, 'Backup',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.cloud_upload_fill, 'Backup',
           'Lihat daftar backup, buat backup baru, unduh/bagikan file backup',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const BackupPage()))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.trash_fill, 'Sampah',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.trash_fill, 'Sampah',
           'Data terhapus (soft-delete): pulihkan atau hapus permanen',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const SampahPage()))),
       _menu(context, CupertinoIcons.lock_shield_fill, 'Token API',
           'Perangkat yang login: lihat & cabut token yang tidak dikenal',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const TokenApiPage()))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.person_crop_circle_badge_checkmark, 'Penanda Tangan Invoice',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.person_crop_circle_badge_checkmark, 'Penanda Tangan Invoice',
           'Tambah, edit, jadikan default, dan hapus profil penanda tangan',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const InvoiceSignersPage()))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.list_bullet_below_rectangle, 'Audit Log',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.list_bullet_below_rectangle, 'Audit Log',
           'Riwayat aktivitas admin di server: pembayaran, refund, backup, dan lainnya',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const AuditLogPage()))),
       _menu(context, CupertinoIcons.lock_rotation, 'Ganti Password',
           'Ganti password akun admin yang sedang login',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const GantiPasswordPage()))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.bus, 'Denah Duduk',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.bus, 'Denah Duduk',
           'Pilih trip asli: preset bus/Hiace/custom 1-100, kursi terisi terlihat, bagikan link/WA',
           onTap: () => _pilihTripDenah(context)),
       if (hanyaMarketing) _menu(context, CupertinoIcons.speaker_2_fill, 'Digital Marketing',
           'Pusat konten & KPI 20–25, pengingat posting, bank ide/hook, laporan bulanan',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const MarketingPage()))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.doc_text_fill, 'Invoice',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.doc_text_fill, 'Invoice',
           'Satu orang satu invoice: nama, sudah bayar berapa, sisa, lunas/belum lunas/overdue',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceDashboardPage()))),
       // Modul InvoiceTemple dibuka langsung dari sini (tab hub), tidak
       // perlu masuk Invoice dulu lalu mencari tombol Advance kecil.
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.bolt_fill, 'Invoice Advance',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.bolt_fill, 'Invoice Advance',
           'Buat invoice bebas satu per satu: sewa bus, gathering, study tour, event, jasa lain',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceTempleHubPage()))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.doc_on_doc_fill, 'Estimates',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.doc_on_doc_fill, 'Estimates',
           'Penawaran harga untuk klien, bisa diubah jadi Invoice Advance',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(
                   builder: (_) => const InvoiceTempleHubPage(tabAwal: 1)))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.cart_fill, 'Purchase Orders',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.cart_fill, 'Purchase Orders',
           'Pesanan pembelian ke vendor, bisa diubah jadi invoice',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(
                   builder: (_) => const InvoiceTempleHubPage(tabAwal: 2)))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.cube_box_fill, 'Inventory',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.cube_box_fill, 'Inventory',
           'Stok barang: tambah item, stok masuk/keluar, riwayat pergerakan',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(
                   builder: (_) => const InvoiceTempleHubPage(tabAwal: 3)))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.creditcard_fill, 'Receipts',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.creditcard_fill, 'Receipts',
           'Bukti pembayaran yang diterima dari klien',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(
                   builder: (_) => const InvoiceTempleHubPage(tabAwal: 4)))),
-      if (!hanyaMarketing) _menu(context, CupertinoIcons.gear_alt_fill, 'Pengaturan Invoice',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.gear_alt_fill, 'Pengaturan Invoice',
           'Kop perusahaan, rekening bank, terms, dan penanda tangan invoice',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceSettingsPage()))),

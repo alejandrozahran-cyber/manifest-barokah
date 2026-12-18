@@ -13,7 +13,9 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * API selalu 403 JSON. Web GET diarahkan ke beranda role-nya sendiri
  * supaya tidak terkunci/nyasar ke 404; mutasi web (POST/PUT/DELETE)
- * ditolak 403 dan tidak dijalankan.
+ * ditolak 403 dan tidak dijalankan. Role kosong/tidak dikenal
+ * ditolak 403 (halaman ramah errors/403), BUKAN dianggap operasional
+ * dan BUKAN di-redirect ke beranda yang juga menolaknya (loop).
  */
 class EnsureRole
 {
@@ -31,8 +33,18 @@ class EnsureRole
             return redirect()->route('login');
         }
 
-        if ($user->role === $role) {
+        if ($user->normalizedRole() === strtolower(trim($role))) {
             return $next($request);
+        }
+
+        if (! $user->hasValidRole()) {
+            $message = 'Role akun ini tidak valid atau belum diatur, '
+                .'jadi akses ditolak. Hubungi admin untuk memperbaiki '
+                .'role akun, lalu login ulang.';
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json(['message' => $message], 403);
+            }
+            abort(403, $message);
         }
 
         $message = $user->isMarketing()
@@ -44,6 +56,13 @@ class EnsureRole
         }
 
         if ($request->isMethod('GET') || $request->isMethod('HEAD')) {
+            // Root '/' adalah pintu masuk umum: akun marketing
+            // diarahkan diam-diam ke Pusat Konten tanpa banner
+            // error (bukan kesalahan pengguna membuka alamat utama).
+            if ($user->isMarketing() && $request->path() === '/') {
+                return redirect()->route($user->homeRouteName());
+            }
+
             return redirect()->route($user->homeRouteName())
                 ->with('error', $message);
         }

@@ -84,7 +84,7 @@
   <a href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
   <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
 </nav>
-<div class="topactions">
+<div class="topactions no-print">
   @if (! $participant->invoice_no)
   <form method="POST" action="{{ route('participants.invoice.issue', $participant) }}" style="display:inline"
         data-confirm="Terbitkan invoice untuk {{ $participant->name }}? Nomor invoice dibuat dan invoice siap dikirim ke peserta.">
@@ -102,7 +102,7 @@
 <div class="editwrap">
   @unless ($embed ?? false)
   <aside class="editpanel">
-    @if (session('success'))<div style="background:#e2f6ec;border-radius:10px;padding:10px 14px;margin-bottom:12px">{{ session('success') }}</div>@endif
+    @if (session('success'))<div class="flash no-print" style="background:#e2f6ec;border-radius:10px;padding:10px 14px;margin-bottom:12px">{{ session('success') }}</div>@endif
     <b>Edit / Custom invoice ini</b>
     <div style="color:#5b7a8a;font-size:13px;margin:4px 0 4px">
       Preview invoice berubah langsung mengikuti editan, sebelum disimpan (di layar lebar di samping form, di layar sempit di bawah form).

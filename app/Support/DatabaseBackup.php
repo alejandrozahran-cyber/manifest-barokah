@@ -371,15 +371,18 @@ class DatabaseBackup
         $stagedFiles = self::stageRestoreFiles($payload['files'] ?? []);
 
         // Password user saat ini dipertahankan (tidak ada di backup).
+        // Kunci username/email dinormalisasi trim + huruf kecil
+        // supaya beda kapitalisasi di backup tidak membuat password
+        // akun yang sama gagal ditemukan (lalu terganti acak).
         $existingPasswords = [];
         if (Schema::hasTable('users')) {
             foreach (DB::table('users')->get(['id', 'username', 'email', 'password']) as $user) {
                 $existingPasswords['id:'.$user->id] = $user->password;
                 if ($user->username) {
-                    $existingPasswords['username:'.$user->username] = $user->password;
+                    $existingPasswords['username:'.mb_strtolower(trim((string) $user->username))] = $user->password;
                 }
                 if ($user->email) {
-                    $existingPasswords['email:'.$user->email] = $user->password;
+                    $existingPasswords['email:'.mb_strtolower(trim((string) $user->email))] = $user->password;
                 }
             }
         }
@@ -427,21 +430,46 @@ class DatabaseBackup
                             // payload yang diubah tidak boleh membuat
                             // adminzahran kembali akses penuh atau
                             // adminsyifa dapat Digital Marketing.
-                            $username = mb_strtolower((string) ($row['username'] ?? ''));
+                            // Identitas dikenali case-insensitive +
+                            // trim, termasuk username kustom .env
+                            // (ADMIN_ZAHRAN_USERNAME /
+                            // ADMIN_SYIFA_USERNAME) dan email internal
+                            // turunannya; role payload ' Marketing '
+                            // dinormalisasi, bukan jatuh ke operasional.
+                            // Identitas silang (username satu akun,
+                            // email akun lain) selalu marketing (role
+                            // lebih sempit), tidak pernah operasional.
+                            $normal = fn ($v) => mb_strtolower(trim((string) ($v ?? '')));
+                            $identitas = function (string $envKey, string $bawaan) use ($normal): array {
+                                $kustom = $normal(env($envKey, $bawaan));
+
+                                return [
+                                    'username' => array_values(array_unique(array_filter([$kustom, $bawaan]))),
+                                    'email' => array_values(array_unique(array_filter([
+                                        $bawaan.'@barokahtour.local',
+                                        $kustom !== '' ? $kustom.'@barokahtour.local' : '',
+                                    ]))),
+                                ];
+                            };
+                            $marketing = $identitas('ADMIN_ZAHRAN_USERNAME', 'adminzahran');
+                            $operasional = $identitas('ADMIN_SYIFA_USERNAME', 'adminsyifa');
+                            $username = $normal($row['username'] ?? '');
+                            $email = $normal($row['email'] ?? '');
+                            $rolePayload = $normal($row['role'] ?? '');
                             $row['role'] = match (true) {
-                                $username === 'adminzahran'
-                                    || ($row['email'] ?? null) === 'adminzahran@barokahtour.local'
+                                in_array($username, $marketing['username'], true)
+                                    || in_array($email, $marketing['email'], true)
                                     => 'marketing',
-                                $username === 'adminsyifa'
-                                    || ($row['email'] ?? null) === 'adminsyifa@barokahtour.local'
+                                in_array($username, $operasional['username'], true)
+                                    || in_array($email, $operasional['email'], true)
                                     => 'operasional',
-                                in_array($row['role'] ?? null, ['marketing', 'operasional'], true)
-                                    => $row['role'],
+                                in_array($rolePayload, ['marketing', 'operasional'], true)
+                                    => $rolePayload,
                                 default => 'operasional',
                             };
                             $row['password'] = $existingPasswords['id:'.($row['id'] ?? '')]
-                                ?? $existingPasswords['username:'.($row['username'] ?? '')]
-                                ?? $existingPasswords['email:'.($row['email'] ?? '')]
+                                ?? $existingPasswords['username:'.$username]
+                                ?? $existingPasswords['email:'.$email]
                                 ?? Hash::make(Str::random(32));
                         }
                         // Samakan kunci semua baris supaya insert

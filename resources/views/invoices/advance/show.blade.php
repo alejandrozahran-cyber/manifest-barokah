@@ -46,7 +46,7 @@
   <a href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
   <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
 </nav>
-<div class="topactions">
+<div class="topactions no-print">
   <span class="badge {{ $invoice->status() }}">{{ $invoice->statusLabel() }}</span>
   @if ($invoice->category)<span class="badge scheduled">{{ $invoice->category }}</span>@endif
   @if ($invoice->invoiceLink())
@@ -62,7 +62,7 @@
     <button class="btn danger" type="submit">Hapus</button>
   </form>
 </div>
-@if (session('success'))<div class="flash">{{ session('success') }}</div>@endif
+@if (session('success'))<div class="flash no-print">{{ session('success') }}</div>@endif
 @include('invoices._sheet', ['inv' => $inv])
 </body>
 </html>

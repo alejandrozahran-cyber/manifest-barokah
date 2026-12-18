@@ -24,25 +24,58 @@ class User extends Authenticatable
     /** Semua operasional, tanpa Digital Marketing (adminsyifa). */
     public const ROLE_OPERASIONAL = 'operasional';
 
+    /**
+     * Role ternormalisasi (trim + huruf kecil), atau null bila
+     * kosong/tidak dikenal. Role aneh TIDAK PERNAH dianggap
+     * operasional (fail-safe): akun seperti itu tidak dapat akses
+     * marketing maupun operasional sampai role-nya diperbaiki admin.
+     */
+    public function normalizedRole(): ?string
+    {
+        $role = strtolower(trim((string) ($this->role ?? '')));
+
+        return in_array($role, [self::ROLE_MARKETING, self::ROLE_OPERASIONAL], true)
+            ? $role
+            : null;
+    }
+
+    public function hasValidRole(): bool
+    {
+        return $this->normalizedRole() !== null;
+    }
+
     public function isMarketing(): bool
     {
-        return $this->role === self::ROLE_MARKETING;
+        return $this->normalizedRole() === self::ROLE_MARKETING;
     }
 
     public function isOperasional(): bool
     {
-        return ! $this->isMarketing();
+        return $this->normalizedRole() === self::ROLE_OPERASIONAL;
     }
 
-    /** Beranda sesuai role: marketing tidak mendarat di Daftar Trip. */
+    /**
+     * Beranda sesuai role: marketing tidak mendarat di Daftar Trip.
+     * Role tidak valid diarahkan ke Ganti Password (route auth tanpa
+     * middleware role) supaya tidak redirect loop ke halaman yang
+     * juga menolaknya; dari sana bisa logout/ganti password.
+     */
     public function homeRouteName(): string
     {
-        return $this->isMarketing() ? 'marketing.index' : 'trips.index';
+        return match ($this->normalizedRole()) {
+            self::ROLE_MARKETING => 'marketing.index',
+            self::ROLE_OPERASIONAL => 'trips.index',
+            default => 'password.edit',
+        };
     }
 
     public function roleLabel(): string
     {
-        return $this->isMarketing() ? 'Digital Marketing' : 'Operasional';
+        return match ($this->normalizedRole()) {
+            self::ROLE_MARKETING => 'Digital Marketing',
+            self::ROLE_OPERASIONAL => 'Operasional',
+            default => 'Role tidak valid',
+        };
     }
 
     /** Token API aplikasi Flutter Barokah Manifest. */

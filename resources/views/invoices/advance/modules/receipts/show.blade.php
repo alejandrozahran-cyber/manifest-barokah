@@ -2,9 +2,9 @@
 @section('title', 'Kwitansi '.$receipt->receipt_no)
 @section('content')
 @php use App\Support\Rupiah; @endphp
-<span class="eyebrow">Keuangan • Advance • Receipts</span>
-<h1 style="margin-bottom:4px">Kwitansi Pembayaran</h1>
-<p class="muted" style="margin-top:0">{{ $receipt->receipt_no }} • Barokah Tour Indonesia</p>
+<span class="eyebrow no-print">Keuangan • Advance • Receipts</span>
+<h1 class="no-print" style="margin-bottom:4px">Kwitansi Pembayaran</h1>
+<p class="muted no-print" style="margin-top:0">{{ $receipt->receipt_no }} • Barokah Tour Indonesia</p>
 <div class="card" style="max-width:720px">
     <div class="doc-kop">
         <div><img src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90">
