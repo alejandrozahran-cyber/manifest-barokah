@@ -88,7 +88,7 @@
 
 @if ($item->exists)
 <form method="POST" action="{{ route('marketing.contents.destroy', $item) }}"
-      onsubmit="return confirm('Hapus konten ini dari kalender?')">
+      data-confirm="Hapus konten ini dari kalender?">
     @csrf @method('DELETE')
     <button class="btn danger small" type="submit">Hapus Konten</button>
 </form>

@@ -34,19 +34,18 @@ class MarketingReportController extends Controller
             'month' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
             'new_followers' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
             'total_followers' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
-            'notes' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', 'max:10000'],
         ]);
 
-        $stat = MarketingMonthlyStat::updateOrCreate(
-            ['month' => $data['month']],
-            [
-                'new_followers' => $data['new_followers'] ?? null,
-                'total_followers' => $data['total_followers'] ?? null,
-                'notes' => $data['notes'] ?? null,
-            ]
-        );
+        $stat = MarketingMonthlyStat::firstOrNew(['month' => $data['month']]);
+        foreach (['new_followers', 'total_followers', 'notes'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $stat->{$field} = $data[$field];
+            }
+        }
+        $stat->save();
 
-        AuditLog::record('marketing.stat_updated', 'Statistik follower '.$data['month'].' diperbarui.', $stat);
+        AuditLog::record('marketing.stat_updated', 'Statistik follower '.$data['month'].' diperbarui.', $stat, strict: true);
 
         return redirect()->route('marketing.report', ['month' => $data['month']])
             ->with('success', 'Angka follower bulan ini tersimpan, laporan diperbarui.');

@@ -11,7 +11,7 @@
 @endif
 <div class="card">
     <form method="POST" enctype="multipart/form-data" data-financial @if ($trip->exists) data-confirm-if-changed="price_per_person,seat_quota" data-change-warning="Harga baru mengubah tagihan semua peserta trip ini; kuota baru mengubah sisa kursi." @endif action="{{ $trip->exists ? route('trips.update', $trip) : route('trips.store') }}">
-        @csrf
+        @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
         @if ($trip->exists) @method('PUT') @endif
 
         <label for="name">Nama trip</label>
@@ -25,7 +25,8 @@
 
         <label for="seat_quota">Kuota kursi</label>
         <input id="seat_quota" type="number" name="seat_quota" min="0" step="1" value="{{ old('seat_quota', $trip->seat_quota) }}" data-original-value="{{ $trip->seat_quota }}" data-change-label="kuota kursi" placeholder="cth. 50" required>
-        <p class="muted">Isi sesuai jumlah kursi bus sebenarnya.</p>
+        <p class="muted">Isi sesuai jumlah kursi bus sebenarnya. Denah duduk mendukung 1–100 kursi;
+        kuota 0 atau di atas 100 membuat denah tidak bisa mengikuti kuota.</p>
 
         <label for="meeting_points">Meeting points (satu per baris)</label>
         <textarea id="meeting_points" name="meeting_points" rows="4">{{ old('meeting_points', $trip->meeting_points) }}</textarea>

@@ -10,13 +10,13 @@
     <span class="muted">Total diterima <strong>{{ Rupiah::format($summary['total_amount']) }}</strong></span>
 </div>
 
-<form method="GET" class="card"><div class="grid">
+<form method="GET" class="card"><input type="hidden" name="q" value="{{ $search }}"><div class="grid">
     <div><label style="margin-top:0">Cari invoice belum lunas (nama / nomor)</label>
         <input name="invoice_q" value="{{ $invoiceSearch }}" placeholder="cth. PT Maju / 12345678901"></div>
 </div><div class="row" style="margin-top:14px"><button class="btn ghost small" type="submit">Cari Invoice</button>
 <span class="muted">Pilihan di bawah menampilkan 50 invoice belum lunas terbaru yang cocok.</span></div></form>
 
-<form method="POST" action="{{ route('invoices.advance.receipts.store') }}" class="card">
+<form method="POST" action="{{ route('invoices.advance.receipts.store') }}" class="card" id="receipt-form" data-confirm-summary="Buat kwitansi pembayaran ini?">
     @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
     <strong>＋ Buat Kwitansi</strong>
     <div class="grid">
@@ -31,8 +31,9 @@
                 @endforeach
             </select></div>
         <div><label>Nama klien</label><input name="client_name" maxlength="150" value="{{ old('client_name') }}" placeholder="Wajib bila kwitansi bebas"></div>
-        <div><label>WhatsApp</label><input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="\+?[0-9][0-9\s\(\)\.\-]{8,19}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" value="{{ old('client_whatsapp') }}"></div>
-        <div><label>Nominal diterima (Rp) *</label><input name="amount" id="receipt-amount" type="number" min="1" step="1" required value="{{ old('amount') }}"></div>
+        <div><label>WhatsApp</label><input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" value="{{ old('client_whatsapp') }}"></div>
+        <div><label>Nominal diterima (Rp) *</label><input name="amount" id="receipt-amount" type="number" min="1" step="1" required value="{{ old('amount') }}">
+            <div class="muted" id="receipt-balance-hint"></div></div>
         <div><label>Metode</label>
             <select name="method">
                 @foreach (\App\Models\Receipt::METHODS as $method)
@@ -43,18 +44,61 @@
     </div>
     <label>Catatan</label>
     <textarea name="notes" rows="2" maxlength="2000">{{ old('notes') }}</textarea>
-    <div class="row" style="margin-top:14px"><button class="btn yellow" type="submit">Buat Kwitansi</button></div>
+    <div class="row" style="margin-top:14px"><button class="btn yellow" type="submit" id="receipt-submit">Buat Kwitansi</button><span class="muted" id="receipt-hint">Isi nominal diterima dulu.</span></div>
 </form>
 <script>
-document.getElementById('receipt-invoice').addEventListener('change', function () {
-    var opt = this.options[this.selectedIndex];
-    if (opt && opt.dataset.amount) {
-        document.getElementById('receipt-amount').value = opt.dataset.amount;
+(function () {
+    var select = document.getElementById('receipt-invoice');
+    var amount = document.getElementById('receipt-amount');
+    var submit = document.getElementById('receipt-submit');
+    var hint = document.getElementById('receipt-hint');
+    var balanceHint = document.getElementById('receipt-balance-hint');
+    var form = document.getElementById('receipt-form');
+    var amountTyped = amount.value.trim() !== '';
+    function balance() {
+        var opt = select.options[select.selectedIndex];
+        return opt && opt.dataset.amount ? parseInt(opt.dataset.amount, 10) : null;
     }
-});
+    function validate() {
+        var raw = amount.value.replace(/\./g, '').replace(/,0+$/, '').trim();
+        var value = /^\d+$/.test(raw) ? parseInt(raw, 10) : 0;
+        var sisa = balance();
+        var client = form.querySelector('[name="client_name"]').value.trim();
+        var date = form.querySelector('[name="receipt_date"]').value;
+        var today = new Date(); today.setHours(23, 59, 59, 999);
+        var problem = '';
+        if (value <= 0) problem = 'Isi nominal diterima dulu (lebih dari Rp0).';
+        else if (sisa !== null && value > sisa) problem = 'Nominal melebihi sisa invoice Rp' + sisa.toLocaleString('id-ID') + '.';
+        else if (!select.value && !client) problem = 'Pilih invoice atau isi nama klien.';
+        else if (date && new Date(date + 'T00:00:00') > today) problem = 'Tanggal kwitansi tidak boleh di masa depan.';
+        submit.disabled = problem !== '';
+        if (problem) submit.setAttribute('data-stay-disabled', '1');
+        else submit.removeAttribute('data-stay-disabled');
+        submit.title = problem;
+        hint.textContent = problem;
+        balanceHint.textContent = sisa !== null
+            ? 'Sisa invoice terpilih: Rp' + sisa.toLocaleString('id-ID') + ' (nominal tidak boleh melebihi sisa).'
+            : '';
+        if (sisa !== null) amount.setAttribute('max', sisa); else amount.removeAttribute('max');
+    }
+    amount.addEventListener('input', function () { amountTyped = true; validate(); });
+    select.addEventListener('change', function () {
+        // Jangan menimpa nominal parsial yang sudah diketik user.
+        var sisa = balance();
+        if (sisa !== null && (!amountTyped || amount.value.trim() === '')) {
+            amount.value = sisa;
+        }
+        validate();
+    });
+    form.addEventListener('input', validate);
+    form.addEventListener('change', validate);
+    // Invoice terpilih dari awal (prefill): isi nominal bila kosong.
+    if (balance() !== null && amount.value.trim() === '') amount.value = balance();
+    validate();
+})();
 </script>
 
-<form method="GET" class="card"><div class="grid">
+<form method="GET" class="card"><input type="hidden" name="invoice_q" value="{{ $invoiceSearch }}"><div class="grid">
     <div><label style="margin-top:0">Cari klien / nomor / metode</label><input name="q" value="{{ $search }}"></div>
 </div><div class="row" style="margin-top:14px"><button class="btn small" type="submit">Tampilkan</button></div></form>
 
@@ -74,7 +118,7 @@ document.getElementById('receipt-invoice').addEventListener('change', function (
         <a class="btn ghost small" href="{{ route('invoices.advance.receipts.show', $receipt) }}">Lihat / Cetak Kwitansi</a>
         @if ($receipt->receiptLink())<a class="btn wa small" target="_blank" rel="noopener" href="{{ $receipt->receiptLink() }}">Kirim WA</a>@endif
         <form method="POST" action="{{ route('invoices.advance.receipts.destroy', $receipt) }}" style="display:inline"
-              onsubmit="return confirm('Hapus kwitansi ini? Nominalnya dikembalikan ke sisa invoice terkait.')">
+              data-confirm="Hapus kwitansi {{ $receipt->receipt_no }} sebesar {{ Rupiah::format($receipt->amount) }} dari {{ $receipt->client_name }}? Nominalnya dikembalikan ke sisa invoice terkait.">
             @csrf @method('DELETE')<button class="btn danger small" type="submit">Hapus</button></form>
     </div></div>
 @empty

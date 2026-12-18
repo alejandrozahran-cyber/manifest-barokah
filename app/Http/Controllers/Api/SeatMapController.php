@@ -24,9 +24,8 @@ class SeatMapController extends Controller
     public function show(Trip $trip): JsonResponse
     {
         $seatMap = SeatMap::forTrip($trip);
-        if ($seatMap->shareExpired()) {
-            $seatMap->extendShareExpiry();
-        }
+        // GET tidak merotasi/memperpanjang token; kedaluwarsa
+        // dilaporkan lewat share_expired + share_url null.
         $seatMap->load('assignments.participant', 'trip');
 
         return response()->json(['data' => $this->seatMapArray($seatMap)]);
@@ -40,11 +39,9 @@ class SeatMapController extends Controller
     public function shareLink(Trip $trip): JsonResponse
     {
         $seatMap = SeatMap::forTrip($trip);
-        if ($seatMap->shareExpired()) {
-            $seatMap->extendShareExpiry();
-        }
 
         return response()->json(['data' => [
+            'share_expired' => $seatMap->shareExpired(),
             'url' => $seatMap->shareUrl(),
             'share_url' => $seatMap->shareUrl(),
             'share_expires_at' => $seatMap->share_expires_at?->toIso8601String(),
@@ -81,8 +78,9 @@ class SeatMapController extends Controller
                     'confirm_shrink' => ['nullable', 'boolean'],
                 ]);
 
-                if (! empty($data['preset']) && $data['preset'] !== 'custom'
-                    && ! $request->hasAny(['total_seats', 'seats_left', 'seats_right', 'back_row_seats'])) {
+                // Sama seperti web: preset non-custom menentukan
+                // susunan; custom memakai nilai kiriman/denah lama.
+                if (! empty($data['preset']) && $data['preset'] !== 'custom') {
                     $preset = SeatMap::presets()[$data['preset']];
                     $data = array_merge($data, [
                         'total_seats' => $preset['total_seats'],
@@ -90,6 +88,26 @@ class SeatMapController extends Controller
                         'seats_right' => $preset['seats_right'],
                         'back_row_seats' => $preset['back_row_seats'],
                     ]);
+                }
+                $effectiveTotal = (int) ($data['total_seats'] ?? $seatMap->total_seats);
+                $effectiveLeft = (int) ($data['seats_left'] ?? $seatMap->seats_left);
+                $effectiveRight = (int) ($data['seats_right'] ?? $seatMap->seats_right);
+                if ($effectiveLeft + $effectiveRight < 1) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'seats_left' => 'Kursi kiri + kanan lorong minimal 1.',
+                    ]);
+                }
+                if (array_key_exists('back_row_seats', $data) && $data['back_row_seats'] !== null) {
+                    $data['back_row_seats'] = min((int) $data['back_row_seats'], $effectiveTotal);
+                } elseif (array_key_exists('total_seats', $data)) {
+                    $data['back_row_seats'] = min((int) $seatMap->back_row_seats, $effectiveTotal);
+                }
+                foreach (['dashboard_label' => 'DASHBOARD', 'co_driver_label' => 'CO DRIVER',
+                    'tl_label' => 'TL', 'driver_label' => 'DRIVER'] as $label => $default) {
+                    if (array_key_exists($label, $data)) {
+                        $data[$label] = trim((string) ($data[$label] ?? ''))
+                            ?: ($seatMap->{$label} ?: $default);
+                    }
                 }
                 // Fasilitas bebas: string satu-per-baris atau array baris.
                 if (array_key_exists('facilities', $data) && $data['facilities'] !== null) {
@@ -120,7 +138,7 @@ class SeatMapController extends Controller
                 unset($data['confirm_shrink']);
                 $seatMap = $seatMap->updateLayout($data, $confirmShrink);
                 AuditLog::record('seat_map.updated',
-                    'Layout denah trip "'.$trip->name.'" disimpan lewat API ('.$seatMap->total_seats.' kursi).', $seatMap);
+                    'Layout denah trip "'.$trip->name.'" disimpan lewat API ('.$seatMap->total_seats.' kursi).', $seatMap, strict: true);
                 $seatMap->load('assignments.participant', 'trip');
 
                 return response()->json(['data' => $this->seatMapArray($seatMap)]);
@@ -150,7 +168,7 @@ class SeatMapController extends Controller
         $assignment = $seatMap->assignSeat($seat, $data);
         AuditLog::record('seat_map.assign',
             'Kursi '.$seat.' denah trip "'.$trip->name.'" diatur untuk '
-            .($assignment->displayName() ?? 'kosong').' lewat API.', $seatMap);
+            .($assignment->displayName() ?? 'kosong').' lewat API.', $seatMap, strict: true);
         $seatMap->load('assignments.participant', 'trip');
 
         return response()->json(['data' => $this->seatMapArray($seatMap)]);
@@ -162,7 +180,7 @@ class SeatMapController extends Controller
         $seatMap = SeatMap::forTrip($trip);
         $seatMap->clearSeat($seat);
         AuditLog::record('seat_map.clear',
-            'Kursi '.$seat.' denah trip "'.$trip->name.'" dikosongkan lewat API.', $seatMap);
+            'Kursi '.$seat.' denah trip "'.$trip->name.'" dikosongkan lewat API.', $seatMap, strict: true);
         $seatMap->load('assignments.participant', 'trip');
 
         return response()->json(['data' => $this->seatMapArray($seatMap)]);
@@ -178,7 +196,7 @@ class SeatMapController extends Controller
         ]);
         $seatMap->swapSeats($data['seat_a'], $data['seat_b']);
         AuditLog::record('seat_map.swap',
-            'Kursi '.$data['seat_a'].' dan '.$data['seat_b'].' denah trip "'.$trip->name.'" ditukar lewat API.', $seatMap);
+            'Kursi '.$data['seat_a'].' dan '.$data['seat_b'].' denah trip "'.$trip->name.'" ditukar lewat API.', $seatMap, strict: true);
         $seatMap->load('assignments.participant', 'trip');
 
         return response()->json(['data' => $this->seatMapArray($seatMap)]);
@@ -200,7 +218,7 @@ class SeatMapController extends Controller
             ->pickSeatsForParticipant($participant, $data['seat_numbers'] ?? []);
         AuditLog::record('seat_map.pick',
             'Kursi '.$participant->name.' dipilih lewat API: '
-            .($participant->fresh()->seatNumbers() ?: 'dilepas semua').'.', $participant);
+            .($participant->fresh()->seatNumbers() ?: 'dilepas semua').'.', $participant, strict: true);
         $participant->load('seatAssignments');
 
         return response()->json([
@@ -218,7 +236,7 @@ class SeatMapController extends Controller
         $seatMap = SeatMap::forTrip($trip);
         $filled = $seatMap->autoFill();
         AuditLog::record('seat_map.auto_fill',
-            'Denah trip "'.$trip->name.'" diisi otomatis lewat API: '.$filled.' kursi.', $seatMap);
+            'Denah trip "'.$trip->name.'" diisi otomatis lewat API: '.$filled.' kursi.', $seatMap, strict: true);
         $seatMap->load('assignments.participant', 'trip');
 
         return response()->json([

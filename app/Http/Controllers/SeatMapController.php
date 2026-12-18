@@ -45,7 +45,11 @@ class SeatMapController extends Controller
     {
         $seatMap = SeatMap::where('share_token', $token)->firstOrFail();
         abort_if($seatMap->shareExpired(), 410, 'Link denah ini sudah kedaluwarsa. Minta link baru ke admin Barokah Tour Indonesia.');
-        $seatMap->load('assignments.participant', 'trip');
+        $trip = $seatMap->trip()->withTrashed()->first();
+        abort_if(! $trip || $trip->trashed(), 410,
+            'Trip denah ini sudah dihapus. Hubungi admin Barokah Tour Indonesia.');
+        $seatMap->load('assignments.participant');
+        $seatMap->setRelation('trip', $trip);
 
         return response()->view('seat-maps.show', [
             'trip' => $seatMap->trip,
@@ -67,6 +71,7 @@ class SeatMapController extends Controller
     public function pick(Participant $participant): View
     {
         $trip = $participant->trip;
+        abort_if(! $trip || $trip->trashed(), 404);
         $seatMap = SeatMap::forTrip($trip);
         $seatMap->load('assignments.participant');
         $trip->load('participants.seatAssignments', 'participants.payments');
@@ -91,12 +96,13 @@ class SeatMapController extends Controller
             'seats' => ['nullable', 'array'],
             'seats.*' => ['integer', 'min:1', 'max:'.SeatMap::MAX_SEATS],
         ]);
+        abort_if($participant->tripIsTrashed(), 404);
         $participant->load('payments');
         SeatMap::forTrip($participant->trip)
             ->pickSeatsForParticipant($participant, $data['seats'] ?? []);
         AuditLog::record('seat_map.pick',
             'Kursi '.$participant->name.' dipilih: '.($participant->fresh()->seatNumbers() ?: 'dilepas semua').'.',
-            $participant);
+            $participant, strict: true);
         $participant->load('seatAssignments');
         $kursi = $participant->seatNumbers();
         $pesan = $kursi !== ''
@@ -177,7 +183,7 @@ class SeatMapController extends Controller
         unset($data['confirm_shrink']);
         $seatMap = $seatMap->updateLayout($data, $confirmShrink);
         AuditLog::record('seat_map.updated',
-            'Layout denah trip "'.$trip->name.'" disimpan ('.$seatMap->total_seats.' kursi).', $seatMap);
+            'Layout denah trip "'.$trip->name.'" disimpan ('.$seatMap->total_seats.' kursi).', $seatMap, strict: true);
 
         return back()->with('success', 'Denah duduk tersimpan: '.$seatMap->total_seats.' kursi.');
     }
@@ -203,7 +209,7 @@ class SeatMapController extends Controller
         $assignment = $seatMap->assignSeat($seat, $data);
         AuditLog::record('seat_map.assign',
             'Kursi '.$seat.' denah trip "'.$trip->name.'" diatur untuk '
-            .($assignment->displayName() ?? 'kosong').'.', $seatMap);
+            .($assignment->displayName() ?? 'kosong').'.', $seatMap, strict: true);
 
         return back()->with('success', 'Kursi '.$seat.' tersimpan.');
     }
@@ -213,7 +219,7 @@ class SeatMapController extends Controller
         $seatMap = SeatMap::forTrip($trip);
         $seatMap->clearSeat($seat);
         AuditLog::record('seat_map.clear',
-            'Kursi '.$seat.' denah trip "'.$trip->name.'" dikosongkan.', $seatMap);
+            'Kursi '.$seat.' denah trip "'.$trip->name.'" dikosongkan.', $seatMap, strict: true);
 
         return back()->with('success', 'Kursi '.$seat.' dikosongkan.');
     }
@@ -228,7 +234,7 @@ class SeatMapController extends Controller
         ]);
         $seatMap->swapSeats($data['seat_a'], $data['seat_b']);
         AuditLog::record('seat_map.swap',
-            'Kursi '.$data['seat_a'].' dan '.$data['seat_b'].' denah trip "'.$trip->name.'" ditukar.', $seatMap);
+            'Kursi '.$data['seat_a'].' dan '.$data['seat_b'].' denah trip "'.$trip->name.'" ditukar.', $seatMap, strict: true);
 
         return back()->with('success', 'Kursi '.$data['seat_a'].' dan '.$data['seat_b'].' ditukar.');
     }
@@ -239,7 +245,7 @@ class SeatMapController extends Controller
         $seatMap = SeatMap::forTrip($trip);
         $filled = $seatMap->autoFill();
         AuditLog::record('seat_map.auto_fill',
-            'Denah trip "'.$trip->name.'" diisi otomatis: '.$filled.' kursi.', $seatMap);
+            'Denah trip "'.$trip->name.'" diisi otomatis: '.$filled.' kursi.', $seatMap, strict: true);
 
         return back()->with('success', $filled > 0
             ? $filled.' kursi terisi otomatis dari manifest.'
@@ -250,12 +256,12 @@ class SeatMapController extends Controller
     public function clearAll(Trip $trip): RedirectResponse
     {
         $seatMap = SeatMap::forTrip($trip);
-        $seatMap->assignments()->update([
-            'participant_id' => null, 'occupant_name' => null, 'color' => null,
-        ]);
-        $seatMap->assignments()->whereNull('label')->delete();
-        AuditLog::record('seat_map.clear_all',
-            'Semua penempatan kursi denah trip "'.$trip->name.'" dikosongkan.', $seatMap);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($seatMap, $trip) {
+            $seatMap->clearAllAssignments();
+            AuditLog::record('seat_map.clear_all',
+                'Semua penempatan kursi denah trip "'.$trip->name.'" dikosongkan.',
+                $seatMap, strict: true);
+        });
 
         return back()->with('success', 'Semua penempatan kursi dikosongkan.');
     }
@@ -269,7 +275,7 @@ class SeatMapController extends Controller
             'share_expires_at' => now()->addDays(SeatMap::SHARE_DAYS),
         ]);
         AuditLog::record('seat_map.share_reset',
-            'Link bagikan denah trip "'.$trip->name.'" diganti (berlaku '.SeatMap::SHARE_DAYS.' hari).', $seatMap);
+            'Link bagikan denah trip "'.$trip->name.'" diganti (berlaku '.SeatMap::SHARE_DAYS.' hari).', $seatMap, strict: true);
 
         return back()->with('success', 'Link bagikan denah diganti yang baru.');
     }

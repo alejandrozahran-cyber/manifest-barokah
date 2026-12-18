@@ -199,9 +199,18 @@ class SeatMap extends Model
         return $this->share_expires_at !== null && $this->share_expires_at->isPast();
     }
 
-    public function shareUrl(): string
+    /**
+     * URL publik tanpa menulis: token kosong/kedaluwarsa = null.
+     * Rotasi/perpanjangan hanya lewat aksi eksplisit (resetShare /
+     * membuka editor web), bukan efek samping GET API.
+     */
+    public function shareUrl(): ?string
     {
-        return route('seat-maps.public', $this->ensureShareToken());
+        if (! $this->share_token || $this->shareExpired()) {
+            return null;
+        }
+
+        return route('seat-maps.public', $this->share_token);
     }
 
     /**
@@ -270,7 +279,14 @@ class SeatMap extends Model
             return DB::transaction(function () use ($seatNumber, $data, $participantId, $occupantName) {
                 // Kunci denah: dua admin mengatur kursi bersamaan tidak
                 // saling menimpa diam-diam / tidak melempar 500.
-                static::whereKey($this->id)->lockForUpdate()->first();
+                // Total kursi dicek ulang dari baris terkunci (bukan
+                // snapshot model yang mungkin basi).
+                $lockedMap = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+                if ($seatNumber < 1 || $seatNumber > (int) $lockedMap->total_seats) {
+                    throw ValidationException::withMessages([
+                        'seat' => 'Kursi '.$seatNumber.' di luar denah (1-'.$lockedMap->total_seats.'). Muat ulang denah.',
+                    ]);
+                }
                 $existing = $this->assignments()->where('seat_number', $seatNumber)
                     ->lockForUpdate()->first();
 
@@ -466,7 +482,12 @@ class SeatMap extends Model
     public function clearSeat(int $seatNumber): void
     {
         DB::transaction(function () use ($seatNumber) {
-            static::whereKey($this->id)->lockForUpdate()->first();
+            $lockedMap = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            if ($seatNumber < 1 || $seatNumber > (int) $lockedMap->total_seats) {
+                throw ValidationException::withMessages([
+                    'seat' => 'Kursi '.$seatNumber.' di luar denah (1-'.$lockedMap->total_seats.'). Muat ulang denah.',
+                ]);
+            }
             $assignment = $this->assignments()->where('seat_number', $seatNumber)
                 ->lockForUpdate()->first();
             if (! $assignment) {
@@ -487,7 +508,14 @@ class SeatMap extends Model
             return;
         }
         DB::transaction(function () use ($a, $b) {
-            static::whereKey($this->id)->lockForUpdate()->first();
+            $lockedMap = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            foreach ([$a, $b] as $seat) {
+                if ($seat < 1 || $seat > (int) $lockedMap->total_seats) {
+                    throw ValidationException::withMessages([
+                        'seat' => 'Kursi '.$seat.' di luar denah (1-'.$lockedMap->total_seats.'). Muat ulang denah.',
+                    ]);
+                }
+            }
             $first = $this->assignments()->where('seat_number', $a)->lockForUpdate()->first()
                 ?? new SeatAssignment(['seat_map_id' => $this->id, 'seat_number' => $a]);
             $second = $this->assignments()->where('seat_number', $b)->lockForUpdate()->first()
@@ -517,7 +545,11 @@ class SeatMap extends Model
     public function autoFill(): int
     {
         return DB::transaction(function () {
-        static::whereKey($this->id)->lockForUpdate()->first();
+        $lockedMap = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+        $this->total_seats = $lockedMap->total_seats;
+        // Muat ulang di dalam kunci: peserta/kursi basi tidak dipakai.
+        $this->unsetRelation('trip');
+        $this->unsetRelation('assignments');
         $this->load('trip.participants', 'assignments');
         $occupied = $this->assignments
             ->filter(fn (SeatAssignment $a) => $a->isOccupied())
@@ -546,6 +578,19 @@ class SeatMap extends Model
 
         return $filled;
         });
+    }
+
+    /** Kosongkan semua penempatan secara transaksional + kunci denah. */
+    public function clearAllAssignments(): void
+    {
+        DB::transaction(function () {
+            static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $this->assignments()->update([
+                'participant_id' => null, 'occupant_name' => null, 'color' => null,
+            ]);
+            $this->assignments()->whereNull('label')->delete();
+        });
+        $this->unsetRelation('assignments');
     }
 
     /** Peserta manifest yang belum kebagian kursi penuh (untuk panel editor). */
@@ -634,8 +679,12 @@ class SeatMap extends Model
             $this->tripDateText(),
         ];
         $lines[] = '';
-        $lines[] = 'Lihat denah duduknya di sini:';
-        $lines[] = $this->shareUrl();
+        if ($this->shareUrl()) {
+            $lines[] = 'Lihat denah duduknya di sini:';
+            $lines[] = $this->shareUrl();
+        } else {
+            $lines[] = 'Link denah sudah kedaluwarsa; minta link baru ke admin.';
+        }
         $seated = $this->assignments
             ->filter(fn (SeatAssignment $a) => $a->isOccupied())
             ->sortBy('seat_number');

@@ -23,7 +23,7 @@ class ApiTokenController extends Controller
         $name = $model->name;
         $model->delete();
         AuditLog::record('api_token.revoked',
-            'Token API "'.$name.'" (#'.$token.') dicabut dari web.', $request->user());
+            'Token API "'.$name.'" (#'.$token.') dicabut dari web.', $request->user(), strict: true);
 
         return back()->with('success', 'Token API dicabut. Perangkat itu harus login ulang.');
     }
@@ -32,7 +32,7 @@ class ApiTokenController extends Controller
     {
         $count = $request->user()->apiTokens()->delete();
         AuditLog::record('api_token.revoked_all',
-            $count.' token API dicabut dari web.', $request->user());
+            $count.' token API dicabut dari web.', $request->user(), strict: true);
 
         return back()->with('success', $count.' token API dicabut. Semua perangkat harus login ulang.');
     }

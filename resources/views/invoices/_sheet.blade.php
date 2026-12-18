@@ -9,8 +9,23 @@
      tax_percent/amount, category, due_date, notes —
      kunci tidak dikirim = tidak ditampilkan, invoice peserta tidak berubah.
      Atribut data-pv dipakai JS preview live; tidak mengubah tampilan cetak. --}}
-@php $fmt = fn ($v) => number_format($v, 2, ',', '.'); @endphp
+@php
+    $fmt = fn ($v) => number_format($v, 2, ',', '.');
+    // Qty tampil koma desimal konsisten, tanpa nol ekor (1,50 -> 1,5).
+    $fmtQty = function ($v) {
+        if (! is_numeric(str_replace(',', '.', (string) $v))) return $v;
+        $text = number_format((float) str_replace(',', '.', (string) $v), 2, ',', '.');
+        return rtrim(rtrim($text, '0'), ',');
+    };
+    // Terms pajak hanya diganti bila barisnya memang pernyataan
+    // harga/biaya "belum termasuk pajak", bukan semua baris.
+    $taxTermLine = fn ($line) => preg_match('/^\s*(harga|biaya|total|tarif)\b[^.]*belum termasuk pajak\.?\s*$/i', $line) === 1;
+@endphp
 <div class="sheet" data-invoice-sheet>
+  @if (!empty($inv['draft']))
+  <div class="draft-banner">{{ $inv['draft_label'] ?? 'DRAFT — BELUM TERBIT' }}. Jangan dikirim ke klien sebelum diterbitkan/disimpan.</div>
+  <div class="draft-watermark" aria-hidden="true"><span>{{ $inv['draft_label'] ?? 'DRAFT' }}</span></div>
+  @endif
   <h1>INVOICE</h1>
   <div class="top">
     <div class="company">
@@ -39,7 +54,7 @@
       @foreach ($inv['items'] as $item)
       <tr>
         <td>{{ $item['description'] }}</td>
-        <td class="num">{{ $item['qty'] }}</td>
+        <td class="num">{{ $fmtQty($item['qty']) }}</td>
         <td class="num">{{ $fmt($item['rate']) }}</td>
         <td class="num">{{ $fmt($item['amount']) }}</td>
       </tr>
@@ -47,7 +62,7 @@
     @else
     <tr>
       <td>{{ $inv['description'] }}</td>
-      <td class="num">{{ $inv['qty'] }}</td>
+      <td class="num">{{ $fmtQty($inv['qty']) }}</td>
       <td class="num">{{ $fmt($inv['rate']) }}</td>
       <td class="num">{{ $fmt($inv['total']) }}</td>
     </tr>
@@ -64,10 +79,10 @@
     <table class="totals">
       <tr><td class="lbl">Subtotal</td><td><b>Rp <span data-pv="subtotal">{{ $fmt($inv['subtotal'] ?? $inv['total']) }}</span></b></td></tr>
       @if (array_key_exists('discount_amount', $inv))
-      <tr data-pv-line="discount" @if (empty($inv['discount_amount'])) style="display:none" @endif><td data-pv="discount_label">Discount{{ isset($inv['discount_percent']) && $inv['discount_percent'] !== null ? ' ('.$inv['discount_percent'].'%)' : '' }}</td><td>- Rp <span data-pv="discount">{{ $fmt($inv['discount_amount'] ?? 0) }}</span></td></tr>
+      <tr data-pv-line="discount" @if (empty($inv['discount_amount'])) style="display:none" @endif><td data-pv="discount_label">Discount{{ isset($inv['discount_percent']) && $inv['discount_percent'] !== null ? ' ('.str_replace('.', ',', rtrim(rtrim((string) $inv['discount_percent'], '0'), '.')).'%)' : '' }}</td><td>- Rp <span data-pv="discount">{{ $fmt($inv['discount_amount'] ?? 0) }}</span></td></tr>
       @endif
       @if (array_key_exists('tax_amount', $inv))
-      <tr data-pv-line="tax" @if (empty($inv['tax_amount'])) style="display:none" @endif><td data-pv="tax_label">Tax{{ isset($inv['tax_percent']) && $inv['tax_percent'] !== null ? ' ('.$inv['tax_percent'].'%)' : '' }}</td><td>Rp <span data-pv="tax">{{ $fmt($inv['tax_amount'] ?? 0) }}</span></td></tr>
+      <tr data-pv-line="tax" @if (empty($inv['tax_amount'])) style="display:none" @endif><td data-pv="tax_label">Tax{{ isset($inv['tax_percent']) && $inv['tax_percent'] !== null ? ' ('.str_replace('.', ',', rtrim(rtrim((string) $inv['tax_percent'], '0'), '.')).'%)' : '' }}</td><td>Rp <span data-pv="tax">{{ $fmt($inv['tax_amount'] ?? 0) }}</span></td></tr>
       @endif
       <tr class="rule"><td class="lbl">Total</td><td><b>Rp <span data-pv="total">{{ $fmt($inv['total']) }}</span></b></td></tr>
       <tr><td data-pv="paid_label">Paid{{ !empty($inv['paid_date']) ? ' ('.$inv['paid_date'].')' : '' }}</td><td>Rp <span data-pv="paid">{{ $fmt($inv['paid']) }}</span></td></tr>
@@ -81,10 +96,10 @@
       <div data-pv-line="notes" style="margin-bottom:14px{{ empty($inv['notes']) ? ';display:none' : '' }}"><b>Notes</b><br><span data-pv="notes">{{ $inv['notes'] ?? '' }}</span></div>
       @endif
       <b>Terms</b><br>
-      <span data-pv="terms">@foreach ($inv['terms'] as $line)@if (stripos($line, 'belum termasuk pajak') !== false)<span data-pv-tax-term data-original-line="{{ $line }}">{{ !empty($inv['tax_amount']) ? str_ireplace('belum termasuk pajak', 'sudah termasuk pajak (lihat baris Tax di atas)', $line) : $line }}</span>@else{{ $line }}@endif<br>@endforeach</span>
+      <span data-pv="terms">@foreach ($inv['terms'] as $line)@if ($taxTermLine($line))<span data-pv-tax-term data-original-line="{{ $line }}">{{ !empty($inv['tax_amount']) ? str_ireplace('belum termasuk pajak', 'sudah termasuk pajak (lihat baris Tax di atas)', $line) : $line }}</span>@else{{ $line }}@endif<br>@endforeach</span>
     </div>
     <div class="sign">
-      <img data-pv-img="signature" data-signature-img src="{{ $inv['signature_url'] ?? '' }}" alt="Tanda tangan {{ $inv['signer_name'] ?? '' }}"
+      <img data-pv-img="signature" data-signature-img data-fallback-text="(gambar TTD gagal dimuat)" src="{{ $inv['signature_url'] ?? '' }}" alt="Tanda tangan {{ $inv['signer_name'] ?? '' }}"
            loading="eager" fetchpriority="high" decoding="async" onerror="window.__sigRetry&&window.__sigRetry(this)"
            @if (empty($inv['signature_url'])) style="display:none" @endif>
       <div data-pv-empty="signature" @if (!empty($inv['signature_url'])) style="display:none" @else style="height:84px" @endif></div>

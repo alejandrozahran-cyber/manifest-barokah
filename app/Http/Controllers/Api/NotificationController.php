@@ -16,7 +16,8 @@ class NotificationController extends Controller
     {
         AdminNotification::syncReminders();
         $perPage = min(100, max(1, $request->integer('per_page', 50)));
-        $notifications = AdminNotification::forUser($request->user()?->id)
+        $notifications = AdminNotification::with('trip', 'participant')
+            ->forUser($request->user()?->id)
             ->latest()->paginate($perPage);
 
         return response()->json([

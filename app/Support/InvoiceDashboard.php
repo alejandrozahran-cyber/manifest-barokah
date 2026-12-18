@@ -37,10 +37,35 @@ class InvoiceDashboard
         'overdue' => 'Overdue',
     ];
 
-    /** Jatuh tempo pelunasan: 5 hari sebelum keberangkatan (H-5). */
+    /**
+     * Jatuh tempo pelunasan: invoice_due_date custom peserta bila
+     * diisi, selain itu 5 hari sebelum keberangkatan (H-5).
+     */
     public static function dueDate(Participant $participant): Carbon
     {
+        if (! empty($participant->invoice_due_date)) {
+            return Carbon::parse($participant->invoice_due_date->toDateString());
+        }
+
         return Carbon::parse($participant->trip->departure_date->toDateString())->subDays(5);
+    }
+
+    /**
+     * Kondisi SQL overdue menghormati due date custom:
+     * custom terisi -> lewat tanggal itu; kosong -> lewat H-5.
+     *
+     * @return array{0: string, 1: array{0: string, 1: string}}
+     */
+    private static function overdueSql(): array
+    {
+        $today = now()->startOfDay()->toDateString();
+        $overdueBefore = now()->startOfDay()->addDays(5)->toDateString();
+
+        return [
+            '((participants.invoice_due_date is not null and participants.invoice_due_date < ?)'
+            .' or (participants.invoice_due_date is null and trips.departure_date < ?))',
+            [$today, $overdueBefore],
+        ];
     }
 
     public static function statusOf(Participant $participant, ?Carbon $today = null): string
@@ -80,9 +105,9 @@ class InvoiceDashboard
      */
     private static function baseQuery(?int $tripId = null): Builder
     {
-        $overdueBefore = now()->startOfDay()->addDays(5)->toDateString();
+        [$overdueSql, $overdueParams] = self::overdueSql();
         $statusSql = '(case when '.self::balanceSql().' <= 0 then \'lunas\''
-            .' when trips.departure_date < ? then \'overdue\''
+            .' when '.$overdueSql.' then \'overdue\''
             .' when '.self::paidSql().' > 0 then \'dp\' else \'belum\' end)';
 
         return Participant::query()
@@ -95,8 +120,8 @@ class InvoiceDashboard
             ->selectRaw(self::paidSql().' as paid_amount')
             ->selectRaw(self::totalSql().' as total_amount')
             ->selectRaw(self::balanceSql().' as balance_amount')
-            ->selectRaw($statusSql.' as invoice_status', [$overdueBefore])
-            ->with('trip', 'seatAssignments');
+            ->selectRaw($statusSql.' as invoice_status', $overdueParams)
+            ->with('trip', 'seatAssignments', 'invoiceSignerProfile');
     }
 
     private static function rowFromParticipant(Participant $p, Carbon $today): array
@@ -149,12 +174,12 @@ class InvoiceDashboard
     private static function applyFilters(Builder $query, ?string $status, ?string $search): Builder
     {
         if ($status && in_array($status, self::STATUSES, true)) {
-            $overdueBefore = now()->startOfDay()->addDays(5)->toDateString();
+            [$overdueSql, $overdueParams] = self::overdueSql();
             $query->whereRaw(
                 '(case when '.self::balanceSql().' <= 0 then \'lunas\''
-                .' when trips.departure_date < ? then \'overdue\''
+                .' when '.$overdueSql.' then \'overdue\''
                 .' when '.self::paidSql().' > 0 then \'dp\' else \'belum\' end) = ?',
-                [$overdueBefore, $status]
+                [...$overdueParams, $status]
             );
         }
         $search = trim((string) $search);
@@ -166,7 +191,9 @@ class InvoiceDashboard
                     ->orWhereRaw('participants.invoice_no like ? escape ?', [$like, '\\'])
                     ->orWhereRaw('trips.name like ? escape ?', [$like, '\\']);
                 if ($digits !== '') {
-                    $q->orWhere('participants.whatsapp', 'like', '%'.$digits.'%');
+                    $normalized = str_starts_with($digits, '62')
+                        ? '0'.substr($digits, 2) : $digits;
+                    $q->orWhere('participants.whatsapp', 'like', '%'.$normalized.'%');
                 }
             });
         }
@@ -203,7 +230,9 @@ class InvoiceDashboard
 
                 return str_contains(mb_strtolower($p->name), $needle)
                     || str_contains((string) $p->invoice_no, $needle)
-                    || str_contains(preg_replace('/\D+/', '', $p->whatsapp), preg_replace('/\D+/', '', $needle) ?: "\0")
+                    || str_contains(
+                        \App\Support\ManifestRules::normalizeWhatsapp($p->whatsapp),
+                        \App\Support\ManifestRules::normalizeWhatsapp($needle) ?: "\0")
                     || str_contains(mb_strtolower($p->trip->name), $needle);
             });
         }
@@ -218,12 +247,16 @@ class InvoiceDashboard
      */
     public static function summaryFor(?int $tripId = null): array
     {
+        $today = now()->startOfDay()->toDateString();
         $overdueBefore = now()->startOfDay()->addDays(5)->toDateString();
         $paid = self::paidSql();
         $total = self::totalSql();
         $balance = self::balanceSql();
+        // Tanggal dari server (bukan input), aman diinterpolasi.
+        $overdue = "((participants.invoice_due_date is not null and participants.invoice_due_date < '$today')"
+            ." or (participants.invoice_due_date is null and trips.departure_date < '$overdueBefore'))";
         $status = "(case when $balance <= 0 then 'lunas'"
-            ." when trips.departure_date < '$overdueBefore' then 'overdue'"
+            ." when $overdue then 'overdue'"
             ." when $paid > 0 then 'dp' else 'belum' end)";
 
         $row = DB::table('participants')
@@ -273,31 +306,6 @@ class InvoiceDashboard
             'overdue_balance' => (int) $row->overdue_balance,
             'unpaid_count' => $unpaidCount,
             'unpaid_balance' => (int) $row->outstanding,
-        ];
-    }
-
-    /** Ringkasan dari koleksi baris (kompatibilitas pemanggil lama/tes). */
-    public static function summary(Collection $rows): array
-    {
-        $by = fn (string $status) => $rows->where('status', $status);
-        $sum = fn (Collection $group, string $key) => (int) $group->sum($key);
-
-        return [
-            'total_count' => $rows->count(),
-            'total_bill' => $sum($rows, 'total'),
-            'money_in' => $sum($rows, 'paid'),
-            'outstanding' => $sum($rows, 'balance'),
-            'lunas_count' => $by('lunas')->count(),
-            'lunas_amount' => $sum($by('lunas'), 'total'),
-            'dp_count' => $by('dp')->count(),
-            'dp_paid' => $sum($by('dp'), 'paid'),
-            'dp_balance' => $sum($by('dp'), 'balance'),
-            'belum_count' => $by('belum')->count(),
-            'belum_balance' => $sum($by('belum'), 'balance'),
-            'overdue_count' => $by('overdue')->count(),
-            'overdue_balance' => $sum($by('overdue'), 'balance'),
-            'unpaid_count' => $rows->where('status', '!=', 'lunas')->count(),
-            'unpaid_balance' => $sum($rows->where('status', '!=', 'lunas'), 'balance'),
         ];
     }
 

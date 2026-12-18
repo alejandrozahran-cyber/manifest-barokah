@@ -34,12 +34,14 @@ class Trip extends Model
         return 'images/trips/'.SecureImageUpload::store($file, public_path('images/trips'), 'photo');
     }
 
-    public function deletePhotoFile(): void
+    public function deletePhotoFile(?string $path = null): void
     {
-        if ($this->photo_path && str_starts_with($this->photo_path, 'images/trips/')) {
-            $full = public_path($this->photo_path);
+        $path ??= $this->photo_path;
+        if ($path && str_starts_with($path, 'images/trips/')
+            && ! str_contains($path, '..')) {
+            $full = public_path('images/trips/'.basename($path));
             if (is_file($full)) {
-                unlink($full);
+                @unlink($full);
             }
         }
     }

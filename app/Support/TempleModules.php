@@ -58,6 +58,7 @@ class TempleModules
             // Totals dihitung SETELAH kunci dari baris terbaru:
             // update parsial tidak memakai subtotal/persen basi.
             [$items, $totals] = self::itemsAndTotals($data, $creating ? null : $doc);
+            self::assertDocumentTotalPositive($totals['total'], 'estimate');
             if (! $creating && $doc->converted_invoice_id) {
                 throw ValidationException::withMessages([
                     'estimate' => 'Estimate '.$doc->estimate_no.' sudah diubah jadi invoice '
@@ -154,13 +155,17 @@ class TempleModules
                         ]);
                     }
                     $locked->load('items');
-                    [$signerId, $signerName] = self::signerForConvert($locked);
+                    [$signerId, $signerName, $signerSignaturePath] = self::signerForConvert($locked);
                     $invoice = new ManualInvoice([
                         'client_name' => $locked->client_name,
                         'client_whatsapp' => $locked->client_whatsapp,
                         'category' => $locked->category,
                         'invoice_date' => now()->toDateString(),
-                        'due_date' => $locked->expiry_date?->toDateString(),
+                        // Jatuh tempo tidak boleh sebelum tanggal invoice:
+                        // expiry yang sudah lewat tidak dipakai.
+                        'due_date' => $locked->expiry_date
+                            && $locked->expiry_date->toDateString() >= now()->toDateString()
+                            ? $locked->expiry_date->toDateString() : null,
                         'subtotal' => (int) $locked->subtotal,
                         'discount_percent' => $locked->discount_percent,
                         'discount_amount' => (int) $locked->discount_amount,
@@ -172,6 +177,7 @@ class TempleModules
                         'issued_by' => $locked->issued_by,
                         'signer_id' => $signerId,
                         'signer_name' => $signerName,
+                        'signer_signature_path' => $signerSignaturePath,
                         'source_estimate_id' => $locked->id,
                     ]);
                     $invoice->save();
@@ -288,6 +294,7 @@ class TempleModules
             'order_date' => ['nullable', 'date_format:Y-m-d'],
             'expected_date' => ['nullable', 'date_format:Y-m-d'],
             'paid' => ['nullable', 'integer', 'min:0', 'max:'.ManualInvoices::MAX_MONEY],
+            'expected_paid' => ['nullable', 'integer', 'min:0', 'max:'.ManualInvoices::MAX_MONEY],
             'paid_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'status' => ['nullable', Rule::in(['draft', 'sent', 'received'])],
             // Referensi inventory yang sudah masuk Sampah ditolak.
@@ -299,6 +306,7 @@ class TempleModules
                 ? new PurchaseOrder
                 : PurchaseOrder::lockForUpdate()->findOrFail($po->id);
             [$items, $totals] = self::itemsAndTotals($data, $creating ? null : $doc, true);
+            self::assertDocumentTotalPositive($totals['total'], 'purchase order');
             $before = $creating ? null : [
                 'status' => $doc->status,
                 'total' => (int) $doc->total,
@@ -321,8 +329,23 @@ class TempleModules
             $newQuantities = $newApplied
                 ? self::inventoryQuantities($newItems) : [];
 
+            // expected_paid: paid saat form dibuka; perubahan diterapkan
+            // sebagai selisih ke paid terkini agar pembayaran yang masuk
+            // saat form terbuka tidak tertimpa (pola ManualInvoices).
             $paid = array_key_exists('paid', $data)
-                ? (int) ($data['paid'] ?? 0) : (int) ($doc->paid_amount ?? 0);
+                ? (! $creating && array_key_exists('expected_paid', $data)
+                    && $data['expected_paid'] !== null
+                    ? (int) $doc->paid_amount
+                        + ((int) ($data['paid'] ?? 0) - (int) $data['expected_paid'])
+                    : (int) ($data['paid'] ?? 0))
+                : (int) ($doc->paid_amount ?? 0);
+            if ($paid < 0 || $paid > ManualInvoices::MAX_MONEY) {
+                throw ValidationException::withMessages([
+                    'expected_paid' => 'Jumlah dibayar hasil perhitungan tidak valid '
+                        .'(expected_paid tidak cocok dengan data terbaru). '
+                        .'Muat ulang halaman lalu coba lagi.',
+                ]);
+            }
             if ($paid > $totals['total']) {
                 throw ValidationException::withMessages([
                     'paid' => 'Jumlah dibayar tidak boleh melebihi total purchase order.',
@@ -615,8 +638,12 @@ class TempleModules
             if ($newSku !== null) {
                 foreach (InventoryItem::onlyTrashed()->where('sku', $newSku)
                     ->lockForUpdate()->get() as $trashedItem) {
+                    // Sufiks wajib muat: SKU 50 char dipotong dari
+                    // pangkalnya, bukan sufiksnya (kalau tidak, SKU
+                    // hasil arsip sama dengan SKU baru -> tabrakan unik).
+                    $suffix = '-sampah-'.$trashedItem->id;
                     $trashedItem->update(['sku' => mb_substr(
-                        $newSku.'-sampah-'.$trashedItem->id, 0, 50)]);
+                        $newSku, 0, 50 - mb_strlen($suffix)).$suffix]);
                 }
             }
             foreach (['name', 'sku', 'unit', 'min_stock', 'purchase_price', 'selling_price', 'notes'] as $field) {
@@ -766,16 +793,16 @@ class TempleModules
             if (! $locked) {
                 return;
             }
+            // PO di Sampah pun masih merujuk item ini; menghapusnya
+            // membuat PO hasil restore kehilangan hubungan stok.
             $referenced = DB::table('purchase_order_items')
-                ->join('purchase_orders', 'purchase_orders.id', '=', 'purchase_order_items.purchase_order_id')
-                ->where('purchase_order_items.inventory_item_id', $locked->id)
-                ->whereNull('purchase_orders.deleted_at')
+                ->where('inventory_item_id', $locked->id)
                 ->exists();
             if ($referenced) {
                 throw ValidationException::withMessages([
                     'inventory' => 'Item inventory '.$locked->name
-                        .' masih terhubung ke purchase order aktif; lepas '
-                        .'hubungannya di PO dulu sebelum menghapus item ini.',
+                        .' masih terhubung ke purchase order (termasuk di Sampah); lepas '
+                        .'hubungannya di PO / hapus permanen PO itu dulu sebelum menghapus item ini.',
                 ]);
             }
             $locked->delete();
@@ -806,15 +833,13 @@ class TempleModules
         DB::transaction(function () use ($id, $source) {
             $item = InventoryItem::onlyTrashed()->lockForUpdate()->findOrFail($id);
             $applied = DB::table('purchase_order_items')
-                ->join('purchase_orders', 'purchase_orders.id', '=', 'purchase_order_items.purchase_order_id')
-                ->where('purchase_order_items.inventory_item_id', $item->id)
-                ->whereNotNull('purchase_orders.converted_at')
+                ->where('inventory_item_id', $item->id)
                 ->exists();
             if ($applied) {
                 throw ValidationException::withMessages([
                     'inventory' => 'Item inventory '.$item->name
-                        .' stoknya masih tercatat dari purchase order received; '
-                        .'balikkan PO itu dulu sebelum menghapus permanen.',
+                        .' masih terhubung ke purchase order (termasuk di Sampah); '
+                        .'lepas hubungannya / hapus permanen PO itu dulu sebelum menghapus permanen.',
                 ]);
             }
             $summary = 'Inventory '.$item->name.' dihapus permanen'.$source.'.';
@@ -838,14 +863,16 @@ class TempleModules
                 $low++;
             }
             // Nilai stok = stok x harga beli, integer eksak per item
-            // selama masih di dalam integer 64-bit.
+            // selama masih di dalam integer 64-bit; sesudah melewati
+            // batas, konsisten float (tidak overflow jadi negatif).
             $price = (int) $i->purchase_price;
             $whole = intdiv($stock, 100);
-            if ($price > 0 && $whole > intdiv(PHP_INT_MAX - $stockValue, $price)) {
+            $remainderValue = intdiv(($stock % 100) * $price + 50, 100);
+            if (is_float($stockValue)
+                || ($price > 0 && $whole > intdiv(PHP_INT_MAX - $remainderValue - (int) $stockValue, $price))) {
                 $stockValue = (float) $stockValue + ($stock / 100) * $price;
             } else {
-                $stockValue += $whole * $price
-                    + intdiv(($stock % 100) * $price + 50, 100);
+                $stockValue += $whole * $price + $remainderValue;
             }
         }
 
@@ -1133,10 +1160,14 @@ class TempleModules
         $items = array_key_exists('items', $data)
             ? ManualInvoices::normalizeItems($data['items'], $withInventory)
             : null;
+        // Partial update nominal saja: persen lama dibersihkan
+        // supaya nominal baru tidak diabaikan (sama ManualInvoices).
         $discountPercent = array_key_exists('discount_percent', $data)
-            ? $data['discount_percent'] : $existing?->discount_percent;
+            ? $data['discount_percent']
+            : (array_key_exists('discount_amount', $data) ? null : $existing?->discount_percent);
         $taxPercent = array_key_exists('tax_percent', $data)
-            ? $data['tax_percent'] : $existing?->tax_percent;
+            ? $data['tax_percent']
+            : (array_key_exists('tax_amount', $data) ? null : $existing?->tax_percent);
         $totals = ManualInvoices::computeTotals(
             $items !== null
                 ? (int) array_sum(array_column($items, 'amount'))
@@ -1195,33 +1226,48 @@ class TempleModules
             if ($profile && ($signerName === null || $signerName === $profile->name)) {
                 $estimate->signer_id = $profile->id;
                 $estimate->signer_name = $profile->name;
+                $estimate->signer_signature_path = $profile->signature_path;
             } else {
                 // Nama manual yang berbeda melepas profil.
                 $estimate->signer_id = null;
                 $estimate->signer_name = $signerName;
+                $estimate->signer_signature_path = null;
             }
         } elseif ($creating && ! $estimate->signer_id && ! $estimate->signer_name) {
             $default = InvoiceSigner::defaultSigner();
             $estimate->signer_id = $default->id;
             $estimate->signer_name = $default->name;
+            $estimate->signer_signature_path = $default->signature_path;
         }
     }
 
-    /** @return array{0: ?int, 1: ?string} signer invoice hasil convert */
+    /** @return array{0: ?int, 1: ?string, 2: ?string} signer invoice hasil convert */
     private static function signerForConvert(Estimate $estimate): array
     {
         if ($estimate->signer_id) {
             $profile = InvoiceSigner::find($estimate->signer_id);
             if ($profile) {
-                return [$profile->id, $profile->name];
+                return [$profile->id, $profile->name,
+                    $estimate->signer_signature_path ?: $profile->signature_path];
             }
         }
         if ($estimate->signer_name) {
-            return [null, $estimate->signer_name];
+            return [null, $estimate->signer_name, null];
         }
         $default = InvoiceSigner::defaultSigner();
 
-        return [$default->id, $default->name];
+        return [$default->id, $default->name, $default->signature_path];
+    }
+
+    /** Estimate/PO total Rp0 tidak bermakna (sama invoice Advance). */
+    private static function assertDocumentTotalPositive(int $total, string $kind): void
+    {
+        if ($total <= 0) {
+            throw ValidationException::withMessages([
+                'items' => 'Total '.$kind.' tidak boleh Rp0; isi rate item '
+                    .'atau kurangi diskon supaya total di atas Rp0.',
+            ]);
+        }
     }
 
     private static function normalizeWhatsapp(?string $number): ?string

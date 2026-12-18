@@ -56,7 +56,7 @@ class MarketingController extends Controller
         $item = ContentItem::create(WebMarketingController::normalizeContent(
             $request->validate(WebMarketingController::contentRules())
         ));
-        AuditLog::record('marketing.content_created', 'Konten marketing "'.$item->title.'" ditambahkan lewat API.', $item);
+        AuditLog::record('marketing.content_created', 'Konten marketing "'.$item->title.'" ditambahkan lewat API.', $item, strict: true);
 
         return response()->json(['data' => $item->toApiArray()], 201);
     }
@@ -64,16 +64,17 @@ class MarketingController extends Controller
     public function updateContent(Request $request, ContentItem $content): JsonResponse
     {
         $content->update(WebMarketingController::normalizeContent(
-            $request->validate(WebMarketingController::contentRules())
+            $request->validate(WebMarketingController::contentRules(updating: true)),
+            creating: false
         ));
-        AuditLog::record('marketing.content_updated', 'Konten marketing "'.$content->title.'" diperbarui lewat API.', $content);
+        AuditLog::record('marketing.content_updated', 'Konten marketing "'.$content->title.'" diperbarui lewat API.', $content, strict: true);
 
         return response()->json(['data' => $content->fresh()->toApiArray()]);
     }
 
     public function destroyContent(ContentItem $content): JsonResponse
     {
-        AuditLog::record('marketing.content_deleted', 'Konten marketing "'.$content->title.'" dihapus lewat API.', $content);
+        AuditLog::record('marketing.content_deleted', 'Konten marketing "'.$content->title.'" dihapus lewat API.', $content, strict: true);
         $content->delete();
 
         return response()->json(['ok' => true]);
@@ -87,7 +88,7 @@ class MarketingController extends Controller
             'posted_at' => $content->posted_at ?? now(),
             'post_url' => $data['post_url'] ?? $content->post_url,
         ]);
-        AuditLog::record('marketing.content_posted', 'Konten marketing "'.$content->title.'" ditandai terposting lewat API.', $content);
+        AuditLog::record('marketing.content_posted', 'Konten marketing "'.$content->title.'" ditandai terposting lewat API.', $content, strict: true);
 
         return response()->json(['data' => $content->fresh()->toApiArray()]);
     }
@@ -111,7 +112,7 @@ class MarketingController extends Controller
         $data = $request->validate(ContentIdeaController::ideaRules());
         $data['status'] ??= 'baru';
         $idea = ContentIdea::create($data);
-        AuditLog::record('marketing.idea_created', 'Ide marketing "'.$idea->title.'" ditambahkan lewat API.', $idea);
+        AuditLog::record('marketing.idea_created', 'Ide marketing "'.$idea->title.'" ditambahkan lewat API.', $idea, strict: true);
 
         return response()->json(['data' => $idea->toApiArray()], 201);
     }
@@ -120,14 +121,14 @@ class MarketingController extends Controller
     {
         $data = $request->validate(ContentIdeaController::ideaRules(updating: true));
         $idea->update($data);
-        AuditLog::record('marketing.idea_updated', 'Ide marketing "'.$idea->title.'" diperbarui lewat API.', $idea);
+        AuditLog::record('marketing.idea_updated', 'Ide marketing "'.$idea->title.'" diperbarui lewat API.', $idea, strict: true);
 
         return response()->json(['data' => $idea->fresh()->toApiArray()]);
     }
 
     public function destroyIdea(ContentIdea $idea): JsonResponse
     {
-        AuditLog::record('marketing.idea_deleted', 'Ide marketing "'.$idea->title.'" dihapus lewat API.', $idea);
+        AuditLog::record('marketing.idea_deleted', 'Ide marketing "'.$idea->title.'" dihapus lewat API.', $idea, strict: true);
         $idea->delete();
 
         return response()->json(['ok' => true]);
@@ -145,7 +146,7 @@ class MarketingController extends Controller
             'scheduled_at' => $data['scheduled_at'] ?? null,
             'status' => ! empty($data['scheduled_at']) ? 'scheduled' : 'draft',
         ]));
-        AuditLog::record('marketing.idea_converted', 'Ide marketing "'.$idea->title.'" dijadikan konten lewat API.', $item);
+        AuditLog::record('marketing.idea_converted', 'Ide marketing "'.$idea->title.'" dijadikan konten lewat API.', $item, strict: true);
 
         return response()->json(['data' => $item->toApiArray()], 201);
     }
@@ -206,7 +207,7 @@ class MarketingController extends Controller
         );
         AuditLog::record('marketing.followers_recorded',
             'Total follower '.$snapshot->platform.' dicatat '.number_format($snapshot->followers, 0, ',', '.')
-            .' per '.$snapshot->recorded_at->toDateString().' lewat API.', $snapshot);
+            .' per '.$snapshot->recorded_at->toDateString().' lewat API.', $snapshot, strict: true);
 
         return response()->json(['data' => $snapshot->toApiArray()], 201);
     }
@@ -218,17 +219,17 @@ class MarketingController extends Controller
             'month' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
             'new_followers' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
             'total_followers' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
-            'notes' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', 'max:10000'],
         ]);
-        $stat = MarketingMonthlyStat::updateOrCreate(
-            ['month' => $data['month']],
-            [
-                'new_followers' => $data['new_followers'] ?? null,
-                'total_followers' => $data['total_followers'] ?? null,
-                'notes' => $data['notes'] ?? null,
-            ]
-        );
-        AuditLog::record('marketing.stat_updated', 'Statistik follower '.$data['month'].' diperbarui lewat API.', $stat);
+        // Partial update: field absen dipertahankan.
+        $stat = MarketingMonthlyStat::firstOrNew(['month' => $data['month']]);
+        foreach (['new_followers', 'total_followers', 'notes'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $stat->{$field} = $data[$field];
+            }
+        }
+        $stat->save();
+        AuditLog::record('marketing.stat_updated', 'Statistik follower '.$data['month'].' diperbarui lewat API.', $stat, strict: true);
 
         return response()->json(['data' => $stat]);
     }

@@ -76,7 +76,7 @@ class MarketingController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $item = ContentItem::create($this->validated($request));
-        AuditLog::record('marketing.content_created', 'Konten marketing "'.$item->title.'" ditambahkan.', $item);
+        AuditLog::record('marketing.content_created', 'Konten marketing "'.$item->title.'" ditambahkan.', $item, strict: true);
 
         return redirect()->route('marketing.index', ['month' => $this->monthOf($item)])
             ->with('success', 'Konten "'.$item->title.'" ditambahkan ke kalender.');
@@ -89,8 +89,8 @@ class MarketingController extends Controller
 
     public function update(Request $request, ContentItem $content): RedirectResponse
     {
-        $content->update($this->validated($request));
-        AuditLog::record('marketing.content_updated', 'Konten marketing "'.$content->title.'" diperbarui.', $content);
+        $content->update($this->validated($request, updating: true));
+        AuditLog::record('marketing.content_updated', 'Konten marketing "'.$content->title.'" diperbarui.', $content, strict: true);
 
         return redirect()->route('marketing.index', ['month' => $this->monthOf($content)])
             ->with('success', 'Konten diperbarui.');
@@ -99,7 +99,7 @@ class MarketingController extends Controller
     public function destroy(ContentItem $content): RedirectResponse
     {
         $month = $this->monthOf($content);
-        AuditLog::record('marketing.content_deleted', 'Konten marketing "'.$content->title.'" dihapus.', $content);
+        AuditLog::record('marketing.content_deleted', 'Konten marketing "'.$content->title.'" dihapus.', $content, strict: true);
         $content->delete();
 
         return redirect()->route('marketing.index', ['month' => $month])
@@ -115,7 +115,7 @@ class MarketingController extends Controller
             'posted_at' => $content->posted_at ?? now(),
             'post_url' => $data['post_url'] ?? $content->post_url,
         ]);
-        AuditLog::record('marketing.content_posted', 'Konten marketing "'.$content->title.'" ditandai terposting.', $content);
+        AuditLog::record('marketing.content_posted', 'Konten marketing "'.$content->title.'" ditandai terposting.', $content, strict: true);
 
         return back()->with('success', '"'.$content->title.'" ditandai terposting. Isi views/engagement-nya di Edit Konten setelah insight keluar.');
     }
@@ -132,16 +132,19 @@ class MarketingController extends Controller
         return ($item->calendarDate() ?? now())->format('Y-m');
     }
 
-    public static function contentRules(): array
+    public static function contentRules(bool $updating = false): array
     {
+        $required = $updating ? ['sometimes', 'required'] : ['required'];
+
         return [
-            'title' => ['required', 'string', 'max:200'],
-            'platform' => ['required', Rule::in(ContentItem::PLATFORMS)],
+            'title' => [...$required, 'string', 'max:200'],
+            'platform' => [...$required, Rule::in(ContentItem::PLATFORMS)],
             'format' => ['nullable', Rule::in(ContentItem::FORMATS)],
-            'idea' => ['nullable', 'string'],
-            'script' => ['nullable', 'string'],
-            'caption' => ['nullable', 'string'],
-            'status' => ['required', Rule::in(array_keys(ContentItem::STATUSES))],
+            // Kolom text MySQL maks 65.535 byte; batasi jauh di bawahnya.
+            'idea' => ['nullable', 'string', 'max:10000'],
+            'script' => ['nullable', 'string', 'max:10000'],
+            'caption' => ['nullable', 'string', 'max:10000'],
+            'status' => [...$required, Rule::in(array_keys(ContentItem::STATUSES))],
             'scheduled_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
             'posted_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
             'post_url' => ['nullable', 'url', 'max:500'],
@@ -151,25 +154,30 @@ class MarketingController extends Controller
             'shares' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
             'saves' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
             'new_followers' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
-            'notes' => ['nullable', 'string'],
+            'notes' => ['nullable', 'string', 'max:10000'],
         ];
     }
 
-    public static function normalizeContent(array $data): array
+    public static function normalizeContent(array $data, bool $creating = true): array
     {
         foreach (['views', 'likes', 'comments', 'shares', 'saves', 'new_followers'] as $field) {
-            $data[$field] = (int) ($data[$field] ?? 0);
+            // Partial update: metrik absen dipertahankan, bukan
+            // dikosongkan jadi 0. Buat baru: absen = 0.
+            if ($creating || array_key_exists($field, $data)) {
+                $data[$field] = (int) ($data[$field] ?? 0);
+            }
         }
         // Terposting tanpa tanggal = sekarang; terjadwal tanpa jadwal tetap draft terjadwal kosong.
-        if ($data['status'] === 'posted' && empty($data['posted_at'])) {
+        if (($data['status'] ?? null) === 'posted' && empty($data['posted_at'])) {
             $data['posted_at'] = now();
         }
 
         return $data;
     }
 
-    private function validated(Request $request): array
+    private function validated(Request $request, bool $updating = false): array
     {
-        return self::normalizeContent($request->validate(self::contentRules()));
+        return self::normalizeContent(
+            $request->validate(self::contentRules($updating)), ! $updating);
     }
 }

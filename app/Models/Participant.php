@@ -16,12 +16,23 @@ class Participant extends Model
     // ditunda & check-in dihapus) tetapi tidak lagi dipakai kode.
     protected $fillable = [
         'trip_id', 'name', 'whatsapp', 'pax', 'meeting_point', 'lead_source', 'booking_status', 'refund_amount', 'refunded_at', 'refund_note', 'invoice_no', 'invoice_issued_at', 'invoice_issued_by', 'invoice_signer_name', 'invoice_signer_id', 'invoice_price_per_person',
-        'invoice_custom_description', 'invoice_custom_terms', 'invoice_due_date', 'invoice_custom_note',
+        'invoice_custom_description', 'invoice_custom_terms', 'invoice_due_date', 'invoice_custom_note', 'invoice_signature_path',
     ];
 
     public function trip(): BelongsTo
     {
-        return $this->belongsTo(Trip::class);
+        // Trip di Sampah tetap terbaca untuk peserta historis:
+        // harga snapshot/tagihan tidak jadi Rp0 dan label trip
+        // tidak 500. Akses trip aktif tetap lewat route binding
+        // Trip (trashed = 404) dan query Trip biasa.
+        return $this->belongsTo(Trip::class)->withTrashed();
+    }
+
+    public function tripIsTrashed(): bool
+    {
+        $this->loadMissing('trip');
+
+        return $this->trip === null || $this->trip->trashed();
     }
 
     protected static function booted(): void
@@ -156,7 +167,13 @@ class Participant extends Model
 
     private function tripLabel(): string
     {
-        return $this->trip->name.' ('.$this->trip->departure_date->translatedFormat('d F Y').')';
+        $this->loadMissing('trip');
+        if (! $this->trip) {
+            return '(trip sudah dihapus)';
+        }
+
+        return $this->trip->name.' ('.$this->trip->departure_date->translatedFormat('d F Y').')'
+            .($this->trip->trashed() ? ' (trip di Sampah)' : '');
     }
 
     public function billingLink(?int $daysLeft = null): string
@@ -192,7 +209,7 @@ class Participant extends Model
                 $this->forceFill($locked->only([
                     'invoice_no', 'invoice_issued_at', 'invoice_issued_by',
                     'invoice_signer_id', 'invoice_signer_name',
-                    'invoice_price_per_person',
+                    'invoice_signature_path', 'invoice_price_per_person',
                 ]));
 
                 return $number;
@@ -223,12 +240,19 @@ class Participant extends Model
             $default = InvoiceSigner::defaultSigner();
             $this->invoice_signer_id = $default->id;
             $this->invoice_signer_name = $default->name;
+            $this->invoice_signature_path = $default->signature_path;
             $changed = true;
         }
         if ($this->invoice_price_per_person === null) {
-            // Snapshot harga saat invoice terbit.
+            // Snapshot harga saat invoice terbit. Trip terhapus/
+            // hilang: jangan snapshot Rp0 diam-diam.
             $this->loadMissing('trip');
-            $this->invoice_price_per_person = (int) ($this->trip?->price_per_person ?? 0);
+            if (! $this->trip || $this->trip->trashed()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'invoice' => 'Trip peserta ini sudah dihapus; invoice tidak bisa diterbitkan. Pulihkan tripnya dulu.',
+                ]);
+            }
+            $this->invoice_price_per_person = (int) $this->trip->price_per_person;
             $changed = true;
         }
         if ($changed && $this->exists) {
@@ -256,7 +280,7 @@ class Participant extends Model
             AuditLog::record('invoice.issued',
                 'Invoice No. '.$this->invoice_no.' diterbitkan untuk '.$this->name
                 .($this->invoice_issued_by ? ' oleh '.$this->invoice_issued_by : '').'.',
-                $this);
+                $this, strict: true);
         }
         return $this->invoice_no;
     }
@@ -267,12 +291,22 @@ class Participant extends Model
     }
 
     /** Nama penanda tangan invoice ini (profil terpilih / custom manual / default). */
+    private static ?string $fallbackSignerName = null;
+
     public function invoiceSigner(): ?string
     {
         // Tanpa menulis: profil default dibaca saja, tidak dibuat di sini.
-        return $this->invoice_signer_name
-            ?: $this->invoiceSignerProfile?->name
-            ?: InvoiceSigner::where('is_default', true)->value('name')
+        // Fallback di-memo per request (daftar peserta tidak N+1).
+        if ($this->invoice_signer_name) {
+            return $this->invoice_signer_name;
+        }
+        if ($this->relationLoaded('invoiceSignerProfile') && $this->invoiceSignerProfile) {
+            return $this->invoiceSignerProfile->name;
+        }
+        if ($this->invoice_signer_id && $this->invoiceSignerProfile) {
+            return $this->invoiceSignerProfile->name;
+        }
+        return self::$fallbackSignerName ??= InvoiceSigner::where('is_default', true)->value('name')
             ?: InvoiceSetting::query()->value('signer_name')
             ?: 'Syifa Indah';
     }
@@ -280,20 +314,17 @@ class Participant extends Model
     /** URL gambar tanda tangan invoice ini, bila profilnya punya gambar. */
     public function invoiceSignatureUrl(): ?string
     {
-        if ($this->invoiceSignerProfile) {
+        // Snapshot path saat invoice diterbitkan/dipilih: edit profil
+        // sesudahnya tidak mengubah TTD invoice ini.
+        if (! empty($this->invoice_signature_path)) {
+            return InvoiceSigner::signatureUrlForPath($this->invoice_signature_path, $this->invoice_signer_id);
+        }
+        if ($this->invoice_signer_id && $this->invoiceSignerProfile) {
             return $this->invoiceSignerProfile->signatureUrl();
         }
-        // Nama manual tanpa profil: hanya Syifa Indah yang punya TTD
-        // bawaan, dan itu pun privat lewat signed URL (bukan file publik).
-        if ($this->invoiceSigner() !== 'Syifa Indah') {
-            return null;
-        }
-        $defaultId = InvoiceSigner::where('is_default', true)->value('id')
-            ?? InvoiceSigner::where('name', 'Syifa Indah')->value('id');
-
-        $default = $defaultId ? InvoiceSigner::find($defaultId) : null;
-
-        return $default?->signatureUrl();
+        // Nama manual tanpa profil TIDAK meminjam TTD default orang
+        // lain, walau namanya sama dengan pemilik TTD bawaan.
+        return null;
     }
 
     /**
@@ -310,6 +341,7 @@ class Participant extends Model
                 $this->update([
                     'invoice_signer_id' => $profile->id,
                     'invoice_signer_name' => $profile->name,
+                    'invoice_signature_path' => $profile->signature_path,
                 ]);
                 return;
             }
@@ -318,6 +350,7 @@ class Participant extends Model
             $this->update([
                 'invoice_signer_id' => null,
                 'invoice_signer_name' => $manualName,
+                'invoice_signature_path' => null,
             ]);
         }
     }
@@ -350,8 +383,8 @@ class Participant extends Model
             'Barokah Tour Indonesia',
             'Invoice No: '.($this->invoice_no ?: '(belum diterbitkan)'),
             '',
-            'Trip: '.$this->trip->name,
-            'Tanggal keberangkatan: '.$this->trip->departure_date->translatedFormat('l, d F Y'),
+            'Trip: '.($this->trip?->name ?? '(trip sudah dihapus)'),
+            'Tanggal keberangkatan: '.($this->trip?->departure_date?->translatedFormat('l, d F Y') ?? '-'),
             "Jumlah peserta: {$this->pax} orang",
             ...(! $this->isRefunded() && $this->seatNumbers() !== '' ? ['Nomor kursi: '.$this->seatNumbers()] : []),
         ];

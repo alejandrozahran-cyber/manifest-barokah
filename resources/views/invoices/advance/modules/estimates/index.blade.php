@@ -2,8 +2,8 @@
 @section('title', 'Estimates')
 @section('content')
 @php use App\Support\Rupiah; @endphp
-<div class="row between">
-    <div>
+<div class="page-head">
+    <div class="page-head-text">
         <span class="eyebrow">Keuangan • Advance • Estimates</span>
         <h1 style="margin-bottom:4px">Estimates / Penawaran</h1>
         <p class="muted" style="margin-top:0">Penawaran harga ala InvoiceTemple. Status open bisa diubah jadi invoice satu klik.</p>
@@ -25,13 +25,14 @@
 </div><div class="row" style="margin-top:14px"><button class="btn small" type="submit">Tampilkan</button></div></form>
 <div class="card">
 @forelse ($estimates as $estimate)
+    @php $expired = $estimate->status === 'open' && $estimate->expiry_date && $estimate->expiry_date->isPast(); @endphp
     <div class="participant"><div class="row between">
         <div>
             <a href="{{ route('invoices.advance.estimates.show', $estimate) }}" style="font-size:19px;font-weight:800;color:inherit;text-decoration:none">{{ $estimate->client_name }}</a>
-            <span class="badge {{ $estimate->status === 'open' ? 'scheduled' : 'lunas' }}">{{ $estimate->statusLabel() }}</span>
+            <span class="badge {{ $expired ? 'expired' : ($estimate->status === 'open' ? 'open' : 'closed') }}">{{ $expired ? 'Kedaluwarsa' : $estimate->statusLabel() }}</span>
             @if ($estimate->category)<span class="badge scheduled">{{ $estimate->category }}</span>@endif
             <div class="muted">{{ $estimate->estimate_no }} • {{ $estimate->estimate_date->translatedFormat('d F Y') }}@if ($estimate->expiry_date) • berlaku sampai {{ $estimate->expiry_date->translatedFormat('d F Y') }}@endif</div>
-            <div class="muted">@foreach ($estimate->items as $item){{ $item->description }} ({{ $item->qtyValue() }} × {{ Rupiah::format($item->rate) }})@if (! $loop->last) • @endif @endforeach</div>
+            <div class="muted">@foreach ($estimate->items as $item){{ $item->description }} ({{ str_replace('.', ',', rtrim(rtrim((string) $item->qtyValue(), '0'), '.')) }} × {{ Rupiah::format($item->rate) }})@if (! $loop->last) • @endif @endforeach</div>
         </div>
         <div style="text-align:right"><div class="muted">Total penawaran</div>
             <div style="font-size:22px;font-weight:800">{{ Rupiah::format($estimate->total) }}</div></div>
@@ -39,14 +40,20 @@
     <div class="row" style="margin-top:10px">
         <a class="btn ghost small" href="{{ route('invoices.advance.estimates.show', $estimate) }}">Lihat / Cetak</a>
         @unless ($estimate->converted_invoice_id)<a class="btn ghost small" href="{{ route('invoices.advance.estimates.edit', $estimate) }}">Edit</a>@endunless
-        @if ($estimate->estimateLink())<a class="btn wa small" target="_blank" rel="noopener" href="{{ $estimate->estimateLink() }}">Kirim WA</a>@endif
+        @if ($estimate->estimateLink())<a class="btn wa small" target="_blank" rel="noopener" href="{{ $estimate->estimateLink() }}"
+            @if ($expired || $estimate->status === 'closed') data-confirm-link="Estimate ini {{ $expired ? 'sudah kedaluwarsa' : 'statusnya Closed' }}. Tetap kirim ke klien via WA?" @endif>Kirim WA</a>@endif
         @if ($estimate->converted_invoice_id)
             <a class="btn ghost small" href="{{ route('invoices.advance.show', $estimate->converted_invoice_id) }}">Lihat Invoice Hasil Convert</a>
         @else
-            <form method="POST" action="{{ route('invoices.advance.estimates.convert', $estimate) }}" style="display:inline" onsubmit="return confirm('Ubah estimate ini jadi invoice?')">
+            @if ($expired || $estimate->status === 'closed')
+            <span class="btn yellow small disabled" aria-disabled="true" title="{{ $expired ? 'Estimate kedaluwarsa — edit tanggal berlaku dulu sebelum convert' : 'Estimate Closed tidak bisa di-convert' }}">Convert Jadi Invoice</span>
+            <span class="muted">{{ $expired ? 'Kedaluwarsa: edit tanggal berlaku dulu.' : 'Closed: tidak bisa convert.' }}</span>
+            @else
+            <form method="POST" action="{{ route('invoices.advance.estimates.convert', $estimate) }}" style="display:inline" data-confirm="Ubah estimate {{ $estimate->estimate_no }} untuk {{ $estimate->client_name }} (total {{ Rupiah::format($estimate->total) }}) jadi invoice?">
                 @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}"><button class="btn yellow small" type="submit">Convert Jadi Invoice</button></form>
+            @endif
         @endif
-        <form method="POST" action="{{ route('invoices.advance.estimates.destroy', $estimate) }}" style="display:inline" onsubmit="return confirm('Hapus estimate ini?')">
+        <form method="POST" action="{{ route('invoices.advance.estimates.destroy', $estimate) }}" style="display:inline" data-confirm="Hapus estimate {{ $estimate->estimate_no }} untuk {{ $estimate->client_name }} (total {{ Rupiah::format($estimate->total) }})? Estimate masuk Sampah.">
             @csrf @method('DELETE')<button class="btn danger small" type="submit">Hapus</button></form>
     </div></div>
 @empty

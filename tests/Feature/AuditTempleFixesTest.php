@@ -543,13 +543,19 @@ class AuditTempleFixesTest extends TestCase
                 'app' => 'Barokah Manifest', 'format' => 'json',
                 'data' => $data, 'files' => [],
             ]));
+            File::put($oldPath.'.sha256', hash_file('sha256', $oldPath).'  '.basename($oldPath)."\n");
             try {
-                DatabaseBackup::restore($oldPath);
-                $this->assertSame(0, Receipt::withTrashed()->count());
-                $this->assertSame(0, PurchaseOrder::withTrashed()->count());
-                $this->assertSame(0, InventoryItem::withTrashed()->count());
+                // Backup plaintext lama DITOLAK (checksum sidecar
+                // bukan autentikasi); data saat ini tidak disentuh.
+                try {
+                    DatabaseBackup::restore($oldPath);
+                    $this->fail('Restore backup plaintext seharusnya ditolak.');
+                } catch (\RuntimeException $e) {
+                    $this->assertStringContainsString('tidak terenkripsi', $e->getMessage());
+                }
+                $this->assertSame(1, Receipt::count());
             } finally {
-                File::delete($oldPath);
+                File::delete([$oldPath, $oldPath.'.sha256']);
             }
         } finally {
             File::delete([$path, $path.'.sha256', $path.'.meta.json']);

@@ -41,7 +41,7 @@ class ContentIdeaController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $idea = ContentIdea::create($this->validated($request));
-        AuditLog::record('marketing.idea_created', 'Ide marketing "'.$idea->title.'" ditambahkan.', $idea);
+        AuditLog::record('marketing.idea_created', 'Ide marketing "'.$idea->title.'" ditambahkan.', $idea, strict: true);
 
         return redirect()->route('marketing.ideas.index', ['type' => $idea->type])
             ->with('success', $idea->typeLabel().' "'.$idea->title.'" masuk bank ide.');
@@ -50,14 +50,14 @@ class ContentIdeaController extends Controller
     public function update(Request $request, ContentIdea $idea): RedirectResponse
     {
         $idea->update($this->validated($request, updating: true));
-        AuditLog::record('marketing.idea_updated', 'Ide marketing "'.$idea->title.'" diperbarui.', $idea);
+        AuditLog::record('marketing.idea_updated', 'Ide marketing "'.$idea->title.'" diperbarui.', $idea, strict: true);
 
         return back()->with('success', 'Bank ide diperbarui.');
     }
 
     public function destroy(ContentIdea $idea): RedirectResponse
     {
-        AuditLog::record('marketing.idea_deleted', 'Ide marketing "'.$idea->title.'" dihapus.', $idea);
+        AuditLog::record('marketing.idea_deleted', 'Ide marketing "'.$idea->title.'" dihapus.', $idea, strict: true);
         $idea->delete();
 
         return back()->with('success', 'Dihapus dari bank ide.');
@@ -75,7 +75,7 @@ class ContentIdeaController extends Controller
             'scheduled_at' => $data['scheduled_at'] ?? null,
             'status' => ! empty($data['scheduled_at']) ? 'scheduled' : 'draft',
         ]));
-        AuditLog::record('marketing.idea_converted', 'Ide marketing "'.$idea->title.'" dijadikan konten.', $item);
+        AuditLog::record('marketing.idea_converted', 'Ide marketing "'.$idea->title.'" dijadikan konten.', $item, strict: true);
 
         return redirect()->route('marketing.contents.edit', $item)
             ->with('success', '"'.$idea->title.'" jadi konten draft di kalender. Lengkapi script & caption-nya di sini.');
@@ -87,7 +87,7 @@ class ContentIdeaController extends Controller
             'title' => ['required', 'string', 'max:200'],
             'type' => ['required', Rule::in(array_keys(ContentIdea::TYPES))],
             'category' => ['nullable', 'string', 'max:100'],
-            'description' => ['nullable', 'string'],
+            'description' => ['nullable', 'string', 'max:10000'],
             'audio_name' => ['nullable', 'string', 'max:200'],
             'source_url' => ['nullable', 'url', 'max:500'],
             'status' => [$updating ? 'sometimes' : 'nullable', Rule::in(array_keys(ContentIdea::STATUSES))],

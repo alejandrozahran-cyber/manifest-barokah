@@ -27,7 +27,7 @@ class PaymentController extends Controller
         }
         try {
             ParticipantActions::recordPayment($participant, $data);
-        } catch (ValidationException $e) {
+        } catch (\Throwable $e) {
             Idempotency::webRelease($request, 'payment.store');
             throw $e;
         }
@@ -42,7 +42,7 @@ class PaymentController extends Controller
         }
         try {
             $result = ParticipantActions::payOff($participant);
-        } catch (ValidationException $e) {
+        } catch (\Throwable $e) {
             Idempotency::webRelease($request, 'payment.payOff');
             throw $e;
         }

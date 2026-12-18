@@ -29,7 +29,7 @@ class BackupController extends Controller
 
                     return response()->json(['message' => 'Backup GAGAL dibuat: '.$e->getMessage()], 500);
                 }
-                AuditLog::record('backup.created', 'Backup database dibuat lewat API: '.basename($path));
+                AuditLog::record('backup.created', 'Backup database dibuat lewat API: '.basename($path), strict: true);
 
                 return response()->json([
                     'data' => [
@@ -74,7 +74,7 @@ class BackupController extends Controller
      * Unduh file backup (auth token sama). Checksum diverifikasi dulu
      * seperti web: tidak cocok -> 422, file tidak dikirim. File
      * pendamping (.sha256/.meta.json) tidak bisa diunduh lewat API.
-     * Catatan: file backup TIDAK terenkripsi dan berisi data peserta.
+     * File backup terenkripsi AES-256-GCM (APP_KEY).
      */
     public function download(string $name): BinaryFileResponse|JsonResponse
     {

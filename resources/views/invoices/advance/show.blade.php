@@ -4,11 +4,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
 <title>Invoice {{ $invoice->invoice_no }} — {{ $invoice->client_name }}</title>
 @include('invoices._sheet-style')
 <style>
   *{box-sizing:border-box}
-  body{margin:0;background:#e8e8e8;font-family:Arial,Helvetica,sans-serif;color:#111;font-size:15px}
+  body{margin:0;background:linear-gradient(165deg,#FFFFFF,#F6FAFC 46%,#EEF4F8);font-family:'Poppins',Arial,Helvetica,sans-serif;color:#12303F;font-size:15px;overflow-x:hidden}
   .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
   .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}
   .btn.danger{background:#FFF1F4;color:#B4233F;border:1px solid #F3B8C6}
@@ -18,12 +20,33 @@
   .badge.belum,.badge.overdue{background:#FDE8ED;color:#A61E3C;border-color:#F3B8C6}
   .badge.scheduled{background:#E1F3FF;color:#00629E;border-color:#A8DCFA}
   .flash{max-width:820px;margin:14px auto 0;padding:12px 18px;background:#E2F6EC;border:1px solid #A9DFC2;color:#06663A;border-radius:12px;font-weight:600}
+  .mainnav-standalone{max-width:820px;margin:14px auto 0;padding:7px;width:calc(100% - 36px);
+    display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;
+    background:rgba(255,255,255,.88);border:1px solid rgba(11,60,90,.14);border-radius:26px;
+    box-shadow:0 10px 26px rgba(11,60,90,.10);font-family:'Poppins',Arial,sans-serif}
+  .mainnav-standalone a{display:inline-flex;align-items:center;flex:0 0 auto;min-height:44px;
+    padding:10px 16px;border-radius:999px;color:#33566B;text-decoration:none;font-weight:600;font-size:13.5px;white-space:nowrap}
+  .mainnav-standalone a:hover{background:#EAF7FF;color:#0077CC}
+  @media print{.mainnav-standalone{display:none}}
   @media print{body{background:#fff}.sheet{box-shadow:none;margin:0;max-width:none;min-height:auto}
     .topactions,.flash{display:none}}
 </style>
 @include('partials.frontend-guard')
 </head>
 <body>
+<nav class="mainnav-standalone no-print" aria-label="Navigasi utama">
+  <a href="{{ route('trips.index') }}">Daftar Trip</a>
+  <a href="{{ route('reminders.index') }}">Reminder H-5</a>
+  <a href="{{ route('notifications.index') }}">Notifikasi</a>
+  <a href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
+  <a href="{{ route('invoices.advance.index') }}">Advance</a>
+  <a href="{{ route('invoices.advance.estimates.index') }}">Estimates</a>
+  <a href="{{ route('invoices.advance.purchase-orders.index') }}">Purchase Orders</a>
+  <a href="{{ route('invoices.advance.inventory.index') }}">Inventory</a>
+  <a href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
+  <a href="{{ route('marketing.index') }}">Digital Marketing</a>
+  <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
+</nav>
 <div class="topactions">
   <span class="badge {{ $invoice->status() }}">{{ $invoice->statusLabel() }}</span>
   @if ($invoice->category)<span class="badge scheduled">{{ $invoice->category }}</span>@endif
@@ -35,8 +58,7 @@
   <a class="btn" href="{{ route('invoices.advance.index') }}">Invoice Advance</a>
   <a class="btn" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
   <form method="POST" action="{{ route('invoices.advance.destroy', $invoice) }}" style="display:inline"
-        data-confirm="Hapus Invoice Advance No. {{ $invoice->invoice_no }} untuk {{ $invoice->client_name }}?"
-                  onsubmit="return confirm(this.dataset.confirm)">
+        data-confirm="Hapus Invoice Advance No. {{ $invoice->invoice_no }} untuk {{ $invoice->client_name }}? Total {{ \App\Support\Rupiah::format($invoice->total) }}, sudah dibayar {{ \App\Support\Rupiah::format($invoice->paid()) }}, sisa {{ \App\Support\Rupiah::format($invoice->balanceDue()) }}. Invoice masuk Sampah.">
     @csrf @method('DELETE')
     <button class="btn danger" type="submit">Hapus</button>
   </form>

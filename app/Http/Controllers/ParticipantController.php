@@ -22,7 +22,7 @@ class ParticipantController extends Controller
         }
         try {
             ParticipantActions::createParticipant($trip, $data);
-        } catch (ValidationException $e) {
+        } catch (\Throwable $e) {
             Idempotency::webRelease($request, 'participant.store');
             throw $e;
         }
@@ -56,7 +56,7 @@ class ParticipantController extends Controller
         }
         try {
             ParticipantActions::refund($participant, (int) $data['refund_amount'], $data['refund_note'] ?? null);
-        } catch (ValidationException $e) {
+        } catch (\Throwable $e) {
             Idempotency::webRelease($request, 'participant.refund');
             throw $e;
         }
@@ -75,7 +75,7 @@ class ParticipantController extends Controller
         }
         try {
             ParticipantActions::reschedule($participant, (int) $data['to_trip_id'], $data['note'] ?? null);
-        } catch (ValidationException $e) {
+        } catch (\Throwable $e) {
             Idempotency::webRelease($request, 'participant.reschedule');
             throw $e;
         }

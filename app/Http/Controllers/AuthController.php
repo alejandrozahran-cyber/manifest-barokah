@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
-use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -32,16 +31,12 @@ class AuthController extends Controller
         ]);
 
         $login = trim($data['username'] ?? $data['email'] ?? '');
-        $user = $login === '' ? null : User::where('username', $login)
-            ->orWhere('email', $login)
-            ->first();
-
-        if (! $user || ! Hash::check($data['password'], $user->password)) {
-            AuditLog::record('auth.login_failed',
-                'Login web gagal untuk username "'.mb_substr($login, 0, 100).'".',
-                $user, $user, $login !== '' ? $login : null);
+        [$user, $locked] = \App\Support\LoginGuard::attempt($request, $login, $data['password'], 'web');
+        if (! $user) {
             return back()
-                ->withErrors(['username' => 'Username atau password salah.'])
+                ->withErrors(['username' => $locked
+                    ? 'Terlalu banyak percobaan login gagal. Coba lagi dalam 15 menit.'
+                    : 'Username atau password salah.'])
                 ->onlyInput('username');
         }
 

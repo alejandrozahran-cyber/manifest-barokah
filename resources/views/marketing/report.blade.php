@@ -97,7 +97,7 @@
 <div class="card">
     <strong>Teks Laporan (siap salin kirim ke Pak Rizal)</strong>
     <pre class="report" id="report-text">{{ $reportText }}</pre>
-    <button class="btn small no-print" onclick="navigator.clipboard.writeText(document.getElementById('report-text').innerText);this.innerText='Tersalin ✓'">Salin Teks Laporan</button>
+    <button class="btn small no-print" type="button" onclick="copyReport(this)">Salin Teks Laporan</button>
 </div>
 
 @if ($report['contents']->isNotEmpty())
@@ -111,4 +111,36 @@
     @endforeach
 </div>
 @endif
+<script>
+function copyReport(btn) {
+    var el = document.getElementById('report-text');
+    var text = el.innerText;
+    function done(ok) {
+        btn.textContent = ok ? 'Tersalin \u2713' : 'Gagal menyalin \u2014 teks terpilih, tekan Ctrl+C';
+        setTimeout(function () { btn.textContent = 'Salin Teks Laporan'; }, 3000);
+    }
+    function fallback() {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        if (!ok && window.getSelection) {
+            var range = document.createRange();
+            range.selectNodeContents(el);
+            var sel = window.getSelection();
+            sel.removeAllRanges(); sel.addRange(range);
+        }
+        done(ok);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    } else {
+        fallback();
+    }
+}
+</script>
 @endsection

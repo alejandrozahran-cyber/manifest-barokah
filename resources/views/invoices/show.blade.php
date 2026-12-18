@@ -24,6 +24,8 @@
         'signer_name' => $participant->invoiceSigner(),
         'signature_url' => $participant->invoiceSignatureUrl(),
         'issued_by' => $participant->invoice_issued_by,
+        'draft' => ! $participant->invoice_no,
+        'draft_label' => 'DRAFT — BELUM TERBIT',
     ];
 @endphp
 <!DOCTYPE html>
@@ -31,11 +33,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
 <title>Invoice {{ $participant->invoice_no ?: 'Belum Terbit' }} — {{ $setting->brand_name ?? $setting->company_name }}</title>
 @include('invoices._sheet-style')
 <style>
   *{box-sizing:border-box}
-  body{margin:0;background:#e8e8e8;font-family:Arial,Helvetica,sans-serif;color:#111;font-size:15px}
+  body{margin:0;background:linear-gradient(165deg,#FFFFFF,#F6FAFC 46%,#EEF4F8);font-family:'Poppins',Arial,Helvetica,sans-serif;color:#12303F;font-size:15px;overflow-x:hidden}
   .actions{max-width:820px;margin:0 auto 26px;display:flex;gap:10px;flex-wrap:wrap}
   .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
   .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}
@@ -50,7 +54,16 @@
   @media (max-width:900px){.editwrap{grid-template-columns:minmax(0,1fr);padding:12px}.editpanel{position:static;min-width:0}.topactions{padding:0 12px}}
   @media print{body{background:#fff}.sheet{box-shadow:none;margin:0;max-width:none;min-height:auto}
     .actions,.topactions,.editpanel{display:none}.editwrap{display:block;padding:0;max-width:none}}
+  .mainnav-standalone{max-width:1380px;margin:14px auto 0;padding:7px;width:calc(100% - 36px);
+    display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;
+    background:rgba(255,255,255,.88);border:1px solid rgba(11,60,90,.14);border-radius:26px;
+    box-shadow:0 10px 26px rgba(11,60,90,.10);font-family:'Poppins',Arial,sans-serif}
+  .mainnav-standalone a{display:inline-flex;align-items:center;flex:0 0 auto;min-height:44px;
+    padding:10px 16px;border-radius:999px;color:#33566B;text-decoration:none;font-weight:600;font-size:13.5px;white-space:nowrap}
+  .mainnav-standalone a:hover{background:#EAF7FF;color:#0077CC}
+  @media print{.mainnav-standalone{display:none}}
   body.embed{background:transparent}
+  body.embed .mainnav-standalone{display:none}
   body.embed .sheet{margin:0;max-width:none;box-shadow:none}
   body.embed .actions,body.embed .topactions,body.embed .editpanel{display:none}
   body.embed .editwrap{display:block;padding:0;max-width:none}
@@ -59,14 +72,30 @@
 </head>
 <body class="{{ ($embed ?? false) ? 'embed' : '' }}">
 @unless ($embed ?? false)
+<nav class="mainnav-standalone no-print" aria-label="Navigasi utama">
+  <a href="{{ route('trips.index') }}">Daftar Trip</a>
+  <a href="{{ route('reminders.index') }}">Reminder H-5</a>
+  <a href="{{ route('notifications.index') }}">Notifikasi</a>
+  <a href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
+  <a href="{{ route('invoices.advance.index') }}">Advance</a>
+  <a href="{{ route('invoices.advance.estimates.index') }}">Estimates</a>
+  <a href="{{ route('invoices.advance.purchase-orders.index') }}">Purchase Orders</a>
+  <a href="{{ route('invoices.advance.inventory.index') }}">Inventory</a>
+  <a href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
+  <a href="{{ route('marketing.index') }}">Digital Marketing</a>
+  <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
+</nav>
 <div class="topactions">
   @if (! $participant->invoice_no)
-  <form method="POST" action="{{ route('participants.invoice.issue', $participant) }}" style="display:inline">
-    @csrf<button class="btn yellow" type="submit">Terbitkan Invoice</button>
+  <form method="POST" action="{{ route('participants.invoice.issue', $participant) }}" style="display:inline"
+        data-confirm="Terbitkan invoice untuk {{ $participant->name }}? Nomor invoice dibuat dan invoice siap dikirim ke peserta.">
+    @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}"><button class="btn yellow" type="submit">Terbitkan Invoice</button>
   </form>
   @endif
-  <a class="btn wa" target="_blank" rel="noopener" href="{{ $participant->invoiceLink() }}">Kirim Invoice via WA</a>
-  <button class="btn yellow" onclick="window.print()">Cetak / Simpan PDF</button>
+  <a class="btn wa" target="_blank" rel="noopener" href="{{ $participant->invoiceLink() }}"
+     @unless ($participant->invoice_no) data-confirm-link="Invoice ini BELUM TERBIT (masih draft tanpa nomor). Tetap kirim ke peserta via WA?" @endunless>Kirim Invoice via WA</a>
+  <button class="btn yellow" onclick="window.print()"
+     @unless ($participant->invoice_no) data-confirm-link="Invoice ini BELUM TERBIT (masih draft, ada watermark). Tetap cetak / simpan PDF?" @endunless>Cetak / Simpan PDF</button>
   <a class="btn" href="{{ route('trips.show', $participant->trip) }}">Kembali ke Manifest</a>
   <a class="btn" href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
 </div>
@@ -84,7 +113,7 @@
       Upload profil baru di <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>.
     </div>
     <form method="POST" action="{{ route('participants.invoice.update', $participant) }}">
-      @csrf @method('PUT')
+      @csrf @method('PUT')<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       <label>Dibuat oleh (admin)
         <input name="invoice_issued_by" value="{{ old('invoice_issued_by', $participant->invoice_issued_by) }}">
       </label>

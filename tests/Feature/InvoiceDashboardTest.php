@@ -85,7 +85,7 @@ class InvoiceDashboardTest extends TestCase
         $this->assertSame('overdue', $rows->first()['status']);
         $this->assertSame('lunas', $rows->last()['status']);
 
-        $s = InvoiceDashboard::summary($rows);
+        $s = InvoiceDashboard::summaryFor();
         $this->assertSame(4, $s['total_count']);
         $this->assertSame(1035000 + 690000 + 345000 + 1000000, $s['total_bill']);
         $this->assertSame(1035000 + 500000 + 400000, $s['money_in']);

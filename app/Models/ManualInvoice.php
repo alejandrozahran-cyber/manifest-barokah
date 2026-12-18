@@ -42,7 +42,7 @@ class ManualInvoice extends Model
         'invoice_date', 'due_date', 'subtotal',
         'discount_percent', 'discount_amount', 'tax_percent', 'tax_amount',
         'total', 'paid_amount',
-        'paid_date', 'notes', 'issued_by', 'signer_id', 'signer_name', 'source_estimate_id',
+        'paid_date', 'notes', 'issued_by', 'signer_id', 'signer_name', 'signer_signature_path', 'source_estimate_id',
     ];
 
     protected $casts = [
@@ -76,6 +76,11 @@ class ManualInvoice extends Model
                     'discount_amount' => 'Diskon ('.Rupiah::format((int) $invoice->discount_amount)
                         .') tidak boleh melebihi subtotal ('
                         .Rupiah::format((int) $invoice->subtotal).').',
+                ]);
+            }
+            if ((int) $invoice->paid_amount < 0) {
+                throw ValidationException::withMessages([
+                    'paid' => 'Jumlah dibayar tidak boleh negatif.',
                 ]);
             }
             if ((int) $invoice->paid_amount > (int) $invoice->total) {
@@ -215,8 +220,16 @@ class ManualInvoice extends Model
     /** Cari berdasarkan nama klien, nomor invoice, kategori, atau WA. */
     public function scopeSearch(Builder $query, ?string $search): Builder
     {
-        return LikePattern::search($query,
-            ['client_name', 'invoice_no', 'category', 'client_whatsapp'], $search);
+        $query = LikePattern::search($query,
+            ['client_name', 'invoice_no', 'category'], $search);
+        $digits = preg_replace('/\D+/', '', (string) $search);
+        if ($digits !== '' && trim((string) $search) !== '') {
+            // WA tersimpan 08..., dicari +62.../62... tetap ketemu.
+            $normalized = str_starts_with($digits, '62') ? '0'.substr($digits, 2) : $digits;
+            $query->orWhere('client_whatsapp', 'like', '%'.$normalized.'%');
+        }
+
+        return $query;
     }
 
     public function scopeCategory(Builder $query, ?string $category): Builder
@@ -241,6 +254,7 @@ class ManualInvoice extends Model
             if ($manualName === null || $manualName === '' || $manualName === $profile->name) {
                 $this->signer_id = $profile->id;
                 $this->signer_name = $profile->name;
+                $this->signer_signature_path = $profile->signature_path;
 
                 return;
             }
@@ -248,6 +262,7 @@ class ManualInvoice extends Model
         if ($manualName !== null && $manualName !== '') {
             $this->signer_id = null;
             $this->signer_name = $manualName;
+            $this->signer_signature_path = null;
         }
     }
 
@@ -255,7 +270,7 @@ class ManualInvoice extends Model
     public function setInvoiceSigner(?int $signerId, ?string $manualName): void
     {
         $this->applySigner($signerId, $manualName);
-        if ($this->exists && $this->isDirty(['signer_id', 'signer_name'])) {
+        if ($this->exists && $this->isDirty(['signer_id', 'signer_name', 'signer_signature_path'])) {
             $this->save();
         }
     }
@@ -273,21 +288,14 @@ class ManualInvoice extends Model
     /** URL gambar tanda tangan invoice ini, bila profilnya punya gambar. */
     public function signatureUrl(): ?string
     {
-        if ($this->signerProfile) {
+        if (! empty($this->signer_signature_path)) {
+            return InvoiceSigner::signatureUrlForPath($this->signer_signature_path, $this->signer_id);
+        }
+        if ($this->signer_id && $this->signerProfile) {
             return $this->signerProfile->signatureUrl();
         }
-        // Nama manual tanpa profil: hanya Syifa Indah yang punya TTD
-        // bawaan, dan itu pun privat lewat signed URL.
-        if ($this->signerName() !== 'Syifa Indah') {
-            return null;
-        }
-        $defaultId = InvoiceSigner::where('is_default', true)->value('id')
-            ?? InvoiceSigner::where('name', 'Syifa Indah')->value('id');
-
-        return $defaultId
-            ? URL::temporarySignedRoute(
-                'invoice-signers.signature', now()->addDays(7), ['signer' => $defaultId])
-            : null;
+        // Nama manual tanpa profil tidak meminjam TTD default orang lain.
+        return null;
     }
 
     /** Teks invoice lengkap untuk WhatsApp. */

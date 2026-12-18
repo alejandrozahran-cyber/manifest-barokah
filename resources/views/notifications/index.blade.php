@@ -24,17 +24,27 @@
 
 <div class="card">
 @forelse ($notifications as $n)
+    @php
+        // Trip/peserta tujuan sudah terhapus (soft-delete): relasi
+        // kosong, link "Buka" akan 404 — tandai & nonaktifkan.
+        $targetGone = ($n->trip_id && ! $n->trip) || ($n->participant_id && ! $n->participant);
+    @endphp
     <div class="notif {{ $n->isUnread() ? 'unread' : '' }}">
         <div class="row between">
             <div>
                 @if ($n->isUnread())<span class="dot" aria-label="Belum dibaca"></span>@endif
                 <strong>{{ $n->title }}</strong>
                 <span class="badge {{ $badges[$n->type] ?? 'dp' }}">{{ $labels[$n->type] ?? $n->type }}</span>
+                @if ($targetGone)<span class="badge deleted">Trip/peserta sudah dihapus</span>@endif
                 @if ($n->body)<div class="muted">{{ $n->body }}</div>@endif
                 <div class="muted">{{ $n->created_at->translatedFormat('d F Y, H:i') }}{{ $n->read_at ? ' • Sudah dibaca '.$n->read_at->translatedFormat('d F Y, H:i') : '' }}</div>
             </div>
             <div class="row">
+                @if ($targetGone)
+                <span class="btn small ghost disabled" aria-disabled="true" title="Trip/peserta tujuan sudah dihapus — cek Sampah bila perlu dipulihkan">Sudah Dihapus</span>
+                @else
                 <a class="btn small" href="{{ route('notifications.open', $n) }}">Buka</a>
+                @endif
                 @if ($n->isUnread())
                 <form method="POST" action="{{ route('notifications.read', $n) }}">
                     @csrf

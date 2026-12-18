@@ -69,7 +69,7 @@ class TripController extends Controller
             $data['photo_path'] = Trip::storePhoto($request->file('photo'));
         }
         $trip = Trip::create($data);
-        AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat.', $trip);
+        AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat.', $trip, strict: true);
         return redirect()->route('trips.show', $trip)
             ->with('success', 'Trip berhasil dibuat.');
     }

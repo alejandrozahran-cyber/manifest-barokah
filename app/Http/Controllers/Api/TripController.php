@@ -82,7 +82,7 @@ class TripController extends Controller
                 unset($data['photo']);
 
                 $trip = Trip::create($data);
-                AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat lewat API.', $trip);
+                AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat lewat API.', $trip, strict: true);
 
                 return response()->json(['data' => $this->tripArray($trip)], 201);
             });
@@ -130,9 +130,10 @@ class TripController extends Controller
                 $request->validate([
                     'photo' => ['required', ...array_values(array_diff(\App\Support\SecureImageUpload::rules(5120), ['nullable']))],
                 ]);
-                $trip->deletePhotoFile();
+                $oldPhoto = $trip->photo_path;
                 $trip->update(['photo_path' => Trip::storePhoto($request->file('photo'))]);
-                AuditLog::record('trip.photo_updated', 'Foto trip "'.$trip->name.'" diperbarui lewat API.', $trip);
+                $trip->deletePhotoFile($oldPhoto);
+                AuditLog::record('trip.photo_updated', 'Foto trip "'.$trip->name.'" diperbarui lewat API.', $trip, strict: true);
 
                 return response()->json(['data' => $this->tripArray($trip->fresh())]);
             });
@@ -146,7 +147,7 @@ class TripController extends Controller
                 $trip = Trip::findOrFail($trip);
                 $trip->deletePhotoFile();
                 $trip->update(['photo_path' => null]);
-                AuditLog::record('trip.photo_deleted', 'Foto trip "'.$trip->name.'" dihapus lewat API.', $trip);
+                AuditLog::record('trip.photo_deleted', 'Foto trip "'.$trip->name.'" dihapus lewat API.', $trip, strict: true);
 
                 return response()->json(['data' => $this->tripArray($trip->fresh())]);
             });
@@ -181,7 +182,7 @@ class TripController extends Controller
     {
         $perPage = min(500, max(1, $request->integer('per_page', 100)));
         $participants = $trip->participants()
-            ->with('payments', 'notes', 'seatAssignments')
+            ->with('payments', 'notes', 'seatAssignments', 'invoiceSignerProfile')
             ->orderBy('id')
             ->paginate($perPage);
         $participants->getCollection()->each(fn (Participant $p) => $p->setRelation('trip', $trip));

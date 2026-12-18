@@ -14,7 +14,7 @@ class ParticipantNoteController extends Controller
     {
         $data = $this->validated($request);
         $note = $participant->notes()->create($data + ['author_name' => $request->user()?->name]);
-        AuditLog::record('participant_note.created', 'Catatan ditambahkan untuk '.$participant->name.'.', $note);
+        AuditLog::record('participant_note.created', 'Catatan ditambahkan untuk '.$participant->name.'.', $note, strict: true);
 
         return back()->with('success', 'Catatan untuk '.$participant->name.' tersimpan.');
     }
@@ -22,14 +22,14 @@ class ParticipantNoteController extends Controller
     public function update(Request $request, ParticipantNote $note): RedirectResponse
     {
         $note->update($this->validated($request));
-        AuditLog::record('participant_note.updated', 'Catatan peserta #'.$note->participant_id.' diperbarui.', $note);
+        AuditLog::record('participant_note.updated', 'Catatan peserta #'.$note->participant_id.' diperbarui.', $note, strict: true);
 
         return back()->with('success', 'Catatan peserta diperbarui.');
     }
 
     public function destroy(ParticipantNote $note): RedirectResponse
     {
-        AuditLog::record('participant_note.deleted', 'Catatan peserta #'.$note->participant_id.' dihapus.', $note);
+        AuditLog::record('participant_note.deleted', 'Catatan peserta #'.$note->participant_id.' dihapus.', $note, strict: true);
         $note->delete();
 
         return back()->with('success', 'Catatan peserta dihapus.');

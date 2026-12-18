@@ -62,7 +62,7 @@ class InvoiceSettingController extends Controller
         );
         AuditLog::record('invoice.updated',
             'Invoice No. '.$participant->invoice_no.' untuk '.$participant->name.' di-custom lewat API.',
-            $participant);
+            $participant, strict: true);
 
         return response()->json(['data' => [
             'invoice_number' => $participant->invoice_no,
@@ -89,14 +89,26 @@ class InvoiceSettingController extends Controller
             'terms' => ['nullable', 'string', 'max:2000'],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
-        $participant->update([
-            'invoice_custom_description' => trim((string) ($data['description'] ?? '')) ?: null,
-            'invoice_due_date' => $data['due_date'] ?? null,
-            'invoice_custom_terms' => trim((string) ($data['terms'] ?? '')) ?: null,
-            'invoice_custom_note' => trim((string) ($data['note'] ?? '')) ?: null,
-        ]);
+        // Partial update: field absen dipertahankan, field dikirim
+        // null/kosong dikosongkan.
+        $updates = [];
+        if (array_key_exists('description', $data)) {
+            $updates['invoice_custom_description'] = trim((string) ($data['description'] ?? '')) ?: null;
+        }
+        if (array_key_exists('due_date', $data)) {
+            $updates['invoice_due_date'] = $data['due_date'];
+        }
+        if (array_key_exists('terms', $data)) {
+            $updates['invoice_custom_terms'] = trim((string) ($data['terms'] ?? '')) ?: null;
+        }
+        if (array_key_exists('note', $data)) {
+            $updates['invoice_custom_note'] = trim((string) ($data['note'] ?? '')) ?: null;
+        }
+        if ($updates !== []) {
+            $participant->update($updates);
+        }
         AuditLog::record('invoice.custom_updated',
-            'Custom invoice '.$participant->name.' diperbarui lewat API.', $participant);
+            'Custom invoice '.$participant->name.' diperbarui lewat API.', $participant, strict: true);
         $participant->load('trip', 'payments');
 
         return response()->json(['data' => [
@@ -139,7 +151,7 @@ class InvoiceSettingController extends Controller
             $signer->makeDefault();
         }
         AuditLog::record('invoice_signer.created',
-            'Profil penanda tangan "'.$signer->name.'" ditambahkan lewat API.', $signer);
+            'Profil penanda tangan "'.$signer->name.'" ditambahkan lewat API.', $signer, strict: true);
         return response()->json(['data' => $this->signerArray($signer->fresh())], 201);
     }
 
@@ -157,18 +169,20 @@ class InvoiceSettingController extends Controller
             'remove_signature' => ['nullable', 'boolean'],
         ]);
 
+        $oldPath = $signer->signature_path;
         if ($request->hasFile('signature')) {
-            $signer->deleteSignatureFile();
             $signer->signature_path = InvoiceSigner::storeSignature($request->file('signature'));
         } elseif ($request->boolean('remove_signature')) {
-            // Hapus gambar TTD profil ini (file bawaan tidak ikut terhapus).
-            $signer->deleteSignatureFile();
             $signer->signature_path = null;
         }
         $signer->name = $data['name'];
         $signer->save();
+        if ($oldPath !== $signer->signature_path) {
+            // Setelah tersimpan; snapshot invoice lama tetap aman.
+            $signer->deleteSignatureFile($oldPath);
+        }
         AuditLog::record('invoice_signer.updated',
-            'Profil penanda tangan "'.$signer->name.'" diperbarui lewat API.', $signer);
+            'Profil penanda tangan "'.$signer->name.'" diperbarui lewat API.', $signer, strict: true);
         if ($signer->is_default) {
             $signer->makeDefault();
         }
@@ -184,7 +198,7 @@ class InvoiceSettingController extends Controller
     {
         $signer->makeDefault();
         AuditLog::record('invoice_signer.default',
-            '"'.$signer->name.'" dijadikan penanda tangan default invoice lewat API.', $signer);
+            '"'.$signer->name.'" dijadikan penanda tangan default invoice lewat API.', $signer, strict: true);
 
         return response()->json([
             'data' => $this->signerArray($signer->fresh()),
@@ -205,7 +219,7 @@ class InvoiceSettingController extends Controller
         $signer->deleteSignatureFile();
         $signer->delete();
         AuditLog::record('invoice_signer.deleted',
-            'Profil penanda tangan "'.$deleted['name'].'" dihapus lewat API.');
+            'Profil penanda tangan "'.$deleted['name'].'" dihapus lewat API.', strict: true);
         if ($wasDefault) {
             InvoiceSigner::ensureDefault();
         }

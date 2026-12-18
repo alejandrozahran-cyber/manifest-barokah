@@ -45,17 +45,27 @@ class ParticipantImportController extends Controller
                 $importErrors[] = 'Baris '.$row['line'].': '.$error;
             }
         }
-        Session::put('import_rows_'.$trip->id,
-            array_values(array_filter($rows, fn ($r) => empty($r['errors']))));
+        // Token preview per tab: dua tab preview trip sama tidak
+        // saling menimpa. View mengirim preview_token saat simpan;
+        // tanpa token dipakai kunci lama (kompatibilitas).
+        $previewToken = \Illuminate\Support\Str::random(32);
+        $validRows = array_values(array_filter($rows, fn ($r) => empty($r['errors'])));
+        Session::put('import_rows_'.$trip->id.'_'.$previewToken, $validRows);
+        Session::put('import_rows_'.$trip->id, $validRows);
 
         return view('trips.import-preview', [
             'trip' => $trip, 'rows' => $rows, 'importErrors' => $importErrors,
+            'previewToken' => $previewToken,
         ]);
     }
 
-    public function store(Trip $trip): RedirectResponse
+    public function store(Request $request, Trip $trip): RedirectResponse
     {
-        $rows = array_slice(Session::pull('import_rows_'.$trip->id, []), 0, self::MAX_ROWS);
+        $token = $request->input('preview_token');
+        $key = is_string($token) && preg_match('/^[A-Za-z0-9]{32}$/', $token) === 1
+            ? 'import_rows_'.$trip->id.'_'.$token
+            : 'import_rows_'.$trip->id;
+        $rows = array_slice(Session::pull($key, []), 0, self::MAX_ROWS);
         [$count, $errors] = ParticipantImport::import($trip, $rows);
         $message = $count.' peserta berhasil diimport dari CSV.';
         if ($errors !== []) {

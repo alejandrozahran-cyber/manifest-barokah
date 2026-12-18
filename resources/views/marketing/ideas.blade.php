@@ -98,8 +98,9 @@
             <pre class="report">{{ $idea->description }}</pre>
         @endif
         <div class="row" style="margin-top:10px">
-            <form method="POST" action="{{ route('marketing.ideas.convert', $idea) }}" class="row">
-                @csrf
+            <form method="POST" action="{{ route('marketing.ideas.convert', $idea) }}" class="row"
+                  data-confirm="Jadikan ide ini konten kalender?">
+                @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                 <select name="platform" style="width:auto">
                     @foreach (\App\Models\ContentItem::PLATFORMS as $p)
                         <option value="{{ $p }}">{{ $p }}</option>
@@ -133,7 +134,7 @@
                 </form>
             </details>
             <form method="POST" action="{{ route('marketing.ideas.destroy', $idea) }}"
-                  onsubmit="return confirm('Hapus dari bank ide?')">
+                  data-confirm="Hapus ide ini dari bank ide?">
                 @csrf @method('DELETE')
                 <button class="btn danger small" type="submit">Hapus</button>
             </form>

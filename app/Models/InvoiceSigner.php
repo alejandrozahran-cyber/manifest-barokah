@@ -21,20 +21,24 @@ class InvoiceSigner extends Model
     /** Profil default bawaan: Syifa Indah + TTD dari contoh invoice asli. */
     public static function ensureDefault(): static
     {
-        $default = static::where('is_default', true)->first();
-        if ($default) {
-            return $default;
-        }
-        $syifa = static::firstOrCreate(
-            ['name' => 'Syifa Indah'],
-            ['signature_path' => 'private-default/tanda-tangan-syifa.jpg']
-        );
-        // Path lama yang publik diarahkan ke berkas privat bawaan.
-        if ($syifa->signature_path === 'images/tanda-tangan-syifa.jpg') {
-            $syifa->update(['signature_path' => 'private-default/tanda-tangan-syifa.jpg']);
-        }
-        $syifa->update(['is_default' => true]);
-        return $syifa;
+        return \Illuminate\Support\Facades\DB::transaction(function () {
+            $default = static::where('is_default', true)->lockForUpdate()->first();
+            if ($default) {
+                return $default;
+            }
+            $syifa = static::firstOrCreate(
+                ['name' => 'Syifa Indah'],
+                ['signature_path' => 'private-default/tanda-tangan-syifa.jpg']
+            );
+            // Path lama yang publik diarahkan ke berkas privat bawaan.
+            if ($syifa->signature_path === 'images/tanda-tangan-syifa.jpg') {
+                $syifa->update(['signature_path' => 'private-default/tanda-tangan-syifa.jpg']);
+            }
+            static::where('id', '!=', $syifa->id)->update(['is_default' => false]);
+            $syifa->update(['is_default' => true]);
+
+            return $syifa;
+        });
     }
 
     public static function defaultSigner(): static
@@ -44,10 +48,40 @@ class InvoiceSigner extends Model
 
     public function makeDefault(): void
     {
-        static::where('id', '!=', $this->id)->update(['is_default' => false]);
-        $this->update(['is_default' => true]);
-        // Nama penanda tangan default di pengaturan invoice ikut profil ini.
-        InvoiceSetting::current()->update(['signer_name' => $this->name]);
+        // Atomik: tidak ada jendela tanpa/dua default, dan nama di
+        // pengaturan invoice berubah dalam transaksi yang sama.
+        \Illuminate\Support\Facades\DB::transaction(function () {
+            $locked = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            static::where('id', '!=', $locked->id)->update(['is_default' => false]);
+            $locked->update(['is_default' => true]);
+            InvoiceSetting::current()->update(['signer_name' => $locked->name]);
+            $this->forceFill($locked->getAttributes());
+        });
+    }
+
+    /**
+     * Signed URL untuk snapshot path TTD invoice lama. File wajib
+     * ada; path di luar whitelist tidak pernah disajikan.
+     */
+    public static function signatureUrlForPath(?string $path, ?int $signerId = null): ?string
+    {
+        if (! $path) {
+            return null;
+        }
+        $probe = new static(['signature_path' => $path]);
+        if ($probe->privateSignatureFile() === null) {
+            return null;
+        }
+        if ($signerId) {
+            return URL::temporarySignedRoute(
+                'invoice-signers.signature', now()->addDays(30),
+                ['signer' => $signerId, 'snapshot' => $path]);
+        }
+        // Profil sudah dihapus: snapshot tetap disajikan lewat
+        // route signed khusus (path tidak bisa diubah klien).
+        return URL::temporarySignedRoute(
+            'invoice-signers.signature-snapshot', now()->addDays(30),
+            ['snapshot' => $path]);
     }
 
     /**
@@ -113,21 +147,40 @@ class InvoiceSigner extends Model
         );
     }
 
-    /** Hapus file TTD upload-an (file bawaan Syifa tidak dihapus). */
-    public function deleteSignatureFile(): void
+    /**
+     * Hapus file TTD upload-an (file bawaan Syifa tidak dihapus).
+     * File yang masih dirujuk snapshot invoice lama dipertahankan.
+     */
+    public function deleteSignatureFile(?string $path = null): void
     {
-        if (! $this->signature_path) {
+        $path ??= $this->signature_path;
+        if (! $path || self::pathStillReferenced($path)) {
             return;
         }
-        if (str_starts_with($this->signature_path, 'private/signatures/')) {
-            $full = storage_path('app/'.str_replace('/', DIRECTORY_SEPARATOR, $this->signature_path));
-        } elseif (str_starts_with($this->signature_path, 'images/signatures/')) {
-            $full = public_path($this->signature_path);
+        if (str_starts_with($path, 'private/signatures/')) {
+            $full = storage_path('app/'.str_replace('/', DIRECTORY_SEPARATOR, $path));
+        } elseif (str_starts_with($path, 'images/signatures/')) {
+            $full = public_path($path);
         } else {
             return; // file bawaan, jangan dihapus
         }
         if (is_file($full)) {
             @unlink($full);
         }
+    }
+
+    private static function pathStillReferenced(string $path): bool
+    {
+        foreach (['participants' => 'invoice_signature_path',
+            'manual_invoices' => 'signer_signature_path',
+            'estimates' => 'signer_signature_path'] as $table => $column) {
+            if (\Illuminate\Support\Facades\Schema::hasTable($table)
+                && \Illuminate\Support\Facades\Schema::hasColumn($table, $column)
+                && \Illuminate\Support\Facades\DB::table($table)->where($column, $path)->exists()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

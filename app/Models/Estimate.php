@@ -25,7 +25,7 @@ class Estimate extends Model
         'estimate_date', 'expiry_date', 'subtotal',
         'discount_percent', 'discount_amount', 'tax_percent', 'tax_amount',
         'total', 'status', 'converted_invoice_id', 'notes', 'issued_by',
-        'signer_id', 'signer_name',
+        'signer_id', 'signer_name', 'signer_signature_path',
     ];
 
     protected $casts = [

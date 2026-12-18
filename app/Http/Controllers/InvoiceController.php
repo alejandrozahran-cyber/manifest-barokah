@@ -57,7 +57,7 @@ class InvoiceController extends Controller
         );
         AuditLog::record('invoice.updated',
             'Invoice No. '.$participant->invoice_no.' untuk '.$participant->name.' di-custom.',
-            $participant);
+            $participant, strict: true);
 
         return redirect()->route('participants.invoice', $participant)
             ->with('success', 'Invoice ini diperbarui: dibuat oleh '.$participant->invoice_issued_by

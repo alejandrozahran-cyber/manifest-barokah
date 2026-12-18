@@ -33,7 +33,7 @@ Route::post('/login', [AuthController::class, 'login'])
     ->middleware('throttle:10,1')
     ->name('api.login');
 
-Route::middleware('api.token')->group(function () {
+Route::middleware(['api.token', 'api.idempotency'])->group(function () {
     Route::get('/me', [AuthController::class, 'me'])->name('api.me');
     Route::post('/logout', [AuthController::class, 'logout'])->name('api.logout');
     Route::post('/change-password', [AuthController::class, 'changePassword'])->name('api.changePassword');
@@ -178,8 +178,8 @@ Route::middleware('api.token')->group(function () {
     Route::delete('/tokens/{token}', [AuthController::class, 'revokeToken'])->whereNumber('token')->name('api.tokens.destroy');
 
     Route::post('/import', [ImportController::class, 'store'])->name('api.import.store');
-    Route::post('/backup', [BackupController::class, 'store'])->name('api.backup.store');
+    Route::post('/backup', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('api.backup.store');
     Route::get('/backups', [BackupController::class, 'index'])->name('api.backups.index');
-    Route::post('/backups', [BackupController::class, 'store'])->name('api.backups.store');
+    Route::post('/backups', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('api.backups.store');
     Route::get('/backups/{name}/download', [BackupController::class, 'download'])->name('api.backups.download');
 });

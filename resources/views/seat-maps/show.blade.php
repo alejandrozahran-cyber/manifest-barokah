@@ -14,6 +14,7 @@
     $quota = (int) ($trip->seat_quota ?? 0);
     $occupiedCount = $seatMap->occupiedCount();
     $quotaMismatch = $quota >= 1 && $quota <= 100 && (int) $seatMap->total_seats !== $quota;
+    $quotaOutOfRange = $quota < 1 || $quota > 100;
     // Denah baru masih kosong: default layout mengikuti kuota trip,
     // bukan preset 50. Bila sudah ada penghuni, nilai tampil tetap
     // denah tersimpan + peringatan (mengecilkan wajib konfirmasi).
@@ -43,7 +44,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
   *{box-sizing:border-box}
-  body{margin:0;background:#dceef7;font-family:'Poppins',Arial,sans-serif;color:#12303f;font-size:15px}
+  body{margin:0;background:linear-gradient(165deg,#FFFFFF,#F2F7FA 55%,#E8F2F8);overflow-x:hidden;font-family:'Poppins',Arial,sans-serif;color:#12303f;font-size:15px}
   .toolbar{max-width:980px;margin:14px auto 0;padding:0 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:10px 16px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
   .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}
@@ -213,6 +214,14 @@
 </div>
 @endif
 
+@if (! $public && $quotaOutOfRange)
+<div class="quota-warn no-print" role="alert">
+  ⚠ Kuota trip saat ini <b>{{ $quota }} kursi</b>, di luar rentang denah 1–100 kursi, jadi jumlah kursi denah
+  ({{ $seatMap->total_seats }}) tidak bisa mengikuti kuota. Perbaiki kuota di Edit Trip (1–100) atau atur
+  jumlah kursi denah manual di form Layout di bawah.
+</div>
+@endif
+
 @if (! $public && $quotaMismatch)
 <div class="quota-warn no-print" role="alert">
   ⚠ Jumlah kursi denah ({{ $seatMap->total_seats }}) tidak sama dengan kuota trip ({{ $quota }} kursi).
@@ -234,7 +243,7 @@
       <div class="pick-warn">⚠ {{ $pick->name }} belum DP — alurnya deposit dulu, baru kursi dikunci. Pilihan tetap bisa disimpan, tapi ingatkan peserta untuk DP.</div>
     @endif
     <form method="POST" id="pick-form" action="{{ route('participants.seats.store', $pick) }}">
-      @csrf
+      @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       <span id="pick-inputs"></span>
       <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
         <button class="btn yellow" type="submit">Simpan Kursi {{ $pick->name }}</button>
@@ -279,7 +288,7 @@
                 @if ($public)
                   <div class="seat" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</div>
                 @else
-                  <button type="button" class="seat{{ $pick && in_array($n, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" data-seat="{{ $n }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" title="{{ $a?->displayName() ?? 'Kursi kosong' }}" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</button>
+                  <button type="button" class="seat{{ $pick && in_array($n, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" data-seat="{{ $n }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="-1" aria-pressed="{{ $pick && in_array($n, $pickSeats) ? 'true' : 'false' }}" aria-label="Kursi {{ $n }}{{ $a && $a->isOccupied() ? ', terisi '.$a->displayName() : ', kosong' }}" title="{{ $a?->displayName() ?? 'Kursi kosong' }}" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</button>
                 @endif
               @endforeach
             </div>
@@ -291,7 +300,7 @@
                   @if ($public)
                     <div class="seat" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</div>
                   @else
-                    <button type="button" class="seat{{ $pick && in_array($n, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" data-seat="{{ $n }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" title="{{ $a?->displayName() ?? 'Kursi kosong' }}" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</button>
+                    <button type="button" class="seat{{ $pick && in_array($n, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" data-seat="{{ $n }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="-1" aria-pressed="{{ $pick && in_array($n, $pickSeats) ? 'true' : 'false' }}" aria-label="Kursi {{ $n }}{{ $a && $a->isOccupied() ? ', terisi '.$a->displayName() : ', kosong' }}" title="{{ $a?->displayName() ?? 'Kursi kosong' }}" @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $n }}</button>
                   @endif
                 @endforeach
               </div>
@@ -305,10 +314,10 @@
         @for ($i = 1; $i <= $half; $i++)
           @php $a = $map[$i] ?? null; $j = $i + $half; $b = $j <= $seatMap->total_seats ? ($map[$j] ?? null) : null; @endphp
           <tr>
-            <td class="no{{ $public ? '' : ' seat-cell' }}{{ $pick && in_array($i, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @unless ($public) data-seat="{{ $i }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="0" role="button" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $i }}" @endunless @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $i }}</td>
-            <td class="{{ $public ? '' : 'seat-cell' }}{{ $pick && in_array($i, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @unless ($public) data-seat="{{ $i }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="0" role="button" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $i }}" @endunless @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayName() }}</td>
-            <td class="no{{ ! $public && $j <= $seatMap->total_seats ? ' seat-cell' : '' }}{{ $pick && $j <= $seatMap->total_seats && in_array($j, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @if (! $public && $j <= $seatMap->total_seats) data-seat="{{ $j }}" data-occupied-other="{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="0" role="button" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $j }}" @endif @if ($b?->color) style="background:{{ $b->color }}" @endif>{{ $j <= $seatMap->total_seats ? ($b?->displayLabel() ?? $j) : '' }}</td>
-            <td class="{{ ! $public && $j <= $seatMap->total_seats ? 'seat-cell' : '' }}{{ $pick && $j <= $seatMap->total_seats && in_array($j, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @if (! $public && $j <= $seatMap->total_seats) data-seat="{{ $j }}" data-occupied-other="{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="0" role="button" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $j }}" @endif @if ($b?->color) style="background:{{ $b->color }}" @endif>{{ $b?->displayName() }}</td>
+            <td class="no{{ $public ? '' : ' seat-cell' }}{{ $pick && in_array($i, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @unless ($public) data-seat="{{ $i }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="-1" role="button" aria-pressed="false" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $i }}" @endunless @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayLabel() ?? $i }}</td>
+            <td class="{{ $public ? '' : 'seat-cell' }}{{ $pick && in_array($i, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @unless ($public) data-seat="{{ $i }}" data-occupied-other="{{ $pick && $a && $a->isOccupied() && (int) $a->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="-1" role="button" aria-pressed="false" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $i }}" @endunless @if ($a?->color) style="background:{{ $a->color }}" @endif>{{ $a?->displayName() }}</td>
+            <td class="no{{ ! $public && $j <= $seatMap->total_seats ? ' seat-cell' : '' }}{{ $pick && $j <= $seatMap->total_seats && in_array($j, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @if (! $public && $j <= $seatMap->total_seats) data-seat="{{ $j }}" data-occupied-other="{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="-1" role="button" aria-pressed="false" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $j }}" @endif @if ($b?->color) style="background:{{ $b->color }}" @endif>{{ $j <= $seatMap->total_seats ? ($b?->displayLabel() ?? $j) : '' }}</td>
+            <td class="{{ ! $public && $j <= $seatMap->total_seats ? 'seat-cell' : '' }}{{ $pick && $j <= $seatMap->total_seats && in_array($j, $pickSeats) ? ' pick-selected' : '' }}{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? ' occupied-other' : '' }}" @if (! $public && $j <= $seatMap->total_seats) data-seat="{{ $j }}" data-occupied-other="{{ $pick && $b && $b->isOccupied() && (int) $b->participant_id !== (int) $pick->id ? '1' : '' }}" tabindex="-1" role="button" aria-pressed="false" title="Klik untuk {{ $pick ? 'memilih' : 'mengatur' }} kursi {{ $j }}" @endif @if ($b?->color) style="background:{{ $b->color }}" @endif>{{ $b?->displayName() }}</td>
           </tr>
         @endfor
       </table>
@@ -333,7 +342,7 @@
     <h2>Atur Kursi <span id="seat-title">— klik kursi di denah</span></h2>
     <p class="muted">Pilih peserta dari manifest trip ini, atau isi nama manual. Warna = warna rombongan, nomor tampil bisa di-custom.</p>
     <form method="POST" id="seat-form" action="{{ route('seat-maps.assign', [$trip, 1]) }}">
-      @csrf @method('PUT')
+      @csrf @method('PUT')<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       <input type="hidden" name="confirm_overwrite" id="f-confirm-overwrite" value="">
       <div class="grid">
         <div>
@@ -364,10 +373,10 @@
       </div>
     </form>
     <form method="POST" id="clear-form" action="{{ route('seat-maps.clear', [$trip, 1]) }}" data-confirm="Kosongkan kursi ini?">
-      @csrf @method('DELETE')
+      @csrf @method('DELETE')<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
     </form>
-    <form method="POST" action="{{ route('seat-maps.swap', $trip) }}">
-      @csrf
+    <form method="POST" id="swap-form" action="{{ route('seat-maps.swap', $trip) }}">
+      @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       <div class="grid" style="margin-top:14px">
         <div><label>Tukar / pindah dari kursi</label>
           <select name="seat_a">@for ($n = 1; $n <= $seatMap->total_seats; $n++)<option value="{{ $n }}">{{ $n }}{{ ($map[$n] ?? null)?->displayName() ? ' — '.$map[$n]->displayName() : '' }}</option>@endfor</select></div>
@@ -381,10 +390,10 @@
         {{ $unseated->map(fn ($p) => $p->name.' ('.$p->pax.' org)')->implode(', ') }}</p>
     @endif
     <div class="row">
-      <form method="POST" action="{{ route('seat-maps.autoFill', $trip) }}" data-confirm="Isi otomatis kursi dari manifest? Penempatan yang sudah ada bisa berubah.">@csrf
+      <form method="POST" action="{{ route('seat-maps.autoFill', $trip) }}" data-confirm="Isi otomatis kursi dari manifest? Penempatan yang sudah ada bisa berubah.">@csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
         <button class="btn yellow" type="submit">Isi Otomatis dari Manifest</button></form>
       <form method="POST" action="{{ route('seat-maps.clearAll', $trip) }}"
-        onsubmit="return confirm('Kosongkan semua penempatan kursi? Layout dan nomor custom tetap.')">@csrf
+        data-confirm="Kosongkan semua penempatan kursi? Layout dan nomor custom tetap.">@csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
         <button class="btn danger" type="submit">Kosongkan Semua Kursi</button></form>
     </div>
   </div>
@@ -393,7 +402,7 @@
     <h2>Layout Kendaraan</h2>
     <p class="muted">Preset bus besar / medium / Hiace / Elf, atau custom bebas 1–100 kursi: jumlah kursi, kiri–kanan lorong, baris belakang menyambung, judul denah, judul trip &amp; tanggal teks bebas, posisi tabel nama, fasilitas bebas diedit + tampil/sembunyi, label dashboard dan kru.</p>
     <form method="POST" id="layout-form" action="{{ route('seat-maps.update', $trip) }}" >
-      @csrf @method('PUT')
+      @csrf @method('PUT')<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       <input type="hidden" name="confirm_shrink" id="f-confirm-shrink" value="">
       <div class="grid">
         <div><label>Preset kendaraan</label>
@@ -447,7 +456,7 @@
     <div class="row">
       <a class="btn wa" target="_blank" rel="noopener" href="{{ $seatMap->shareWaLink() }}">Bagikan via WA</a>
       <form method="POST" action="{{ route('seat-maps.resetShare', $trip) }}"
-        onsubmit="return confirm('Ganti link denah? Link lama tidak bisa dibuka lagi.')">@csrf
+        data-confirm="Ganti link denah? Link lama tidak bisa dibuka lagi.">@csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
         <button class="btn ghost" type="submit">Ganti Link Baru</button></form>
     </div>
   </div>
@@ -456,6 +465,33 @@
 
 @if (! $public)
 <script>
+  // Roving tabindex: denah 100 kursi = 1 tab-stop, panah untuk pindah.
+  function setRoving(activeSeat) {
+    let done = false;
+    document.querySelectorAll('button.seat').forEach(b => {
+      const on = !done && +b.dataset.seat === activeSeat;
+      b.tabIndex = on ? 0 : -1;
+      if (on) done = true;
+    });
+    if (!done) {
+      const first = document.querySelector('button.seat');
+      if (first) first.tabIndex = 0;
+    }
+  }
+  document.querySelectorAll('button.seat').forEach(b => {
+    b.addEventListener('focus', () => setRoving(+b.dataset.seat));
+    b.addEventListener('keydown', e => {
+      const seatsBtn = [...document.querySelectorAll('button.seat')];
+      const i = seatsBtn.indexOf(b);
+      let j = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') j = Math.min(i + 1, seatsBtn.length - 1);
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') j = Math.max(i - 1, 0);
+      else if (e.key === 'Home') j = 0;
+      else if (e.key === 'End') j = seatsBtn.length - 1;
+      if (j !== null) { e.preventDefault(); seatsBtn[j].focus(); }
+    });
+  });
+  setRoving(1);
   const pickMode = @json((bool) $pick);
   if (pickMode) {
     const maks = {{ $pick->pax ?? 0 }};
@@ -474,8 +510,10 @@
     const terpilih = new Set(initialSeats);
     const inputs = document.getElementById('pick-inputs');
     function gambarPilihan() {
-      document.querySelectorAll('button.seat, td.seat-cell').forEach(b =>
-        b.classList.toggle('pick-selected', terpilih.has(+b.dataset.seat)));
+      document.querySelectorAll('button.seat, td.seat-cell').forEach(b => {
+        b.classList.toggle('pick-selected', terpilih.has(+b.dataset.seat));
+        b.setAttribute('aria-pressed', terpilih.has(+b.dataset.seat) ? 'true' : 'false');
+      });
       inputs.innerHTML = [...terpilih].sort((a,b)=>a-b)
         .map(n => '<input type="hidden" name="seats[]" value="'+n+'">').join('');
       document.getElementById('pick-count').textContent = terpilih.size;
@@ -508,8 +546,11 @@
   function pickSeat(n, preserveFields) {
     selected = n;
     try { sessionStorage.setItem(seatStorageKey, String(n)); } catch (e) {}
-    document.querySelectorAll('button.seat, td.seat-cell').forEach(b =>
-      b.classList.toggle('selected', +b.dataset.seat === n));
+    document.querySelectorAll('button.seat, td.seat-cell').forEach(b => {
+      b.classList.toggle('selected', +b.dataset.seat === n);
+      b.setAttribute('aria-pressed', +b.dataset.seat === n ? 'true' : 'false');
+    });
+    setRoving(n);
     const s = seats[n] || {};
     document.getElementById('seat-title').textContent =
       'nomor ' + n + (s.display_name ? ' — ' + s.display_name : ' (kosong)');
@@ -578,6 +619,11 @@
     const s = seats[selected] || {};
     const newParticipant = document.getElementById('f-participant').value;
     const newName = document.getElementById('f-name').value.trim();
+    if (!newParticipant && newName === ''
+        && !confirm('Peserta dan nama manual kosong — kursi ' + selected + ' akan dikosongkan. Lanjutkan?')) {
+      e.preventDefault();
+      return;
+    }
     const occupied = !!(s.participant_id || s.occupant_name);
     const same = newParticipant
       ? String(s.participant_id || '') === String(newParticipant)
@@ -590,10 +636,23 @@
       document.getElementById('f-confirm-overwrite').value = '1';
     }
   });
+  document.getElementById('swap-form').addEventListener('submit', function (e) {
+    const a = this.querySelector('[name="seat_a"]').value;
+    const b = this.querySelector('[name="seat_b"]').value;
+    if (a === b) { e.preventDefault(); alert('Kursi asal dan tujuan sama — pilih dua kursi berbeda.'); }
+  });
   // Mengecilkan layout yang mengosongkan kursi terisi wajib konfirmasi.
   const occupiedSeats = @json($occupiedSeats);
   document.getElementById('layout-form').addEventListener('submit', function (e) {
     const total = parseInt(document.getElementById('in-total').value, 10) || 0;
+    const left = parseInt(document.getElementById('in-left').value, 10) || 0;
+    const right = parseInt(document.getElementById('in-right').value, 10) || 0;
+    const back = parseInt(document.getElementById('in-back').value, 10) || 0;
+    if (total < 1 || total > 100) { e.preventDefault(); alert('Jumlah kursi harus 1–100.'); return; }
+    if (left < 0 || left > 6 || right < 0 || right > 6 || left + right < 1) {
+      e.preventDefault(); alert('Kursi kiri/kanan lorong masing-masing 0–6 dan totalnya minimal 1.'); return;
+    }
+    if (back < 0 || back > total) { e.preventDefault(); alert('Baris belakang tidak boleh melebihi jumlah kursi.'); return; }
     const affected = occupiedSeats.filter(o => o.seat > total);
     if (affected.length) {
       const list = affected.map(o => o.seat + ' (' + o.name + ')').join(', ');

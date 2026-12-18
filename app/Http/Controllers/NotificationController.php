@@ -28,6 +28,10 @@ class NotificationController extends Controller
         abort_unless($notification->user_id === null
             || $notification->user_id === $request->user()?->id, 404);
         $notification->markRead();
+        if ($notification->tripIsDeleted()) {
+            return redirect()->route('notifications.index')
+                ->with('error', 'Trip pada notifikasi ini sudah dihapus (ada di Sampah).');
+        }
 
         return redirect($notification->url ?: route('notifications.index'));
     }
@@ -62,7 +66,9 @@ class NotificationController extends Controller
                 'type' => $latest->type,
                 'title' => $latest->title,
                 'body' => $latest->body,
-                'url' => $latest->url,
+                'url' => $latest->tripIsDeleted() ? null : $latest->url,
+                'trip_deleted' => $latest->tripIsDeleted(),
+                'trip_id' => $latest->trip_id,
             ] : null,
         ]);
     }

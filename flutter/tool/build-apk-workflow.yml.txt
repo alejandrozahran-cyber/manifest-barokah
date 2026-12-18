@@ -86,9 +86,10 @@ jobs:
       #   KEYSTORE_BASE64  = isi file .jks di-encode base64
       #                      (base64 -w0 barokah-release.jks)
       #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
-      # Bila secret belum lengkap, build tetap jalan dengan debug key
-      # + peringatan (install manual saja, belum layak Play Store).
-      - name: Siapkan keystore rilis dari secrets (bila ada)
+      # WAJIB lengkap: bila secret keystore tidak lengkap/kosong, job
+      # GAGAL JELAS di langkah ini. TIDAK ada fallback diam-diam ke
+      # debug key untuk artifact rilis (audit 6).
+      - name: Siapkan keystore rilis dari secrets (wajib lengkap)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -105,11 +106,23 @@ jobs:
             } >> "$GITHUB_ENV"
             echo "Keystore rilis dipakai dari GitHub Actions secrets."
           else
-            echo "::warning::Secret keystore rilis belum lengkap (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). APK release ditandatangani DEBUG key: hanya untuk install manual, belum layak Play Store."
+            echo "::error::Secret keystore rilis TIDAK LENGKAP. Isi keempat secret GitHub Actions: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD. Build dihentikan agar APK rilis tidak diam-diam ditandatangani DEBUG key."
+            exit 1
+          fi
+          if [ ! -s "$RUNNER_TEMP/barokah-release.jks" ]; then
+            echo "::error::KEYSTORE_BASE64 ter-decode menjadi file kosong/tidak valid. Periksa secret keystore."
+            exit 1
           fi
 
       - name: Build APK release
-        run: flutter build apk --release
+        env:
+          REQUIRE_RELEASE_SIGNING: "true"
+        run: |
+          if [ -z "$KEYSTORE_PATH" ] || [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::KEYSTORE_PATH kosong/file keystore tidak ada; build rilis dibatalkan (bukan debug key)."
+            exit 1
+          fi
+          flutter build apk --release
 
       - name: Siapkan artifact barokah-manifest.apk
         run: cp build/app/outputs/flutter-apk/app-release.apk barokah-manifest.apk

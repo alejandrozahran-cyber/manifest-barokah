@@ -1748,4 +1748,232 @@ void main() {
     expect(tester.getSize(find.byType(CupertinoButton).first).height,
         greaterThanOrEqualTo(44));
   });
+
+  test('Audit 42: NaN/Infinity/eksponen ditolak, angkaDari jujur', () {
+    expect(desimalDariTeks('NaN'), isNull);
+    expect(desimalDariTeks('Infinity'), isNull);
+    expect(desimalDariTeks('-Infinity'), isNull);
+    expect(desimalDariTeks('1e999'), isNull);
+    expect(desimalDariTeks('1e3'), isNull);
+    expect(desimalDariTeks('2,5'), 2.5);
+    // Preview tidak crash untuk persen non-finite.
+    final hitung = hitungInvoiceManual(
+        subtotal: 100000,
+        discountPercent: double.infinity,
+        taxPercent: double.nan,
+        paid: 0);
+    expect(hitung.discountAmount, 0);
+    expect(hitung.taxAmount, 0);
+    expect(hitung.total, 100000);
+    expect(bulatAman(double.infinity), 0);
+    expect(bulatAman(double.nan), 0);
+    // -5000 tidak jadi +5000; 1.5 tidak jadi 15.
+    expect(angkaDari('-5000'), -5000);
+    expect(angkaDari('1.5'), 0);
+    expect(angkaDari('1,5'), 0);
+    expect(angkaDari('1.500.000'), 1500000);
+    expect(angkaDari('5000,00'), 5000);
+    expect(angkaDari('Rp 345.000'), 345000);
+    expect(pesanAngkaTidakValid('Nominal', '1,5'), isNotNull);
+    expect(pesanAngkaTidakValid('Nominal', '-5000'), isNotNull);
+    expect(pesanAngkaTidakValid('Nominal', '150.000'), isNull);
+    expect(pesanAngkaTidakValid('Nominal', ''), isNull);
+  });
+
+  test('Audit 43: layout denah di-clamp, tidak ada kursi negatif', () {
+    final aman = layoutDenahAman(total: 5, kiri: 0, kanan: 0, belakang: 12);
+    expect(aman.total, 5);
+    expect(aman.kiri + aman.kanan, greaterThanOrEqualTo(1));
+    expect(aman.belakang, lessThanOrEqualTo(5));
+    final rusak =
+        layoutDenahAman(total: -10, kiri: -3, kanan: 99, belakang: -1);
+    expect(rusak.total, 1);
+    expect(rusak.kiri, greaterThanOrEqualTo(0));
+    expect(rusak.kanan, lessThanOrEqualTo(6));
+    expect(rusak.belakang, 0);
+    final besar =
+        layoutDenahAman(total: 500, kiri: 2, kanan: 2, belakang: 6);
+    expect(besar.total, 100);
+  });
+
+  test('Audit 49: wrap PDF muat halaman & TTD tidak distorsi', () {
+    final barisPanjang = 'W' * 120;
+    for (final b in bungkusBarisPdf(barisPanjang)) {
+      expect(lebarTeksPdf(b), lessThanOrEqualTo(492));
+    }
+    final kalimat = List.filled(30, 'Manifest').join(' ');
+    for (final b in bungkusBarisPdf(kalimat)) {
+      expect(lebarTeksPdf(b), lessThanOrEqualTo(492));
+    }
+    // TTD tinggi: rasio dipertahankan, tidak dipaksa 150x64.
+    final ttdTinggi = GambarPdf(Uint8List(0), 100, 400, 'FlateDecode');
+    final ukuran = ukuranGambarPdfAman(ttdTinggi, 150, 64);
+    expect(ukuran.tinggi, closeTo(64, 0.01));
+    expect(ukuran.lebar, closeTo(16, 0.01));
+    // PDF banyak baris + TTD tetap terbentuk.
+    final pdf = buatPdfTeks('INVOICE',
+        [for (var i = 0; i < 60; i++) 'Baris $i ${'panjang ' * 8}'],
+        tandaTangan: ttdTinggi);
+    expect(String.fromCharCodes(pdf).startsWith('%PDF-1.4'), isTrue);
+  });
+
+  test('Audit 48/53: state sesi bersih, banner unik, sisa kursi, WIB', () {
+    liveMarketingReport = {'digital_pax': 9};
+    liveInvoiceSettings = {'company_name': 'Lama'};
+    invoiceSettingsDimuat = true;
+    tambahPeringatan('Pesan sama');
+    tambahPeringatan('Pesan sama');
+    expect(livePeringatan.where((e) => e == 'Pesan sama').length, 1);
+    bersihkanStateSesi();
+    expect(liveMarketingReport, isEmpty);
+    expect(liveInvoiceSettings, isEmpty);
+    expect(invoiceSettingsDimuat, isFalse);
+    expect(livePeringatan, isEmpty);
+    // Sisa kursi tidak negatif walau terisi melebihi kuota.
+    expect(const Trip('T', '', '', 0, 50, 55, 0).sisa, 0);
+    // 17:30 UTC = 00:30 WIB hari berikutnya.
+    expect(waktuIdWib('2026-12-18T17:30:00Z'), '19 Des 2026 00.30 WIB');
+    expect(waktuIdWib('2026-12-18'), '18 Des 2026');
+    // Token bernama sama dibedakan id + waktu login WIB.
+    final tokens = parseDaftarTokenApi({
+      'data': [
+        {
+          'id': 7,
+          'name': 'Barokah Manifest Android',
+          'created_at': '2026-12-18T03:00:00Z',
+          'is_current': true,
+        },
+        {
+          'id': 8,
+          'name': 'Barokah Manifest Android',
+          'created_at': '2026-12-18T04:00:00Z',
+          'is_current': false,
+        },
+      ]
+    });
+    expect(tokens.map((t) => t.id), [7, 8]);
+    expect(tokens.first.dibuat, '18 Des 2026 10.00 WIB');
+    expect(tokens.last.dibuat, '18 Des 2026 11.00 WIB');
+  });
+
+  test('Log error lokal menyertakan stack trace tersanitasi', () {
+    logErrorMemori.clear();
+    catatErrorLokal('uji', Exception('gagal Bearer rahasia123'),
+        StackTrace.fromString('#0 fungsiUji (main.dart:1)'));
+    expect(logErrorMemori.first, contains('fungsiUji'));
+    expect(logErrorMemori.first, isNot(contains('rahasia123')));
+    expect(logErrorMemori.first, contains('WIB'));
+  });
+
+  testWidgets('Audit 41: preview invoice tanggal asli, bukan hari ini',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    liveTrips.clear();
+    livePeserta
+      ..clear()
+      ..add(Peserta('Peserta Uji', '6281200000000', 'Titik', 'Instagram',
+          1, 100000, 300000,
+          id: 1,
+          tripId: 1,
+          tripNama: 'Open Trip Uji',
+          tripTanggal: '20 Des 2026',
+          statusServer: 'Sudah DP',
+          invoiceNumber: 'INV-9',
+          invoiceIssuedAt: '2026-11-02'));
+    addTearDown(livePeserta.clear);
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: ManifestPage())));
+    await tester.pump();
+    await tester.scrollUntilVisible(find.text('Preview Invoice'), 200);
+    await tester.tap(find.text('Preview Invoice'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Invoice Date : 2 Nov 2026'), findsOneWidget);
+  });
+
+  testWidgets('Audit 44: denah Custom ditandai belum tersimpan',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    livePeserta.clear();
+    await tester.pumpWidget(const MaterialApp(home: DenahPage()));
+    await tester.pump();
+    await tester.tap(find.text('Custom'));
+    await tester.pump();
+    expect(find.textContaining('BELUM tersimpan ke server'), findsOneWidget);
+  });
+
+  testWidgets('Audit 53: state tab Shell dipertahankan', (tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    liveTrips.clear();
+    livePeserta.clear();
+    await tester.pumpWidget(const MaterialApp(home: Shell()));
+    await tester.pump();
+    await tester.tap(find.text('Peserta').last);
+    await tester.pump();
+    await tester.enterText(
+        find.byType(CupertinoSearchTextField), 'kata-cari-uji');
+    await tester.pump();
+    await tester.tap(find.text('Beranda'));
+    await tester.pump();
+    await tester.tap(find.text('Peserta').last);
+    await tester.pump();
+    expect(find.text('kata-cari-uji'), findsOneWidget);
+    // Bottom nav tap target >= 44.
+    final nav = find.ancestor(
+        of: find.text('Beranda'), matching: find.byType(GestureDetector));
+    expect(tester.getSize(nav.first).height, greaterThanOrEqualTo(44));
+  });
+
+  testWidgets('Layar 320 font besar: dashboard, manifest, denah aman',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    liveTrips
+      ..clear()
+      ..add(Trip('Open Trip Dengan Nama Sangat Panjang Sekali', '20 Des 2026',
+          'Bundaran Sukaraja', 345000, 50, 55, 123456789,
+          id: 1));
+    livePeserta
+      ..clear()
+      ..add(Peserta('Peserta Nama Sangat Panjang Sekali', '6281200000000',
+          'Bundaran Sukaraja', 'Instagram', 2, 200000, 690000,
+          id: 1, tripId: 1, tripNama: 'Open Trip Panjang',
+          tripTanggal: '20 Des 2026', statusServer: 'Sudah DP'));
+    addTearDown(() {
+      liveTrips.clear();
+      livePeserta.clear();
+    });
+    Widget bungkus(Widget anak) => MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.6)),
+            child: child!,
+          ),
+          home: anak,
+        );
+    await tester.pumpWidget(bungkus(const Scaffold(body: DashboardPage())));
+    await tester.pump();
+    await tester.scrollUntilVisible(
+        find.textContaining('Sisa 0 kursi (melebihi kuota 5)'), 200);
+    expect(find.textContaining('Sisa 0 kursi (melebihi kuota 5)'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(bungkus(const Scaffold(body: ManifestPage())));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(bungkus(const DenahPage()));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    // Shell 320px (font normal): bottom nav tidak overflow.
+    await tester.pumpWidget(const MaterialApp(home: Shell()));
+    await tester.pump();
+    expect(find.text('Reminder'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

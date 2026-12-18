@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\Schema;
 class Idempotency
 {
     /** Jalankan mutasi API dengan perlindungan idempotency-key. */
-    public static function api(Request $request, string $scope, callable $handler): JsonResponse
+    public static function api(Request $request, string $scope, callable $handler): \Symfony\Component\HttpFoundation\Response
     {
         // Header utama; field body idempotency_key diterima sebagai
         // cadangan (aplikasi Flutter mengirim keduanya).
@@ -201,23 +201,49 @@ class Idempotency
      */
     public static function webDuplicate(Request $request, string $scope): bool
     {
-        $raw = $request->input('_idem', '');
-        $token = is_scalar($raw) ? trim((string) $raw) : '';
-        if ($token === '' || mb_strlen($token) > 128) {
+        $cacheKey = self::webCacheKey($request, $scope);
+        if ($cacheKey === null) {
             return false;
         }
-        $cacheKey = 'idem:web:'.$scope.':'.($request->user()?->id ?? 0).':'.hash('sha256', $token);
 
         return ! Cache::add($cacheKey, now()->toIso8601String(), now()->addMinutes(30));
     }
 
     public static function webRelease(Request $request, string $scope): void
     {
+        $cacheKey = self::webCacheKey($request, $scope);
+        if ($cacheKey !== null) {
+            Cache::forget($cacheKey);
+        }
+    }
+
+    /**
+     * Kunci token web terikat user + scope + parameter route
+     * (entitas) + hash isi form: token yang sama untuk peserta/
+     * nominal lain tidak memblokir, kiriman dobel persis diblokir.
+     * Versi namespace dinaikkan saat restore backup.
+     */
+    private static function webCacheKey(Request $request, string $scope): ?string
+    {
         $raw = $request->input('_idem', '');
         $token = is_scalar($raw) ? trim((string) $raw) : '';
-        if ($token !== '') {
-            Cache::forget('idem:web:'.$scope.':'.($request->user()?->id ?? 0).':'.hash('sha256', $token));
+        if ($token === '' || mb_strlen($token) > 128) {
+            return null;
         }
+        $payload = $request->except(['_idem', '_token', ...array_keys($request->allFiles())]);
+        $routeParams = [];
+        foreach ($request->route()?->parameters() ?? [] as $name => $value) {
+            $routeParams[$name] = is_object($value)
+                ? (method_exists($value, 'getKey') ? $value->getKey() : get_class($value))
+                : $value;
+        }
+        $fingerprint = hash('sha256', json_encode(
+            self::sortKeys(['route' => $routeParams, 'payload' => $payload]),
+            JSON_UNESCAPED_UNICODE) ?: '');
+        $version = (int) Cache::get('idem:web:version', 1);
+
+        return 'idem:web:v'.$version.':'.$scope.':'.($request->user()?->id ?? 0)
+            .':'.hash('sha256', $token).':'.$fingerprint;
     }
 
     /** Buang kunci idempotency lama (dipanggil perintah pruning). */

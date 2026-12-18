@@ -57,10 +57,14 @@ class SecureImageUpload
         $target = $directory.DIRECTORY_SEPARATOR.$name;
         $bytes = file_get_contents($path);
         $clean = $bytes !== false ? self::stripMetadata($bytes, $mime) : null;
-        if ($clean !== null && file_put_contents($target, $clean) !== false) {
-            return $name;
+        // Metadata tidak bisa dibersihkan = tolak. TIDAK ada fallback
+        // menyimpan file asli (EXIF/GPS tidak boleh ikut tersimpan).
+        if ($clean === null || file_put_contents($target, $clean) === false) {
+            @unlink($target);
+            throw ValidationException::withMessages([
+                $field => 'Gambar tidak bisa diproses dengan aman; coba ekspor ulang gambarnya lalu upload lagi.',
+            ]);
         }
-        $file->move($directory, $name);
 
         return $name;
     }
@@ -68,7 +72,7 @@ class SecureImageUpload
     /**
      * Bersihkan metadata (EXIF/GPS/XMP/komentar) dari byte gambar.
      * Mengembalikan byte bersih, atau null bila tidak bisa diproses
-     * (pemanggil menyimpan file apa adanya).
+     * (pemanggil MENOLAK upload, bukan menyimpan file apa adanya).
      */
     public static function stripMetadata(string $bytes, string $mime): ?string
     {

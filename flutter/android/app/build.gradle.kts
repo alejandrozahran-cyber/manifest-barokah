@@ -14,9 +14,13 @@ plugins {
 // 2) Lokal: android/key.properties (sudah di-.gitignore) berisi
 //    storeFile/storePassword/keyAlias/keyPassword — lihat
 //    android/key.properties.example.
-// Bila keduanya belum ada, build release tetap jalan dengan debug key
-// (cukup install manual, BELUM layak Play Store) dan Gradle mencetak
-// peringatan jujur di log build.
+// Bila keduanya belum ada, build release LOKAL tetap jalan dengan debug
+// key (cukup install manual, BELUM layak Play Store) + peringatan.
+// Bila REQUIRE_RELEASE_SIGNING=true (diset workflow template setelah
+// secret keystore dipasang), signing rilis tidak lengkap membuat build
+// GAGAL JELAS (audit 6). Selama secret belum dipasang Zahran, CI aktif
+// tetap membangun APK debug-signed dengan peringatan keras di log agar
+// distribusi internal tidak putus. Konfigurasi SEBAGIAN selalu gagal.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
@@ -30,9 +34,36 @@ val releaseStoreFile = signingValue("KEYSTORE_PATH", "storeFile")
 val releaseStorePassword = signingValue("KEYSTORE_PASSWORD", "storePassword")
 val releaseKeyAlias = signingValue("KEY_ALIAS", "keyAlias")
 val releaseKeyPassword = signingValue("KEY_PASSWORD", "keyPassword")
-val hasReleaseSigning = listOf(
+val nilaiSigning = listOf(
     releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
-).all { it != null } && file(releaseStoreFile!!).exists()
+)
+val signingSebagian = nilaiSigning.any { it != null } &&
+    !nilaiSigning.all { it != null }
+val fileKeystoreAda = releaseStoreFile != null && file(releaseStoreFile).exists()
+val hasReleaseSigning = nilaiSigning.all { it != null } && fileKeystoreAda
+val wajibSigningRilis =
+    System.getenv("REQUIRE_RELEASE_SIGNING")?.equals("true", true) == true
+if (signingSebagian) {
+    throw GradleException(
+        "Konfigurasi signing rilis TIDAK LENGKAP: isi semua " +
+            "KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD " +
+            "(atau android/key.properties lengkap), atau kosongkan semua " +
+            "untuk build lokal debug key. Build dihentikan."
+    )
+}
+if (nilaiSigning.all { it != null } && !fileKeystoreAda) {
+    throw GradleException(
+        "File keystore rilis tidak ditemukan di KEYSTORE_PATH/storeFile. " +
+            "Build dihentikan agar tidak jatuh ke debug key."
+    )
+}
+if (wajibSigningRilis && !hasReleaseSigning) {
+    throw GradleException(
+        "Signing rilis wajib (REQUIRE_RELEASE_SIGNING=true) tetapi " +
+            "secret keystore tidak lengkap. Build dihentikan; APK rilis " +
+            "tidak boleh ditandatangani debug key."
+    )
+}
 
 android {
     namespace = "id.barokahtour.barokah_manifest"
@@ -69,9 +100,11 @@ android {
                 signingConfigs.getByName("release")
             } else {
                 println(
-                    "PERINGATAN: keystore rilis belum diatur (env KEYSTORE_* " +
-                        "atau android/key.properties). APK release ditandatangani " +
-                        "DEBUG key — hanya untuk install manual, bukan Play Store."
+                    "PERINGATAN LOKAL: keystore rilis belum diatur (env " +
+                        "KEYSTORE_* atau android/key.properties). APK release " +
+                        "ini ditandatangani DEBUG key — hanya install manual, " +
+                        "bukan Play Store/CI. Set REQUIRE_RELEASE_SIGNING=true " +
+                        "untuk membuat build gagal bila keystore tidak lengkap."
                 )
                 signingConfigs.getByName("debug")
             }

@@ -12,11 +12,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
 <title>{{ $isEdit ? 'Edit' : 'Buat' }} Invoice Advance — Barokah Tour Indonesia</title>
 @include('invoices._sheet-style')
 <style>
   *{box-sizing:border-box}
-  body{margin:0;background:#e8e8e8;font-family:Arial,Helvetica,sans-serif;color:#111;font-size:15px}
+  body{margin:0;background:linear-gradient(165deg,#FFFFFF,#F6FAFC 46%,#EEF4F8);font-family:'Poppins',Arial,Helvetica,sans-serif;color:#12303F;font-size:15px;overflow-x:hidden}
   .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
   .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}
   .btn.ghost{background:#fff;color:#0077CC;border:1.5px solid #9fdcff}
@@ -41,6 +43,15 @@
   .totals-box .grand{font-weight:800;font-size:17px}
   .paid-warning{display:none;color:#B4233F;font-weight:700;margin-top:8px}
   .topactions{max-width:1420px;margin:18px auto 0;padding:0 18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .mainnav-standalone{max-width:1420px;margin:14px auto 0;padding:7px;width:calc(100% - 36px);
+    display:flex;gap:6px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;
+    background:rgba(255,255,255,.88);border:1px solid rgba(11,60,90,.14);border-radius:26px;
+    box-shadow:0 10px 26px rgba(11,60,90,.10)}
+  .mainnav-standalone a{display:inline-flex;align-items:center;flex:0 0 auto;min-height:44px;
+    padding:10px 16px;border-radius:999px;color:#33566B;text-decoration:none;font-weight:600;font-size:13.5px;white-space:nowrap}
+  .mainnav-standalone a:hover{background:#EAF7FF;color:#0077CC}
+  .mainnav-standalone a.active{color:#fff;font-weight:700;background:linear-gradient(145deg,#33BEFF,#00AAFF 45%,#0077CC)}
+  @media print{.mainnav-standalone{display:none}}
   .topactions h1{font-size:24px;margin:0 12px 0 0;color:#0B2B40}
   @media (max-width:980px){.editwrap{grid-template-columns:minmax(0,1fr)}}
   /* ~500px: semua field bertumpuk lega, tidak ada overflow horizontal.
@@ -65,11 +76,25 @@
 <style>#print-blocked-msg{display:none}@media print{body.print-blocked .sheet,body.print-blocked .hint{display:none!important}body.print-blocked #print-blocked-msg{display:block!important;font-family:Arial,sans-serif;padding:24px}}</style>
 </head>
 <body>
+<nav class="mainnav-standalone no-print" aria-label="Navigasi utama">
+  <a href="{{ route('trips.index') }}">Daftar Trip</a>
+  <a href="{{ route('reminders.index') }}">Reminder H-5</a>
+  <a href="{{ route('notifications.index') }}">Notifikasi</a>
+  <a href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
+  <a class="active" href="{{ route('invoices.advance.index') }}">Advance</a>
+  <a href="{{ route('invoices.advance.estimates.index') }}">Estimates</a>
+  <a href="{{ route('invoices.advance.purchase-orders.index') }}">Purchase Orders</a>
+  <a href="{{ route('invoices.advance.inventory.index') }}">Inventory</a>
+  <a href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
+  <a href="{{ route('marketing.index') }}">Digital Marketing</a>
+  <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
+  <a href="{{ route('trash.index') }}">Sampah</a>
+</nav>
 <div class="topactions">
   <h1>{{ $isEdit ? 'Edit Invoice Advance' : 'Buat Invoice' }}</h1>
   <a class="btn ghost" href="{{ route('invoices.advance.index') }}">← Invoice Advance</a>
   <a class="btn ghost" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
-  <button class="btn yellow" type="button" id="print-btn" onclick="window.print()">Cetak / Simpan PDF</button>
+  <button class="btn yellow" type="button" id="print-btn" onclick="window.print()" data-confirm-link="Preview ini {{ $isEdit ? 'perubahan belum disimpan' : 'draft belum disimpan' }} (ada watermark). Simpan invoice dulu sebelum dikirim ke klien. Tetap cetak / simpan PDF?">Cetak / Simpan PDF</button>
 </div>
 <div id="print-blocked-msg">Preview invoice belum valid (diskon/total/pembayaran bermasalah) — perbaiki dulu sebelum mencetak.</div>
 <div class="editwrap">
@@ -84,7 +109,7 @@
       (di layar lebar tampil di samping form, di layar sempit tampil di bawah form).
       Nomor invoice acak 11 digit dibuat otomatis{{ $isEdit ? ' (nomor yang sudah ada tidak berubah)' : '' }}.
     </div>
-    <form method="POST" action="{{ $isEdit ? route('invoices.advance.update', $invoice) : route('invoices.advance.store') }}" id="manual-invoice-form">
+    <form method="POST" action="{{ $isEdit ? route('invoices.advance.update', $invoice) : route('invoices.advance.store') }}" id="manual-invoice-form" data-confirm-summary="{{ $isEdit ? 'Simpan perubahan Invoice Advance ini?' : 'Simpan Invoice Advance baru ini?' }}" data-confirm-total-selector="[data-sum='total']">
       @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       @if ($isEdit) @method('PUT')
       <input type="hidden" name="expected_paid" value="{{ $invoice->paid_amount }}">
@@ -95,7 +120,7 @@
       </label>
       <div class="grid2">
         <div><label>WhatsApp klien (opsional)
-          <input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="\+?[0-9][0-9\s\(\)\.\-]{8,19}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" value="{{ old('client_whatsapp', $invoice?->client_whatsapp) }}" maxlength="20" placeholder="08xxxxxxxxxx">
+          <input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" value="{{ old('client_whatsapp', $invoice?->client_whatsapp) }}" maxlength="20" placeholder="08xxxxxxxxxx">
         </label></div>
         <div><label>Kategori / jenis layanan
           <input name="category" value="{{ old('category', $invoice?->category) }}" maxlength="100" list="category-suggestions" placeholder="cth. Sewa Bus">
@@ -120,7 +145,7 @@
         <div class="item-row">
           <label>Deskripsi<input name="items[{{ $i }}][description]" data-field="description" value="{{ $item['description'] ?? '' }}" required maxlength="500" placeholder="cth. Sewa bus pariwisata 2 hari"></label>
           <label>Qty<input name="items[{{ $i }}][qty]" data-field="qty" type="number" step="0.01" min="0.01" max="1000000" value="{{ $item['qty'] ?? 1 }}" required></label>
-          <label>Rate (Rp)<input name="items[{{ $i }}][rate]" data-field="rate" type="number" step="1" min="0" value="{{ $item['rate'] ?? '' }}" required placeholder="0"></label>
+          <label>Rate (Rp)<input name="items[{{ $i }}][rate]" data-field="rate" type="number" step="1" min="0" max="999999999999" value="{{ $item['rate'] ?? '' }}" required placeholder="0"></label>
           <div class="item-amount" data-amount>Rp0</div>
           <button class="btn danger" type="button" data-remove title="Hapus baris" aria-label="Hapus baris item" style="min-width:44px;min-height:44px">×</button>
         </div>
@@ -131,14 +156,14 @@
       <div class="hint" style="margin-top:14px">Diskon dihitung dari subtotal, pajak dari (subtotal − diskon). Isi persen <em>atau</em> nominal — bila persen diisi, nominalnya dihitung otomatis.</div>
       <div class="grid2">
         <div><label>Diskon (%)<input type="number" name="discount_percent" step="0.01" min="0" max="100" value="{{ old('discount_percent', $invoice?->discountPercent()) }}" placeholder="cth. 10"></label></div>
-        <div><label>Diskon (Rp)<input type="number" name="discount_amount" step="1" min="0" value="{{ old('discount_amount', $invoice?->discount_amount ?? 0) }}"></label></div>
+        <div><label>Diskon (Rp)<input type="number" name="discount_amount" step="1" min="0" max="999999999999" value="{{ old('discount_amount', $invoice?->discount_amount ?? 0) }}"></label></div>
         <div><label>Pajak / Tax (%)<input type="number" name="tax_percent" step="0.01" min="0" max="100" value="{{ old('tax_percent', $invoice?->taxPercent()) }}" placeholder="cth. 11"></label></div>
-        <div><label>Pajak / Tax (Rp)<input type="number" name="tax_amount" step="1" min="0" value="{{ old('tax_amount', $invoice?->tax_amount ?? 0) }}"></label></div>
+        <div><label>Pajak / Tax (Rp)<input type="number" name="tax_amount" step="1" min="0" max="999999999999" value="{{ old('tax_amount', $invoice?->tax_amount ?? 0) }}"></label></div>
       </div>
 
       <div class="grid2">
         <div><label>Sudah dibayar total (Rp)
-          <input type="number" name="paid" min="{{ $receiptsTotal ?? 0 }}" step="1" value="{{ old('paid', $invoice?->paid_amount ?? 0) }}">
+          <input type="number" name="paid" min="{{ $receiptsTotal ?? 0 }}" max="999999999999" step="1" value="{{ old('paid', $invoice?->paid_amount ?? 0) }}">
         </label>
         @if (($receiptsTotal ?? 0) > 0)<div class="hint">Termasuk kwitansi aktif {{ \App\Support\Rupiah::format($receiptsTotal) }}; tidak bisa kurang dari itu. Hapus kwitansi dulu bila pembayaran batal.</div>@endif
         </div>
@@ -189,6 +214,7 @@
   </aside>
   <div>
     <div class="hint" style="color:#5b7a8a;font-size:13px;margin-bottom:8px">Preview Invoice (live)</div>
+    @php $inv = array_merge($inv, ['draft' => true, 'draft_label' => $isEdit ? 'PREVIEW — PERUBAHAN BELUM DISIMPAN' : 'DRAFT — BELUM DISIMPAN']); @endphp
     @include('invoices._sheet', ['inv' => $inv])
   </div>
 </div>
@@ -263,9 +289,23 @@
     if (empty) { empty.style.display = url ? 'none' : ''; empty.style.height = '84px'; }
   }
 
+  var MAX_MONEY = 999999999999n;
+  function fmtQty(raw) {
+    var h = hundredths(raw);
+    if (h === null) return String(raw).trim().replace('.', ',');
+    var whole = h / 100n, frac = h % 100n;
+    if (frac === 0n) return whole.toString();
+    return whole.toString() + ',' + frac.toString().padStart(2, '0').replace(/0$/, '');
+  }
+  function fmtPercent(raw) { return fmtQty(raw); }
   function recalc() {
     reindex();
     var invalid = false;
+    if (itemsBox.querySelectorAll('.item-row').length > 100) invalid = true;
+    var invDate = field('invoice_date').value, dueDate = field('due_date').value;
+    if (invDate && dueDate && dueDate < invDate) invalid = true;
+    var paidDateVal = field('paid_date').value;
+    if (paidDateVal && paidDateVal > new Date().toISOString().slice(0, 10)) invalid = true;
     var subtotal = 0n;
     var tbody = sheet.querySelector('[data-pv-items]');
     if (tbody) tbody.innerHTML = '';
@@ -274,13 +314,16 @@
       var qtyRaw = row.querySelector('[data-field="qty"]').value;
       var qtyH = hundredths(qtyRaw);
       var rate = intMoney(row.querySelector('[data-field="rate"]').value);
-      if (!desc.trim() || qtyH === null || qtyH <= 0n || rate === null) invalid = true;
+      if (!desc.trim() || desc.length > 500 || qtyH === null || qtyH <= 0n
+          || qtyH > 100000000n || rate === null || rate > MAX_MONEY) invalid = true;
       var amount = (qtyH !== null && rate !== null) ? (qtyH * rate + 50n) / 100n : 0n;
+      if (amount > MAX_MONEY) invalid = true;
       subtotal += amount;
+      if (subtotal > MAX_MONEY) invalid = true;
       row.querySelector('[data-amount]').textContent = rp(amount);
       if (tbody) {
         var tr = document.createElement('tr');
-        [desc, String(qtyRaw).trim().replace('.', ','), fmt(rate || 0n), fmt(amount)].forEach(function (text, i) {
+        [desc, fmtQty(qtyRaw), fmt(rate || 0n), fmt(amount)].forEach(function (text, i) {
           var td = document.createElement('td');
           if (i > 0) td.className = 'num';
           td.textContent = text;
@@ -295,17 +338,24 @@
     var discount = discountPercentRaw !== ''
       ? percentOf(subtotal, discountPercentRaw)
       : intMoney(field('discount_amount').value);
-    if (discount === null) { invalid = true; discount = 0n; }
+    if (discount === null || discount > MAX_MONEY) { invalid = true; discount = discount || 0n; }
     if (discountPercentRaw !== '') field('discount_amount').value = discount.toString();
+    field('discount_amount').readOnly = discountPercentRaw !== '';
+    field('discount_amount').classList.toggle('auto-amount', discountPercentRaw !== '');
+    field('discount_amount').title = discountPercentRaw !== '' ? 'Dihitung otomatis dari persen diskon' : '';
     var taxBase = subtotal - discount;
     var tax = taxPercentRaw !== ''
       ? percentOf(taxBase, taxPercentRaw)
       : intMoney(field('tax_amount').value);
-    if (tax === null) { invalid = true; tax = 0n; }
+    if (tax === null || tax > MAX_MONEY) { invalid = true; tax = tax || 0n; }
     if (taxPercentRaw !== '') field('tax_amount').value = tax.toString();
+    field('tax_amount').readOnly = taxPercentRaw !== '';
+    field('tax_amount').classList.toggle('auto-amount', taxPercentRaw !== '');
+    field('tax_amount').title = taxPercentRaw !== '' ? 'Dihitung otomatis dari persen pajak' : '';
     var total = taxBase + tax;
     var paid = intMoney(field('paid').value);
-    if (paid === null) { invalid = true; paid = 0n; }
+    if (paid === null || paid > MAX_MONEY) { invalid = true; paid = paid || 0n; }
+    if (total > MAX_MONEY) invalid = true;
     var balance = total > paid ? total - paid : 0n;
     if (discount > subtotal || total <= 0n || paid > total) invalid = true;
     previewValid = !invalid;
@@ -316,16 +366,17 @@
     setText('due_date', tanggalSingkat(field('due_date').value));
     setText('subtotal', fmt(subtotal));
     setText('discount', fmt(discount));
-    setText('discount_label', 'Discount' + (discountPercentRaw !== '' ? ' (' + discountPercentRaw.replace('.', ',') + '%)' : ''));
+    setText('discount_label', 'Discount' + (discountPercentRaw !== '' ? ' (' + fmtPercent(discountPercentRaw) + '%)' : ''));
     if (line('discount')) line('discount').style.display = discount > 0n ? '' : 'none';
     setText('tax', fmt(tax));
-    setText('tax_label', 'Tax' + (taxPercentRaw !== '' ? ' (' + taxPercentRaw.replace('.', ',') + '%)' : ''));
+    setText('tax_label', 'Tax' + (taxPercentRaw !== '' ? ' (' + fmtPercent(taxPercentRaw) + '%)' : ''));
     if (line('tax')) line('tax').style.display = tax > 0n ? '' : 'none';
     // Terms "belum termasuk pajak" menyesuaikan pajak yang masuk.
     var taxTerm = sheet.querySelector('[data-pv-tax-term]');
     if (taxTerm) {
       var originalLine = taxTerm.dataset.originalLine || taxTerm.textContent;
-      taxTerm.textContent = tax > 0n
+      var isPriceLine = /^\s*(harga|biaya|total|tarif)\b[^.]*belum termasuk pajak\.?\s*$/i.test(originalLine);
+      taxTerm.textContent = (tax > 0n && isPriceLine)
         ? originalLine.replace(/belum termasuk pajak/i, 'sudah termasuk pajak (lihat baris Tax di atas)')
         : originalLine;
     }
@@ -353,11 +404,11 @@
     form.querySelector('[data-sum="subtotal"]').textContent = rp(subtotal);
     form.querySelector('[data-sum-line="discount"]').style.display = discount > 0n ? '' : 'none';
     form.querySelector('[data-sum="discount_label"]').textContent =
-      'Diskon' + (discountPercentRaw !== '' ? ' (' + discountPercentRaw.replace('.', ',') + '%)' : '');
+      'Diskon' + (discountPercentRaw !== '' ? ' (' + fmtPercent(discountPercentRaw) + '%)' : '');
     form.querySelector('[data-sum="discount"]').textContent = '-' + rp(discount);
     form.querySelector('[data-sum-line="tax"]').style.display = tax > 0n ? '' : 'none';
     form.querySelector('[data-sum="tax_label"]').textContent =
-      'Pajak' + (taxPercentRaw !== '' ? ' (' + taxPercentRaw.replace('.', ',') + '%)' : '');
+      'Pajak' + (taxPercentRaw !== '' ? ' (' + fmtPercent(taxPercentRaw) + '%)' : '');
     form.querySelector('[data-sum="tax"]').textContent = rp(tax);
     form.querySelector('[data-sum="total"]').textContent = rp(total);
     document.getElementById('discount-warning').style.display = discount > subtotal ? 'block' : 'none';
@@ -383,9 +434,18 @@
   form.addEventListener('change', recalc);
 
   document.getElementById('add-item').addEventListener('click', function () {
+    if (itemsBox.querySelectorAll('.item-row').length >= 100) {
+      alert('Maksimal 100 item per invoice.'); return;
+    }
     var row = itemsBox.querySelector('.item-row').cloneNode(true);
     row.querySelectorAll('[id]').forEach(function (el) { el.removeAttribute('id'); });
     row.querySelectorAll('label[for]').forEach(function (el) { el.removeAttribute('for'); });
+    row.querySelectorAll('.field-error').forEach(function (el) { el.remove(); });
+    row.querySelectorAll('input').forEach(function (el) {
+      el.removeAttribute('aria-invalid');
+      el.removeAttribute('aria-describedby');
+      el.setCustomValidity('');
+    });
     row.querySelector('[data-field="description"]').value = '';
     row.querySelector('[data-field="qty"]').value = 1;
     row.querySelector('[data-field="rate"]').value = '';

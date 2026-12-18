@@ -19,11 +19,18 @@ class ApiToken extends Model
     /** Masa berlaku token sejak login. */
     public const LIFETIME_DAYS = 30;
 
-    protected $fillable = ['user_id', 'name', 'token_hash', 'last_used_at', 'expires_at'];
+    /** Maksimal token aktif per user; terbit baru mencabut yang terlama. */
+    public const MAX_PER_USER = 10;
+
+    /** Scope minimal token APK (semua endpoint memang khusus admin). */
+    public const ABILITIES = ['manifest:admin'];
+
+    protected $fillable = ['user_id', 'name', 'token_hash', 'abilities', 'last_used_at', 'expires_at'];
 
     protected $hidden = ['token_hash'];
 
     protected $casts = [
+        'abilities' => 'array',
         'last_used_at' => 'datetime',
         'expires_at' => 'datetime',
     ];
@@ -37,14 +44,43 @@ class ApiToken extends Model
     public static function issue(User $user, ?string $name = null): array
     {
         $plain = 'bm_'.Str::random(64);
-        $token = static::create([
-            'user_id' => $user->id,
-            'name' => $name ?: 'Barokah Manifest (Flutter)',
-            'token_hash' => hash('sha256', $plain),
-            'expires_at' => now()->addDays(self::LIFETIME_DAYS),
-        ]);
 
-        return [$token, $plain];
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($user, $name, $plain) {
+            // Kunci baris user: dua login bersamaan tidak sama-sama
+            // melewati batas jumlah token.
+            User::whereKey($user->id)->lockForUpdate()->first();
+            $existing = static::where('user_id', $user->id)
+                ->orderByRaw('case when expires_at is not null and expires_at < ? then 0 else 1 end', [now()])
+                ->orderBy('id')->get();
+            // Sisakan ruang untuk token baru: cabut kedaluwarsa dulu,
+            // lalu yang terlama.
+            $excess = $existing->count() - (self::MAX_PER_USER - 1);
+            if ($excess > 0) {
+                static::whereIn('id', $existing->take($excess)->pluck('id'))->delete();
+            }
+            $attributes = [
+                'user_id' => $user->id,
+                'name' => $name ?: 'Barokah Manifest (Flutter)',
+                'token_hash' => hash('sha256', $plain),
+                'expires_at' => now()->addDays(self::LIFETIME_DAYS),
+            ];
+            if (\Illuminate\Support\Facades\Schema::hasColumn('api_tokens', 'abilities')) {
+                $attributes['abilities'] = self::ABILITIES;
+            }
+            $token = static::create($attributes);
+
+            return [$token, $plain];
+        });
+    }
+
+    /** Token lama tanpa abilities (sebelum migrasi scope) tetap diterima sampai kedaluwarsa. */
+    public function can(string $ability): bool
+    {
+        $abilities = $this->abilities;
+
+        return $abilities === null || $abilities === []
+            || in_array('*', $abilities, true)
+            || in_array($ability, $abilities, true);
     }
 
     /** Cari token dari teks asli header Authorization: Bearer ... */

@@ -275,11 +275,15 @@ class ManualInvoices
 
             // Item berubah -> persen discount/tax lama dihitung ulang
             // dari subtotal baru; nominal lama dipertahankan bila
-            // persen kosong.
+            // persen kosong. Partial update yang HANYA mengirim
+            // nominal (tanpa persen) berarti nominal itu yang dipakai:
+            // persen lama dibersihkan, bukan mengabaikan nominal baru.
             $discountPercent = array_key_exists('discount_percent', $data)
-                ? $data['discount_percent'] : $locked->discount_percent;
+                ? $data['discount_percent']
+                : (array_key_exists('discount_amount', $data) ? null : $locked->discount_percent);
             $taxPercent = array_key_exists('tax_percent', $data)
-                ? $data['tax_percent'] : $locked->tax_percent;
+                ? $data['tax_percent']
+                : (array_key_exists('tax_amount', $data) ? null : $locked->tax_percent);
             $totals = self::computeTotals(
                 $items !== null
                     ? (int) array_sum(array_column($items, 'amount'))
@@ -311,6 +315,13 @@ class ManualInvoices
                     && $data['expected_paid'] !== null
                     ? (int) $locked->paid_amount + ($submitted - (int) $data['expected_paid'])
                     : $submitted;
+                if ($paid < 0 || $paid > self::MAX_MONEY) {
+                    throw ValidationException::withMessages([
+                        'expected_paid' => 'Jumlah dibayar hasil perhitungan tidak valid '
+                            .'(expected_paid tidak cocok dengan data terbaru). '
+                            .'Muat ulang form invoice lalu coba lagi.',
+                    ]);
+                }
                 if ($paid < $receiptsTotal) {
                     throw ValidationException::withMessages([
                         'paid' => 'Jumlah dibayar tidak boleh kurang dari total kwitansi aktif ('
@@ -475,6 +486,7 @@ class ManualInvoices
             $default = InvoiceSigner::defaultSigner();
             $invoice->signer_id = $default->id;
             $invoice->signer_name = $default->name;
+            $invoice->signer_signature_path = $default->signature_path;
         }
     }
 

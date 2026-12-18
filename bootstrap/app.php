@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\ApiIdempotency;
 use App\Http\Middleware\AuthenticateApiToken;
 use App\Http\Middleware\SanitizeScalarQuery;
 use App\Http\Middleware\SecurityHeaders;
@@ -18,25 +19,36 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
         $middleware->append(SanitizeScalarQuery::class);
-        // Di belakang proxy/HTTPS terminator (Hostinger/Cloudflare),
-        // skema+host asli datang dari X-Forwarded-*; tanpa ini signed
-        // URL TTD invoice & cookie secure tidak konsisten (kadang
-        // http, kadang https). Batasi lewat TRUSTED_PROXIES (daftar IP
-        // dipisah koma) bila IP proxy diketahui; default produksi
-        // mempercayai proxy terdekat saja lewat '*'.
-        $trustedProxies = array_filter(array_map('trim',
-            explode(',', (string) env('TRUSTED_PROXIES', ''))));
-        $middleware->trustProxies(at: $trustedProxies !== []
-            ? $trustedProxies
-            : (env('APP_ENV') === 'production' ? '*' : []));
+        // Proxy HANYA dipercaya bila IP-nya didaftarkan eksplisit di
+        // TRUSTED_PROXIES (daftar IP/CIDR dipisah koma). Default '*'
+        // berbahaya: siapa pun bisa memalsukan X-Forwarded-For untuk
+        // melewati throttle login per IP dan meracuni audit log.
+        // Di belakang Hostinger/Cloudflare, isi TRUSTED_PROXIES dengan
+        // IP proxy-nya supaya skema/host asli (signed URL, cookie
+        // secure) tetap konsisten.
+        $trustedProxies = array_values(array_filter(array_map('trim',
+            explode(',', (string) env('TRUSTED_PROXIES', '')))));
+        $middleware->trustProxies(
+            at: $trustedProxies,
+            headers: \Illuminate\Http\Request::HEADER_X_FORWARDED_FOR
+                | \Illuminate\Http\Request::HEADER_X_FORWARDED_HOST
+                | \Illuminate\Http\Request::HEADER_X_FORWARDED_PORT
+                | \Illuminate\Http\Request::HEADER_X_FORWARDED_PROTO,
+        );
         $middleware->alias([
             'api.token' => AuthenticateApiToken::class,
+            'api.idempotency' => ApiIdempotency::class,
         ]);
         // Auth token API jalan sebelum route-model binding: request tanpa
         // token selalu 401, bukan 404 yang membocorkan ada/tidaknya ID.
         $middleware->prependToPriorityList(
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
             AuthenticateApiToken::class,
+        );
+        // Idempotency API sesudah auth (kunci terikat user), sebelum binding.
+        $middleware->prependToPriorityList(
+            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            ApiIdempotency::class,
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {

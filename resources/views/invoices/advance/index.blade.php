@@ -2,8 +2,8 @@
 @section('title', 'Invoice Advance')
 @section('content')
 @php use App\Support\Rupiah; @endphp
-<div class="row between">
-    <div>
+<div class="page-head">
+    <div class="page-head-text">
         <span class="eyebrow">Keuangan • Advance</span>
         <h1 style="margin-bottom:4px">Invoice Advance</h1>
         <p class="muted" style="margin-top:0">Invoice buatan sendiri satu per satu, bebas untuk apa saja — open trip, sewa bus, gathering, study tour, event, jasa lain.</p>
@@ -56,7 +56,7 @@
                 @if ($invoice->category)<span class="badge scheduled">{{ $invoice->category }}</span>@endif
                 <div class="muted">Invoice No. {{ $invoice->invoice_no }} • {{ $invoice->invoice_date->translatedFormat('d F Y') }}@if ($invoice->due_date) • jatuh tempo {{ $invoice->due_date->translatedFormat('d F Y') }}@endif</div>
                 <div class="muted">
-                    @foreach ($invoice->items as $item){{ $item->description }} ({{ $item->qtyValue() }} × {{ Rupiah::format($item->rate) }})@if (! $loop->last) • @endif @endforeach
+                    @foreach ($invoice->items as $item){{ $item->description }} ({{ str_replace('.', ',', rtrim(rtrim((string) $item->qtyValue(), '0'), '.')) }} × {{ Rupiah::format($item->rate) }})@if (! $loop->last) • @endif @endforeach
                 </div>
                 @if ($invoice->status() === 'overdue')<div style="color:#B4233F;font-weight:700">Overdue — lewat jatuh tempo {{ $invoice->due_date->translatedFormat('d F Y') }}</div>@endif
             </div>
@@ -74,8 +74,7 @@
                 <a class="btn wa small" target="_blank" rel="noopener" href="{{ $invoice->invoiceLink() }}">Kirim Invoice WA</a>
             @endif
             <form method="POST" action="{{ route('invoices.advance.destroy', $invoice) }}" style="display:inline"
-                  data-confirm="Hapus Invoice Advance No. {{ $invoice->invoice_no }} untuk {{ $invoice->client_name }}?"
-                  onsubmit="return confirm(this.dataset.confirm)">
+                  data-confirm="Hapus Invoice Advance No. {{ $invoice->invoice_no }} untuk {{ $invoice->client_name }}? Total {{ Rupiah::format($invoice->total) }}, sisa {{ Rupiah::format($invoice->balanceDue()) }}. Invoice masuk Sampah.">
                 @csrf @method('DELETE')
                 <button class="btn danger small" type="submit">Hapus</button>
             </form>

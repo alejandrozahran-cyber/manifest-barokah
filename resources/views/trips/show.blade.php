@@ -50,13 +50,15 @@
                 </div>
                 <div class="row">
                 @if ($p->totalPaid() > 0)
-                    <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->invoiceLink() }}">Kirim Invoice WA</a>
+                    <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->invoiceLink() }}"
+                       @unless ($p->invoice_no) data-confirm-link="Invoice {{ $p->name }} BELUM TERBIT (masih draft tanpa nomor). Tetap kirim via WA?" @endunless>Kirim Invoice WA{{ $p->invoice_no ? '' : ' (draft)' }}</a>
                 @endif
                 <button class="btn ghost small" type="button" data-preview-invoice
                         data-preview-url="{{ route('participants.invoice', $p) }}?embed=1"
                         data-preview-name="{{ $p->name }}"
                         data-preview-wa="{{ $p->invoiceLink() }}"
-                        data-preview-open="{{ route('participants.invoice', $p) }}">Preview Invoice</button>
+                        data-preview-open="{{ route('participants.invoice', $p) }}"
+                        data-preview-draft="{{ $p->invoice_no ? '' : '1' }}">Preview Invoice</button>
                 <a class="btn ghost small" href="{{ route('participants.invoice', $p) }}">Invoice</a>
                 @if (! $p->isRefunded())
                 <a class="btn {{ $p->totalPaid() > 0 ? 'yellow' : 'ghost' }} small" href="{{ route('participants.seats.pick', $p) }}">{{ $p->seatNumbers() ? 'Kursi '.$p->seatNumbers().' • Ganti' : 'Pilih Kursi' }}{{ $p->totalPaid() <= 0 ? ' ⚠ Belum DP' : '' }}</a>
@@ -114,7 +116,7 @@
                     Riwayat:
                     @foreach ($p->payments as $payment)
                         <span>{{ $payment->paid_at->translatedFormat('d M Y') }} — {{ Rupiah::format($payment->amount) }}{{ $payment->method ? ' ('.$payment->method.')' : '' }}{{ $payment->note ? ' · '.$payment->note : '' }}
-                        <form method="POST" action="{{ route('payments.destroy', $payment) }}" style="display:inline" data-confirm="Hapus catatan pembayaran ini?">
+                        <form method="POST" action="{{ route('payments.destroy', $payment) }}" style="display:inline" data-confirm="Hapus catatan pembayaran {{ Rupiah::format($payment->amount) }} ({{ $payment->paid_at->translatedFormat('d M Y') }}) untuk {{ $p->name }}? Sisa tagihan peserta bertambah lagi sebesar nominal itu.">
                             @csrf @method('DELETE')
                             <button type="submit" style="border:0;background:none;color:var(--bad);cursor:pointer;font-family:inherit;font-size:13px;padding:0 10px;min-height:44px">hapus</button>
                         </form></span>@if (! $loop->last) • @endif
@@ -130,7 +132,7 @@
                         <button class="btn yellow small" type="submit">Bayar Lunas Sekaligus {{ Rupiah::format($p->balance()) }}</button>
                     </form>
                 @endif
-                <form method="POST" action="{{ route('payments.store', $p) }}">
+                <form method="POST" action="{{ route('payments.store', $p) }}" data-confirm-summary="Catat pembayaran untuk {{ $p->name }}? Sisa saat ini {{ Rupiah::format($p->balance()) }}.">
                     @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                     <div class="grid">
                         <div><label>Nominal (Rp)</label><input type="number" name="amount" min="1" step="1" required placeholder="cth. 200000"></div>
@@ -144,7 +146,7 @@
                     @csrf @method('PUT')
                     <div class="grid">
                         <div><label>Nama</label><input name="name" value="{{ $p->name }}" required></div>
-                        <div><label>No WhatsApp</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="\+?[0-9][0-9\s\(\)\.\-]{8,19}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" value="{{ $p->whatsapp }}" required></div>
+                        <div><label>No WhatsApp</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" value="{{ $p->whatsapp }}" required></div>
                         <div><label>Jumlah orang</label><input type="number" name="pax" min="1" max="100" step="1" value="{{ $p->pax }}" data-original-value="{{ $p->pax }}" data-change-label="jumlah orang (pax)" required></div>
                         <div><label>Meeting point</label><input name="meeting_point" value="{{ $p->meeting_point }}" list="meeting-points"></div>
                         <div><label>Sumber lead</label><select name="lead_source">@foreach (\App\Models\Participant::LEAD_SOURCES as $s)<option value="{{ $s }}" @selected($p->lead_source===$s)>{{ $s }}</option>@endforeach</select></div>
@@ -158,7 +160,7 @@
                 @foreach ($p->histories as $h)<div>• {{ $h->created_at->translatedFormat('d M Y') }} — {{ $h->type === 'refund' ? 'Refund '.Rupiah::format($h->amount) : 'Reschedule '.($h->fromTrip->name ?? '?').' → '.($h->toTrip->name ?? '?') }}{{ $h->note ? ' · '.$h->note : '' }}</div>@endforeach</div>
                 @endif
                 @if (! $p->isRefunded())
-                <form method="POST" action="{{ route('participants.refund', $p) }}" style="margin-top:14px" data-confirm="Catat refund untuk {{ $p->name }}? Kursi akan dibebaskan.">
+                <form method="POST" action="{{ route('participants.refund', $p) }}" style="margin-top:14px" data-confirm-summary="Catat refund untuk {{ $p->name }}? Total terbayar {{ Rupiah::format($p->totalPaid()) }}, kursi akan dibebaskan.">
                     @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}"><div class="grid">
                     <div><label>Nominal refund (Rp)</label><input type="number" name="refund_amount" min="0" step="1" max="{{ $p->totalPaid() }}" value="{{ $p->totalPaid() }}" required></div>
                     <div><label>Alasan refund</label><input name="refund_note" placeholder="Batal ikut / sakit"></div></div>
@@ -201,7 +203,7 @@
         @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
         <div class="grid">
             <div><label>Nama peserta</label><input name="name" required placeholder="Nama lengkap"></div>
-            <div><label>No WhatsApp</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="\+?[0-9][0-9\s\(\)\.\-]{8,19}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" required placeholder="08xxxxxxxxxx"></div>
+            <div><label>No WhatsApp</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" required placeholder="08xxxxxxxxxx"></div>
             <div><label>Jumlah orang</label><input type="number" name="pax" min="1" max="100" value="1" required></div>
             <div><label>Meeting point</label><input name="meeting_point" list="meeting-points" placeholder="Pilih / ketik"></div>
             <div><label>Sumber lead</label><select name="lead_source">@foreach (\App\Models\Participant::LEAD_SOURCES as $s)<option value="{{ $s }}">{{ $s }}</option>@endforeach</select></div>
@@ -232,14 +234,19 @@
 document.querySelectorAll('[data-preview-invoice]').forEach(function (btn) {
     btn.addEventListener('click', function () {
         previewInvoice(btn.dataset.previewUrl, btn.dataset.previewName,
-            btn.dataset.previewWa, btn.dataset.previewOpen);
+            btn.dataset.previewWa, btn.dataset.previewOpen, btn.dataset.previewDraft);
     });
 });
 let invoicePreviewUrl = '';
-function previewInvoice(url, nama, waUrl, openUrl) {
+var btnDraft = false;
+function previewInvoice(url, nama, waUrl, openUrl, draft) {
+    btnDraft = draft === '1';
     invoicePreviewUrl = url;
     document.getElementById('invoice-preview-name').textContent = nama;
     document.getElementById('invoice-preview-wa').href = waUrl;
+    var waBtn = document.getElementById('invoice-preview-wa');
+    if (btnDraft) waBtn.dataset.confirmLink = 'Invoice ini BELUM TERBIT (masih draft tanpa nomor). Tetap kirim via WA?';
+    else delete waBtn.dataset.confirmLink;
     document.getElementById('invoice-preview-open').href = openUrl;
     refreshInvoicePreview();
     document.getElementById('invoice-preview').showModal();

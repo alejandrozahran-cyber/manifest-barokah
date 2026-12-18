@@ -17,7 +17,9 @@ Kosongkan kolom yang tidak mau ditampilkan (mis. website atau telephone).
 <div class="invoice-edit-grid">
 <div>
 
-<form method="POST" action="{{ route('invoice-settings.update') }}">
+<form method="POST" action="{{ route('invoice-settings.update') }}"
+      data-confirm-if-changed="bank_name,bank_account_number,bank_account_name"
+      data-change-warning="Rekening baru tampil di semua invoice berikutnya — pastikan nomor dan nama pemilik benar sebelum disimpan.">
     @csrf @method('PUT')
     <div class="card">
         <h2 style="margin-top:0">Kop Perusahaan</h2>
@@ -40,11 +42,11 @@ Kosongkan kolom yang tidak mau ditampilkan (mis. website atau telephone).
     <div class="card">
         <h2 style="margin-top:0">Payment Instructions (Rekening)</h2>
         <label>Bank</label>
-        <input name="bank_name" value="{{ old('bank_name', $setting->bank_name) }}" placeholder="BANK MANDIRI">
+        <input name="bank_name" value="{{ old('bank_name', $setting->bank_name) }}" data-original-value="{{ $setting->bank_name }}" data-change-label="bank" placeholder="BANK MANDIRI">
         <label>Nomor rekening</label>
-        <input name="bank_account_number" value="{{ old('bank_account_number', $setting->bank_account_number) }}">
+        <input name="bank_account_number" value="{{ old('bank_account_number', $setting->bank_account_number) }}" data-original-value="{{ $setting->bank_account_number }}" data-change-label="nomor rekening" inputmode="numeric" autocomplete="off">
         <label>Atas nama</label>
-        <input name="bank_account_name" value="{{ old('bank_account_name', $setting->bank_account_name) }}">
+        <input name="bank_account_name" value="{{ old('bank_account_name', $setting->bank_account_name) }}" data-original-value="{{ $setting->bank_account_name }}" data-change-label="atas nama rekening">
     </div>
 
     <div class="card">
@@ -82,7 +84,7 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
             @endif
         </div>
         <form method="POST" action="{{ route('invoice-signers.update', $signer) }}" enctype="multipart/form-data">
-            @csrf @method('PUT')
+            @csrf @method('PUT')<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
             <label>Nama penanda tangan</label>
             <input name="name" value="{{ $signer->name }}" required>
             <label>Ganti gambar tanda tangan (PNG transparan)</label>
@@ -93,8 +95,9 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
         </form>
         <div class="row" style="margin-top:8px">
             @unless ($signer->is_default)
-                <form method="POST" action="{{ route('invoice-signers.default', $signer) }}">
-                    @csrf
+                <form method="POST" action="{{ route('invoice-signers.default', $signer) }}"
+                      data-confirm="Jadikan {{ $signer->name }} penanda tangan default untuk invoice baru?">
+                    @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                     <button class="btn ghost small" type="submit">Jadikan Default</button>
                 </form>
             @endunless
@@ -110,7 +113,7 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
 <div class="card" data-signer-profile="new">
     <h2 style="margin-top:0">Tambah Profil Penanda Tangan</h2>
     <form method="POST" action="{{ route('invoice-signers.store') }}" enctype="multipart/form-data">
-        @csrf
+        @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
         <label>Nama penanda tangan</label>
         <input name="name" placeholder="Mis. nama admin lain" required>
         <label>Gambar tanda tangan (PNG transparan, maks 2 MB)</label>
@@ -127,6 +130,7 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
         <b>Preview Invoice (live)</b>
         <span class="muted">— contoh peserta, berubah langsung saat kamu edit form-nya.</span>
     </div>
+    @php $previewInv = array_merge($previewInv, ['draft' => true, 'draft_label' => 'CONTOH PREVIEW — BUKAN INVOICE ASLI']); @endphp
     @include('invoices._sheet', ['inv' => $previewInv])
 </aside>
 </div>

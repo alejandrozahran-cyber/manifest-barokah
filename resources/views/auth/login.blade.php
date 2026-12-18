@@ -372,12 +372,12 @@
     } catch (e) {}
   }
 
-  function tampilTerkunci(pesan) {
-    bunyiMemeTerkunci();
+  function tampilTerkunci(pesan, judul) {
+    if (!judul) bunyiMemeTerkunci();
     shell.classList.remove('shake'); void shell.offsetWidth; shell.classList.add('shake');
     document.getElementById('overlay-scene').style.display = 'none';
     document.getElementById('lock-stage').style.display = 'grid';
-    document.getElementById('overlay-title').textContent = 'Terkunci!';
+    document.getElementById('overlay-title').textContent = judul || 'Terkunci!';
     document.getElementById('overlay-text').textContent = pesan || 'Username atau password salah, coba lagi ya.';
     overlay.className = 'login-overlay show locked';
     overlay.setAttribute('aria-hidden', 'false');
@@ -420,9 +420,36 @@
       }).then(function (res) {
         var url = new URL(res.url);
         var gagal = url.pathname.endsWith('/login');
-        if (gagal) {
+        if (!res.ok || gagal) {
           btn.disabled = false; btn.textContent = 'Masuk sebagai Admin';
-          tampilTerkunci('Username atau password salah, coba lagi ya.');
+          // Bedakan penyebab: jangan semua disamarkan "password salah".
+          if (res.status === 419) {
+            tampilTerkunci('Sesi kedaluwarsa (CSRF). Muat ulang halaman ini lalu login lagi.', 'Sesi Kedaluwarsa');
+          } else if (res.status === 429) {
+            tampilTerkunci('Terlalu banyak percobaan login. Tunggu sebentar, lalu coba lagi.', 'Terlalu Banyak Percobaan');
+          } else if (res.status >= 500) {
+            tampilTerkunci('Server sedang bermasalah (' + res.status + '). Coba lagi sebentar lagi; ini bukan salah password.', 'Server Bermasalah');
+          } else if (gagal) {
+            // Ambil pesan error asli dari halaman login (mis. rate limit).
+            if ((res.headers.get('content-type') || '').indexOf('application/json') >= 0) {
+              res.clone().json().then(function (data) {
+                tampilTerkunci(data.message || 'Username atau password salah, coba lagi ya.');
+              }).catch(function () {
+                tampilTerkunci('Username atau password salah, coba lagi ya.');
+              });
+              return;
+            }
+            res.clone().text().then(function (html) {
+              var doc = new DOMParser().parseFromString(html, 'text/html');
+              var box = doc.querySelector('.errors');
+              var pesan = box ? box.textContent.replace(/\s+/g, ' ').trim() : '';
+              tampilTerkunci(pesan || 'Username atau password salah, coba lagi ya.');
+            }).catch(function () {
+              tampilTerkunci('Username atau password salah, coba lagi ya.');
+            });
+          } else {
+            tampilTerkunci('Login gagal (' + res.status + '). Coba lagi.', 'Login Gagal');
+          }
           return;
         }
         bunyiBerangkat();

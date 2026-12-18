@@ -48,10 +48,61 @@
   .pagination .page-link{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;
     padding:8px 13px;border:1px solid rgba(0,119,204,.35);border-radius:12px;background:#fff;color:#0077CC;text-decoration:none}
   .pagination .active .page-link{background:#00AAFF;color:#fff}
+
+  /* --- Rapih umum: kata panjang, fokus, tap target, badge status --- */
+  .card,.stat,.participant,.notif,.muted,.money,.list-row{overflow-wrap:anywhere}
+  img,table{max-width:100%}
+  input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,
+  [tabindex]:focus-visible{outline:3px solid rgba(0,170,255,.55);outline-offset:2px}
+  label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){
+    display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}
+  .participant a:not(.btn),.notif a:not(.btn),p.muted>a{
+    display:inline-flex;align-items:center;min-height:44px}
+  .badge.open,.badge.sent{background:#E1F3FF;color:#00629E;border-color:#A8DCFA}
+  .badge.closed,.badge.received{background:#E2F6EC;color:#06663A;border-color:#A9DFC2}
+  .badge.expired{background:#FDE8ED;color:#A61E3C;border-color:#F3B8C6}
+  .badge.deleted{background:#EEF2F5;color:#4E6B7A;border-color:rgba(11,60,90,.2)}
+  .btn[aria-disabled="true"],.btn.disabled{opacity:.55;cursor:not-allowed;pointer-events:none}
+  /* Kepala halaman: judul + tombol aksi tidak saling menabrak kartu
+     statistik di bawahnya (tombol tidak menyusut/menimpa border). */
+  .page-head{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:flex-start;
+    justify-content:space-between;margin-bottom:18px}
+  .page-head>*{min-width:0}
+  .page-head>.page-head-text{flex:1 1 260px}
+  .page-head>.btn,.page-head>.row{flex:0 0 auto;margin-top:8px}
+  .row.between{row-gap:12px}
+  .row.between>*{min-width:0}
+  /* Banner status dokumen (draft/closed/expired) + watermark cetak. */
+  .status-banner{border-radius:14px;padding:12px 16px;margin:12px 0;font-weight:700;
+    background:#FFF3D6;border:1.5px solid #F0D48A;color:#7A5600}
+  .status-banner.bad{background:#FDE8ED;border-color:#F3B8C6;color:#8C1D34}
+  .status-banner.ok{background:#E2F6EC;border-color:#A9DFC2;color:#06663A}
+  .doc-kop{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
+    flex-wrap:wrap;border-bottom:2px solid rgba(0,170,255,.35);padding-bottom:14px;margin-bottom:14px}
+  .doc-kop img{width:min(190px,55vw);height:auto}
+  .doc-kop .doc-title{font-size:22px;font-weight:800;letter-spacing:.04em;color:#0B2B40;text-align:right}
+  .doc-sign{margin-top:28px;text-align:right}
+  .doc-sign img{width:150px;max-width:60vw;height:auto}
+  .doc-sign .sign-space{height:72px}
+  .doc-sign .sign-name{font-weight:700}
+  .print-only{display:none}
+  input[readonly].auto-amount{background:#EEF4F8;color:#4E6B7A}
+  @media (max-width:640px){
+    /* Submenu sticky tidak memakan separuh layar HP. */
+    .nav-sub{max-height:36dvh;overflow-y:auto!important}
+    .page-head>.btn{margin-top:0}
+  }
   @page{margin:10mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);
     font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#555}}
   @media print{
-    .no-print,nav.mainnav,.nav-sub,button,.btn,input[type="file"]{display:none!important}
+    /* KRITIS denah: kursi admin adalah <button class="seat"> — jangan
+       ikut disembunyikan. Tombol UI lain + field edit form tidak
+       ikut tercetak (Ctrl+P di form tidak mencetak field edit). */
+    .no-print,nav.mainnav,.nav-sub,button:not(.seat),.btn,input,select,textarea,
+    summary,label,.field-error{display:none!important}
+    button.seat{display:block!important}
+    .print-only{display:block!important}
+    details:not([open]){display:none!important}
     a{color:inherit;text-decoration:none}
     .sheet{box-shadow:none!important}
     table.items thead{display:table-header-group}
@@ -66,7 +117,7 @@
 (function () {
   var fieldErrors = @json($errors->toArray() ?? []);
   var oldInput = @json(session()->getOldInput() ?? []);
-  var WA_PATTERN = '\\+?[0-9][0-9\\s\\(\\)\\.\\-]{8,19}';
+  var WA_PATTERN = '(\\+62|0)[0-9\\s\\(\\)\\-]{7,18}';
   var WA_TITLE = 'Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip';
 
   function isFinancial(form) {
@@ -112,7 +163,10 @@
       var byId = document.getElementById(stored.id);
       if (byId && byId.tagName === 'FORM') return byId;
     }
-    var candidates = Array.prototype.filter.call(document.querySelectorAll('form'), function (form) {
+    var allForms = document.querySelectorAll('form');
+    if (typeof stored.index === 'number' && allForms[stored.index]
+        && allForms[stored.index].action === stored.action) return allForms[stored.index];
+    var candidates = Array.prototype.filter.call(allForms, function (form) {
       return form.action === stored.action;
     });
     if (candidates.length === 1) return candidates[0];
@@ -155,10 +209,14 @@
     Object.keys(fieldErrors).forEach(function (key) {
       var name = errorFieldName(key);
       var el = findField(form, name);
-      if (!el) {
-        var all = Array.prototype.filter.call(document.querySelectorAll('input,select,textarea'),
-          function (field) { return field.name === name; });
-        if (all.length === 1) el = all[0];
+      if (!el && !form) {
+        // Tanpa form tersimpan: hanya tempel bila field itu ada di
+        // tepat satu form di halaman (tidak salah form).
+        var owners = [];
+        document.querySelectorAll('form').forEach(function (f) {
+          if (findField(f, name)) owners.push(f);
+        });
+        if (owners.length === 1) el = findField(owners[0], name);
       }
       if (!el) return;
       el.setAttribute('aria-invalid', 'true');
@@ -224,11 +282,49 @@
       if (!input.getAttribute('type') || input.getAttribute('type') === 'text') input.setAttribute('type', 'tel');
       input.setAttribute('inputmode', 'tel');
       input.setAttribute('autocomplete', 'tel');
+      if (!input.dataset.waBound) {
+        input.dataset.waBound = '1';
+        input.addEventListener('input', function () {
+          var raw = input.value.trim();
+          if (raw === '') { input.setCustomValidity(''); return; }
+          var digits = raw.replace(/[\s\-()]/g, '');
+          if (digits.indexOf('+62') === 0) digits = '0' + digits.slice(3);
+          else if (digits.indexOf('62') === 0 && digits.length > 10) digits = '0' + digits.slice(2);
+          input.setCustomValidity(/^0\d{8,14}$/.test(digits) ? '' : WA_TITLE);
+        });
+      }
     });
   }
 
+  function rpText(v) {
+    var n = parseInt(String(v).replace(/[^0-9-]/g, ''), 10);
+    return isNaN(n) ? String(v) : 'Rp' + n.toLocaleString('id-ID');
+  }
+  function fieldLabel(form, el) {
+    if (el.getAttribute('aria-label')) return el.getAttribute('aria-label');
+    var lab = el.closest('label');
+    if (!lab && el.id) lab = form.querySelector('label[for="' + el.id + '"]');
+    if (lab) return lab.textContent.replace(/\s+/g, ' ').trim().replace(/\*$/, '').trim();
+    return el.name;
+  }
   function confirmMessage(form) {
     if (form.dataset.confirm) return form.dataset.confirm;
+    if (form.dataset.confirmSummary) {
+      var lines = [form.dataset.confirmSummary];
+      form.querySelectorAll('input').forEach(function (el) {
+        if (el.type === 'hidden' || !isMoneyName(el.name)) return;
+        var v = normalizeMoney(el.value);
+        if (v !== '' && v !== '0') lines.push(fieldLabel(form, el) + ': ' + rpText(v));
+      });
+      var totalSel = form.dataset.confirmTotalSelector;
+      if (totalSel) {
+        var t = document.querySelector(totalSel);
+        if (t && t.textContent.trim()) lines.push('Total: ' + t.textContent.trim());
+      }
+      if (form.dataset.confirmExtra) lines.push(form.dataset.confirmExtra);
+      lines.push('Lanjutkan?');
+      return lines.join('\n');
+    }
     if (form.hasAttribute('data-confirm-stock')) {
       var type = form.querySelector('[name="type"]');
       var qty = form.querySelector('[name="qty"]');
@@ -276,6 +372,7 @@
         try {
           sessionStorage.setItem('manifest:last-form', JSON.stringify({
             id: form.id || '',
+            index: Array.prototype.indexOf.call(document.querySelectorAll('form'), form),
             action: form.action,
             fields: Array.prototype.map.call(
               form.querySelectorAll('input,select,textarea'), function (el) { return el.name; })
@@ -284,31 +381,229 @@
         // Semua form POST (termasuk semua form finansial): cegah
         // submit dobel + disable tombol setelah submit berjalan.
         form.dataset.submitting = '1';
+        form.dataset.dirty = '';
         form.setAttribute('aria-busy', 'true');
         var buttons = form.querySelectorAll('button[type="submit"],button:not([type]),input[type="submit"]');
         setTimeout(function () {
-          buttons.forEach(function (btn) { btn.disabled = true; });
+          buttons.forEach(function (btn) { btn.disabled = true; btn.dataset.guardDisabled = '1'; });
           // Tombol submit di luar form (form="...") ikut dinonaktifkan.
           if (form.id) document.querySelectorAll('button[form="' + form.id + '"]')
-            .forEach(function (btn) { btn.disabled = true; });
+            .forEach(function (btn) { btn.disabled = true; btn.dataset.guardDisabled = '1'; });
         }, 0);
       });
     });
     window.addEventListener('pageshow', function () {
+      // bfcache: semua tombol yang dinonaktifkan guard (termasuk
+      // tombol submit eksternal form="...") aktif lagi.
       document.querySelectorAll('form[data-submitting="1"]').forEach(function (form) {
         form.dataset.submitting = '';
         form.removeAttribute('aria-busy');
-        form.querySelectorAll('button[disabled],input[type="submit"][disabled]')
-          .forEach(function (btn) { if (!btn.hasAttribute('data-stay-disabled')) btn.disabled = false; });
+      });
+      document.querySelectorAll('[data-guard-disabled="1"]').forEach(function (btn) {
+        delete btn.dataset.guardDisabled;
+        if (!btn.hasAttribute('data-stay-disabled')) btn.disabled = false;
       });
     });
   }
 
+
+  /* Nominal Rupiah: "345.000" harus terbaca 345000, bukan 345.
+     Titik = pemisah ribuan, koma = desimal (",00" dibuang).
+     Qty/persen: koma desimal dinormalisasi jadi titik. */
+  var MONEY_NAMES = ['amount', 'paid', 'refund_amount', 'price_per_person',
+    'rate', 'discount_amount', 'tax_amount', 'purchase_price', 'selling_price'];
+  function isMoneyName(name) {
+    if (!name) return false;
+    if (MONEY_NAMES.indexOf(name) >= 0) return true;
+    if (/\[rate\]$/.test(name)) return true;
+    return /_(amount|price)$/.test(name) && !/percent/.test(name);
+  }
+  function normalizeMoney(value) {
+    var text = String(value == null ? '' : value).trim()
+      .replace(/^rp\.?\s*/i, '').replace(/\s+/g, '');
+    if (text === '') return '';
+    if (text.indexOf(',') >= 0) {
+      var parts = text.split(',');
+      var intPart = parts[0].replace(/\./g, '');
+      var decPart = parts.slice(1).join('');
+      if (/^0*$/.test(decPart)) return intPart;
+      return intPart + '.' + decPart;
+    }
+    if (/^-?\d{1,3}(\.\d{3})+$/.test(text)) return text.replace(/\./g, '');
+    return text;
+  }
+  function moneyInputs() {
+    return Array.prototype.filter.call(
+      document.querySelectorAll('input'), function (el) {
+        return el.type !== 'hidden' && isMoneyName(el.name);
+      });
+  }
+  function validateMoney(el) {
+    var v = normalizeMoney(el.value);
+    if (v === '') { el.setCustomValidity(''); return; }
+    if (!/^-?\d+$/.test(v)) {
+      el.setCustomValidity('Nominal harus angka bulat rupiah, cth. 345000 atau 345.000');
+      return;
+    }
+    var n = parseInt(v, 10);
+    var min = el.getAttribute('min'), max = el.getAttribute('max');
+    if (min !== null && min !== '' && n < parseFloat(min)) {
+      el.setCustomValidity('Nominal minimal ' + rpText(min)); return;
+    }
+    if (max !== null && max !== '' && n > parseFloat(max)) {
+      el.setCustomValidity('Nominal maksimal ' + rpText(max)); return;
+    }
+    el.setCustomValidity('');
+  }
+  function setupMoneyInputs() {
+    moneyInputs().forEach(function (el) {
+      // type=text supaya "345.000"/"345.000,00" bisa diketik dan
+      // dinormalisasi; min/max tetap dicek manual di validateMoney.
+      if (el.type === 'number') el.type = 'text';
+      el.setAttribute('inputmode', 'numeric');
+      el.setAttribute('autocomplete', 'off');
+      el.dataset.money = '1';
+      if (el.value) el.value = normalizeMoney(el.value);
+      validateMoney(el);
+    });
+    document.querySelectorAll('input[type="number"]').forEach(function (el) {
+      if (el.step && el.step !== '1') {
+        // Qty/persen/stok desimal: type=text + inputmode decimal
+        // supaya koma desimal ("1,5") tidak dihapus browser;
+        // dinormalisasi jadi titik sebelum preview/submit.
+        el.type = 'text';
+        el.setAttribute('inputmode', 'decimal');
+        el.dataset.decimal = '1';
+        if (el.value) el.value = el.value.replace('.', ',');
+      } else if (!el.getAttribute('inputmode')) {
+        el.setAttribute('inputmode', 'numeric');
+      }
+    });
+    // Capture phase: normalisasi SEBELUM handler preview halaman
+    // membaca nilai pada event input yang sama.
+    document.addEventListener('input', function (e) {
+      var el = e.target;
+      if (!el || el.tagName !== 'INPUT') return;
+      if (el.dataset.money === '1') {
+        var normalized = normalizeMoney(el.value);
+        // Hanya timpa bila bentuk ribuan sudah lengkap, supaya
+        // mengetik "345." tidak melompat.
+        if (/^-?\d{1,3}(\.\d{3})+(,\d*)?$/.test(el.value.trim())
+            || /^-?\d+,\d+$/.test(el.value.trim())) el.value = normalized;
+        validateMoney(el);
+      } else if (el.type === 'number' && el.step && el.step !== '1'
+          && el.value.indexOf(',') >= 0) {
+        el.value = el.value.replace(',', '.');
+      }
+    }, true);
+    document.addEventListener('focusout', function (e) {
+      var el = e.target;
+      if (el && el.dataset && el.dataset.money === '1') {
+        el.value = normalizeMoney(el.value);
+        validateMoney(el);
+      }
+    });
+    document.addEventListener('submit', function (e) {
+      e.target.querySelectorAll('input[data-money="1"]').forEach(function (el) {
+        el.value = normalizeMoney(el.value);
+        validateMoney(el);
+      });
+      e.target.querySelectorAll('input[data-decimal="1"]').forEach(function (el) {
+        el.value = el.value.trim().replace(',', '.');
+      });
+    }, true);
+    document.addEventListener('input', function (e) {
+      var el = e.target;
+      if (!el || !el.dataset || el.dataset.decimal !== '1') return;
+      var v = el.value.trim();
+      if (v === '') { el.setCustomValidity(''); return; }
+      if (!/^\d+([.,]\d{1,2})?$/.test(v)) {
+        el.setCustomValidity('Isi angka, desimal pakai koma. Cth. 1,5');
+        return;
+      }
+      var n = parseFloat(v.replace(',', '.'));
+      var min = el.getAttribute('min'), max = el.getAttribute('max');
+      if (min !== null && min !== '' && n < parseFloat(min)) {
+        el.setCustomValidity('Minimal ' + min.replace('.', ',')); return;
+      }
+      if (max !== null && max !== '' && n > parseFloat(max)) {
+        el.setCustomValidity('Maksimal ' + max.replace('.', ',')); return;
+      }
+      el.setCustomValidity('');
+    });
+  }
+
+  /* Konfirmasi link/aksi non-form (Kirim WA / Cetak dokumen draft). */
+  function setupConfirmLinks() {
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest ? e.target.closest('[data-confirm-link]') : null;
+      if (el && el.dataset.confirmLink && !confirm(el.dataset.confirmLink)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
+  }
+
+  /* Peringatan perubahan belum disimpan. */
+  function formSnapshot(form) {
+    var parts = [];
+    form.querySelectorAll('input,select,textarea').forEach(function (el) {
+      if (['_token', '_idem', '_method'].indexOf(el.name) >= 0) return;
+      if (el.type === 'file') parts.push(el.name + '=' + (el.files && el.files[0] ? el.files[0].name : ''));
+      else if (el.type === 'checkbox' || el.type === 'radio') parts.push(el.name + '=' + (el.checked ? el.value : ''));
+      else parts.push(el.name + '=' + el.value);
+    });
+    return parts.join('&');
+  }
+  function setupDirtyWarning() {
+    var forms = Array.prototype.filter.call(document.querySelectorAll('form'), function (form) {
+      var method = (form.getAttribute('method') || 'get').toLowerCase();
+      return method !== 'get' && form.id !== 'login-form'
+        && !form.hasAttribute('data-no-dirty')
+        && form.querySelector('input:not([type="hidden"]),select,textarea');
+    });
+    forms.forEach(function (form) {
+      form.dataset.snapshot = formSnapshot(form);
+      var check = function () {
+        form.dataset.dirty = formSnapshot(form) !== form.dataset.snapshot ? '1' : '';
+      };
+      form.addEventListener('input', check);
+      form.addEventListener('change', check);
+    });
+    window.addEventListener('beforeunload', function (e) {
+      // Bandingkan langsung: perubahan programatik (pilih kursi,
+      // autofill nominal) juga terdeteksi.
+      var dirty = forms.some(function (form) {
+        return form.dataset.submitting !== '1'
+          && formSnapshot(form) !== form.dataset.snapshot;
+      });
+      if (dirty) { e.preventDefault(); e.returnValue = ''; }
+    });
+  }
+
+  /* Password baru: konfirmasi harus sama (minlength di HTML). */
+  function setupPasswordMatch() {
+    var pw = document.querySelector('input[name="password"]');
+    var confirmPw = document.querySelector('input[name="password_confirmation"]');
+    if (!pw || !confirmPw) return;
+    var check = function () {
+      confirmPw.setCustomValidity(
+        confirmPw.value && confirmPw.value !== pw.value
+          ? 'Ulangi password baru tidak sama.' : '');
+    };
+    pw.addEventListener('input', check);
+    confirmPw.addEventListener('input', check);
+  }
+
   function init() {
+    setupMoneyInputs();
     associateLabels();
     waPatterns();
     restoreOldAndErrors();
     guardForms();
+    setupConfirmLinks();
+    setupDirtyWarning();
+    setupPasswordMatch();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();

@@ -26,17 +26,13 @@ class AuthController extends Controller
         ]);
 
         $login = trim($data['username'] ?? $data['email'] ?? '');
-        $user = $login === '' ? null : User::where('username', $login)
-            ->orWhere('email', $login)
-            ->first();
-
-        if (! $user || ! Hash::check($data['password'], $user->password)) {
-            AuditLog::record('auth.login_failed',
-                'Login API gagal untuk username "'.mb_substr($login, 0, 100).'".',
-                $user, $user, $login !== '' ? $login : null);
+        [$user, $locked] = \App\Support\LoginGuard::attempt($request, $login, $data['password'], 'API');
+        if (! $user) {
             return response()->json([
-                'message' => 'Username atau password salah.',
-            ], 401);
+                'message' => $locked
+                    ? 'Terlalu banyak percobaan login gagal. Coba lagi dalam 15 menit.'
+                    : 'Username atau password salah.',
+            ], $locked ? 429 : 401);
         }
 
         [$token, $plain] = ApiToken::issue($user, $data['device_name'] ?? null);
@@ -126,7 +122,7 @@ class AuthController extends Controller
                 $name = $model->name;
                 $model->delete();
                 AuditLog::record('api_token.revoked',
-                    'Token API "'.$name.'" (#'.$token.') dicabut lewat API.', $request->user());
+                    'Token API "'.$name.'" (#'.$token.') dicabut lewat API.', $request->user(), strict: true);
 
                 return response()->json(['message' => 'Token API dicabut. Perangkat itu harus login ulang.']);
             });
@@ -142,7 +138,7 @@ class AuthController extends Controller
                     ->when($currentId, fn ($q) => $q->where('id', '!=', $currentId))
                     ->delete();
                 AuditLog::record('api_token.revoked_others',
-                    $count.' token API lain dicabut lewat API.', $request->user());
+                    $count.' token API lain dicabut lewat API.', $request->user(), strict: true);
 
                 return response()->json([
                     'data' => ['revoked' => $count],

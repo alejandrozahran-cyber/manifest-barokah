@@ -15,21 +15,33 @@
 
 <script>
 function copyReport(btn) {
-    var text = document.getElementById('report-text').innerText;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-            btn.textContent = 'Tersalin ✓';
-            setTimeout(function () { btn.textContent = 'Salin Teks Laporan'; }, 2000);
-        });
-    } else {
+    var el = document.getElementById('report-text');
+    var text = el.innerText;
+    function done(ok) {
+        btn.textContent = ok ? 'Tersalin \u2713' : 'Gagal menyalin \u2014 teks terpilih, tekan Ctrl+C';
+        setTimeout(function () { btn.textContent = 'Salin Teks Laporan'; }, 3000);
+    }
+    function fallback() {
         var ta = document.createElement('textarea');
         ta.value = text;
+        ta.style.position = 'fixed'; ta.style.opacity = '0';
         document.body.appendChild(ta);
         ta.select();
-        document.execCommand('copy');
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
         document.body.removeChild(ta);
-        btn.textContent = 'Tersalin ✓';
-        setTimeout(function () { btn.textContent = 'Salin Teks Laporan'; }, 2000);
+        if (!ok && window.getSelection) {
+            var range = document.createRange();
+            range.selectNodeContents(el);
+            var sel = window.getSelection();
+            sel.removeAllRanges(); sel.addRange(range);
+        }
+        done(ok);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    } else {
+        fallback();
     }
 }
 </script>

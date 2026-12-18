@@ -41,12 +41,34 @@ class AdminNotification extends Model
 
     public function trip(): BelongsTo
     {
-        return $this->belongsTo(Trip::class);
+        // Trip terhapus tetap terbaca supaya notifikasi bisa
+        // ditandai "trip dihapus", bukan link 404 polos.
+        return $this->belongsTo(Trip::class)->withTrashed();
     }
 
     public function participant(): BelongsTo
     {
-        return $this->belongsTo(Participant::class);
+        return $this->belongsTo(Participant::class)->withTrashed();
+    }
+
+    public function tripIsDeleted(): bool
+    {
+        if (! $this->trip_id) {
+            return false;
+        }
+        $this->loadMissing('trip');
+
+        return $this->trip === null || $this->trip->trashed();
+    }
+
+    public function participantIsDeleted(): bool
+    {
+        if (! $this->participant_id) {
+            return false;
+        }
+        $this->loadMissing('participant');
+
+        return $this->participant === null || $this->participant->trashed();
     }
 
     public function scopeUnread(Builder $query): Builder
@@ -112,7 +134,16 @@ class AdminNotification extends Model
                 $row['dedupe_key'] = $row['dedupe_key'].':u'.$userId;
             }
             if (! empty($row['dedupe_key'])) {
-                static::firstOrCreate(['dedupe_key' => $row['dedupe_key']], $row);
+                try {
+                    static::firstOrCreate(['dedupe_key' => $row['dedupe_key']], $row);
+                } catch (\Illuminate\Database\QueryException $e) {
+                    // Balapan sync reminder bersamaan: unique
+                    // dedupe_key yang menang, bukan 500.
+                    if (! \App\Support\DocumentNumbers::isUniqueViolation($e, 'dedupe_key')
+                        && ! str_contains($e->getMessage(), 'dedupe_key')) {
+                        throw $e;
+                    }
+                }
             } else {
                 static::create($row);
             }
@@ -125,7 +156,7 @@ class AdminNotification extends Model
             return;
         }
         $participant->loadMissing('trip');
-        if (! $participant->trip) {
+        if (! $participant->trip || $participant->trip->trashed()) {
             return;
         }
         static::fanOut([
@@ -148,7 +179,7 @@ class AdminNotification extends Model
         }
         $payment->loadMissing('participant.trip', 'participant.payments');
         $participant = $payment->participant;
-        if (! $participant || ! $participant->trip) {
+        if (! $participant || ! $participant->trip || $participant->trip->trashed()) {
             return;
         }
         static::fanOut([

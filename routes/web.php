@@ -33,6 +33,8 @@ Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 Route::get('/denah/{token}', [SeatMapController::class, 'publicShow'])->name('seat-maps.public');
 
 // Tanda tangan invoice privat: hanya lewat URL bertanda tangan sementara.
+Route::get('/tanda-tangan-snapshot', [InvoiceSignerController::class, 'signatureSnapshotFile'])
+    ->middleware('signed')->name('invoice-signers.signature-snapshot');
 Route::get('/tanda-tangan/{signer}', [InvoiceSignerController::class, 'signatureFile'])
     ->middleware('signed')->name('invoice-signers.signature');
 
@@ -112,7 +114,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/notifikasi/{notification}/buka', [NotificationController::class, 'open'])->name('notifications.open');
     Route::post('/notifikasi/{notification}/baca', [NotificationController::class, 'markRead'])->name('notifications.read');
     Route::get('/backups', [BackupController::class, 'index'])->name('backups.index');
-    Route::post('/backups', [BackupController::class, 'store'])->name('backups.store');
+    Route::post('/backups', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('backups.store');
     Route::get('/backups/{name}/download', [BackupController::class, 'download'])->name('backups.download');
     Route::get('/trips/{trip}/import/template', [ParticipantImportController::class, 'template'])->name('participants.import.template');
     Route::post('/trips/{trip}/import/preview', [ParticipantImportController::class, 'preview'])->name('participants.import.preview');

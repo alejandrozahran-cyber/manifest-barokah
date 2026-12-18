@@ -43,7 +43,7 @@ class ParticipantActions
             $participant = $lockedTrip->participants()->create($data);
             AuditLog::record('participant.created',
                 'Peserta '.$participant->name.' ('.$participant->pax.' org) ditambahkan ke trip "'
-                .$lockedTrip->name.'"'.$via.'.', $participant);
+                .$lockedTrip->name.'"'.$via.'.', $participant, strict: true);
 
             return $participant;
         });
@@ -58,6 +58,12 @@ class ParticipantActions
             ManifestRules::assertNoExactDuplicate($trip->id, $data['name'], $data['whatsapp'], $locked->id);
 
             $newPax = (int) $data['pax'];
+            if ($locked->isRefunded() && $newPax !== (int) $locked->pax) {
+                throw ValidationException::withMessages([
+                    'pax' => $locked->name.' sudah refund; jumlah orang tidak bisa diubah. '
+                        .'Reschedule/daftarkan ulang dulu bila ikut lagi.',
+                ]);
+            }
             if (! $locked->isRefunded()) {
                 if ($newPax > (int) $locked->pax) {
                     ManifestRules::assertQuota($trip, $newPax, 'pax', $locked->id);
@@ -83,7 +89,7 @@ class ParticipantActions
             }
             $locked->update($data);
             AuditLog::record('participant.updated',
-                'Data peserta '.$locked->name.' ('.$locked->pax.' org) diperbarui'.$via.'.', $locked);
+                'Data peserta '.$locked->name.' ('.$locked->pax.' org) diperbarui'.$via.'.', $locked, strict: true);
 
             return $locked;
         });
@@ -97,7 +103,7 @@ class ParticipantActions
             $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
             AuditLog::record('participant.deleted',
                 'Peserta '.$locked->name.' dihapus dari manifest'.$via.' (masuk Sampah, bisa dipulihkan).',
-                $locked);
+                $locked, strict: true);
             $locked->freeSeats();
             AdminNotification::clearRemindersForParticipant($locked->id);
             $locked->delete();
@@ -118,11 +124,13 @@ class ParticipantActions
                 ]);
             }
             if (! $locked->isRefunded()) {
+                ManifestRules::assertNoExactDuplicate(
+                    $trip->id, $locked->name, $locked->whatsapp, $locked->id);
                 ManifestRules::assertQuota($trip, (int) $locked->pax, 'pax', $locked->id);
             }
             $locked->restore();
             AuditLog::record('participant.restored',
-                'Peserta '.$locked->name.' dipulihkan dari Sampah'.$via.'.', $locked);
+                'Peserta '.$locked->name.' dipulihkan dari Sampah'.$via.'.', $locked, strict: true);
 
             return $locked;
         });
@@ -136,7 +144,7 @@ class ParticipantActions
             // tidak boleh dihapus permanen lewat jalur Sampah.
             $locked = Participant::onlyTrashed()->whereKey($participantId)->lockForUpdate()->firstOrFail();
             AuditLog::record('participant.force_deleted',
-                'Peserta '.$locked->name.' dihapus PERMANEN dari Sampah'.$via.'.', $locked);
+                'Peserta '.$locked->name.' dihapus PERMANEN dari Sampah'.$via.'.', $locked, strict: true);
             $locked->freeSeats();
             AdminNotification::clearRemindersForParticipant($locked->id);
             $locked->forceDelete();
@@ -154,6 +162,11 @@ class ParticipantActions
                 ]);
             }
             $locked->load('trip', 'payments');
+            if (! $locked->trip || $locked->trip->trashed()) {
+                throw ValidationException::withMessages([
+                    'amount' => 'Trip peserta ini sudah dihapus; pembayaran tidak bisa dicatat. Pulihkan tripnya dulu.',
+                ]);
+            }
             $balance = $locked->balance();
             if ((int) $data['amount'] > $balance) {
                 throw ValidationException::withMessages([
@@ -186,8 +199,15 @@ class ParticipantActions
                 ]);
             }
             $locked->load('trip', 'payments');
+            if (! $locked->trip || $locked->trip->trashed()) {
+                throw ValidationException::withMessages([
+                    'amount' => 'Trip peserta ini sudah dihapus; pelunasan tidak bisa dicatat. Pulihkan tripnya dulu.',
+                ]);
+            }
             $balance = $locked->balance();
             if ($balance <= 0) {
+                // Tagihan Rp0 hanya lunas bila harga trip memang Rp0
+                // (trip aktif terverifikasi di atas), bukan snapshot hilang.
                 return ['already' => true, 'payment' => null, 'participant' => $locked];
             }
             $payment = $locked->payments()->create([
@@ -330,6 +350,8 @@ class ParticipantActions
                         .'); reschedule ke trip yang sudah lewat tidak bisa.',
                 ]);
             }
+            ManifestRules::assertNoExactDuplicate(
+                $target->id, $locked->name, $locked->whatsapp, $locked->id);
             ManifestRules::assertQuota($target, (int) $locked->pax, 'to_trip_id', $locked->id);
             // Trip tujuan lebih murah: uang bersih yang sudah masuk
             // (dibayar - refund lama) tidak boleh melebihi tagihan
@@ -366,7 +388,7 @@ class ParticipantActions
             AdminNotification::clearRemindersForParticipant($locked->id);
             AuditLog::record('participant.reschedule',
                 $locked->name.' dipindah (reschedule) dari trip #'.$from.' ke trip #'.$toTripId.$via
-                .'; kursi lama dibebaskan, refund lama dibersihkan.', $locked);
+                .'; kursi lama dibebaskan, refund lama dibersihkan.', $locked, strict: true);
 
             return $locked;
         });
@@ -380,7 +402,7 @@ class ParticipantActions
             $count = $locked->participants()->count();
             AuditLog::record('trip.deleted',
                 'Trip "'.$locked->name.'" ('.$count.' peserta) dihapus'.$via
-                .' (masuk Sampah, bisa dipulihkan).', $locked);
+                .' (masuk Sampah, bisa dipulihkan).', $locked, strict: true);
             AdminNotification::clearRemindersForTrip($locked->id);
             $locked->delete();
         });
@@ -393,7 +415,7 @@ class ParticipantActions
             if ($locked->trashed()) {
                 $locked->restore();
                 AuditLog::record('trip.restored',
-                    'Trip "'.$locked->name.'" dipulihkan dari Sampah'.$via.'.', $locked);
+                    'Trip "'.$locked->name.'" dipulihkan dari Sampah'.$via.'.', $locked, strict: true);
             }
 
             return $locked;
@@ -406,7 +428,7 @@ class ParticipantActions
             $locked = Trip::onlyTrashed()->whereKey($tripId)->lockForUpdate()->firstOrFail();
             AuditLog::record('trip.force_deleted',
                 'Trip "'.$locked->name.'" beserta manifestnya dihapus PERMANEN dari Sampah'.$via.'.',
-                $locked);
+                $locked, strict: true);
             AdminNotification::clearRemindersForTrip($locked->id);
             $locked->deletePhotoFile();
             $locked->forceDelete(); // FK cascade: peserta, pembayaran, denah

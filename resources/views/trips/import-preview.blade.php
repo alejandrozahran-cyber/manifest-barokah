@@ -14,7 +14,8 @@
 @empty<p class="muted">Tidak ada baris terbaca.</p>@endforelse
 </div>
 @if(collect($rows)->where('errors',[])->isNotEmpty() || collect($rows)->filter(fn($r)=>empty($r['errors']))->isNotEmpty())
-<form method="POST" action="{{ route('participants.import.store',$trip) }}">@csrf
+<form method="POST" action="{{ route('participants.import.store',$trip) }}"
+      data-confirm="Import {{ collect($rows)->filter(fn($r)=>empty($r['errors']))->count() }} peserta valid ke trip {{ $trip->name }}? Baris bermasalah tidak diimport.">@csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}"><input type="hidden" name="preview_token" value="{{ $previewToken ?? '' }}">
 <button class="btn yellow" type="submit">Import {{ collect($rows)->filter(fn($r)=>empty($r['errors']))->count() }} Peserta Valid</button></form>
 @endif
 @endsection

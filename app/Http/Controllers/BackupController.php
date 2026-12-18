@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Support\DatabaseBackup;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -16,16 +17,20 @@ class BackupController extends Controller
         return view('backups.index', ['backups' => DatabaseBackup::list()]);
     }
 
-    public function store(): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
+        if (\App\Support\Idempotency::webDuplicate($request, 'backup.store')) {
+            return back()->with('success', 'Backup sudah dibuat (kiriman dobel diabaikan).');
+        }
         try {
             $path = DatabaseBackup::create();
         } catch (\Throwable $e) {
+            \App\Support\Idempotency::webRelease($request, 'backup.store');
             Log::error('Backup manual gagal: '.$e->getMessage());
 
             return back()->withErrors(['backup' => 'Backup GAGAL dibuat: '.$e->getMessage()]);
         }
-        AuditLog::record('backup.created', 'Backup database dibuat: '.basename($path));
+        AuditLog::record('backup.created', 'Backup database dibuat: '.basename($path), strict: true);
 
         return back()->with('success', 'Backup database dibuat: '.basename($path).' (checksum SHA-256 tersimpan di file pendamping).');
     }

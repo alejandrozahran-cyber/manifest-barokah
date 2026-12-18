@@ -84,8 +84,9 @@
             box-shadow:0 12px 30px rgba(154,107,0,.12),var(--spec)}
         .card-title{display:flex;align-items:center;gap:10px;font-size:16.5px;font-weight:700;letter-spacing:-.015em;color:var(--navy)}
         .card-title svg{width:20px;height:20px;color:var(--azure-deep);flex:0 0 auto}
-        .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:14px}
+        .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:14px;margin:14px 0}
         .grid>*{min-width:0}
+        form .grid{margin:0}
         img{max-width:100%}
         .stat{margin:0;padding:20px}
         .stat .label{font-size:11.5px;color:var(--muted);font-weight:600;letter-spacing:.13em;text-transform:uppercase}
@@ -260,6 +261,14 @@
             nav.mainnav a,nav.mainnav .nav-toggle{padding:9px 13px;font-size:13px}
             .login-wrap{margin:26px auto}
             .stat .value{overflow-wrap:anywhere}
+        }
+        @media (max-width:400px){
+            header{width:calc(100% - 16px);padding:11px 12px;gap:8px}
+            header .mark{display:none}
+            header .brand-text{font-size:15px}
+            main{padding-left:10px;padding-right:10px}
+            .card,.stat{padding:16px 14px}
+            h1{font-size:26px}
         }
         @media (max-width:560px){
             /* Nama di tombol Keluar disembunyikan visual saja (tetap di

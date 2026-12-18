@@ -17,7 +17,7 @@ class AuthenticateApiToken
     {
         $token = ApiToken::findByPlainText($request->bearerToken());
 
-        if (! $token || ! $token->user) {
+        if (! $token || ! $token->user || ! $token->can('manifest:admin')) {
             return response()->json([
                 'message' => 'Belum login atau token tidak valid. Silakan login ulang.',
             ], 401);

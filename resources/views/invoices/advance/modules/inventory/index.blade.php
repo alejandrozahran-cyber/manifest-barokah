@@ -84,7 +84,7 @@
                 </div>
             </form>
             <form method="POST" action="{{ route('invoices.advance.inventory.destroy', $item) }}"
-                  onsubmit="return confirm('Hapus item inventory ini?')" style="margin-top:8px">
+                  data-confirm="Hapus item {{ $item->name }} (stok {{ $item->stockValue() }} {{ $item->unit }}, harga beli {{ Rupiah::format($item->purchase_price) }})? Item masuk Sampah." style="margin-top:8px">
                 @csrf @method('DELETE')
                 <button class="btn danger small" type="submit">Hapus Item</button>
             </form>

@@ -13,7 +13,7 @@ window.__sigRetry = function (img) {
   var box = img.closest('.sign') || img.parentElement;
   var empty = box ? box.querySelector('[data-pv-empty="signature"]') : null;
   if (empty) { empty.style.display = ''; empty.style.height = '84px'; }
-  else if (img.dataset.fallbackText && box && !box.querySelector('.sig-fallback')) {
+  if (img.dataset.fallbackText && box && !box.querySelector('.sig-fallback')) {
     var span = document.createElement('span');
     span.className = 'sig-fallback muted';
     span.textContent = img.dataset.fallbackText;
@@ -63,6 +63,28 @@ window.__sigRetry = function (img) {
   /* Layar sempit / modal preview (~500px): lembar menumpuk, tidak ada
      min-width yang memotong kanan (mis. stamp "BELUM TERBIT").
      Hanya screen — cetak/PDF A4 tidak berubah. */
+  /* Watermark draft/belum terbit: jelas di layar & cetak. */
+  .sheet .draft-watermark{position:absolute;inset:0;display:grid;place-items:center;
+    pointer-events:none;z-index:2;overflow:hidden}
+  .sheet .draft-watermark span{transform:rotate(-24deg);font-size:clamp(34px,7vw,64px);
+    font-weight:800;letter-spacing:.08em;color:rgba(198,47,77,.16);white-space:nowrap;
+    border:5px solid rgba(198,47,77,.16);border-radius:16px;padding:6px 26px}
+  .sheet .draft-banner{position:relative;z-index:3;background:#FDE8ED;border:1.5px solid #F3B8C6;
+    color:#8C1D34;font-weight:800;border-radius:12px;padding:10px 14px;margin-bottom:16px;text-align:center}
+  /* 681-1300px (termasuk form+preview berdampingan): min-width bawaan
+     kop/meta/totals tidak boleh memotong kanan lembar. */
+  @media screen and (max-width:1300px){
+    .sheet{padding:32px 30px 44px;min-height:auto}
+    .sheet .company{max-width:none;min-width:0;overflow-wrap:anywhere}
+    .sheet .top,.sheet .billrow,.sheet .mid,.sheet .bottom{flex-wrap:wrap}
+    .sheet .invmeta{min-width:0;overflow-wrap:anywhere}
+    .sheet .invmeta .nolabel{margin-right:12px}
+    .sheet table.totals{min-width:min(340px,100%)}
+    .sheet table.totals td.lbl{padding-right:24px}
+    .sheet table.items th,.sheet table.items td{overflow-wrap:anywhere}
+    .sheet .sign{min-width:0}
+    .sheet .terms{min-width:0;overflow-wrap:anywhere}
+  }
   @media screen and (max-width:680px){
     .sheet{padding:24px 18px 56px;min-height:auto;margin:12px auto;font-size:14px}
     .sheet h1{font-size:26px;margin-bottom:14px}

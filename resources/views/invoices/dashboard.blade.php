@@ -77,7 +77,9 @@
         </div>
         <div class="row" style="margin-top:10px">
             <a class="btn ghost small" href="{{ route('participants.invoice', $p) }}">Lihat Invoice</a>
-            <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->invoiceLink() }}">Kirim Invoice WA</a>
+            <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->invoiceLink() }}"
+               @unless ($p->invoice_no) data-confirm-link="Invoice {{ $p->name }} BELUM TERBIT (masih draft tanpa nomor). Tetap kirim via WA?" @endunless>Kirim Invoice WA{{ $p->invoice_no ? '' : ' (draft)' }}</a>
+            @unless ($p->invoice_no)<span class="badge draft">BELUM TERBIT</span>@endunless
             @if ($row['balance'] > 0)
                 <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->billingLink($row['days_left'] >= 0 ? $row['days_left'] : null) }}">Tagih via WA</a>
             @endif
@@ -89,7 +91,7 @@
                 @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                 <button class="btn yellow small" type="submit">Bayar Lunas Sekaligus {{ Rupiah::format($row['balance']) }}</button>
             </form>
-            <form method="POST" action="{{ route('payments.store', $p) }}" data-financial>
+            <form method="POST" action="{{ route('payments.store', $p) }}" data-financial data-confirm-summary="Catat pembayaran untuk {{ $p->name }}? Sisa saat ini {{ Rupiah::format($row['balance']) }}.">
                 @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                 <div class="grid">
                     <div><label>Nominal (Rp)</label><input type="number" name="amount" min="1" step="1" required placeholder="cth. 500000"></div>

@@ -160,7 +160,7 @@ class ManualInvoiceController extends Controller
         }
         try {
             return $action();
-        } catch (ValidationException $e) {
+        } catch (\Throwable $e) {
             Idempotency::webRelease($request, $scope);
             throw $e;
         }

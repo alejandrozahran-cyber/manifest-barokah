@@ -130,12 +130,15 @@ class ParticipantImport
                 } elseif (in_array($key, $seen, true)) {
                     $errors[] = 'peserta yang sama (nama + nomor WA) duplikat di file ini';
                 }
-                $seen[] = $key;
             }
             if ($errors === [] && $quota > 0 && $taken + $pax > $quota) {
                 $errors[] = 'kuota kursi penuh (terpakai '.$taken.' dari '.$quota.')';
             }
             if ($errors === []) {
+                // Hanya baris VALID yang memblokir baris berikutnya
+                // sebagai duplikat; baris invalid tidak menghalangi
+                // baris valid dengan nama+WA sama.
+                $seen[] = $key;
                 $taken += $pax;
             }
             $row['name'] = $name;

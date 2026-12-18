@@ -18,7 +18,10 @@ use Illuminate\Support\Str;
  * - file foto trip + gambar TTD penanda tangan ikut (base64);
  * - terenkripsi AES-256-GCM dengan kunci turunan APP_KEY.
  *   APP_KEY kosong = backup DITOLAK (tidak pernah plaintext diam-diam);
- * - checksum SHA-256 + metadata pendamping; retensi 12 terakhir;
+ * - checksum SHA-256 + metadata pendamping (checksum BUKAN
+ *   autentikasi; autentikasi dari tag AES-GCM kunci APP_KEY —
+ *   backup plaintext lama DITOLAK saat restore);
+ * - retensi 12 terakhir + satu per hari 30 hari terakhir;
  * - restore terprogram: DatabaseBackup::restore() / perintah
  *   `php artisan backup:restore` (verifikasi checksum, dekripsi,
  *   transaksi, file ditulis kembali).
@@ -112,14 +115,11 @@ class DatabaseBackup
                 throw new \RuntimeException('Gagal mengenkode backup JSON.');
             }
 
-            $encrypted = self::encryptionKey() !== null;
-            $target = self::directory()."/barokah-manifest-$stamp.json".($encrypted ? '.enc' : '');
+            $target = self::directory()."/barokah-manifest-$stamp.json.enc";
             // Tulis ke file sementara lalu rename: backup yang
             // terlihat di daftar selalu utuh, tidak setengah tertulis.
             $temporary = $target.'.tmp-'.Str::lower(Str::random(8));
-            File::put($temporary, $encrypted
-                ? self::encrypt($json)
-                : json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            File::put($temporary, self::encrypt($json));
             if (! rename($temporary, $target)) {
                 File::delete($temporary);
                 throw new \RuntimeException('Gagal menyelesaikan file backup.');
@@ -130,11 +130,9 @@ class DatabaseBackup
                 'app' => 'Barokah Manifest',
                 'created_at' => $payload['created_at'],
                 'format' => 'json',
-                'encrypted' => $encrypted,
-                'encryption' => $encrypted ? 'AES-256-GCM (kunci turunan APP_KEY)' : null,
-                'warning' => $encrypted
-                    ? 'Backup terenkripsi dengan APP_KEY aplikasi ini; restore lewat aplikasi yang sama (backup:restore). Password user dan token API tidak ikut dibackup.'
-                    : 'Backup TIDAK terenkripsi (APP_KEY tidak tersedia) dan berisi data peserta; simpan di tempat aman. Password user dan token API tidak ikut dibackup.',
+                'encrypted' => true,
+                'encryption' => 'AES-256-GCM (kunci turunan APP_KEY)',
+                'warning' => 'Backup terenkripsi dengan APP_KEY aplikasi ini; restore lewat aplikasi yang sama (backup:restore). Password user dan token API tidak ikut dibackup.',
                 'tables' => $counts,
                 'skipped_tables' => $skipped,
                 'files' => array_map(fn ($f) => $f['path'], $files),
@@ -221,8 +219,18 @@ class DatabaseBackup
                 $add('trip_photo', $path, public_path($path));
             }
         }
+        $signaturePaths = [];
         foreach ($data['invoice_signers'] ?? [] as $signer) {
-            $path = $signer['signature_path'] ?? null;
+            $signaturePaths[] = $signer['signature_path'] ?? null;
+        }
+        foreach (['participants' => 'invoice_signature_path',
+            'manual_invoices' => 'signer_signature_path',
+            'estimates' => 'signer_signature_path'] as $table => $column) {
+            foreach ($data[$table] ?? [] as $row) {
+                $signaturePaths[] = $row[$column] ?? null;
+            }
+        }
+        foreach ($signaturePaths as $path) {
             if (! $path || str_starts_with($path, 'private-default/')) {
                 continue; // TTD bawaan ikut kode aplikasi
             }
@@ -309,19 +317,30 @@ class DatabaseBackup
                 .'Restore ditolak (menghapus file .sha256 tidak melewati verifikasi).');
         }
         $contents = File::get($path);
-        $decoded = json_decode($contents, true);
-        if (is_array($decoded) && ($decoded['format'] ?? null) === 'encrypted-json') {
-            $decoded = json_decode(self::decrypt($contents), true);
+        $envelope = json_decode($contents, true);
+        // Plaintext (backup lama sebelum enkripsi) DITOLAK: checksum
+        // sidecar bisa dibuat ulang siapa pun yang mengubah file,
+        // jadi bukan autentikasi. Hanya envelope AES-GCM dengan tag
+        // valid (kunci APP_KEY) yang diterima.
+        if (! is_array($envelope) || ($envelope['format'] ?? null) !== 'encrypted-json') {
+            throw new \RuntimeException(
+                'Backup tidak terenkripsi ditolak demi keamanan. '
+                .'Buat backup baru dari aplikasi ini lalu restore backup itu.');
         }
-        if (! is_array($decoded) || ! isset($decoded['data']) || ! is_array($decoded['data'])) {
+        $decoded = json_decode(self::decrypt($contents), true);
+        if (! is_array($decoded) || ($decoded['app'] ?? null) !== 'Barokah Manifest'
+            || ! isset($decoded['data']) || ! is_array($decoded['data'])) {
             throw new \RuntimeException('Isi backup tidak valid (bukan backup Barokah Manifest).');
+        }
+        if (isset($decoded['files']) && ! is_array($decoded['files'])) {
+            throw new \RuntimeException('Isi backup tidak valid: daftar file rusak.');
         }
 
         return $decoded;
     }
 
     /**
-     * Restore backup JSON (terenkripsi/polos) ke database saat ini.
+     * Restore backup JSON terenkripsi ke database saat ini.
      * Semua tabel yang dikenal dikosongkan lalu diisi ulang dalam
      * satu transaksi — termasuk tabel yang tidak ada di backup lama
      * (mis. tabel Temple pada backup sebelum modul itu ada), supaya
@@ -347,6 +366,9 @@ class DatabaseBackup
         $payload = self::read($path);
         $data = $payload['data'];
         self::assertRestoreDataValid($data);
+        // File divalidasi + distaging SEBELUM database disentuh:
+        // file .php/traversal/collision tidak pernah sampai disk tujuan.
+        $stagedFiles = self::stageRestoreFiles($payload['files'] ?? []);
 
         // Password user saat ini dipertahankan (tidak ada di backup).
         $existingPasswords = [];
@@ -394,7 +416,12 @@ class DatabaseBackup
                     $rows = [];
                     foreach ($data[$table] as $row) {
                         $row = array_intersect_key((array) $row, array_flip($columns));
-                        if ($table === 'users' && ! array_key_exists('password', $row)) {
+                        // Kolom terkecuali (password/remember_token)
+                        // tidak pernah diambil dari payload, apa pun isinya.
+                        foreach ($exclude as $excluded) {
+                            unset($row[$excluded]);
+                        }
+                        if ($table === 'users') {
                             $row['password'] = $existingPasswords['id:'.($row['id'] ?? '')]
                                 ?? $existingPasswords['username:'.($row['username'] ?? '')]
                                 ?? $existingPasswords['email:'.($row['email'] ?? '')]
@@ -420,6 +447,9 @@ class DatabaseBackup
                     $counts[$table] = count($rows);
                 }
             });
+        } catch (\Throwable $e) {
+            self::discardStagedFiles($stagedFiles);
+            throw $e;
         } finally {
             Schema::enableForeignKeyConstraints();
         }
@@ -427,11 +457,25 @@ class DatabaseBackup
         if (Schema::hasTable('users') && Schema::hasColumn('users', 'remember_token')) {
             DB::table('users')->update(['remember_token' => null]);
         }
-        $filesWritten = self::restoreFiles($payload['files'] ?? []);
+        try {
+            $filesWritten = self::commitStagedFiles($stagedFiles);
+        } catch (\Throwable $e) {
+            self::discardStagedFiles($stagedFiles);
+            throw new \RuntimeException(
+                'Database sudah dipulihkan tetapi file foto/TTD gagal ditulis: '
+                .$e->getMessage().' Periksa izin folder lalu restore ulang.', 0, $e);
+        }
+        self::deleteOrphanRestoredFiles($data);
+        // Token idempotency web (cache) tidak bisa dienumerasi:
+        // naikkan versi namespace-nya supaya token lama tidak berlaku.
+        \Illuminate\Support\Facades\Cache::forever(
+            'idem:web:version',
+            (int) \Illuminate\Support\Facades\Cache::get('idem:web:version', 1) + 1);
         AuditLog::record('backup.restored',
             'Backup dipulihkan dari '.basename($path).' ('.array_sum($counts).' baris, '
             .$filesWritten.' file).',
-            details: ['file' => basename($path), 'tables' => $counts, 'files' => $filesWritten]);
+            details: ['file' => basename($path), 'tables' => $counts, 'files' => $filesWritten],
+            strict: true);
 
         return ['tables' => $counts, 'files' => $filesWritten];
     }
@@ -440,15 +484,55 @@ class DatabaseBackup
      * Validasi isi backup sebelum data lama disentuh: bentuk tabel
      * dan referensi antar-tabel Temple/invoice harus utuh.
      */
+    /** Tabel inti yang wajib ada di backup; tabel modul baru boleh absen (backup lama). */
+    private const CORE_TABLES = [
+        'users', 'trips', 'participants', 'payments',
+        'invoice_settings', 'invoice_signers',
+    ];
+
     private static function assertRestoreDataValid(array $data): void
     {
+        // Payload kosong/tidak lengkap tidak boleh mengosongkan DB.
+        foreach (self::CORE_TABLES as $core) {
+            if (! array_key_exists($core, $data)) {
+                throw new \RuntimeException(
+                    'Backup tidak lengkap: tabel inti '.$core.' tidak ada. Restore ditolak.');
+            }
+        }
+        foreach (array_keys($data) as $table) {
+            if (! array_key_exists($table, self::TABLES)) {
+                throw new \RuntimeException('Backup berisi tabel tidak dikenal: '.$table.'. Restore ditolak.');
+            }
+        }
+        if (! is_array($data['users']) || $data['users'] === []) {
+            throw new \RuntimeException(
+                'Backup tidak berisi user admin; restore akan mengunci semua orang keluar. Ditolak.');
+        }
+        self::assertUserRowsValid($data['users']);
         foreach ($data as $table => $rows) {
             if (! is_array($rows)) {
                 throw new \RuntimeException('Isi backup tidak valid: tabel '.$table.' bukan daftar baris.');
             }
+            $seenIds = [];
             foreach ($rows as $row) {
                 if (! is_array($row)) {
                     throw new \RuntimeException('Isi backup tidak valid: baris tabel '.$table.' rusak.');
+                }
+                foreach ($row as $column => $value) {
+                    if ($value !== null && ! is_scalar($value)) {
+                        throw new \RuntimeException(
+                            'Isi backup tidak valid: '.$table.'.'.$column.' bukan nilai sederhana.');
+                    }
+                }
+                if (array_key_exists('id', $row) && $row['id'] !== null) {
+                    if (! is_int($row['id']) && ! (is_string($row['id']) && ctype_digit($row['id']))) {
+                        throw new \RuntimeException('Isi backup tidak valid: id '.$table.' rusak.');
+                    }
+                    if (isset($seenIds[(int) $row['id']])) {
+                        throw new \RuntimeException(
+                            'Backup tidak konsisten: id '.$table.' #'.$row['id'].' duplikat.');
+                    }
+                    $seenIds[(int) $row['id']] = true;
                 }
             }
         }
@@ -503,43 +587,232 @@ class DatabaseBackup
         }
     }
 
-    private static function restoreFiles(array $files): int
+    /**
+     * Baris user backup: wajib punya identitas, unik, TANPA password
+     * (payload tidak boleh menimpa password user existing), dan
+     * minimal satu user cocok dengan user saat ini supaya password
+     * yang dipertahankan membuat admin tetap bisa login (anti-lockout).
+     */
+    private static function assertUserRowsValid(array $users): void
+    {
+        $seen = ['id' => [], 'username' => [], 'email' => []];
+        foreach ($users as $row) {
+            if (! is_array($row)) {
+                throw new \RuntimeException('Isi backup tidak valid: baris user rusak.');
+            }
+            if (array_key_exists('password', $row) || array_key_exists('remember_token', $row)) {
+                throw new \RuntimeException(
+                    'Backup berisi password/remember_token user; restore ditolak demi keamanan.');
+            }
+            if (empty($row['name']) || (empty($row['username']) && empty($row['email']))) {
+                throw new \RuntimeException(
+                    'Isi backup tidak valid: user tanpa nama/username/email.');
+            }
+            foreach (['id', 'username', 'email'] as $key) {
+                $value = $row[$key] ?? null;
+                if ($value === null || $value === '') {
+                    continue;
+                }
+                $normalized = $key === 'id' ? (string) (int) $value : mb_strtolower((string) $value);
+                if (isset($seen[$key][$normalized])) {
+                    throw new \RuntimeException('Backup tidak konsisten: '.$key.' user duplikat.');
+                }
+                $seen[$key][$normalized] = true;
+            }
+        }
+        if (Schema::hasTable('users')) {
+            $existing = DB::table('users')->get(['id', 'username', 'email']);
+            if ($existing->isNotEmpty()) {
+                $matches = false;
+                foreach ($users as $row) {
+                    foreach ($existing as $current) {
+                        if ((isset($row['id']) && (int) $row['id'] === (int) $current->id)
+                            || (! empty($row['username']) && $current->username
+                                && mb_strtolower((string) $row['username']) === mb_strtolower($current->username))
+                            || (! empty($row['email']) && $current->email
+                                && mb_strtolower((string) $row['email']) === mb_strtolower($current->email))) {
+                            $matches = true;
+                            break 2;
+                        }
+                    }
+                }
+                if (! $matches) {
+                    throw new \RuntimeException(
+                        'Tidak ada user backup yang cocok dengan admin saat ini; '
+                        .'restore akan mengunci semua orang keluar (password tidak ikut backup). Ditolak.');
+                }
+            }
+        }
+    }
+
+    /**
+     * Validasi + staging file backup sebelum DB disentuh.
+     * Whitelist ekstensi gambar, path tanpa traversal/backslash,
+     * basename unik per folder tujuan (anti-collision), checksum
+     * wajib cocok, isi benar-benar gambar sesuai ekstensi.
+     *
+     * @return array<int,array{target:string,staged:string,signature_from:?string,signature_to:?string}>
+     */
+    private static function stageRestoreFiles(array $files): array
+    {
+        $allowedExt = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg',
+            'png' => 'image/png', 'webp' => 'image/webp'];
+        $staged = [];
+        $seenTargets = [];
+        $totalBytes = 0;
+        $stageDir = self::directory().'/.restore-stage-'.Str::lower(Str::random(8));
+        try {
+            foreach ($files as $file) {
+                if (! is_array($file)) {
+                    throw new \RuntimeException('Isi backup tidak valid: entri file rusak.');
+                }
+                $path = (string) ($file['path'] ?? '');
+                $kind = (string) ($file['kind'] ?? '');
+                if ($path === '' || str_contains($path, '..') || str_contains($path, '\\')
+                    || str_starts_with($path, '/') || str_contains($path, "\0")) {
+                    throw new \RuntimeException('Path file backup tidak aman: '.$path);
+                }
+                $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+                if (! isset($allowedExt[$ext])) {
+                    throw new \RuntimeException(
+                        'Ekstensi file backup tidak diizinkan: '.$path.' (hanya jpg/png/webp).');
+                }
+                $base = basename($path);
+                if ($base === '' || $base !== basename(str_replace('\\', '/', $path))) {
+                    throw new \RuntimeException('Nama file backup tidak aman: '.$path);
+                }
+                $signatureFrom = null;
+                $signatureTo = null;
+                if ($kind === 'trip_photo' && str_starts_with($path, 'images/trips/')) {
+                    $target = public_path('images/trips/'.$base);
+                } elseif ($kind === 'signature'
+                    && (str_starts_with($path, 'private/signatures/')
+                        || str_starts_with($path, 'images/signatures/'))) {
+                    $target = storage_path('app/private/signatures/'.$base);
+                    if (str_starts_with($path, 'images/signatures/')) {
+                        $signatureFrom = $path;
+                        $signatureTo = 'private/signatures/'.$base;
+                    }
+                } else {
+                    throw new \RuntimeException('Jenis/path file backup tidak dikenal: '.$path);
+                }
+                if (isset($seenTargets[$target])) {
+                    throw new \RuntimeException(
+                        'Dua file backup bertabrakan di tujuan yang sama: '.$base.'. Restore ditolak.');
+                }
+                $seenTargets[$target] = true;
+                $bytes = base64_decode((string) ($file['content_base64'] ?? ''), true);
+                if ($bytes === false || $bytes === '') {
+                    throw new \RuntimeException('Isi file backup rusak: '.$path);
+                }
+                $totalBytes += strlen($bytes);
+                if (strlen($bytes) > 10 * 1024 * 1024 || $totalBytes > 50 * 1024 * 1024) {
+                    throw new \RuntimeException('File backup terlalu besar: '.$path);
+                }
+                if (empty($file['sha256'])
+                    || ! hash_equals((string) $file['sha256'], hash('sha256', $bytes))) {
+                    throw new \RuntimeException('Checksum file backup tidak cocok: '.$path);
+                }
+                $info = @getimagesizefromstring($bytes);
+                if ($info === false || ($info['mime'] ?? null) !== $allowedExt[$ext]) {
+                    throw new \RuntimeException('File backup bukan gambar valid sesuai ekstensinya: '.$path);
+                }
+                File::ensureDirectoryExists($stageDir);
+                $stagedPath = $stageDir.'/'.count($staged).'-'.$base;
+                if (file_put_contents($stagedPath, $bytes) === false) {
+                    throw new \RuntimeException('Gagal menyiapkan file restore: '.$path);
+                }
+                $staged[] = [
+                    'target' => $target, 'staged' => $stagedPath,
+                    'signature_from' => $signatureFrom, 'signature_to' => $signatureTo,
+                ];
+            }
+        } catch (\Throwable $e) {
+            self::discardStagedFiles($staged);
+            if (is_dir($stageDir)) {
+                File::deleteDirectory($stageDir);
+            }
+            throw $e;
+        }
+
+        return $staged;
+    }
+
+    /** Pindahkan file staging ke tujuan (rename atomik per file). */
+    private static function commitStagedFiles(array $staged): int
     {
         $written = 0;
-        foreach ($files as $file) {
-            $path = (string) ($file['path'] ?? '');
-            $bytes = base64_decode((string) ($file['content_base64'] ?? ''), true);
-            if ($bytes === false || $path === '' || str_contains($path, '..')) {
-                continue;
+        foreach ($staged as $file) {
+            File::ensureDirectoryExists(dirname($file['target']));
+            if (! rename($file['staged'], $file['target'])) {
+                throw new \RuntimeException('Gagal menulis '.basename($file['target']).'.');
             }
-            if (isset($file['sha256']) && ! hash_equals((string) $file['sha256'], hash('sha256', $bytes))) {
-                continue;
+            $written++;
+            if ($file['signature_from'] && Schema::hasTable('invoice_signers')) {
+                DB::table('invoice_signers')
+                    ->where('signature_path', $file['signature_from'])
+                    ->update(['signature_path' => $file['signature_to']]);
             }
-            if (($file['kind'] ?? null) === 'trip_photo' && str_starts_with($path, 'images/trips/')) {
-                $target = public_path('images/trips/'.basename($path));
-            } elseif (($file['kind'] ?? null) === 'signature'
-                && (str_starts_with($path, 'private/signatures/')
-                    || str_starts_with($path, 'images/signatures/'))) {
-                // TTD selalu dipulihkan ke penyimpanan privat.
-                $target = storage_path('app/private/signatures/'.basename($path));
-                if (str_starts_with($path, 'images/signatures/') && Schema::hasTable('invoice_signers')) {
-                    DB::table('invoice_signers')->where('signature_path', $path)
-                        ->update(['signature_path' => 'private/signatures/'.basename($path)]);
-                }
-            } else {
-                continue;
-            }
-            File::ensureDirectoryExists(dirname($target));
-            $temporary = $target.'.tmp-'.Str::lower(Str::random(8));
-            if (file_put_contents($temporary, $bytes) !== false
-                && rename($temporary, $target)) {
-                $written++;
-            } else {
-                @unlink($temporary);
-            }
+        }
+        if ($staged !== []) {
+            File::deleteDirectory(dirname($staged[0]['staged']));
         }
 
         return $written;
+    }
+
+    private static function discardStagedFiles(array $staged): void
+    {
+        foreach ($staged as $file) {
+            @unlink($file['staged']);
+        }
+        if ($staged !== []) {
+            File::deleteDirectory(dirname($staged[0]['staged']));
+        }
+    }
+
+    /**
+     * Hapus foto trip/TTD lama yang tidak dirujuk data hasil restore
+     * (orphan), hanya di folder upload aplikasi + ekstensi gambar.
+     */
+    private static function deleteOrphanRestoredFiles(array $data): void
+    {
+        $referencedPhotos = [];
+        foreach ($data['trips'] ?? [] as $trip) {
+            if (! empty($trip['photo_path'])) {
+                $referencedPhotos[basename((string) $trip['photo_path'])] = true;
+            }
+        }
+        $referencedSignatures = [];
+        foreach ($data['invoice_signers'] ?? [] as $signer) {
+            if (! empty($signer['signature_path'])) {
+                $referencedSignatures[basename((string) $signer['signature_path'])] = true;
+            }
+        }
+        // Snapshot TTD invoice lama juga merujuk file yang sama.
+        foreach (['participants' => 'invoice_signature_path',
+            'manual_invoices' => 'signer_signature_path',
+            'estimates' => 'signer_signature_path'] as $table => $column) {
+            foreach ($data[$table] ?? [] as $row) {
+                if (! empty($row[$column])) {
+                    $referencedSignatures[basename((string) $row[$column])] = true;
+                }
+            }
+        }
+        $sweep = function (string $dir, array $keep) {
+            if (! is_dir($dir)) {
+                return;
+            }
+            foreach (File::files($dir) as $file) {
+                $name = $file->getFilename();
+                if (! isset($keep[$name])
+                    && in_array(strtolower($file->getExtension()), ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                    @unlink($file->getPathname());
+                }
+            }
+        };
+        $sweep(public_path('images/trips'), $referencedPhotos);
+        $sweep(storage_path('app/private/signatures'), $referencedSignatures);
     }
 
     /** Verifikasi checksum file backup terhadap file .sha256 pendamping. */
@@ -564,19 +837,59 @@ class DatabaseBackup
         return true;
     }
 
+    /**
+     * Retensi: 12 backup terbaru + backup terbaru tiap hari selama
+     * 30 hari terakhir. Membuat banyak backup dalam satu hari tidak
+     * bisa menggeser keluar backup hari-hari sebelumnya.
+     */
     public static function prune(int $keep = 12): void
     {
         if (! File::exists(self::directory())) {
             return;
         }
         $backups = collect(File::files(self::directory()))
-            ->reject(fn ($f) => str_ends_with($f->getFilename(), '.sha256')
-                || str_ends_with($f->getFilename(), '.meta.json')
-                || str_starts_with($f->getFilename(), '.'))
+            ->reject(fn ($f) => self::isSidecarOrTemp($f->getFilename()))
             ->sortByDesc(fn ($f) => $f->getMTime())->values();
-        foreach ($backups->slice($keep) as $f) {
-            File::delete([$f->getPathname(), $f->getPathname().'.sha256', $f->getPathname().'.meta.json']);
+        $keepPaths = $backups->take($keep)->map(fn ($f) => $f->getPathname())->all();
+        $seenDays = [];
+        $cutoff = now()->subDays(30)->timestamp;
+        foreach ($backups as $f) {
+            if ($f->getMTime() < $cutoff) {
+                continue;
+            }
+            $day = date('Y-m-d', $f->getMTime());
+            if (! isset($seenDays[$day])) {
+                $seenDays[$day] = true;
+                $keepPaths[] = $f->getPathname();
+            }
         }
+        foreach ($backups as $f) {
+            if (! in_array($f->getPathname(), $keepPaths, true)) {
+                File::delete([$f->getPathname(), $f->getPathname().'.sha256', $f->getPathname().'.meta.json']);
+            }
+        }
+        // File sementara backup yang gagal tidak ikut daftar/retensi;
+        // bersihkan yang sudah lebih dari sehari.
+        foreach (File::files(self::directory()) as $f) {
+            if (str_contains($f->getFilename(), '.tmp-')
+                && $f->getMTime() < now()->subDay()->timestamp) {
+                @unlink($f->getPathname());
+            }
+        }
+        foreach (File::directories(self::directory()) as $dir) {
+            if (str_starts_with(basename($dir), '.restore-stage-')
+                && filemtime($dir) < now()->subDay()->timestamp) {
+                File::deleteDirectory($dir);
+            }
+        }
+    }
+
+    private static function isSidecarOrTemp(string $name): bool
+    {
+        return str_ends_with($name, '.sha256')
+            || str_ends_with($name, '.meta.json')
+            || str_contains($name, '.tmp-')
+            || str_starts_with($name, '.');
     }
 
     public static function list(): array
@@ -586,9 +899,7 @@ class DatabaseBackup
         }
 
         return collect(File::files(self::directory()))
-            ->reject(fn ($f) => str_ends_with($f->getFilename(), '.sha256')
-                || str_ends_with($f->getFilename(), '.meta.json')
-                || str_starts_with($f->getFilename(), '.'))
+            ->reject(fn ($f) => self::isSidecarOrTemp($f->getFilename()))
             ->sortByDesc(fn ($f) => $f->getMTime())
             ->map(function ($f) {
                 $meta = null;

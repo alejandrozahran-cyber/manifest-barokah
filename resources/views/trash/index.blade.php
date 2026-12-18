@@ -20,7 +20,8 @@ nominalnya lagi ke pembayaran invoice. Hapus permanen tidak bisa dibatalkan.</p>
                     • Dihapus {{ $trip->deleted_at->translatedFormat('d F Y, H:i') }}</div>
             </div>
             <div class="row">
-                <form method="POST" action="{{ route('trash.trips.restore', $trip->id) }}">
+                <form method="POST" action="{{ route('trash.trips.restore', $trip->id) }}"
+                      data-confirm="Pulihkan trip {{ $trip->name }} beserta manifestnya dari Sampah?">
                     @csrf
                     <button class="btn small" type="submit">Pulihkan</button>
                 </form>
@@ -34,7 +35,7 @@ nominalnya lagi ke pembayaran invoice. Hapus permanen tidak bisa dibatalkan.</p>
     @empty
         <p class="muted">Tidak ada trip di Sampah.</p>
     @endforelse
-    {{ $trips->links() }}
+    {{ $trips->appends(collect(request()->query())->except('trips_page')->all())->links() }}
 </div>
 
 <div class="card">
@@ -47,7 +48,8 @@ nominalnya lagi ke pembayaran invoice. Hapus permanen tidak bisa dibatalkan.</p>
                     • Dihapus {{ $p->deleted_at->translatedFormat('d F Y, H:i') }}</div>
             </div>
             <div class="row">
-                <form method="POST" action="{{ route('trash.participants.restore', $p->id) }}">
+                <form method="POST" action="{{ route('trash.participants.restore', $p->id) }}"
+                      data-confirm="Pulihkan peserta {{ $p->name }} dari Sampah?">
                     @csrf
                     <button class="btn small" type="submit">Pulihkan</button>
                 </form>
@@ -61,28 +63,28 @@ nominalnya lagi ke pembayaran invoice. Hapus permanen tidak bisa dibatalkan.</p>
     @empty
         <p class="muted">Tidak ada peserta di Sampah.</p>
     @endforelse
-    {{ $participants->links() }}
+    {{ $participants->appends(collect(request()->query())->except('participants_page')->all())->links() }}
 </div>
 
 @php
     $templeSections = [
-        ['title' => 'Invoice Advance Terhapus', 'rows' => $manualInvoices,
+        ['title' => 'Invoice Advance Terhapus', 'page' => 'invoices_page', 'rows' => $manualInvoices,
          'label' => fn ($r) => 'No. '.$r->invoice_no.' • '.$r->client_name,
          'meta' => fn ($r) => 'Total '.Rupiah::format($r->total).' • dibayar '.Rupiah::format($r->paid_amount),
          'restore' => 'trash.manual-invoices.restore', 'force' => 'trash.manual-invoices.forceDelete'],
-        ['title' => 'Estimate Terhapus', 'rows' => $estimates,
+        ['title' => 'Estimate Terhapus', 'page' => 'estimates_page', 'rows' => $estimates,
          'label' => fn ($r) => $r->estimate_no.' • '.$r->client_name,
          'meta' => fn ($r) => 'Total '.Rupiah::format($r->total).' • '.$r->statusLabel(),
          'restore' => 'trash.estimates.restore', 'force' => 'trash.estimates.forceDelete'],
-        ['title' => 'Purchase Order Terhapus', 'rows' => $purchaseOrders,
+        ['title' => 'Purchase Order Terhapus', 'page' => 'purchase_orders_page', 'rows' => $purchaseOrders,
          'label' => fn ($r) => $r->po_no.' • '.$r->vendor_name,
          'meta' => fn ($r) => 'Total '.Rupiah::format($r->total).' • '.$r->statusLabel(),
          'restore' => 'trash.purchase-orders.restore', 'force' => 'trash.purchase-orders.forceDelete'],
-        ['title' => 'Inventory Terhapus', 'rows' => $inventoryItems,
+        ['title' => 'Inventory Terhapus', 'page' => 'inventory_page', 'rows' => $inventoryItems,
          'label' => fn ($r) => $r->name.($r->sku ? ' ('.$r->sku.')' : ''),
          'meta' => fn ($r) => 'Stok '.$r->stockValue().' '.$r->unit,
          'restore' => 'trash.inventory-items.restore', 'force' => 'trash.inventory-items.forceDelete'],
-        ['title' => 'Kwitansi Terhapus', 'rows' => $receipts,
+        ['title' => 'Kwitansi Terhapus', 'page' => 'receipts_page', 'rows' => $receipts,
          'label' => fn ($r) => $r->receipt_no.' • '.$r->client_name,
          'meta' => fn ($r) => Rupiah::format($r->amount).' • '.$r->method,
          'restore' => 'trash.receipts.restore', 'force' => 'trash.receipts.forceDelete'],
@@ -99,7 +101,8 @@ nominalnya lagi ke pembayaran invoice. Hapus permanen tidak bisa dibatalkan.</p>
                     • Dihapus {{ $row->deleted_at->translatedFormat('d F Y, H:i') }}</div>
             </div>
             <div class="row">
-                <form method="POST" action="{{ route($section['restore'], $row->id) }}">
+                <form method="POST" action="{{ route($section['restore'], $row->id) }}"
+                      data-confirm="Pulihkan {{ $section['label']($row) }} dari Sampah? {{ $section['meta']($row) }}">
                     @csrf
                     <button class="btn small" type="submit">Pulihkan</button>
                 </form>
@@ -113,7 +116,7 @@ nominalnya lagi ke pembayaran invoice. Hapus permanen tidak bisa dibatalkan.</p>
     @empty
         <p class="muted">Tidak ada data di Sampah.</p>
     @endforelse
-    {{ $section['rows']->links() }}
+    {{ $section['rows']->appends(collect(request()->query())->except($section['page'])->all())->links() }}
 </div>
 @endforeach
 
