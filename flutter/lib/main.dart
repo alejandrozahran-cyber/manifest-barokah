@@ -924,10 +924,36 @@ DateTime hariIniWib() {
   final w = DateTime.now().toUtc().add(const Duration(hours: 7));
   return DateTime(w.year, w.month, w.day);
 }
+/// Nomor kursi peserta dari respons API, toleran dua bentuk:
+/// daftar integer `seat_number_list` [3, 4] (server baru, nomor
+/// ASLI) atau teks label `seat_numbers` "3, 4" / "3A" (server
+/// lama). Dulu APK memaksa cast teks itu ke List sehingga login
+/// operasional gagal total begitu ada peserta (18 Des 2026).
+/// Label custom tanpa angka di depan dilewati, bukan crash.
+List<int> kursiDariApi(dynamic v) {
+  final hasil = <int>[];
+  void tambah(int n) {
+    if (n > 0 && !hasil.contains(n)) hasil.add(n);
+  }
+  if (v is List) {
+    for (final k in v) {
+      tambah(_angka(k));
+    }
+  } else if (v is num) {
+    tambah(v.toInt());
+  } else if (v is String) {
+    for (final bagian in v.split(',')) {
+      final cocok = RegExp(r'^\s*(\d+)').firstMatch(bagian);
+      if (cocok != null) tambah(int.parse(cocok.group(1)!));
+    }
+  }
+  return hasil;
+}
+
 Peserta _pesertaDariApi(Map<String, dynamic> j,
     {String tripNama = '', String tripTanggal = '', DateTime? berangkat}) {
   final catatan = <CatatanPeserta>[
-    for (final n in (j['notes'] as List? ?? const []))
+    for (final n in _daftar(j['notes']))
       if (n is Map) CatatanPeserta(_teks(n['body']), id: _angka(n['id']), penting: n['is_important'] == true),
   ]..sort((a, b) => (b.penting ? 1 : 0).compareTo(a.penting ? 1 : 0));
   final statusServer = _teks(j['status']);
@@ -945,7 +971,7 @@ Peserta _pesertaDariApi(Map<String, dynamic> j,
     invoiceSignerName: _teks(j['invoice_signer_name']),
     invoiceSignatureUrl: _teks(j['invoice_signature_url']),
     invoiceIssuedAt: _teks(j['invoice_issued_at'] ?? j['invoice_date']),
-    kursi: [for (final k in (j['seat_numbers'] as List? ?? const [])) _angka(k)],
+    kursi: kursiDariApi(j['seat_number_list'] ?? j['seat_numbers']),
     catatan: catatan,
     refundAmount: _angka(j['refund_amount']),
     refundNote: _teks(j['refund_note'] ?? j['refund_reason']),
@@ -962,7 +988,7 @@ Peserta _pesertaDariApi(Map<String, dynamic> j,
     invoiceDueDate: _teks(j['invoice_due_date'] ??
         _peta(j['invoice_custom'])['due_date']),
     pembayaran: [
-      for (final b in (j['payments'] as List? ?? const []))
+      for (final b in _daftar(j['payments']))
         if (b is Map)
           Pembayaran(_angka(b['id']), _angka(b['amount']),
               _tanggalId(b['paid_at']), _teks(b['method']), _teks(b['note'])),
@@ -1060,9 +1086,9 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
       if (raw is Map && raw['participant'] is Map)
         ReminderItem(
           _pesertaDariApi(Map<String, dynamic>.from(raw['participant'] as Map),
-              tripNama: _teks((raw['trip'] as Map?)?['name']),
-              tripTanggal: _tanggalId((raw['trip'] as Map?)?['departure_date']),
-              berangkat: DateTime.tryParse(_teks((raw['trip'] as Map?)?['departure_date']))),
+              tripNama: _teks(_peta(raw['trip'])['name']),
+              tripTanggal: _tanggalId(_peta(raw['trip'])['departure_date']),
+              berangkat: DateTime.tryParse(_teks(_peta(raw['trip'])['departure_date']))),
           _angka(raw['days_left']),
           billingLink: _teks(raw['billing_link']),
         ),
@@ -12134,7 +12160,7 @@ class _DenahPageState extends State<DenahPage> {
           if (e.value == pk) preset = e.key;
         }
         isi.clear();
-        for (final raw in (d['seats'] as List? ?? const [])) {
+        for (final raw in _daftar(d['seats'])) {
           if (raw is! Map) continue;
           final hex = _teks(raw['color']).replaceAll('#', '');
           final warna = int.tryParse(hex, radix: 16);

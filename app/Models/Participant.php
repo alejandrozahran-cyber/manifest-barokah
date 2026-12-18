@@ -82,6 +82,26 @@ class Participant extends Model
             ->implode(', ');
     }
 
+    /**
+     * Nomor kursi ASLI peserta ini sebagai daftar integer, mis. [3, 4]
+     * (kosong bila belum ditempatkan). Kontrak API untuk klien yang
+     * butuh angka (APK): seatNumbers() di atas adalah teks label
+     * tampilan ("3A, 4") dan tidak boleh di-parse sebagai daftar.
+     *
+     * @return int[]
+     */
+    public function seatNumberList(): array
+    {
+        $assignments = $this->relationLoaded('seatAssignments')
+            ? $this->seatAssignments
+            : ($this->exists ? $this->seatAssignments()->get() : collect());
+
+        return $assignments
+            ->map(fn (SeatAssignment $a) => (int) $a->seat_number)
+            ->values()
+            ->all();
+    }
+
     /** Bebaskan semua kursi peserta ini di denah (label nomor custom tetap). */
     public function freeSeats(): void
     {

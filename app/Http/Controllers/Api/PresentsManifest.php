@@ -71,7 +71,11 @@ trait PresentsManifest
             'invoice_due_date' => $participant->invoice_due_date?->toDateString(),
             'invoice_custom_note' => $participant->invoice_custom_note,
             'balance' => $participant->balance(),
+            // seat_numbers = teks label tampilan ("3A, 4") untuk
+            // manusia/WA; seat_number_list = daftar integer nomor
+            // kursi asli untuk klien (APK jangan parse teksnya).
             'seat_numbers' => $participant->seatNumbers(),
+            'seat_number_list' => $participant->seatNumberList(),
             'billing_link' => $participant->balance() > 0 ? $participant->billingLink() : null,
             // GET tidak menerbitkan invoice: nomor hanya tampil bila
             // sudah diterbitkan eksplisit (POST invoice/issue).

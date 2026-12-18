@@ -224,6 +224,7 @@ class SeatMapController extends Controller
         return response()->json([
             'data' => $this->participantArray($participant),
             'seat_numbers' => $participant->seatNumbers(),
+            'seat_number_list' => $participant->seatNumberList(),
             'warning' => $participant->status() === 'Belum DP'
                 ? $participant->name.' belum DP — alurnya deposit dulu baru kunci kursi.'
                 : null,

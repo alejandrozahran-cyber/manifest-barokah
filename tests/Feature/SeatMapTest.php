@@ -354,6 +354,10 @@ class SeatMapTest extends TestCase
         $this->withHeaders($headers)->postJson('/api/participants/'.$zahran->id.'/seats', ['seat_numbers' => [5]])
             ->assertOk()->assertJsonPath('seat_numbers', '5')
             ->assertJsonPath('data.seat_numbers', '5')
+            // Daftar integer nomor asli untuk APK (seat_numbers teks
+            // label pernah bikin login operasional APK crash).
+            ->assertJsonPath('seat_number_list', [5])
+            ->assertJsonPath('data.seat_number_list', [5])
             ->assertJsonPath('warning', null);
         $this->withHeaders($headers)->postJson('/api/participants/'.$pesertaB->id.'/seats', ['seat_numbers' => [5]])
             ->assertStatus(422);
@@ -363,7 +367,9 @@ class SeatMapTest extends TestCase
 
         // Lepas semua kursi lewat API (array kosong).
         $this->withHeaders($headers)->postJson('/api/participants/'.$zahran->id.'/seats', ['seat_numbers' => []])
-            ->assertOk()->assertJsonPath('seat_numbers', '');
+            ->assertOk()->assertJsonPath('seat_numbers', '')
+            ->assertJsonPath('seat_number_list', [])
+            ->assertJsonPath('data.seat_number_list', []);
     }
 
     public function test_klik_kursi_editor_dan_pilih_kursi_memuat_script_dan_sel_tabel_bisa_diklik(): void

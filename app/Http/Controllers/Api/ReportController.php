@@ -197,6 +197,7 @@ class ReportController extends Controller
                 'refund_amount' => (int) $p->refund_amount,
                 'balance' => $p->balance(),
                 'seat_numbers' => $p->seatNumbers(),
+                'seat_number_list' => $p->seatNumberList(),
             ])->values()->all(),
             'report_text' => TripReport::text($trip),
         ];

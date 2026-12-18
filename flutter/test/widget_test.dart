@@ -6,6 +6,21 @@ import 'package:barokah_manifest/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('kursiDariApi toleran daftar, teks label, dan kosong', () {
+    // Server baru: daftar integer nomor asli.
+    expect(kursiDariApi([3, 4]), [3, 4]);
+    expect(kursiDariApi(['3', 4]), [3, 4]);
+    // Server lama: teks label "3, 4" (dulu crash cast ke List dan
+    // login operasional gagal total begitu ada peserta).
+    expect(kursiDariApi('3, 4'), [3, 4]);
+    expect(kursiDariApi('5'), [5]);
+    expect(kursiDariApi('3A'), [3]);
+    expect(kursiDariApi(''), isEmpty);
+    expect(kursiDariApi(null), isEmpty);
+    expect(kursiDariApi('VIP'), isEmpty);
+    expect(kursiDariApi([3, 3, 0, -1]), [3]);
+  });
+
   testWidgets('Login Barokah Manifest tampil', (tester) async {
     await tester.pumpWidget(const BarokahManifestApp());
     expect(find.text('Barokah Manifest'), findsOneWidget);
