@@ -73,6 +73,65 @@ void main() {
     expect(belumLogin.baris2, isEmpty);
   });
 
+  test('jadwal notifikasi lokal menghormati role', () {
+    final sekarang = DateTime.utc(2026, 12, 18, 0, 30); // 07.30 WIB
+    final peserta = Peserta('Sinta', '08', 'Sukabumi', 'Instagram', 1, 0, 335000);
+    final operasional = jadwalNotifDariData(
+      peran: 'operasional',
+      reminder: [ReminderItem(peserta, 2)],
+      konten: [KontenLive('Konten', 'Instagram', 'Reels', 'Terjadwal', null,
+          scheduledAt: DateTime(2026, 12, 18, 19))],
+      sekarangUtc: sekarang,
+    );
+    expect(operasional, hasLength(3));
+    expect(operasional.first.judul, contains('Reminder H-5'));
+    expect(operasional.first.isi, contains('Sinta'));
+    // 08.00 WIB = 01.00 UTC hari yang sama.
+    expect(DateTime.fromMillisecondsSinceEpoch(operasional.first.epochMillis,
+        isUtc: true), DateTime.utc(2026, 12, 18, 1));
+
+    final marketing = jadwalNotifDariData(
+      peran: 'marketing',
+      reminder: [ReminderItem(peserta, 2)],
+      konten: [KontenLive('Reels Dufan', 'Instagram', 'Reels', 'Terjadwal',
+          null, scheduledAt: DateTime(2026, 12, 18, 19))],
+      sekarangUtc: sekarang,
+    );
+    expect(marketing.any((j) => j.isi.contains('Reels Dufan')), isTrue);
+    expect(marketing.any((j) => j.isi.contains('Sinta')), isFalse);
+    // Ingat 1 jam sebelum 19.00 WIB = 11.00 UTC.
+    expect(marketing.first.epochMillis,
+        DateTime.utc(2026, 12, 18, 11).millisecondsSinceEpoch);
+
+    expect(jadwalNotifDariData(peran: null, reminder: const [],
+        konten: const [], sekarangUtc: sekarang), isEmpty);
+  });
+
+  test('pencarian global APK menghormati role', () {
+    final trips = [Trip('Open Trip Dufan', '20 Des 2026', 'Sukabumi',
+        335000, 50, 0, 0, berangkat: DateTime(2026, 12, 20))];
+    final peserta = [Peserta('Sinta Dufan', '0812999', 'Sukabumi',
+        'Instagram', 1, 0, 335000, invoiceNumber: '12345678901')];
+    final konten = [KontenLive('Konten Dufan', 'Instagram', 'Reels',
+        'Terjadwal', null)];
+    final operasional = hasilPencarianGlobal(peran: 'operasional',
+        q: 'dufan', trips: trips, peserta: peserta, konten: konten,
+        ide: const []);
+    expect(operasional.map((h) => h.grup), containsAll(['Trip', 'Peserta']));
+    expect(operasional.any((h) => h.judul.contains('Konten')), isFalse);
+    final invoice = hasilPencarianGlobal(peran: 'operasional',
+        q: '12345678901', trips: trips, peserta: peserta, konten: konten,
+        ide: const []);
+    expect(invoice.single.grup, 'Invoice');
+
+    final marketing = hasilPencarianGlobal(peran: 'marketing',
+        q: 'dufan', trips: trips, peserta: peserta, konten: konten,
+        ide: const []);
+    expect(marketing.single.grup, 'Konten');
+    expect(hasilPencarianGlobal(peran: null, q: 'dufan', trips: trips,
+        peserta: peserta, konten: konten, ide: const []), isEmpty);
+  });
+
   testWidgets('Login Barokah Manifest tampil', (tester) async {
     await tester.pumpWidget(const BarokahManifestApp());
     expect(find.text('Barokah Manifest'), findsOneWidget);

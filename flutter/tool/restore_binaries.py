@@ -24,3 +24,39 @@ for rel, b64 in FILES.items():
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_bytes(base64.b64decode(b64))
 print("biner dipulihkan:", len(FILES))
+
+# Bunyi notifikasi imut Manifest: chime pendek ceria dua nada
+# (E6 -> A6) disintesis di sini supaya file .wav biner tidak perlu
+# ikut repo. Dipakai channel notifikasi Android (res/raw/notif_imut).
+import io as _io
+import math as _math
+import struct as _struct
+import wave as _wave
+
+_sr = 22050
+_notes = [(1318.5, 0.0, 0.28), (1760.0, 0.13, 0.42)]
+_frames = []
+for _i in range(int(_sr * 0.62)):
+    _t = _i / _sr
+    _v = 0.0
+    for _f, _start, _length in _notes:
+        _lt = _t - _start
+        if 0 <= _lt < _length:
+            _env = _math.exp(-_lt * 9) * (1 - _math.exp(-_lt * 180))
+            _v += _env * (
+                0.62 * _math.sin(2 * _math.pi * _f * _lt)
+                + 0.20 * _math.sin(2 * _math.pi * _f * 2 * _lt)
+                + 0.07 * _math.sin(2 * _math.pi * _f * 3 * _lt)
+            )
+    _v = max(-0.85, min(0.85, _v * 0.8))
+    _frames.append(_struct.pack("<h", int(_v * 32767)))
+_buf = _io.BytesIO()
+with _wave.open(_buf, "wb") as _w:
+    _w.setnchannels(1)
+    _w.setsampwidth(2)
+    _w.setframerate(_sr)
+    _w.writeframes(b"".join(_frames))
+_target = root / "android/app/src/main/res/raw/notif_imut.wav"
+_target.parent.mkdir(parents=True, exist_ok=True)
+_target.write_bytes(_buf.getvalue())
+print("bunyi notifikasi imut dipulihkan:", _target)

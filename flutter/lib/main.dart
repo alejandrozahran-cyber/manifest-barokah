@@ -454,7 +454,9 @@ void bersihkanStateSesi() {
   _kunciIdemStabil.clear();
   // Widget layar utama ikut dibersihkan: sesudah logout/401 widget
   // hanya menampilkan ajakan login, bukan sisa data akun sebelumnya.
+  // Jadwal notifikasi lokal akun lama juga dibatalkan.
   unawaited(perbaruiWidgetLayarUtama());
+  unawaited(jadwalkanNotifikasiLokal());
 }
 
 /// Teks ringkasan widget layar utama Android, murni dari data yang
@@ -541,6 +543,148 @@ void bersihkanStateSesi() {
 
 const _kanalWidget =
     MethodChannel('id.barokahtour.barokah_manifest/widget');
+const _kanalNotif =
+    MethodChannel('id.barokahtour.barokah_manifest/notif');
+
+/// Satu notifikasi lokal terjadwal (epoch milidetik UTC).
+typedef JadwalNotif = ({int id, String judul, String isi, int epochMillis});
+
+/// Jadwal notifikasi lokal dari data yang dimuat app, ketat per
+/// role. Operasional: ringkasan reminder H-5 tiap 08.00 WIB selama
+/// 3 pagi ke depan (diperbarui tiap app dibuka/data dimuat).
+/// Marketing: pengingat 1 jam sebelum konten terjadwal (maks 20)
+/// + ringkasan konten hari ini tiap 08.00 WIB 3 pagi ke depan.
+/// Tanpa Firebase/server push: jadwal dibuat dari data terakhir
+/// yang dimuat, jadi pembayaran yang masuk saat app tertutup lama
+/// baru ketahuan saat app dibuka lagi.
+List<JadwalNotif> jadwalNotifDariData({
+  required String? peran,
+  required List<ReminderItem> reminder,
+  required List<KontenLive> konten,
+  required DateTime sekarangUtc,
+}) {
+  final hasil = <JadwalNotif>[];
+  // 08.00 WIB = 01.00 UTC.
+  DateTime pagiBerikutnya(int tambahHari) {
+    var d = DateTime.utc(sekarangUtc.year, sekarangUtc.month,
+        sekarangUtc.day, 1).add(Duration(days: tambahHari));
+    if (!d.isAfter(sekarangUtc)) d = d.add(const Duration(days: 1));
+    return d;
+  }
+  if (peran == 'operasional' && reminder.isNotEmpty) {
+    final nama = reminder.take(3).map((r) => r.peserta.nama).join(', ');
+    for (var i = 0; i < 3; i++) {
+      hasil.add((
+        id: 1000 + i,
+        judul: '⏰ Reminder H-5 Manifest',
+        isi: '${reminder.length} peserta belum lunas menjelang '
+            'keberangkatan: $nama${reminder.length > 3 ? ', …' : ''}. '
+            'Ketuk untuk menagih via WA.',
+        epochMillis: pagiBerikutnya(i).millisecondsSinceEpoch,
+      ));
+    }
+  } else if (peran == 'marketing') {
+    final terjadwal = konten
+        .where((k) => k.status != 'Terposting' &&
+            (k.scheduledAt ?? k.jadwal) != null)
+        .toList()
+      ..sort((a, b) => (a.scheduledAt ?? a.jadwal)!
+          .compareTo(b.scheduledAt ?? b.jadwal!));
+    var n = 0;
+    for (final k in terjadwal) {
+      if (n >= 20) break;
+      // scheduledAt server dianggap WIB; ubah ke UTC untuk alarm.
+      final waktuWib = k.scheduledAt ?? k.jadwal!;
+      final ingatUtc = DateTime.utc(waktuWib.year, waktuWib.month,
+              waktuWib.day, waktuWib.hour, waktuWib.minute)
+          .subtract(const Duration(hours: 8)); // -7 WIB, -1 jam ingat
+      if (!ingatUtc.isAfter(sekarangUtc)) continue;
+      hasil.add((
+        id: 2000 + n,
+        judul: '🎯 Waktunya posting sebentar lagi',
+        isi: '${k.judul} (${k.platform} • ${k.format}) terjadwal '
+            '1 jam lagi. Siapkan caption-nya ya!',
+        epochMillis: ingatUtc.millisecondsSinceEpoch,
+      ));
+      n++;
+    }
+    final hariIniWib = hariIniWibDari(sekarangUtc);
+    final hariIni = terjadwal.where((k) {
+      final d = k.scheduledAt ?? k.jadwal!;
+      return d.year == hariIniWib.year && d.month == hariIniWib.month &&
+          d.day == hariIniWib.day;
+    }).length;
+    if (hariIni > 0) {
+      for (var i = 0; i < 3; i++) {
+        hasil.add((
+          id: 2100 + i,
+          judul: '🎯 Konten hari ini',
+          isi: i == 0
+              ? 'Ada $hariIni konten terjadwal hari ini. '
+                  'Jangan lupa posting ya!'
+              : 'Cek Pusat Konten: ada konten yang menunggu diposting.',
+          epochMillis: pagiBerikutnya(i).millisecondsSinceEpoch,
+        ));
+      }
+    }
+  }
+  return hasil;
+}
+
+/// Tanggal hari ini menurut WIB dari instant UTC [sekarangUtc].
+DateTime hariIniWibDari(DateTime sekarangUtc) {
+  final w = sekarangUtc.toUtc().add(const Duration(hours: 7));
+  return DateTime(w.year, w.month, w.day);
+}
+
+/// Jadwalkan ulang semua notifikasi lokal + tampilkan notifikasi
+/// pembayaran/peserta baru yang belum pernah ditampilkan di HP ini
+/// (dari notifikasi admin server yang baru dimuat). Kegagalan
+/// notifikasi tidak pernah menggagalkan aplikasi.
+Future<void> jadwalkanNotifikasiLokal() async {
+  try {
+    if (!peranValid) {
+      await _kanalNotif.invokeMethod<void>('batalkanSemua');
+      return;
+    }
+    await _kanalNotif.invokeMethod<void>('mintaIzin');
+    final jadwal = jadwalNotifDariData(
+      peran: peranPengguna,
+      reminder: liveReminder,
+      konten: liveKonten,
+      sekarangUtc: DateTime.now().toUtc(),
+    );
+    await _kanalNotif.invokeMethod<void>('jadwalkan', [
+      for (final j in jadwal)
+        {'id': j.id, 'judul': j.judul, 'isi': j.isi,
+         'epochMillis': j.epochMillis},
+    ]);
+    // Pembayaran/peserta baru (operasional saja): bandingkan id
+    // notifikasi server terakhir yang sudah ditampilkan di HP ini.
+    if (hanyaOperasional && liveNotifikasi.isNotEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      final terakhir = prefs.getInt('notif_terakhir_ditampilkan') ?? -1;
+      final maks = liveNotifikasi.map((n) => n.id).fold(0, math.max);
+      if (terakhir >= 0 && maks > terakhir) {
+        for (final n in liveNotifikasi
+            .where((n) => n.id > terakhir && !n.dibaca)
+            .take(3)) {
+          await _kanalNotif.invokeMethod<void>('sekarang', {
+            'id': 3000 + (n.id % 1000),
+            'judul': n.jenis == 'pembayaran'
+                ? '💰 Pembayaran baru masuk'
+                : '🔔 ${n.judul}',
+            'isi': n.isi,
+          });
+        }
+      }
+      // Pertama kali: jadikan baseline saja, jangan spam lama.
+      await prefs.setInt('notif_terakhir_ditampilkan', maks);
+    }
+  } catch (_) {
+    // Notifikasi opsional (mis. unit test / izin ditolak).
+  }
+}
 
 /// Tulis ringkasan widget ke SharedPreferences (dibaca
 /// ManifestWidgetProvider native) lalu minta widget menggambar
@@ -1269,8 +1413,10 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
   liveMarketingReport = _peta(snap['report']);
   liveStrategi = _peta(snap['strategi']);
   // Snapshot baru = ringkasan widget layar utama ikut segar,
-  // selalu sesuai role snapshot ini.
+  // selalu sesuai role snapshot ini. Notifikasi lokal dijadwalkan
+  // ulang dari data segar ini juga.
   unawaited(perbaruiWidgetLayarUtama());
+  unawaited(jadwalkanNotifikasiLokal());
 }
 
 /// Cache snapshot data terakhir TERENKRIPSI di flutter_secure_storage
@@ -14295,6 +14441,101 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
   }
 }
 
+// ---------- Pencarian global (satu kolom, ketat per role) ----------
+/// Hasil pencarian dari data yang sudah dimuat aplikasi (ringan,
+/// tanpa request baru). Marketing hanya konten/ide; operasional
+/// trip/peserta/invoice peserta. Data role lain tidak dibaca.
+List<({String grup, String judul, String ket})> hasilPencarianGlobal({
+  required String? peran,
+  required String q,
+  required List<Trip> trips,
+  required List<Peserta> peserta,
+  required List<KontenLive> konten,
+  required List<IdeLive> ide,
+}) {
+  final kata = q.trim().toLowerCase();
+  if (kata.length < 2) return const [];
+  bool cocok(String s) => s.toLowerCase().contains(kata);
+  final hasil = <({String grup, String judul, String ket})>[];
+  if (peran == 'operasional') {
+    for (final t in trips.where((t) => cocok(t.nama) || cocok(t.tujuan))) {
+      hasil.add((grup: 'Trip', judul: t.nama,
+          ket: '${t.tanggal} • sisa ${t.sisa} kursi'));
+    }
+    for (final p in peserta.where((p) =>
+        cocok(p.nama) || cocok(p.wa) || cocok(p.invoiceNumber))) {
+      hasil.add((grup: p.invoiceNumber.isNotEmpty && cocok(p.invoiceNumber)
+              ? 'Invoice' : 'Peserta',
+          judul: p.nama,
+          ket: '${p.tripNama} • ${p.wa} • ${p.status}'
+              '${p.invoiceNumber.isEmpty ? '' : ' • Invoice ${p.invoiceNumber}'}'));
+    }
+  } else if (peran == 'marketing') {
+    for (final k in konten.where((k) =>
+        cocok(k.judul) || cocok(k.platform) || cocok(k.format) ||
+        cocok(k.caption))) {
+      hasil.add((grup: 'Konten', judul: k.judul,
+          ket: '${k.platform} • ${k.format} • ${k.status}'));
+    }
+    for (final i in ide.where((i) =>
+        cocok(i.judul) || cocok(i.kategori) || cocok(i.isi))) {
+      hasil.add((grup: 'Bank Ide', judul: i.judul, ket: i.kategori));
+    }
+  }
+  return hasil.take(60).toList();
+}
+
+class PencarianGlobalPage extends StatefulWidget {
+  const PencarianGlobalPage({super.key});
+  @override
+  State<PencarianGlobalPage> createState() => _PencarianGlobalPageState();
+}
+class _PencarianGlobalPageState extends State<PencarianGlobalPage> {
+  String _q = '';
+  @override
+  Widget build(BuildContext context) {
+    final hasil = hasilPencarianGlobal(
+      peran: peranPengguna, q: _q, trips: liveTrips,
+      peserta: livePeserta, konten: liveKonten, ide: liveIde,
+    );
+    return halamanTurunan(context, 'Pencarian Global',
+        hanyaMarketing
+            ? 'Cari konten atau ide dalam satu kolom'
+            : 'Cari trip, peserta, atau invoice dalam satu kolom',
+        ListView(padding: const EdgeInsets.only(bottom: 120), children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+            child: CupertinoSearchTextField(
+              placeholder: hanyaMarketing
+                  ? 'Judul konten, platform, ide…'
+                  : 'Nama peserta, nomor WA, trip, nomor invoice…',
+              onChanged: (v) => setState(() => _q = v),
+            ),
+          ),
+          if (_q.trim().length < 2)
+            const Padding(padding: EdgeInsets.all(18),
+                child: Text('Ketik minimal 2 huruf ya.', style: sub))
+          else if (hasil.isEmpty)
+            Padding(padding: const EdgeInsets.all(18),
+                child: Text('Tidak ada hasil untuk “$_q”.', style: sub))
+          else
+            for (final h in hasil)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                child: Glass(child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(h.grup.toUpperCase(),
+                      style: const TextStyle(fontSize: 11,
+                          fontWeight: FontWeight.w800, color: azureDeep)),
+                  const SizedBox(height: 3),
+                  Text(h.judul, style: cardTitle),
+                  Text(h.ket, style: sub),
+                ])),
+              ),
+        ]));
+  }
+}
+
 // ---------- Lainnya: semua fitur native di aplikasi ----------
 class LainnyaPage extends StatefulWidget {
   const LainnyaPage({super.key});
@@ -14311,6 +14552,11 @@ class _LainnyaPageState extends State<LainnyaPage> {
           ? 'Digital Marketing & pengaturan akun'
           : 'Laporan, operasional & pengaturan'),
       const SizedBox(height: 10),
+      _menu(context, CupertinoIcons.search, 'Pencarian Global',
+          hanyaMarketing
+              ? 'Cari konten atau ide dalam satu kolom'
+              : 'Cari trip, peserta, atau invoice dalam satu kolom',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const PencarianGlobalPage()))),
       if (hanyaOperasional) _menu(context, CupertinoIcons.bell_fill, 'Notifikasi',
           notifikasiBelumDibaca > 0
               ? '$notifikasiBelumDibaca belum dibaca • peserta baru, pembayaran, reminder H-5'

@@ -19,6 +19,7 @@ use App\Http\Controllers\MarketingController;
 use App\Http\Controllers\MarketingReportController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ParticipantNoteController;
+use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SeatMapController;
 use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\TrashController;
@@ -39,6 +40,9 @@ Route::get('/tanda-tangan/{signer}', [InvoiceSignerController::class, 'signature
     ->middleware('signed')->name('invoice-signers.signature');
 
 Route::middleware('auth')->group(function () {
+    // Pencarian global: hasil dibatasi role di controller
+    // (operasional vs marketing tidak pernah tercampur).
+    Route::get('/cari', [SearchController::class, 'index'])->name('search.index');
     Route::get('/ganti-password', [AuthController::class, 'showChangePassword'])->name('password.edit');
     Route::put('/ganti-password', [AuthController::class, 'changePassword'])->name('password.update');
 
