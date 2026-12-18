@@ -11876,7 +11876,7 @@ class _InvoiceTempleHubPageState extends State<InvoiceTempleHubPage> {
           Expanded(
             child: Stack(
               children: [
-                for (final i in dibuka)
+                for (final i in _pernahDibuka)
                   Positioned.fill(
                     child: Offstage(
                       offstage: _aktif != i,
