@@ -11324,7 +11324,7 @@ class _ReminderPageState extends State<ReminderPage> {
               color: const Color(0xFF25D366), borderRadius: BorderRadius.circular(14),
               onPressed: () async {
                 if (r.billingLink.isNotEmpty) {
-                  if (!await bukaLinkEksternal(r.billingLink) && mounted) {
+                  if (!await bukaLinkEksternal(r.billingLink) && context.mounted) {
                     _info(context, 'Tidak bisa membuka WhatsApp.');
                   }
                   return;
@@ -11335,7 +11335,7 @@ class _ReminderPageState extends State<ReminderPage> {
                     '${p.tripTanggal.isEmpty ? '' : ' pada ${p.tripTanggal}'}. '
                     'Mengingatkan sisa pembayaran ${rp(p.sisaBayar)}. '
                     'Mohon konfirmasi setelah transfer ya Kak. Terima kasih');
-                if (!terbuka && mounted) {
+                if (!terbuka && context.mounted) {
                   _info(context, 'Tidak bisa membuka WhatsApp.');
                 }
               },
@@ -11742,6 +11742,7 @@ class _DenahPageState extends State<DenahPage> {
                 '/api/trips/${widget.trip.id}/seat-map/seats/$no');
           }
           await _muatDenahServer();
+          if (!mounted) return;
           await segarkanSetelahSimpan(context, hanya: {'peserta'},
               pesanSukses: 'Semua kursi dikosongkan di server');
         } else {
@@ -11858,6 +11859,7 @@ class _DenahPageState extends State<DenahPage> {
           Row(children: [
             Expanded(child: CupertinoButton(color: azure, borderRadius: BorderRadius.circular(14),
               onPressed: () async {
+                final konteks = context;
                 await jagaSekali('kursi-simpan-${widget.trip.id}-$no', () async {
                   try {
                     if (widget.trip.id > 0) {
@@ -11881,13 +11883,13 @@ class _DenahPageState extends State<DenahPage> {
                       });
                     }
                   } catch (e) {
-                    if (mounted) _info(context, 'Kursi gagal disimpan: $e');
+                    if (konteks.mounted) _info(konteks, 'Kursi gagal disimpan: $e');
                     return;
                   }
                   if (widget.trip.id > 0) {
                     await _muatDenahServer();
-                    if (mounted) {
-                      await segarkanSetelahSimpan(context,
+                    if (konteks.mounted) {
+                      await segarkanSetelahSimpan(konteks,
                           hanya: {'peserta'},
                           pesanSukses: 'Kursi $no tersimpan di server');
                     }
@@ -11992,15 +11994,15 @@ class _DenahPageState extends State<DenahPage> {
                         await ApiClient.post('/api/participants/${p.id}/seats',
                             {'seat_numbers': terpilih.toList()..sort()});
                       } catch (e) {
-                        if (mounted) _info(context, 'Kursi gagal disimpan: $e');
+                        if (context.mounted) _info(context, 'Kursi gagal disimpan: $e');
                         return;
                       }
-                      if (mounted) {
+                      if (context.mounted) {
                         await segarkanSetelahSimpan(context,
                             hanya: {'peserta'},
                             pesanSukses: 'Kursi ${p.nama} tersimpan di server');
                       }
-                      if (mounted) Navigator.pop(context);
+                      if (context.mounted) Navigator.pop(context);
                     });
                   },
                   child: Text('Simpan Kursi ${widget.pilihUntuk!.nama}',
@@ -14034,7 +14036,7 @@ Uint8List buatPdfTeks(String judul, List<String> baris,
   if (ttdHalamanSendiri) {
     final lebarTtd = 150.0;
     final tinggiTtd =
-        math.min(64.0, lebarTtd * tandaTangan!.tinggi / tandaTangan.lebar);
+        math.min(64.0, lebarTtd * tandaTangan.tinggi / tandaTangan.lebar);
     tambahHalaman(
         'q $lebarTtd 0 0 ${tinggiTtd.toStringAsFixed(1)} '
         '48 700 cm /Ttd Do Q',
@@ -14152,7 +14154,7 @@ Future<bool> jalankanAksi(BuildContext context, String labelGagal,
       if (context.mounted) _info(context, '$labelGagal: $e');
       return false;
     }
-    await segarkanSetelahSimpan(context, hanya: hanya);
+    if (context.mounted) await segarkanSetelahSimpan(context, hanya: hanya);
     return true;
   });
   return hasil ?? false;
@@ -15303,7 +15305,7 @@ class _TripFormPageState extends State<TripFormPage> {
             const SizedBox(height: 10),
             tombolUtama('Hapus Trip Ini', () async {
               await hapusTrip(context, widget.trip!, null);
-              if (mounted &&
+              if (context.mounted &&
                   !liveTrips.any((t) => t.id == widget.trip!.id)) {
                 Navigator.pop(context);
               }
@@ -15470,7 +15472,7 @@ class _PesertaFormPageState extends State<PesertaFormPage> {
             const SizedBox(height: 10),
             tombolUtama('Hapus Peserta Ini', () async {
               await hapusPeserta(context, widget.peserta!, null);
-              if (mounted &&
+              if (context.mounted &&
                   !livePeserta.any((p) => p.id == widget.peserta!.id)) {
                 Navigator.pop(context);
               }
@@ -15688,8 +15690,10 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
             'Baris ${_teks(e['line'])} ${_teks(e['name'])}: '
                 '${_daftar(e['errors']).join(', ')}',
       ];
-      await segarkanSetelahSimpan(context, hanya: {'peserta'},
-          pesanSukses: 'Import selesai di server');
+      if (mounted) {
+        await segarkanSetelahSimpan(context, hanya: {'peserta'},
+            pesanSukses: 'Import selesai di server');
+      }
       if (!mounted) return;
       setState(() {
         hasil = 'Import selesai: $masuk peserta masuk, $lewat baris dilewati.';
