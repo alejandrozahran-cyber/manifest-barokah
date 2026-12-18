@@ -14565,6 +14565,9 @@ class _LainnyaPageState extends State<LainnyaPage> {
       if (hanyaOperasional) _menu(context, CupertinoIcons.chart_bar_fill, 'Laporan',
           'Laporan lengkap per trip & sumber lead, bisa dibagikan sebagai teks',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const LaporanPage()))),
+      if (hanyaOperasional) _menu(context, CupertinoIcons.money_dollar_circle_fill, 'Keuangan',
+          'Grafik uang masuk per bulan, belum lunas per trip & rekap metode bayar',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const KeuanganPage()))),
       if (hanyaOperasional) _menu(context, CupertinoIcons.arrow_down_doc_fill, 'Import Peserta',
           'Tempel CSV peserta, anti duplikat nomor WA, ada template siap salin',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const ImportPesertaPage()))),
@@ -14753,6 +14756,251 @@ class _LainnyaPageState extends State<LainnyaPage> {
               Text(judul, style: cardTitle), Text(ket, style: sub)])),
             const Icon(CupertinoIcons.chevron_right, color: inkSoft, size: 18),
           ]))));
+}
+
+/// Dashboard keuangan operasional (menu sendiri di Lainnya, bukan
+/// Daftar Trip). Angka dihitung server dari GET /api/keuangan;
+/// halaman ini hanya menampilkan, tidak menghitung ulang uang.
+class KeuanganPage extends StatefulWidget {
+  const KeuanganPage({super.key});
+  @override
+  State<KeuanganPage> createState() => _KeuanganPageState();
+}
+class _KeuanganPageState extends State<KeuanganPage> {
+  Map<String, dynamic> _data = {};
+  bool _memuat = true;
+  String _galat = '';
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+  Future<void> _muat() async {
+    try {
+      final hasil = await ApiClient.get('/api/keuangan');
+      if (!mounted) return;
+      setState(() {
+        _data = _peta(_peta(hasil)['data']);
+        _memuat = false;
+        _galat = '';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _memuat = false;
+        _galat = '$e';
+      });
+    }
+  }
+  Widget _stat(String label, String nilai, [String ket = '']) => Glass(
+        padding: const EdgeInsets.all(15),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label.toUpperCase(),
+              style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.1,
+                  color: inkSoft)),
+          const SizedBox(height: 5),
+          Text(nilai,
+              style: const TextStyle(
+                  fontSize: 19, fontWeight: FontWeight.w800, color: ink)),
+          if (ket.isNotEmpty) Text(ket, style: sub),
+        ]),
+      );
+  @override
+  Widget build(BuildContext context) {
+    final ringkasan = _peta(_data['ringkasan']);
+    final peserta = _peta(_data['peserta']);
+    final bulanan = _daftar(_data['bulanan']).map(_peta).toList();
+    final perTrip = _daftar(_data['per_trip']).map(_peta).toList();
+    final metode = _daftar(_data['metode']).map(_peta).toList();
+    final maksBulan = bulanan.fold<int>(
+        1, (m, b) => _angka(b['uang_masuk']).abs() > m ? _angka(b['uang_masuk']).abs() : m);
+    final maksMetode = metode.fold<int>(
+        1, (m, b) => _angka(b['total']) > m ? _angka(b['total']) : m);
+    String pesertaKet(String kunci) {
+      final p = _peta(peserta[kunci]);
+      return 'nama • ${_angka(p['orang'])} org';
+    }
+    return halamanTurunan(
+      context,
+      'Keuangan',
+      'Uang peserta trip, dihitung server dari data asli',
+      _memuat
+          ? const Center(child: CupertinoActivityIndicator())
+          : RefreshIndicator(
+              color: azure,
+              onRefresh: _muat,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
+                children: [
+                  if (_galat.isNotEmpty) ...[
+                    Glass(
+                        padding: const EdgeInsets.all(15),
+                        child: Text('Gagal memuat keuangan: $_galat\nTarik ke bawah untuk coba lagi.',
+                            style: sub)),
+                    const SizedBox(height: 12),
+                  ],
+                  _stat('Total uang masuk', rp(_angka(ringkasan['uang_masuk']))),
+                  const SizedBox(height: 10),
+                  _stat('Total belum lunas', rp(_angka(ringkasan['belum_lunas']))),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    Expanded(child: _stat('Sudah DP', '${_angka(_peta(peserta['sudah_dp'])['nama'])}', pesertaKet('sudah_dp'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: _stat('Lunas', '${_angka(_peta(peserta['lunas'])['nama'])}', pesertaKet('lunas'))),
+                  ]),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    Expanded(child: _stat('Belum DP', '${_angka(_peta(peserta['belum_dp'])['nama'])}', pesertaKet('belum_dp'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: _stat('Jumlah trip', '${_angka(ringkasan['jumlah_trip'])}')),
+                  ]),
+                  const SizedBox(height: 14),
+                  Glass(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Uang Masuk per Bulan', style: cardTitle),
+                          const Text(
+                              '12 bulan terakhir, bersih setelah refund bulan yang sama.',
+                              style: sub),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            height: 150,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                for (final b in bulanan)
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        Container(
+                                          margin: const EdgeInsets.symmetric(horizontal: 2),
+                                          height: (110 *
+                                                  _angka(b['uang_masuk']).abs() /
+                                                  maksBulan)
+                                              .clamp(3, 110)
+                                              .toDouble(),
+                                          decoration: BoxDecoration(
+                                            borderRadius: const BorderRadius.vertical(
+                                                top: Radius.circular(6)),
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter,
+                                              colors: _angka(b['uang_masuk']) < 0
+                                                  ? const [gold, Color(0xFFE09A00)]
+                                                  : const [azure, azureDeep],
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Text(_teks(b['label_pendek']),
+                                            maxLines: 1,
+                                            style: const TextStyle(
+                                                fontSize: 10, color: inkSoft)),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (bulanan.isNotEmpty)
+                            Text(
+                                'Bulan ini (${_teks(bulanan.last['label'])}): ${rp(_angka(bulanan.last['uang_masuk']))}',
+                                style: sub),
+                        ]),
+                  ),
+                  const SizedBox(height: 14),
+                  Glass(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Belum Lunas per Trip', style: cardTitle),
+                          const SizedBox(height: 6),
+                          if (perTrip.isEmpty)
+                            const Text(
+                                'Tidak ada sisa belum lunas. Semua peserta trip aktif sudah lunas.',
+                                style: sub),
+                          for (final t in perTrip)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 7),
+                              child: Row(children: [
+                                Expanded(
+                                  child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(_teks(t['nama']), style: cardTitle),
+                                        Text(
+                                            '${_teks(t['tanggal_label'])} • Belum DP ${_angka(t['belum_dp'])} • Sudah DP ${_angka(t['sudah_dp'])} • Lunas ${_angka(t['lunas'])}',
+                                            style: sub),
+                                      ]),
+                                ),
+                                Text(rp(_angka(t['belum_lunas'])),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800, color: ink)),
+                              ]),
+                            ),
+                        ]),
+                  ),
+                  const SizedBox(height: 14),
+                  Glass(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Rekap per Metode Bayar', style: cardTitle),
+                          const Text(
+                              'Dari metode tercatat tiap pembayaran peserta; refund tidak masuk rekap ini.',
+                              style: sub),
+                          const SizedBox(height: 8),
+                          if (metode.isEmpty)
+                            const Text('Belum ada pembayaran peserta yang tercatat.',
+                                style: sub),
+                          for (final m in metode)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(children: [
+                                      Expanded(
+                                          child: Text(
+                                              '${_teks(m['metode'])} • ${_angka(m['transaksi'])} transaksi',
+                                              style: cardTitle)),
+                                      Text(rp(_angka(m['total'])),
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              color: ink)),
+                                    ]),
+                                    const SizedBox(height: 5),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(99),
+                                      child: LinearProgressIndicator(
+                                        value: (_angka(m['total']) / maksMetode)
+                                            .clamp(0.02, 1)
+                                            .toDouble(),
+                                        minHeight: 9,
+                                        backgroundColor:
+                                            azure.withValues(alpha: 0.12),
+                                        valueColor:
+                                            const AlwaysStoppedAnimation(azure),
+                                      ),
+                                    ),
+                                  ]),
+                            ),
+                        ]),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
 }
 
 // ---------- Parity fitur native (trip, peserta, import, laporan, dll) ----------

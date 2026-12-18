@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
+use App\Http\Controllers\Api\FinanceController;
 use App\Http\Controllers\Api\ImportController;
 use App\Http\Controllers\Api\InvoiceDashboardController;
 use App\Http\Controllers\Api\InvoiceSettingController;
@@ -43,6 +44,8 @@ Route::middleware(['api.token', 'api.idempotency'])->group(function () {
 
     Route::middleware('role:operasional')->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('api.audit-log.index');
+
+    Route::get('/keuangan', [FinanceController::class, 'index'])->name('api.keuangan.index');
 
     Route::get('/trips', [TripController::class, 'index'])->name('api.trips.index');
     Route::post('/trips', [TripController::class, 'store'])->name('api.trips.store');

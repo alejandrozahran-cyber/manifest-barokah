@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BackupController;
+use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\InvoiceDashboardController;
 use App\Http\Controllers\InvoiceSettingController;
@@ -51,6 +52,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:operasional')->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index');
     Route::get('/', [TripController::class, 'index'])->name('trips.index');
+    Route::get('/keuangan', [FinanceController::class, 'index'])->name('keuangan.index');
     Route::get('/trips/create', [TripController::class, 'create'])->name('trips.create');
     Route::post('/trips', [TripController::class, 'store'])->name('trips.store');
     Route::get('/trips/{trip}', [TripController::class, 'show'])->name('trips.show');

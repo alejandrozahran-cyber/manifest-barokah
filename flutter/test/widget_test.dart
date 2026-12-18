@@ -313,6 +313,7 @@ void main() {
     addTearDown(() => peranPengguna = null);
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LainnyaPage())));
     expect(find.text('Laporan'), findsOneWidget);
+    expect(find.text('Keuangan'), findsOneWidget);
     expect(find.text('Check-in Hari H'), findsNothing);
     expect(find.text('QR Code'), findsNothing);
     expect(find.text('Import Peserta'), findsOneWidget);
