@@ -15,6 +15,7 @@
     <a class="btn small ghost" href="{{ route('marketing.index', ['month' => $prevMonth]) }}">← Bulan Lalu</a>
     <a class="btn small ghost" href="{{ route('marketing.index') }}">Bulan Ini</a>
     <a class="btn small ghost" href="{{ route('marketing.index', ['month' => $nextMonth]) }}">Bulan Depan →</a>
+    <a class="btn small" href="{{ route('marketing.strategy') }}">🎯 Strategi Mingguan</a>
     <a class="btn small yellow" href="{{ route('marketing.ideas.index') }}">Bank Ide &amp; Hook ({{ $ideasCount }} baru)</a>
     <a class="btn small yellow" href="{{ route('marketing.report', ['month' => $month]) }}">Laporan Bulanan</a>
 </div>

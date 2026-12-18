@@ -32,6 +32,12 @@ class MarketingController extends Controller
         ]);
     }
 
+    /** GET /api/marketing/strategy — panel Strategi Mingguan. */
+    public function strategy(): JsonResponse
+    {
+        return response()->json(\App\Support\WeeklyStrategy::build());
+    }
+
     /** GET /api/marketing/contents?month=YYYY-MM&platform=&status= */
     public function contents(Request $request): JsonResponse
     {

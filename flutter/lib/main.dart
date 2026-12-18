@@ -448,7 +448,7 @@ void bersihkanStateSesi() {
   unawaited(hapusLogErrorLokal());
   liveTrips.clear(); livePeserta.clear(); liveReminder.clear();
   liveNotifikasi.clear(); liveKonten.clear(); liveIde.clear();
-  liveMarketingReport = {};
+  liveMarketingReport = {}; liveStrategi = {};
   livePeringatan.clear();
   liveInvoiceSettings = {}; invoiceSettingsDimuat = false;
   _kunciIdemStabil.clear();
@@ -870,6 +870,7 @@ class ReminderItem {
 }
 final liveReminder = <ReminderItem>[];
 Map<String, dynamic> liveMarketingReport = {};
+Map<String, dynamic> liveStrategi = {};
 
 int _angka(dynamic v) {
   if (v is num) {
@@ -1005,7 +1006,7 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
     peranPengguna = null;
     liveTrips.clear(); livePeserta.clear(); liveReminder.clear();
     liveNotifikasi.clear(); liveKonten.clear(); liveIde.clear();
-    liveMarketingReport = {};
+    liveMarketingReport = {}; liveStrategi = {};
     liveInvoiceSettings = {}; invoiceSettingsDimuat = false;
     return;
   }
@@ -1124,6 +1125,7 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
   liveKonten..clear()..addAll(konten);
   liveIde..clear()..addAll(ide);
   liveMarketingReport = _peta(snap['report']);
+  liveStrategi = _peta(snap['strategi']);
 }
 
 /// Cache snapshot data terakhir TERENKRIPSI di flutter_secure_storage
@@ -1183,9 +1185,11 @@ bool cacheOfflineValid(Map<String, dynamic>? cache, String token,
       'konten': hasil[0] ?? snapLama?['konten'],
       'ide': hasil[1] ?? snapLama?['ide'],
       'report': hasil[2] ?? snapLama?['report'],
+      'strategi': (hasil.length > 3 ? hasil[3] : null) ?? snapLama?['strategi'],
       'invoice': null,
     },
-    adaGagal: hasil.any((h) => h == null),
+    // Strategi non-kritis: gagalnya tidak memblokir cache data inti.
+    adaGagal: hasil.take(3).any((h) => h == null),
   );
 }
 
@@ -1370,6 +1374,7 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
       amanM('Konten marketing', ApiClient.get('/api/marketing/contents')),
       amanM('Bank ide', ApiClient.get('/api/marketing/ideas')),
       amanM('Laporan marketing', ApiClient.get('/api/marketing/report')),
+      amanM('Strategi mingguan', ApiClient.get('/api/marketing/strategy')),
     ]);
     if (await TokenStore.read() != tokenAwal) return;
     final gabungan = gabungHasilMarketing(hasilM, snapLama, peranPengguna,
@@ -1431,6 +1436,7 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
     'konten': hasil[3],
     'ide': hasil[4],
     'report': hasil[5],
+    'strategi': null,
     'invoice': hasil[6],
   };
   // Sesi berubah di tengah muat (logout/login lain): hasil sesi lama
@@ -1455,7 +1461,6 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
       ? bagian.intersection({'marketing'})
       : bagian.difference({'marketing'});
   if (bagian.isEmpty) return;
-  final peringatanSebelum = livePeringatan.length;
   Map<String, dynamic>? dariCache;
   if (_snapTerakhir == null) {
     dariCache = await _bacaCache();
@@ -1504,6 +1509,7 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
       'konten': aman('Konten marketing', ApiClient.get('/api/marketing/contents')),
       'ide': aman('Bank ide', ApiClient.get('/api/marketing/ideas')),
       'report': aman('Laporan marketing', ApiClient.get('/api/marketing/report')),
+      'strategi': aman('Strategi mingguan', ApiClient.get('/api/marketing/strategy')),
     },
     if (bagian.contains('invoiceSettings'))
       'invoice': aman('Pengaturan invoice', ApiClient.get('/api/invoice-settings')),
@@ -1517,7 +1523,18 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
   snap['role'] = peranPengguna;
   if (tokenAwal.isNotEmpty && await TokenStore.read() != tokenAwal) return;
   _terapkanSnapshot(snap);
-  if (livePeringatan.length == peringatanSebelum) {
+  // Deteksi gagal dari hasil langsung (peringatan ter-dedupe bisa
+  // menyembunyikan kegagalan berulang); strategi non-kritis dikecualikan.
+  final adaGagalInti = [
+    for (var i = 0; i < kunci.length; i++)
+      if (kunci[i] != 'strategi' && hasil[i] == null) kunci[i],
+  ].isNotEmpty;
+  if (!adaGagalInti) {
+    if (kunci.contains('strategi') &&
+        hasil[kunci.indexOf('strategi')] != null) {
+      livePeringatan
+          .removeWhere((p) => p.startsWith('Strategi mingguan gagal'));
+    }
     // Reload parsial bersih: data bukan lagi murni cache offline.
     dataDariCacheOffline = false;
     livePeringatan.removeWhere((p) => p.startsWith('Mode offline:'));
@@ -13177,10 +13194,10 @@ class _MarketingPageState extends State<MarketingPage> {
             const SizedBox(width: 6),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Digital Marketing', style: h1),
-              Text('Pusat konten • bank ide • laporan bulanan', style: sub)])),
+              Text('Pusat konten • strategi mingguan • bank ide • laporan', style: sub)])),
             liveBadge(),
           ])),
-        Expanded(child: ListView.builder(
+        Expanded(child: refreshable(context, ListView.builder(
           key: PageStorageKey('marketing-$tab'),
           physics: const AlwaysScrollableScrollPhysics(),
           scrollCacheExtent: const ScrollCacheExtent.pixels(320),
@@ -13211,9 +13228,10 @@ class _MarketingPageState extends State<MarketingPage> {
               }
               return RepaintBoundary(child: _kartuIde(liveIde[i]));
             }
+            if (tab == 'Strategi') return _tabStrategi();
             return _tabLaporan(terposting);
           },
-        )),
+        ), () { if (mounted) setState(() {}); })),
       ])),
     );
   }
@@ -13254,7 +13272,7 @@ class _MarketingPageState extends State<MarketingPage> {
           ]))),
         Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
           child: Wrap(runSpacing: 8, children: [
-            for (final t in ['Konten', 'Bank Ide', 'Laporan'])
+            for (final t in ['Konten', 'Strategi', 'Bank Ide', 'Laporan'])
               Padding(padding: const EdgeInsets.only(right: 8),
                 child: GestureDetector(
                   onTap: () => setState(() => tab = t),
@@ -13413,6 +13431,87 @@ class _MarketingPageState extends State<MarketingPage> {
           ],
         ])),
       );
+
+  /// Panel Strategi Mingguan dari GET /api/marketing/strategy:
+  /// rekomendasi, jam posting terbaik, format yang lagi jalan,
+  /// ide hook tren wisata. Angka dari server (data asli/patokan umum
+  /// berlabel), aplikasi tidak mengarang.
+  Widget _tabStrategi() {
+    final s = liveStrategi;
+    if (s.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+        child: Glass(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('🎯 Strategi Mingguan', style: cardTitle),
+          const SizedBox(height: 6),
+          Text('Strategi belum termuat. Tarik layar untuk refresh — '
+              'perlu koneksi ke server sekali.', style: sub),
+        ])),
+      );
+    }
+    final mingguIni = _peta(s['this_week']);
+    Widget kartu(String judul, List<Widget> isi) => Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+          child: Glass(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(judul, style: cardTitle), ...isi])),
+        );
+    Widget baris(String utama, String detail) => Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(utama, style: const TextStyle(
+                    color: ink, fontWeight: FontWeight.w700, fontSize: 13.5)),
+                if (detail.isNotEmpty)
+                  Padding(padding: const EdgeInsets.only(top: 2),
+                      child: Text(detail, style: sub)),
+              ]),
+        );
+    return Column(children: [
+      kartu('🎯 Strategi Mingguan ${_teks(s['week_label'])}', [
+        baris(
+            'Minggu ini: ${_angka(mingguIni['scheduled'])} rencana • '
+            '${_angka(mingguIni['posted'])} terposting • '
+            'hari ini ${_angka(mingguIni['due_today'])} • '
+            'terlewat ${_angka(mingguIni['overdue'])}',
+            'KPI bulan ini ${_angka(mingguIni['kpi_posted'])}/'
+            '${_angka(mingguIni['kpi_target_min'])}–'
+            '${_angka(mingguIni['kpi_target_max'])}'
+            '${_angka(mingguIni['kpi_remaining']) > 0 ? ' (kurang ${_angka(mingguIni['kpi_remaining'])} ke target minimal)' : ' (target minimal tercapai 🎉)'}'
+            ' • ${_angka(mingguIni['ideas_new'])} ide baru di Bank Ide'),
+        baris('', '${_teks(s['data_basis'])}${_teks(s['generated_at']).isEmpty ? '' : ' Data per ${waktuIdWib(s['generated_at'])}.'} Tarik layar untuk refresh.'),
+      ]),
+      kartu('📌 Rekomendasi Konten Minggu Ini', [
+        for (final raw in _daftar(s['recommendations']))
+          if (raw is Map)
+            baris('[${_teks(raw['priority']).isEmpty ? '' : _teks(raw['priority'])[0].toUpperCase() + _teks(raw['priority']).substring(1)}] ${_teks(raw['title'])}',
+                _teks(raw['detail'])),
+      ]),
+      kartu('⏰ Jam Posting Terbaik (WIB)', [
+        for (final raw in _daftar(s['best_times']))
+          if (raw is Map)
+            baris(
+                '${_teks(raw['platform'])}: '
+                '${_daftar(raw['windows']).map(_teks).join(' & ')}',
+                _teks(raw['basis'])),
+      ]),
+      kartu('📈 Format yang Lagi Jalan', [
+        for (final raw in _daftar(s['formats']))
+          if (raw is Map)
+            baris(
+                '${_teks(raw['format'])}'
+                '${_angka(raw['posts']) > 0 ? ' • ${_angka(raw['posts'])} konten • rata-rata ${_angka(raw['avg_views'])} views • ${_angka(raw['avg_engagement'])} engagement' : ' • ${_teks(raw['basis'])}'}',
+                _teks(raw['verdict'])),
+      ]),
+      kartu('🪝 Ide Hook Tren Wisata Minggu Ini', [
+        for (final raw in _daftar(s['hooks']))
+          if (raw is Map)
+            baris('“${_teks(raw['hook'])}” (${_teks(raw['format'])} • '
+                '${_teks(raw['source'])})', _teks(raw['angle'])),
+      ]),
+    ]);
+  }
 
   Widget _tabLaporan(int terposting) {
     final posted = liveKonten.where((k) => k.status == 'Terposting').toList();
@@ -14103,7 +14202,7 @@ class _LainnyaPageState extends State<LainnyaPage> {
           'Pilih trip asli: preset bus/Hiace/custom 1-100, kursi terisi terlihat, bagikan link/WA',
           onTap: () => _pilihTripDenah(context)),
       if (hanyaMarketing) _menu(context, CupertinoIcons.speaker_2_fill, 'Digital Marketing',
-          'Pusat konten & KPI 20–25, pengingat posting, bank ide/hook, laporan bulanan',
+          'Pusat konten & KPI 20–25, strategi mingguan, pengingat posting, bank ide/hook, laporan bulanan',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const MarketingPage()))),
       if (hanyaOperasional) _menu(context, CupertinoIcons.doc_text_fill, 'Invoice',
           'Satu orang satu invoice: nama, sudah bayar berapa, sisa, lunas/belum lunas/overdue',

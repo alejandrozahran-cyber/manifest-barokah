@@ -152,6 +152,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/marketing/bank-ide/{idea}', [ContentIdeaController::class, 'update'])->name('marketing.ideas.update');
     Route::delete('/marketing/bank-ide/{idea}', [ContentIdeaController::class, 'destroy'])->name('marketing.ideas.destroy');
     Route::post('/marketing/bank-ide/{idea}/jadikan-konten', [ContentIdeaController::class, 'convert'])->name('marketing.ideas.convert');
+    Route::get('/marketing/strategi', [MarketingController::class, 'strategy'])->name('marketing.strategy');
     Route::get('/marketing/laporan', [MarketingReportController::class, 'show'])->name('marketing.report');
     Route::put('/marketing/laporan/follower', [MarketingReportController::class, 'updateStat'])->name('marketing.report.stat');
     Route::get('/marketing/laporan.csv', [MarketingReportController::class, 'csv'])->name('marketing.report.csv');

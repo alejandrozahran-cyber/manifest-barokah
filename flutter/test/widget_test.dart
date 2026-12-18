@@ -75,6 +75,37 @@ void main() {
     expect(find.text('KPI Konten Bulan Ini'), findsOneWidget);
     expect(find.textContaining('/ 20–25'), findsOneWidget);
     expect(find.textContaining('Pengingat Posting'), findsWidgets);
+    liveStrategi = {
+      'week_label': '15 – 21 Des 2026',
+      'this_week': {'scheduled': 3, 'posted': 1, 'due_today': 1,
+        'overdue': 0, 'kpi_posted': 4, 'kpi_target_min': 20,
+        'kpi_target_max': 25, 'kpi_remaining': 16, 'ideas_new': 2},
+      'data_basis': 'Patokan umum berlabel.',
+      'generated_at': '2026-12-18T13:00:00+07:00',
+      'recommendations': [
+        {'priority': 'tinggi', 'title': 'Posting hari ini', 'detail': 'Jam 19.00.'}],
+      'best_times': [
+        {'platform': 'Instagram', 'windows': ['19.00–21.00'],
+         'basis': 'patokan umum'}],
+      'formats': [
+        {'format': 'Reels', 'posts': 0, 'basis': 'patokan umum',
+         'verdict': 'Andalan FYP.'}],
+      'hooks': [
+        {'hook': 'Kerja terus, liburan kapan?', 'format': 'Carousel',
+         'source': 'Tren libur akhir tahun', 'angle': 'Relatable pekerja.'}],
+    };
+    await tester.tap(find.text('Strategi'));
+    await tester.pump();
+    expect(find.textContaining('Strategi Mingguan'), findsWidgets);
+    await tester.scrollUntilVisible(
+        find.textContaining('Jam Posting Terbaik'), 300,
+        scrollable: find.descendant(of: find.byType(ListView).first,
+            matching: find.byType(Scrollable)).first);
+    expect(find.textContaining('Instagram: 19.00–21.00'), findsOneWidget);
+    liveStrategi = {};
+    await tester.scrollUntilVisible(find.text('Bank Ide'), -300,
+        scrollable: find.descendant(of: find.byType(ListView).first,
+            matching: find.byType(Scrollable)).first);
     await tester.tap(find.text('Bank Ide'));
     await tester.pump();
     expect(find.text('Data server live'), findsOneWidget);
@@ -2088,6 +2119,15 @@ void main() {
     final bersih = gabungHasilMarketing(
         [{'data': []}, {'data': []}, {}], lama, 'marketing', 'kini');
     expect(bersih.adaGagal, isFalse);
+
+    // Strategi gagal sendiri: non-kritis, cache data inti tetap disimpan
+    // dan strategi lama dipertahankan.
+    final lamaStrategi = {...lama, 'strategi': {'week_label': 'lama'}};
+    final strategiGagal = gabungHasilMarketing(
+        [{'data': []}, {'data': []}, {}, null], lamaStrategi,
+        'marketing', 'kini');
+    expect(strategiGagal.adaGagal, isFalse);
+    expect(strategiGagal.snap['strategi'], {'week_label': 'lama'});
   });
 
   test('Shell idx clamp + log error dibersihkan saat sesi dibersihkan',

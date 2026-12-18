@@ -59,6 +59,12 @@ class MarketingController extends Controller
         ]);
     }
 
+    /** Panel Strategi Mingguan: rekomendasi, jam terbaik, format, hook tren. */
+    public function strategy(): View
+    {
+        return view('marketing.strategy', ['s' => \App\Support\WeeklyStrategy::build()]);
+    }
+
     public function create(Request $request): View
     {
         $item = new ContentItem([

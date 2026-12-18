@@ -89,7 +89,9 @@ class ContentItem extends Model
         $start = Carbon::create($year, $mon, 1)->startOfMonth();
 
         return $query->where('status', 'posted')
-            ->whereBetween('posted_at', [$start, $start->copy()->endOfMonth()]);
+            ->whereBetween('posted_at', [$start, $start->copy()->endOfMonth()])
+            // Terposting bertanggal masa depan (salah ketik) belum dihitung KPI.
+            ->where('posted_at', '<=', now());
     }
 
     /** Pengingat: jadwal hari ini (belum terposting). */

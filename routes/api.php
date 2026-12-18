@@ -159,6 +159,7 @@ Route::middleware(['api.token', 'api.idempotency'])->group(function () {
     Route::put('/marketing/ideas/{idea}', [MarketingController::class, 'updateIdea'])->name('api.marketing.ideas.update');
     Route::delete('/marketing/ideas/{idea}', [MarketingController::class, 'destroyIdea'])->name('api.marketing.ideas.destroy');
     Route::post('/marketing/ideas/{idea}/convert', [MarketingController::class, 'convertIdea'])->name('api.marketing.ideas.convert');
+    Route::get('/marketing/strategy', [MarketingController::class, 'strategy'])->name('api.marketing.strategy');
     Route::get('/marketing/report', [MarketingController::class, 'report'])->name('api.marketing.report');
     Route::put('/marketing/monthly-stat', [MarketingController::class, 'updateMonthlyStat'])->name('api.marketing.monthlyStat');
     Route::post('/marketing/followers', [MarketingController::class, 'storeFollowers'])->name('api.marketing.followers.store');
