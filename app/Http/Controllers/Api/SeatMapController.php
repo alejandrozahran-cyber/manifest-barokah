@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Participant;
 use App\Models\SeatMap;
 use App\Models\Trip;
+use App\Support\Idempotency;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -53,78 +54,77 @@ class SeatMapController extends Controller
     }
 
     /** PUT /api/trips/{trip}/seat-map — layout, preset, tata letak, fasilitas. */
-    public function update(Request $request, Trip $trip): JsonResponse
+    public function update(Request $request, int $trip): JsonResponse
     {
-        $seatMap = SeatMap::forTrip($trip);
-        $data = $request->validate([
-            'preset' => ['nullable', Rule::in(array_keys(SeatMap::presets()))],
-            'total_seats' => ['nullable', 'integer', 'min:'.SeatMap::MIN_SEATS, 'max:'.SeatMap::MAX_SEATS],
-            'seats_left' => ['nullable', 'integer', 'min:0', 'max:6'],
-            'seats_right' => ['nullable', 'integer', 'min:0', 'max:6'],
-            'back_row_seats' => ['nullable', 'integer', 'min:0', 'max:12'],
-            'custom_title' => ['nullable', 'string', 'max:60'],
-            'custom_trip_title' => ['nullable', 'string', 'max:80'],
-            'custom_trip_subtitle' => ['nullable', 'string', 'max:80'],
-            'custom_date_text' => ['nullable', 'string', 'max:80'],
-            'table_position' => ['nullable', Rule::in(['right', 'below'])],
-            'show_facilities' => ['nullable', 'boolean'],
-            'facilities' => ['nullable', 'max:1000'],
-            'facilities.*' => ['nullable', 'string', 'max:100'],
-            'dashboard_label' => ['nullable', 'string', 'max:30'],
-            'co_driver_label' => ['nullable', 'string', 'max:30'],
-            'tl_label' => ['nullable', 'string', 'max:30'],
-            'driver_label' => ['nullable', 'string', 'max:30'],
-            'confirm_shrink' => ['nullable', 'boolean'],
-        ]);
+        return Idempotency::api($request, 'seat_map.update.'.$trip,
+            function () use ($request, $trip) {
+                $trip = Trip::findOrFail($trip);
+                $seatMap = SeatMap::forTrip($trip);
+                $data = $request->validate([
+                    'preset' => ['nullable', Rule::in(array_keys(SeatMap::presets()))],
+                    'total_seats' => ['nullable', 'integer', 'min:'.SeatMap::MIN_SEATS, 'max:'.SeatMap::MAX_SEATS],
+                    'seats_left' => ['nullable', 'integer', 'min:0', 'max:6'],
+                    'seats_right' => ['nullable', 'integer', 'min:0', 'max:6'],
+                    'back_row_seats' => ['nullable', 'integer', 'min:0', 'max:12'],
+                    'custom_title' => ['nullable', 'string', 'max:60'],
+                    'custom_trip_title' => ['nullable', 'string', 'max:80'],
+                    'custom_trip_subtitle' => ['nullable', 'string', 'max:80'],
+                    'custom_date_text' => ['nullable', 'string', 'max:80'],
+                    'table_position' => ['nullable', Rule::in(['right', 'below'])],
+                    'show_facilities' => ['nullable', 'boolean'],
+                    'facilities' => ['nullable', 'max:1000'],
+                    'facilities.*' => ['nullable', 'string', 'max:100'],
+                    'dashboard_label' => ['nullable', 'string', 'max:30'],
+                    'co_driver_label' => ['nullable', 'string', 'max:30'],
+                    'tl_label' => ['nullable', 'string', 'max:30'],
+                    'driver_label' => ['nullable', 'string', 'max:30'],
+                    'confirm_shrink' => ['nullable', 'boolean'],
+                ]);
 
-        if (! empty($data['preset']) && $data['preset'] !== 'custom'
-            && ! $request->hasAny(['total_seats', 'seats_left', 'seats_right', 'back_row_seats'])) {
-            $preset = SeatMap::presets()[$data['preset']];
-            $data = array_merge($data, [
-                'total_seats' => $preset['total_seats'],
-                'seats_left' => $preset['seats_left'],
-                'seats_right' => $preset['seats_right'],
-                'back_row_seats' => $preset['back_row_seats'],
-            ]);
-        }
-        // Fasilitas bebas: string satu-per-baris atau array baris.
-        if (array_key_exists('facilities', $data) && $data['facilities'] !== null) {
-            $lines = is_array($data['facilities'])
-                ? $data['facilities']
-                : explode("\n", (string) $data['facilities']);
-            $data['facilities'] = implode("\n", array_values(array_filter(array_map(
-                fn ($line) => trim((string) $line), $lines
-            )))) ?: null;
-        }
-        // Field custom yang dikirim kosong = dikosongkan (balik ke default trip),
-        // field yang tidak dikirim tidak diubah.
-        foreach (['custom_title', 'custom_trip_title', 'custom_trip_subtitle', 'custom_date_text'] as $field) {
-            if ($request->has($field)) {
-                $data[$field] = trim((string) ($data[$field] ?? '')) ?: null;
-            }
-        }
-        if ($request->has('facilities')) {
-            $data['facilities'] = $data['facilities'] ?? null;
-        }
-        $data = array_filter($data, fn ($v, $k) => $v !== null
-            || in_array($k, ['custom_title', 'custom_trip_title', 'custom_trip_subtitle', 'custom_date_text', 'facilities'], true),
-            ARRAY_FILTER_USE_BOTH);
-        if (isset($data['back_row_seats'], $data['total_seats'])) {
-            $data['back_row_seats'] = min($data['back_row_seats'], $data['total_seats']);
-        }
-        $confirmShrink = ! empty($data['confirm_shrink']);
-        unset($data['confirm_shrink']);
-        if (isset($data['total_seats'])) {
-            $seatMap->assertLayoutShrink((int) $data['total_seats'], $confirmShrink);
-        }
-        $seatMap->update($data);
-        $seatMap->extendShareExpiry();
-        AuditLog::record('seat_map.updated',
-            'Layout denah trip "'.$trip->name.'" disimpan lewat API ('.$seatMap->total_seats.' kursi).', $seatMap);
-        $seatMap->assignments()->where('seat_number', '>', $seatMap->total_seats)->delete();
-        $seatMap->load('assignments.participant', 'trip');
+                if (! empty($data['preset']) && $data['preset'] !== 'custom'
+                    && ! $request->hasAny(['total_seats', 'seats_left', 'seats_right', 'back_row_seats'])) {
+                    $preset = SeatMap::presets()[$data['preset']];
+                    $data = array_merge($data, [
+                        'total_seats' => $preset['total_seats'],
+                        'seats_left' => $preset['seats_left'],
+                        'seats_right' => $preset['seats_right'],
+                        'back_row_seats' => $preset['back_row_seats'],
+                    ]);
+                }
+                // Fasilitas bebas: string satu-per-baris atau array baris.
+                if (array_key_exists('facilities', $data) && $data['facilities'] !== null) {
+                    $lines = is_array($data['facilities'])
+                        ? $data['facilities']
+                        : explode("\n", (string) $data['facilities']);
+                    $data['facilities'] = implode("\n", array_values(array_filter(array_map(
+                        fn ($line) => trim((string) $line), $lines
+                    )))) ?: null;
+                }
+                // Field custom yang dikirim kosong = dikosongkan (balik ke default trip),
+                // field yang tidak dikirim tidak diubah.
+                foreach (['custom_title', 'custom_trip_title', 'custom_trip_subtitle', 'custom_date_text'] as $field) {
+                    if ($request->has($field)) {
+                        $data[$field] = trim((string) ($data[$field] ?? '')) ?: null;
+                    }
+                }
+                if ($request->has('facilities')) {
+                    $data['facilities'] = $data['facilities'] ?? null;
+                }
+                $data = array_filter($data, fn ($v, $k) => $v !== null
+                    || in_array($k, ['custom_title', 'custom_trip_title', 'custom_trip_subtitle', 'custom_date_text', 'facilities'], true),
+                    ARRAY_FILTER_USE_BOTH);
+                if (isset($data['back_row_seats'], $data['total_seats'])) {
+                    $data['back_row_seats'] = min($data['back_row_seats'], $data['total_seats']);
+                }
+                $confirmShrink = ! empty($data['confirm_shrink']);
+                unset($data['confirm_shrink']);
+                $seatMap = $seatMap->updateLayout($data, $confirmShrink);
+                AuditLog::record('seat_map.updated',
+                    'Layout denah trip "'.$trip->name.'" disimpan lewat API ('.$seatMap->total_seats.' kursi).', $seatMap);
+                $seatMap->load('assignments.participant', 'trip');
 
-        return response()->json(['data' => $this->seatMapArray($seatMap)]);
+                return response()->json(['data' => $this->seatMapArray($seatMap)]);
+            });
     }
 
     /** PUT /api/trips/{trip}/seat-map/seats/{seat} — atur penghuni kursi. */

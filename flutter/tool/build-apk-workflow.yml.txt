@@ -81,9 +81,33 @@ jobs:
       - name: Jalankan tes
         run: flutter test
 
-      # APK release ditandatangani debug key sampai keystore rilis
-      # Barokah diatur (secret KEYSTORE_*). Cukup untuk install manual
-      # di HP admin, belum untuk Play Store.
+
+      # Keystore rilis dari GitHub Actions secrets (TIDAK pernah di-commit):
+      #   KEYSTORE_BASE64  = isi file .jks di-encode base64
+      #                      (base64 -w0 barokah-release.jks)
+      #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+      # Bila secret belum lengkap, build tetap jalan dengan debug key
+      # + peringatan (install manual saja, belum layak Play Store).
+      - name: Siapkan keystore rilis dari secrets (bila ada)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/barokah-release.jks"
+            {
+              echo "KEYSTORE_PATH=$RUNNER_TEMP/barokah-release.jks"
+              echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "KEY_ALIAS=$KEY_ALIAS"
+              echo "KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Keystore rilis dipakai dari GitHub Actions secrets."
+          else
+            echo "::warning::Secret keystore rilis belum lengkap (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD). APK release ditandatangani DEBUG key: hanya untuk install manual, belum layak Play Store."
+          fi
+
       - name: Build APK release
         run: flutter build apk --release
 

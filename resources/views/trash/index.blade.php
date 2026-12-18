@@ -117,11 +117,4 @@ nominalnya lagi ke pembayaran invoice. Hapus permanen tidak bisa dibatalkan.</p>
 </div>
 @endforeach
 
-<script>
-document.querySelectorAll('form[data-confirm]').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-        if (!confirm(form.dataset.confirm)) e.preventDefault();
-    });
-});
-</script>
 @endsection

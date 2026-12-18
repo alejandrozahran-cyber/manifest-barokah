@@ -41,11 +41,4 @@ perangkat itu harus login ulang. Token asli tidak pernah ditampilkan lagi di sin
     @endif
 </div>
 
-<script>
-document.querySelectorAll('form[data-confirm]').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-        if (!confirm(form.dataset.confirm)) e.preventDefault();
-    });
-});
-</script>
 @endsection

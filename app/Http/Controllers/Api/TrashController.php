@@ -126,39 +126,51 @@ class TrashController extends Controller
         ]);
     }
 
-    public function restoreTrip(int $trip): JsonResponse
+    public function restoreTrip(Request $request, int $trip): JsonResponse
     {
-        $restored = ParticipantActions::restoreTrip($trip, ' lewat API');
+        return Idempotency::api($request, 'trash.trip.restore.'.$trip,
+            function () use ($trip) {
+                $restored = ParticipantActions::restoreTrip($trip, ' lewat API');
 
-        return response()->json([
-            'data' => $this->tripArray($restored),
-            'message' => 'Trip "'.$restored->name.'" dipulihkan dari Sampah.',
-        ]);
+                return response()->json([
+                    'data' => $this->tripArray($restored),
+                    'message' => 'Trip "'.$restored->name.'" dipulihkan dari Sampah.',
+                ]);
+            });
     }
 
-    public function forceDeleteTrip(int $trip): JsonResponse
+    public function forceDeleteTrip(Request $request, int $trip): JsonResponse
     {
-        ParticipantActions::forceDeleteTrip($trip, ' lewat API');
+        return Idempotency::api($request, 'trash.trip.force_delete.'.$trip,
+            function () use ($trip) {
+                ParticipantActions::forceDeleteTrip($trip, ' lewat API');
 
-        return response()->json(['message' => 'Trip beserta manifestnya dihapus permanen.']);
+                return response()->json(['message' => 'Trip beserta manifestnya dihapus permanen.']);
+            });
     }
 
-    public function restoreParticipant(int $participant): JsonResponse
+    public function restoreParticipant(Request $request, int $participant): JsonResponse
     {
-        $restored = ParticipantActions::restoreParticipant($participant, ' lewat API');
-        $restored->load('trip', 'payments');
+        return Idempotency::api($request, 'trash.participant.restore.'.$participant,
+            function () use ($participant) {
+                $restored = ParticipantActions::restoreParticipant($participant, ' lewat API');
+                $restored->load('trip', 'payments');
 
-        return response()->json([
-            'data' => $this->participantArray($restored),
-            'message' => 'Peserta '.$restored->name.' dipulihkan dari Sampah.',
-        ]);
+                return response()->json([
+                    'data' => $this->participantArray($restored),
+                    'message' => 'Peserta '.$restored->name.' dipulihkan dari Sampah.',
+                ]);
+            });
     }
 
-    public function forceDeleteParticipant(int $participant): JsonResponse
+    public function forceDeleteParticipant(Request $request, int $participant): JsonResponse
     {
-        ParticipantActions::forceDeleteParticipant($participant, ' lewat API');
+        return Idempotency::api($request, 'trash.participant.force_delete.'.$participant,
+            function () use ($participant) {
+                ParticipantActions::forceDeleteParticipant($participant, ' lewat API');
 
-        return response()->json(['message' => 'Peserta dihapus permanen.']);
+                return response()->json(['message' => 'Peserta dihapus permanen.']);
+            });
     }
 
     public function restoreManualInvoice(Request $request, int $manualInvoice): JsonResponse

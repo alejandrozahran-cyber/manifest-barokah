@@ -48,7 +48,7 @@ class ParticipantController extends Controller
     public function refund(Request $request, Participant $participant): RedirectResponse
     {
         $data = $request->validate([
-            'refund_amount' => ['required', 'integer', 'min:0'],
+            'refund_amount' => ['required', 'integer', 'min:0', 'max:999999999999'],
             'refund_note' => ['nullable', 'string', 'max:255'],
         ]);
         if (Idempotency::webDuplicate($request, 'participant.refund')) {

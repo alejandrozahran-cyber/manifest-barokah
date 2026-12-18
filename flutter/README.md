@@ -69,9 +69,31 @@ kode QR/check-in di aplikasi ini.
 - Receipt dari invoice lunas tidak lagi terisi nominal total;
   form memperingatkan dan menolak nominal melebihi sisa.
 - PDF lokal Estimate, Purchase Order, dan Receipt (selain invoice).
-- Daftar modul dirender bertahap (30 kartu + Muat Lebih Banyak),
-  tab hub dimuat ulang saat diaktifkan kembali agar tidak basi
-  lintas modul, dan respons pencarian/filter lama dibuang (race guard).
+- Daftar Advance/Estimates/PO/Inventory/Receipts berpaginasi server
+  (`page`/`per_page=50`, tombol Muat Lebih Banyak mengambil halaman
+  berikutnya, render kartu bertahap 30); picker Inventory (form PO)
+  dan picker Invoice (form Receipt) juga berpaginasi + pencarian
+  server, tidak mentok 50 pertama.
+- Edit Invoice Advance mengirim `expected_paid` (paid saat form
+  dibuka) seperti web, agar kwitansi yang masuk setelah form dibuka
+  tidak tertimpa form lama.
+- Qty/persen/stok >2 desimal ditolak di form (banner di preview +
+  pesan saat simpan), samakan validasi server `decimal:0,2`; persen
+  invalid tidak diam-diam menjadi 0%.
+- Hapus di semua modul adalah soft-delete ke **Sampah**
+  (Lainnya → Sampah: pulihkan / hapus permanen, berpaginasi per
+  jenis); teks konfirmasi mengatakannya jujur.
+- **Token API** (Lainnya → Token API): daftar perangkat login,
+  cabut satu token / semua token lain. Logout offline jujur: token
+  lokal dihapus tetapi token server mungkin masih hidup.
+- PDF lokal: teks WinAnsi (aksen/tanda baca dipertahankan), logo
+  Barokah di kop, gambar tanda tangan server tertanam bila tersedia
+  (fallback garis + nama), tanggal invoice asli dari server (bukan
+  hari ini; baris dihilangkan bila server belum mengirimnya).
+- Denah default mengikuti kuota trip; tukar kursi/preset/chip layout
+  rollback ke tampilan sebelumnya bila server gagal menyimpan.
+- Unduh backup diperingatkan sensitivitasnya (seluruh database);
+  kegagalan WhatsApp/share sheet selalu ditampilkan ke admin.
 - Link eksternal hanya HTTPS ke `wa.me`/`api.whatsapp.com`/
   `manifest.barokahevent.com`; gambar server (foto/TTD) hanya HTTPS
   dari `manifest.barokahevent.com`.
@@ -81,13 +103,17 @@ kode QR/check-in di aplikasi ini.
 - Simpan sukses tapi reload gagal **tidak** dilaporkan gagal simpan;
   pesan membedakan dan melarang mengulang agar tidak dobel.
 - Idempotency key (header `Idempotency-Key` + field `idempotency_key`)
-  pada pembayaran, pelunasan, import, buat/edit invoice Advance,
-  estimate, purchase order, inventory, movement stok, receipt, dan
-  convert estimate/PO; key sama dipakai ulang untuk retry isi yang
-  sama, isi berubah memakai key baru. Catatan: backend saat ini baru
-  menghormati key untuk pembayaran/pelunasan/import — endpoint
-  invoice/Temple perlu dihubungkan ke `Idempotency::api` di server
-  agar perlindungan dobelnya aktif penuh.
+  merata: pembayaran (sidik isi penuh), pelunasan, refund, reschedule,
+  buat/edit/duplikat trip, buat/edit peserta, backup, import (sidik
+  isi penuh semua baris/kolom), hapus (DELETE) semua modul, buat/edit
+  invoice Advance, estimate, purchase order, inventory, movement
+  stok, receipt, convert estimate/PO, restore/hapus permanen Sampah,
+  dan cabut token. Key stabil untuk retry isi yang sama (bertahan
+  melewati tutup-buka dialog), isi berubah memakai key baru, dan key
+  dilupakan setelah sukses. Endpoint server yang belum menghormati
+  key (mis. buat trip/peserta, refund, backup) tetap menerima header
+  ini; perlindungan dobelnya aktif penuh setelah server
+  menghubungkannya ke `Idempotency::api`.
 - Reload parsial per bagian (peserta/notifikasi/reminder/marketing/
   pengaturan invoice), bukan muat ulang penuh setiap simpan.
 
@@ -101,9 +127,8 @@ validasi token gagal karena jaringan/server (bukan 401), terikat
 sidik token sesi yang sama, dan kedaluwarsa setelah 3 hari.
 Trip, peserta per trip, dan notifikasi dimuat mengikuti pagination
 server (semua halaman, peserta dengan konkurensi terbatas) agar
-tidak terpotong di halaman pertama; endpoint daftar
-invoice/Temple belum berpaginasi di server, jadi APK membatasi
-render kartunya secara bertahap.
+tidak terpotong di halaman pertama; daftar Advance/Temple memakai
+pagination server `page`/`per_page` dengan tombol Muat Lebih Banyak.
 
 Endpoint yang dulu diasumsikan aplikasi kini **sudah nyata di backend
 Laravel** (rekonsiliasi 17 Desember 2026, dites di
@@ -131,13 +156,28 @@ Laravel** (rekonsiliasi 17 Desember 2026, dites di
 
 ## Signing rilis
 `android/app/build.gradle.kts` membaca keystore dari env CI
-(`KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` —
-GitHub Actions secrets, keystore di-decode ke file sementara runner)
-atau `android/key.properties` lokal (di-.gitignore; contoh di
-`android/key.properties.example`). **Keystore/sandi tidak pernah
-di-commit.** Bila secret belum ada, build release tetap jalan dengan
-debug key + peringatan di log Gradle: cukup install manual, **belum
-layak Play Store** sampai keystore rilis diatur.
+(`KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`)
+atau `android/key.properties` lokal (di-.gitignore bersama
+`*.jks`/`*.keystore`; contoh di `android/key.properties.example`).
+**Keystore/sandi tidak pernah di-commit.**
+
+Langkah mengaktifkan signing rilis di GitHub Actions
+(`.github/workflows/build-apk.yml`, salinan di
+`tool/build-apk-workflow.yml.txt`):
+1. Buat keystore sekali di komputer aman, simpan di luar repo:
+   `keytool -genkeypair -v -keystore barokah-release.jks -alias barokah -keyalg RSA -keysize 2048 -validity 10000`
+2. Encode: `base64 -w0 barokah-release.jks` (macOS: `base64 -i barokah-release.jks`).
+3. Di repo GitHub → Settings → Secrets and variables → Actions,
+   buat secret: `KEYSTORE_BASE64` (hasil encode), `KEYSTORE_PASSWORD`,
+   `KEY_ALIAS` (mis. `barokah`), `KEY_PASSWORD`.
+4. Jalankan workflow Build APK: langkah "Siapkan keystore rilis dari
+   secrets" men-decode keystore ke file sementara runner dan
+   mengekspor env di atas untuk Gradle.
+
+Bila secret belum lengkap, build release tetap jalan dengan debug
+key + peringatan `::warning::` di log Actions dan peringatan Gradle:
+cukup install manual, **belum layak Play Store** sampai keystore
+rilis diatur.
 
 ## Build & verifikasi
 Perbaikan audit 1.2.0 diverifikasi di salinan cek dengan Flutter

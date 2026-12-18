@@ -10,12 +10,9 @@
     </div>
     <div class="row">
         <a class="btn yellow" href="{{ route('invoices.advance.create') }}">＋ Buat Invoice</a>
-        <a class="btn ghost small" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
-        <a class="btn ghost small" href="{{ route('invoice-settings.edit') }}" title="Kop, bank, terms & penanda tangan">⚙ Pengaturan</a>
     </div>
 </div>
 
-@include('invoices.advance.modules._tabs', ['activeTab' => 'invoices'])
 <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
     <span class="badge lunas">Lunas {{ $summary['lunas_count'] }} invoice</span>
     <span class="badge belum">Belum Lunas {{ $summary['belum_count'] }} invoice</span>

@@ -30,7 +30,7 @@
   function setSignature(url) {
     var img = sheet.querySelector('[data-pv-img="signature"]');
     var empty = sheet.querySelector('[data-pv-empty="signature"]');
-    if (img) { if (url) img.src = url; img.style.display = url ? '' : 'none'; }
+    if (img) { delete img.dataset.sigRetried; if (url) img.src = url; img.style.display = url ? '' : 'none'; }
     if (empty) { empty.style.display = url ? 'none' : ''; empty.style.height = '84px'; }
   }
   var simple = ['company_name','brand_name','address','mobile','telephone',

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Participant;
 use App\Models\Trip;
+use App\Support\Idempotency;
 use App\Support\ManifestRules;
 use App\Support\ParticipantActions;
 use Illuminate\Http\JsonResponse;
@@ -63,95 +64,113 @@ class TripController extends Controller
     /** POST /api/trips */
     public function store(Request $request): JsonResponse
     {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'departure_date' => ['required', 'date'],
-            'price_per_person' => ['required', 'integer', 'min:0', 'max:100000000'],
-            'seat_quota' => ['nullable', 'integer', 'min:0', 'max:1000'],
-            'meeting_points' => ['nullable', 'string'],
-            'notes' => ['nullable', 'string'],
-            'photo' => \App\Support\SecureImageUpload::rules(5120),
-        ]);
-        $data['seat_quota'] = $data['seat_quota'] ?? 0;
-        if ($request->hasFile('photo')) {
-            $data['photo_path'] = Trip::storePhoto($request->file('photo'));
-        }
-        unset($data['photo']);
+        return Idempotency::api($request, 'trip.store',
+            function () use ($request) {
+                $data = $request->validate([
+                    'name' => ['required', 'string', 'max:255'],
+                    'departure_date' => ['required', 'date_format:Y-m-d', ManifestRules::strictDate()],
+                    'price_per_person' => ['required', 'integer', 'min:0', 'max:100000000'],
+                    'seat_quota' => ['nullable', 'integer', 'min:0', 'max:1000'],
+                    'meeting_points' => ['nullable', 'string'],
+                    'notes' => ['nullable', 'string'],
+                    'photo' => \App\Support\SecureImageUpload::rules(5120),
+                ]);
+                $data['seat_quota'] = $data['seat_quota'] ?? 0;
+                if ($request->hasFile('photo')) {
+                    $data['photo_path'] = Trip::storePhoto($request->file('photo'));
+                }
+                unset($data['photo']);
 
-        $trip = Trip::create($data);
-        AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat lewat API.', $trip);
+                $trip = Trip::create($data);
+                AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat lewat API.', $trip);
 
-        return response()->json(['data' => $this->tripArray($trip)], 201);
+                return response()->json(['data' => $this->tripArray($trip)], 201);
+            });
     }
 
     /** PUT /api/trips/{trip} */
-    public function update(Request $request, Trip $trip): JsonResponse
+    public function update(Request $request, int $trip): JsonResponse
     {
-        $data = $request->validate([
-            'name' => ['sometimes', 'string', 'max:255'],
-            'departure_date' => ['sometimes', 'date'],
-            'price_per_person' => ['sometimes', 'integer', 'min:0', 'max:100000000'],
-            'seat_quota' => ['sometimes', 'integer', 'min:0', 'max:1000'],
-            'meeting_points' => ['nullable', 'string'],
-            'notes' => ['nullable', 'string'],
-            'photo' => \App\Support\SecureImageUpload::rules(5120),
-            'remove_photo' => ['nullable', 'boolean'],
-        ]);
-        if (array_key_exists('seat_quota', $data) && $data['seat_quota'] !== null) {
-            ParticipantActions::assertTripQuota($trip, (int) $data['seat_quota']);
-        }
-        if ($request->hasFile('photo')) {
-            $trip->deletePhotoFile();
-            $data['photo_path'] = Trip::storePhoto($request->file('photo'));
-        } elseif ($request->boolean('remove_photo')) {
-            $trip->deletePhotoFile();
-            $data['photo_path'] = null;
-        }
-        unset($data['photo'], $data['remove_photo']);
-        $trip->update($data);
-        AuditLog::record('trip.updated', 'Trip "'.$trip->name.'" diperbarui lewat API.', $trip);
+        return Idempotency::api($request, 'trip.update.'.$trip,
+            function () use ($request, $trip) {
+                $trip = Trip::findOrFail($trip);
+                $data = $request->validate([
+                    'name' => ['sometimes', 'string', 'max:255'],
+                    'departure_date' => ['sometimes', 'date_format:Y-m-d', ManifestRules::strictDate()],
+                    'price_per_person' => ['sometimes', 'integer', 'min:0', 'max:100000000'],
+                    'seat_quota' => ['sometimes', 'integer', 'min:0', 'max:1000'],
+                    'meeting_points' => ['nullable', 'string'],
+                    'notes' => ['nullable', 'string'],
+                    'photo' => \App\Support\SecureImageUpload::rules(5120),
+                    'remove_photo' => ['nullable', 'boolean'],
+                ]);
+                if ($request->hasFile('photo')) {
+                    $data['photo_path'] = Trip::storePhoto($request->file('photo'));
+                } elseif ($request->boolean('remove_photo')) {
+                    $data['photo_path'] = null;
+                }
+                unset($data['photo'], $data['remove_photo']);
+                $oldPhoto = $trip->photo_path;
+                $trip = ParticipantActions::updateTrip($trip, $data, ' lewat API');
+                if (($data['photo_path'] ?? $oldPhoto) !== $oldPhoto && $oldPhoto
+                    && str_starts_with($oldPhoto, 'images/trips/')) {
+                    @unlink(public_path($oldPhoto));
+                }
 
-        return response()->json(['data' => $this->tripArray($trip->fresh())]);
+                return response()->json(['data' => $this->tripArray($trip->fresh())]);
+            });
     }
 
     /** POST /api/trips/{trip}/photo — upload/ganti foto trip (multipart, field photo). */
-    public function storePhoto(Request $request, Trip $trip): JsonResponse
+    public function storePhoto(Request $request, int $trip): JsonResponse
     {
-        $request->validate([
-            'photo' => ['required', ...array_values(array_diff(\App\Support\SecureImageUpload::rules(5120), ['nullable']))],
-        ]);
-        $trip->deletePhotoFile();
-        $trip->update(['photo_path' => Trip::storePhoto($request->file('photo'))]);
-        AuditLog::record('trip.photo_updated', 'Foto trip "'.$trip->name.'" diperbarui lewat API.', $trip);
+        return Idempotency::api($request, 'trip.photo.store.'.$trip,
+            function () use ($request, $trip) {
+                $trip = Trip::findOrFail($trip);
+                $request->validate([
+                    'photo' => ['required', ...array_values(array_diff(\App\Support\SecureImageUpload::rules(5120), ['nullable']))],
+                ]);
+                $trip->deletePhotoFile();
+                $trip->update(['photo_path' => Trip::storePhoto($request->file('photo'))]);
+                AuditLog::record('trip.photo_updated', 'Foto trip "'.$trip->name.'" diperbarui lewat API.', $trip);
 
-        return response()->json(['data' => $this->tripArray($trip->fresh())]);
+                return response()->json(['data' => $this->tripArray($trip->fresh())]);
+            });
     }
 
     /** DELETE /api/trips/{trip}/photo — hapus foto trip. */
-    public function destroyPhoto(Trip $trip): JsonResponse
+    public function destroyPhoto(Request $request, int $trip): JsonResponse
     {
-        $trip->deletePhotoFile();
-        $trip->update(['photo_path' => null]);
-        AuditLog::record('trip.photo_deleted', 'Foto trip "'.$trip->name.'" dihapus lewat API.', $trip);
+        return Idempotency::api($request, 'trip.photo.destroy.'.$trip,
+            function () use ($trip) {
+                $trip = Trip::findOrFail($trip);
+                $trip->deletePhotoFile();
+                $trip->update(['photo_path' => null]);
+                AuditLog::record('trip.photo_deleted', 'Foto trip "'.$trip->name.'" dihapus lewat API.', $trip);
 
-        return response()->json(['data' => $this->tripArray($trip->fresh())]);
+                return response()->json(['data' => $this->tripArray($trip->fresh())]);
+            });
     }
 
     /** DELETE /api/trips/{trip} — soft-delete ke Sampah. */
-    public function destroy(Trip $trip): JsonResponse
+    public function destroy(Request $request, int $trip): JsonResponse
     {
-        $deleted = [
-            'id' => $trip->id,
-            'name' => $trip->name,
-            'departure_date' => $trip->departure_date->toDateString(),
-            'participants_count' => $trip->participants()->count(),
-        ];
-        ParticipantActions::deleteTrip($trip, ' lewat API');
+        return Idempotency::api($request, 'trip.destroy.'.$trip,
+            function () use ($trip) {
+                $trip = Trip::findOrFail($trip);
+                $deleted = [
+                    'id' => $trip->id,
+                    'name' => $trip->name,
+                    'departure_date' => $trip->departure_date->toDateString(),
+                    'participants_count' => $trip->participants()->count(),
+                ];
+                ParticipantActions::deleteTrip($trip, ' lewat API');
 
-        return response()->json([
-            'data' => $deleted,
-            'message' => 'Trip dihapus (masuk Sampah, bisa dipulihkan).',
-        ]);
+                return response()->json([
+                    'data' => $deleted,
+                    'message' => 'Trip dihapus (masuk Sampah, bisa dipulihkan).',
+                ]);
+            });
     }
 
     /**
@@ -182,12 +201,16 @@ class TripController extends Controller
     }
 
     /** POST /api/trips/{trip}/participants */
-    public function storeParticipant(Request $request, Trip $trip): JsonResponse
+    public function storeParticipant(Request $request, int $trip): JsonResponse
     {
-        $data = $request->validate(ManifestRules::participantRules());
-        $participant = ParticipantActions::createParticipant($trip, $data, ' lewat API');
-        $participant->load('trip', 'payments');
+        return Idempotency::api($request, 'participant.store.'.$trip,
+            function () use ($request, $trip) {
+                $trip = Trip::findOrFail($trip);
+                $data = $request->validate(ManifestRules::participantRules());
+                $participant = ParticipantActions::createParticipant($trip, $data, ' lewat API');
+                $participant->load('trip', 'payments');
 
-        return response()->json(['data' => $this->participantArray($participant)], 201);
+                return response()->json(['data' => $this->participantArray($participant)], 201);
+            });
     }
 }

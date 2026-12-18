@@ -43,7 +43,8 @@ class ImportController extends Controller
                 'rows' => ['nullable', 'array', 'max:'.self::MAX_ROWS],
                 'rows.*.name' => ['required_with:rows', 'string', 'max:'.ManifestRules::MAX_NAME],
                 'rows.*.whatsapp' => ['required_with:rows', 'string', 'max:20'],
-                'rows.*.pax' => ['nullable', 'integer', 'min:1', 'max:'.ManifestRules::MAX_PAX],
+                'rows.*.pax' => ['nullable', 'integer', 'min:1', 'max:'.ManifestRules::MAX_PAX,
+                    'regex:/^\d+$/'],
                 'rows.*.meeting_point' => ['nullable', 'string', 'max:255'],
                 'rows.*.lead_source' => ['nullable', 'string', 'max:50'],
             ]);

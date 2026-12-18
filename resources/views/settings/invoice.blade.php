@@ -73,7 +73,9 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
                 @if ($signer->is_default) <span class="badge lunas">Default</span> @endif
             </div>
             @if ($signer->signatureUrl())
-                <img src="{{ $signer->signatureUrl() }}" alt="Tanda tangan {{ $signer->name }}"
+                <img src="{{ $signer->signatureUrl() }}" alt="Tanda tangan {{ $signer->name }}" data-signature-img
+                     data-fallback-text="(gambar TTD gagal dimuat)" loading="eager" decoding="async"
+                     onerror="window.__sigRetry&&window.__sigRetry(this)"
                      style="height:56px;max-width:190px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px">
             @else
                 <span class="muted">(belum ada gambar TTD)</span>
@@ -129,11 +131,4 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
 </aside>
 </div>
 @include('invoices._live-preview-js')
-<script>
-document.querySelectorAll('form[data-confirm]').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-        if (!confirm(form.dataset.confirm)) e.preventDefault();
-    });
-});
-</script>
 @endsection

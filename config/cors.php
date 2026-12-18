@@ -20,8 +20,8 @@ return [
         'http://127.0.0.1:5173',
     ],
     'allowed_origins_patterns' => [],
-    'allowed_headers' => ['Authorization', 'Content-Type', 'Accept', 'X-Requested-With'],
-    'exposed_headers' => [],
+    'allowed_headers' => ['Authorization', 'Content-Type', 'Accept', 'X-Requested-With', 'Idempotency-Key'],
+    'exposed_headers' => ['Idempotent-Replay', 'Retry-After'],
     'max_age' => 86400,
     'supports_credentials' => false,
 ];

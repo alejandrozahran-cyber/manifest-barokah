@@ -67,9 +67,10 @@ class ParticipantImport
                 'line' => $line,
                 'name' => trim((string) ($cols[$iNama] ?? '')),
                 'whatsapp' => trim((string) ($cols[$iWa] ?? '')),
-                // Nilai pax mentah dipertahankan untuk validasi batas;
-                // kosong = 1 orang.
-                'pax' => $paxRaw === '' ? 1 : (is_numeric($paxRaw) ? (int) $paxRaw : 0),
+                // Pax mentah dipertahankan apa adanya: 2.9 / 2e1 /
+                // +2 ditolak per baris di validateRows, TIDAK
+                // dipotong diam-diam jadi 2. Kosong = 1 orang.
+                'pax' => $paxRaw === '' ? 1 : $paxRaw,
                 'meeting_point' => $iTitik !== false ? (trim((string) ($cols[$iTitik] ?? '')) ?: null) : null,
                 'lead_source' => $iSumber !== false ? trim((string) ($cols[$iSumber] ?? '')) : 'Lainnya',
             ];
@@ -100,7 +101,10 @@ class ParticipantImport
             $errors = [];
             $name = trim((string) ($row['name'] ?? ''));
             $whatsapp = trim((string) ($row['whatsapp'] ?? ''));
-            $pax = (int) ($row['pax'] ?? 1);
+            $paxRaw = $row['pax'] ?? 1;
+            $paxValid = is_int($paxRaw)
+                || (is_string($paxRaw) && preg_match('/^\d+$/', trim($paxRaw)) === 1);
+            $pax = $paxValid ? (int) $paxRaw : 0;
             if ($name === '') {
                 $errors[] = 'nama kosong';
             } elseif (mb_strlen($name) > ManifestRules::MAX_NAME) {
@@ -109,8 +113,15 @@ class ParticipantImport
             if (! ManifestRules::whatsappValid($whatsapp)) {
                 $errors[] = 'nomor WhatsApp tidak valid';
             }
-            if ($pax < 1 || $pax > ManifestRules::MAX_PAX) {
+            if (! $paxValid) {
+                $errors[] = 'jumlah orang harus bilangan bulat (desimal/notasi ilmiah tidak diterima)';
+            } elseif ($pax < 1 || $pax > ManifestRules::MAX_PAX) {
                 $errors[] = 'jumlah orang harus 1-'.ManifestRules::MAX_PAX;
+            }
+            $meetingPoint = isset($row['meeting_point'])
+                ? trim((string) $row['meeting_point']) : '';
+            if (mb_strlen($meetingPoint) > 255) {
+                $errors[] = 'titik kumpul melebihi 255 karakter';
             }
             $key = self::duplicateKey($name, $whatsapp);
             if ($name !== '' && ManifestRules::whatsappValid($whatsapp)) {
@@ -179,7 +190,9 @@ class ParticipantImport
             }
             AuditLog::record('participants.imported',
                 'Import peserta ke trip "'.$locked->name.'"'.$via.': '.$imported
-                .' masuk, '.count($errors).' dilewati.', $locked);
+                .' masuk, '.count($errors).' dilewati.', $locked,
+                details: ['imported' => $imported, 'skipped' => count($errors)],
+                strict: true);
 
             return [$imported, $errors];
         });

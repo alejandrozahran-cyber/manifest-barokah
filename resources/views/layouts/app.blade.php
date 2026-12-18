@@ -326,6 +326,7 @@
             .eyebrow{color:#0077CC}
         }
     </style>
+    @include('partials.frontend-guard')
 </head>
 <body>
 <header class="glass-surface">

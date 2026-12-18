@@ -65,18 +65,28 @@ class MarketingReport
             ->sum('refund_amount');
         $moneyInNet = $moneyIn - $refunds;
 
-        $perSource = collect(self::DIGITAL_SOURCES)->map(function (string $source) use ($participants, $payments) {
-            $group = $participants->where('lead_source', $source);
-
-            return [
-                'source' => $source,
-                'participants' => $group->count(),
-                'pax' => (int) $group->where('booking_status', '!=', 'refund')->sum('pax'),
-                'money_in' => (int) $payments
+        $refundsBySource = Participant::whereIn('lead_source', self::DIGITAL_SOURCES)
+            ->whereBetween('refunded_at', [$start, $end])
+            ->selectRaw('lead_source, coalesce(sum(refund_amount),0) as total')
+            ->groupBy('lead_source')->pluck('total', 'lead_source');
+        $perSource = collect(self::DIGITAL_SOURCES)->map(
+            function (string $source) use ($participants, $payments, $refundsBySource) {
+                $group = $participants->where('lead_source', $source);
+                $gross = (int) $payments
                     ->filter(fn (Payment $p) => $p->participant?->lead_source === $source)
-                    ->sum('amount'),
-            ];
-        })->values();
+                    ->sum('amount');
+                $sourceRefunds = (int) ($refundsBySource[$source] ?? 0);
+
+                return [
+                    'source' => $source,
+                    'participants' => $group->count(),
+                    'pax' => (int) $group->where('booking_status', '!=', 'refund')->sum('pax'),
+                    // Net: konsisten dengan total digital_money_in.
+                    'money_in' => $gross - $sourceRefunds,
+                    'money_in_gross' => $gross,
+                    'refunds' => $sourceRefunds,
+                ];
+            })->values();
 
         $best = $posted->sortByDesc('views')->first();
 

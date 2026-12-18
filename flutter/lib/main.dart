@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show SocketException, gzip;
+import 'dart:io' show SocketException, ZLibCodec, gzip;
+import 'dart:typed_data' show BytesBuilder, Uint8List;
 import 'dart:math' as math;
 import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/cupertino.dart';
@@ -117,6 +118,31 @@ class KunciIdempotencyForm {
   }
 }
 
+/// Registry kunci idempotency yang bertahan melewati tutup-buka dialog:
+/// retry aksi yang sama dengan ISI PENUH yang sama (mis. refund/pelunasan/
+/// backup/hapus setelah respons hilang) memakai kunci yang sama sehingga
+/// server bisa menolak dobel; isi berbeda mendapat kunci berbeda. Kunci
+/// dilupakan setelah sukses, jadi aksi identik yang memang disengaja
+/// berikutnya (mis. backup kedua) tetap jalan dengan kunci baru.
+final _kunciIdemStabil = <String, String>{};
+String _sidikIdem(String lingkup, Object? isi) =>
+    '$lingkup|${jsonEncode(isi)}';
+String kunciIdempotencyStabil(String lingkup, Object? isi) =>
+    _kunciIdemStabil.putIfAbsent(
+        _sidikIdem(lingkup, isi), () => buatIdempotencyKey(lingkup));
+void lupakanKunciIdempotency(String lingkup, Object? isi) =>
+    _kunciIdemStabil.remove(_sidikIdem(lingkup, isi));
+
+/// Hapus (DELETE) dengan Idempotency-Key stabil per path: ketuk ulang
+/// setelah respons hilang tidak menghapus dua kali di server yang
+/// mendukungnya; kunci dilupakan setelah sukses.
+Future<dynamic> hapusDenganIdempotency(String path) async {
+  final kunci = kunciIdempotencyStabil('hapus', path);
+  final r = await ApiClient.delete(path, idempotencyKey: kunci);
+  lupakanKunciIdempotency('hapus', path);
+  return r;
+}
+
 /// Normalisasi nomor WA ke format internasional 62 (wa.me menolak 08...).
 String normalisasiWa(String mentah) {
   var d = mentah.replaceAll(RegExp(r'\D'), '');
@@ -133,7 +159,11 @@ Future<bool> bukaWa(String nomor, [String? teks]) async {
   if (n.length < 9) return false;
   final uri = Uri.parse('https://wa.me/$n'
       '${teks == null || teks.isEmpty ? '' : '?text=${Uri.encodeComponent(teks)}'}');
-  return launchUrl(uri, mode: LaunchMode.externalApplication);
+  try {
+    return await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    return false; // pemanggil wajib menampilkan pesan gagal ke admin
+  }
 }
 /// Link wa.me dari server yang masih memakai 08... dinormalisasi ke 62...
 String normalisasiLinkWa(String link) {
@@ -162,7 +192,11 @@ Future<bool> bukaLinkEksternal(String link) async {
   if (link.trim().isEmpty || !linkEksternalDiizinkan(link)) return false;
   final uri = Uri.tryParse(normalisasiLinkWa(link.trim()));
   if (uri == null) return false;
-  return launchUrl(uri, mode: LaunchMode.externalApplication);
+  try {
+    return await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    return false;
+  }
 }
 
 /// Allowlist gambar dari server (foto trip & tanda tangan): hanya https
@@ -196,6 +230,26 @@ Widget gambarServer(
     errorBuilder: (_, __, ___) => cadangan,
   );
 }
+
+/// Fallback tanda tangan bila gambar TTD tidak ada/gagal dimuat:
+/// garis tanda tangan + nama, bukan kotak kosong.
+Widget fallbackTandaTangan(String nama) => SizedBox(
+      height: 52,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          if (nama.trim().isNotEmpty)
+            Text(nama.trim(),
+                style: const TextStyle(
+                    fontSize: 15,
+                    fontStyle: FontStyle.italic,
+                    fontWeight: FontWeight.w600,
+                    color: ink)),
+          const SizedBox(height: 2),
+          Container(width: 150, height: 1, color: inkSoft),
+        ],
+      ),
+    );
 
 class BarokahManifestApp extends StatelessWidget {
   const BarokahManifestApp({super.key});
@@ -430,7 +484,8 @@ class ApiClient {
   static Future<dynamic> post(String path, Map<String, dynamic> body,
           {String? idempotencyKey}) =>
       _kirim('POST', path, body, idempotencyKey);
-  static Future<dynamic> delete(String path) => _kirim('DELETE', path);
+  static Future<dynamic> delete(String path, {String? idempotencyKey}) =>
+      _kirim('DELETE', path, null, idempotencyKey);
 
   /// Unduh file biner (backup) dengan token Bearer yang sama.
   /// Host tetap terkunci lewat [_uri]; 401 memaksa kembali ke login.
@@ -515,14 +570,21 @@ class ApiClient {
     }
   }
 
-  /// Logout: revoke token di server (best effort), lalu hapus token lokal.
-  static Future<void> logout() async {
+  /// Logout: revoke token di server, lalu hapus token lokal.
+  /// Mengembalikan true bila server mengonfirmasi token dicabut; false
+  /// bila offline/server gagal — token lokal tetap dihapus, tetapi token
+  /// di server MUNGKIN masih hidup sampai kedaluwarsa/dicabut, dan
+  /// pemanggil wajib menyampaikan itu jujur ke admin.
+  static Future<bool> logout() async {
+    var tercabutDiServer = false;
     try {
       await post('/api/logout', {});
+      tercabutDiServer = true;
     } catch (_) {
-      // Token lokal tetap dihapus walau server tak terjangkau.
+      tercabutDiServer = false;
     }
     await TokenStore.clear();
+    return tercabutDiServer;
   }
 }
 
@@ -591,6 +653,7 @@ class Peserta {
   final String statusServer; // status API: Belum DP|Sudah DP|Lunas|Refund
   final bool refund;
   final String invoiceNumber, invoiceIssuedBy, invoiceSignerName, invoiceSignatureUrl;
+  final String invoiceIssuedAt; // tanggal invoice diterbitkan (server)
   final DateTime? berangkat;
   List<int> kursi = [];
   List<CatatanPeserta> catatan;
@@ -604,6 +667,7 @@ class Peserta {
        this.statusServer = '', this.refund = false,
        this.invoiceNumber = '', this.invoiceIssuedBy = '',
        this.invoiceSignerName = '', this.invoiceSignatureUrl = '',
+       this.invoiceIssuedAt = '',
        this.berangkat, this.refundAmount = 0,
        this.refundNote = '', this.refundAt = '', this.riwayatReschedule = '',
        this.invoiceCustomDescription = '', this.invoiceCustomTerms = '',
@@ -674,6 +738,7 @@ Peserta _pesertaDariApi(Map<String, dynamic> j,
     invoiceIssuedBy: _teks(j['invoice_issued_by']),
     invoiceSignerName: _teks(j['invoice_signer_name']),
     invoiceSignatureUrl: _teks(j['invoice_signature_url']),
+    invoiceIssuedAt: _teks(j['invoice_issued_at'] ?? j['invoice_date']),
     kursi: [for (final k in (j['seat_numbers'] as List? ?? const [])) _angka(k)],
     catatan: catatan,
     refundAmount: _angka(j['refund_amount']),
@@ -702,6 +767,28 @@ Peserta _pesertaDariApi(Map<String, dynamic> j,
 Map<String, dynamic> _peta(dynamic v) =>
     v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
 List<dynamic> _daftar(dynamic v) => v is List ? v : const [];
+
+/// Meta pagination server daftar Advance/Temple:
+/// {data:{..., pagination:{current_page,last_page,total}}, meta:{...}}.
+/// Server lama tanpa meta: halaman terakhir = halaman ini (tidak
+/// mengarang halaman berikutnya).
+({int halaman, int halamanTerakhir, int total}) paginationDari(dynamic r) {
+  final root = _peta(r);
+  final data = _peta(root['data']);
+  var pag = _peta(data['pagination']);
+  if (pag.isEmpty) pag = _peta(root['meta']);
+  final halaman = _angka(pag['current_page']) > 0
+      ? _angka(pag['current_page'])
+      : 1;
+  final terakhir = _angka(pag['last_page']) > 0
+      ? _angka(pag['last_page'])
+      : halaman;
+  return (
+    halaman: halaman,
+    halamanTerakhir: terakhir < halaman ? halaman : terakhir,
+    total: _angka(pag['total']),
+  );
+}
 
 /// Terapkan snapshot JSON (dari server atau cache terakhir) ke state live.
 void _terapkanSnapshot(Map<String, dynamic> snap) {
@@ -1829,7 +1916,7 @@ class TripCard extends StatelessWidget {
           Row(children: [
             Expanded(child: CupertinoButton(
               color: gold, borderRadius: BorderRadius.circular(14),
-              padding: const EdgeInsets.symmetric(vertical: 9),
+              padding: const EdgeInsets.symmetric(vertical: 14),
               onPressed: () => Navigator.push(context,
                 CupertinoPageRoute(builder: (_) => DenahPage(trip: t))),
               child: const Text('Denah Duduk', style: TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13)))),
@@ -1852,7 +1939,7 @@ class TripCard extends StatelessWidget {
             Expanded(child: CupertinoButton(
               color: azure.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(14),
-              padding: const EdgeInsets.symmetric(vertical: 9),
+              padding: const EdgeInsets.symmetric(vertical: 14),
               onPressed: () => duplikatTrip(context, t, onChanged),
               child: const Text('Duplikat / Template Trip',
                   style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 12.5)))),
@@ -1860,7 +1947,7 @@ class TripCard extends StatelessWidget {
             Expanded(child: CupertinoButton(
               color: azure.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(14),
-              padding: const EdgeInsets.symmetric(vertical: 9),
+              padding: const EdgeInsets.symmetric(vertical: 14),
               onPressed: () async {
                 await Navigator.push(context,
                     CupertinoPageRoute(builder: (_) => TripFormPage(trip: t)));
@@ -2241,7 +2328,7 @@ class _ManifestPageState extends State<ManifestPage> {
                       final ok = await jalankanAksi(
                           context, 'Gagal menghapus catatan',
                           () => catatan.id > 0
-                              ? ApiClient.delete('/api/notes/${catatan.id}')
+                              ? hapusDenganIdempotency('/api/notes/${catatan.id}')
                               : Future.value(null),
                           kunci: 'catatan-hapus-${catatan.id}',
                           hanya: {'peserta'});
@@ -2284,7 +2371,7 @@ class _ManifestPageState extends State<ManifestPage> {
   }
   Widget _aksi(IconData icon, String label, VoidCallback onTap) => Expanded(
         child: CupertinoButton(
-          padding: const EdgeInsets.symmetric(vertical: 9),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           color: azure.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(14),
           onPressed: onTap,
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -2316,7 +2403,7 @@ class _ManifestPageState extends State<ManifestPage> {
                   Text(p.nama, style: sub),
                 ])),
                 CupertinoButton(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                   color: azure.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(99),
                   onPressed: () => Navigator.pop(ctx),
@@ -2379,18 +2466,34 @@ class _ManifestPageState extends State<ManifestPage> {
       if (mounted) _info(context, 'Teks invoice dari server belum tersedia.');
       return;
     }
-    await bukaWa(p.wa, teksServer);
+    if (!await bukaWa(p.wa, teksServer) && mounted) {
+      _info(context,
+          'Tidak bisa membuka WhatsApp. Periksa aplikasi WhatsApp di HP ini, lalu coba lagi.');
+    }
   }
   Future<void> _wa(Peserta p) async {
     if (p.billingLink.isNotEmpty) {
-      await bukaLinkEksternal(p.billingLink);
+      if (!await bukaLinkEksternal(p.billingLink) && mounted) {
+        _info(context, 'Tidak bisa membuka WhatsApp.');
+      }
       return;
     }
-    await bukaWa(p.wa, p.status == 'Lunas'
+    final terbuka = await bukaWa(p.wa, p.status == 'Lunas'
         ? 'Halo ${p.nama}, pembayaran Anda sudah LUNAS. Terima kasih, sampai jumpa di titik kumpul ${p.titik}. — Barokah Tour Indonesia'
         : 'Halo ${p.nama}, mengingatkan pembayaran trip Anda: sudah dibayar ${rp(p.dibayar)} dari ${rp(p.total)}. Ditunggu pelunasannya ya. — Barokah Tour Indonesia');
+    if (!terbuka && mounted) {
+      _info(context,
+          'Tidak bisa membuka WhatsApp. Nomor ${p.wa} mungkin tidak valid atau WhatsApp belum terpasang.');
+    }
   }
 }
+/// Pesan info tanpa BuildContext lokal (kegagalan share sheet/WA dari
+/// helper): tetap tampil ke admin, tidak diam di log saja.
+void infoGlobal(String pesan) {
+  final ctx = navigatorKey.currentContext;
+  if (ctx != null) _info(ctx, pesan);
+}
+
 void _info(BuildContext c, String pesan) => showCupertinoDialog(
       context: c,
       builder: (_) => CupertinoAlertDialog(
@@ -2495,7 +2598,7 @@ class _InvoiceSheet extends StatelessWidget {
         gambarServer(p.invoiceSignatureUrl,
             height: 52,
             cacheWidth: 360,
-            cadangan: const SizedBox(height: 44)),
+            cadangan: fallbackTandaTangan(signerName)),
         Text(signerName.isEmpty ? '—' : signerName,
             style: teks.copyWith(fontWeight: FontWeight.w700)),
         if (issuedBy.isNotEmpty)
@@ -2737,7 +2840,7 @@ class _InvoiceSettingsPageState extends State<InvoiceSettingsPage> {
         children: [
           Padding(padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
             child: Row(children: [
-              CupertinoButton(padding: EdgeInsets.zero,
+              CupertinoButton(padding: const EdgeInsets.all(11),
                   onPressed: () => Navigator.pop(context),
                   child: const Icon(CupertinoIcons.chevron_back, color: ink)),
               const Expanded(child: Text('Edit Invoice',
@@ -2883,7 +2986,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
     return GestureDetector(
       onTap: () { setState(() => _status = nilai); _muat(); },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         decoration: BoxDecoration(
           color: aktif ? azure.withValues(alpha: 0.20) : azure.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(99),
@@ -2933,7 +3036,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                 const Expanded(child: Text('Preview Invoice',
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: ink))),
                 CupertinoButton(
-                  padding: EdgeInsets.zero,
+                  padding: const EdgeInsets.all(10),
                   onPressed: () => Navigator.pop(ctx),
                   child: const Icon(CupertinoIcons.xmark_circle_fill, color: inkSoft, size: 26)),
               ]),
@@ -2999,7 +3102,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
 
   Widget _aksiKecil(IconData icon, String label, VoidCallback onTap) => Expanded(
         child: CupertinoButton(
-          padding: const EdgeInsets.symmetric(vertical: 9),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           color: azure.withValues(alpha: 0.10),
           borderRadius: BorderRadius.circular(14),
           onPressed: onTap,
@@ -3117,7 +3220,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                     final sempit = c.maxWidth < 380;
                     return Row(children: [
                     CupertinoButton(
-                      padding: EdgeInsets.zero,
+                      padding: const EdgeInsets.all(10),
                       onPressed: () => Navigator.pop(context),
                       child: const Row(children: [
                         Icon(CupertinoIcons.chevron_back, color: ink, size: 20),
@@ -3126,7 +3229,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                     ),
                     const Spacer(),
                     CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                       color: gold,
                       borderRadius: BorderRadius.circular(99),
                       onPressed: () => Navigator.push(context,
@@ -3212,7 +3315,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                         GestureDetector(
                           onTap: () { setState(() => _tripId = 0); _muat(); },
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                             decoration: BoxDecoration(
                               color: _tripId == 0 ? azure.withValues(alpha: 0.20) : azure.withValues(alpha: 0.08),
                               borderRadius: BorderRadius.circular(99),
@@ -3226,7 +3329,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                           GestureDetector(
                             onTap: () { setState(() => _tripId = t.id); _muat(); },
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                               decoration: BoxDecoration(
                                 color: _tripId == t.id ? azure.withValues(alpha: 0.20) : azure.withValues(alpha: 0.08),
                                 borderRadius: BorderRadius.circular(99),
@@ -3341,9 +3444,58 @@ hitungInvoiceManual({
 }
 
 /// Persen dari JSON/teks form: terima 10, 10.5, maupun "10,5".
-double persenDari(dynamic v) => v is num
-    ? v.toDouble()
-    : double.tryParse('${v ?? ''}'.replaceAll(',', '.')) ?? 0;
+/// Untuk teks form gunakan [persenDariTeks] agar persen invalid tidak
+/// diam-diam menjadi 0%.
+double persenDari(dynamic v) =>
+    v is num ? v.toDouble() : desimalDariTeks('${v ?? ''}') ?? 0;
+
+/// Persen dari teks form; null bila kosong ATAU tidak valid (bukan 0).
+double? persenDariTeks(String teks) => desimalDariTeks(teks);
+
+/// Jumlah angka di belakang pemisah desimal teks Indonesia:
+/// "2,555" -> 3, "2.55" -> 2, "1.000" -> 0 (titik ribuan), "1.000,5" -> 1.
+int jumlahDesimalTeks(String teks) {
+  var t = teks.trim().replaceAll(' ', '').replaceAll('Rp', '');
+  if (t.startsWith('-') || t.startsWith('+')) t = t.substring(1);
+  if (t.contains(',')) return t.split(',').last.length;
+  if (RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(t)) return 0;
+  if (t.contains('.')) return t.split('.').last.length;
+  return 0;
+}
+
+/// Pesan validasi desimal form, samakan server (decimal:0,2): qty/persen/
+/// stok >2 desimal DITOLAK (tidak dibulatkan diam-diam di preview/kirim),
+/// teks invalid juga ditolak (persen invalid bukan 0%). Null = valid/kosong.
+String? pesanDesimalTidakValid(String label, String teks) {
+  final t = teks.trim();
+  if (t.isEmpty) return null;
+  if (desimalDariTeks(t) == null) {
+    return '$label "$t" tidak valid. Isi angka saja, mis. 2,5.';
+  }
+  if (jumlahDesimalTeks(t) > 2) {
+    return '$label "$t" punya lebih dari 2 angka desimal. Server hanya '
+        'menerima maksimal 2 desimal (mis. 2,55) — perbaiki dulu, nilai '
+        'tidak dibulatkan otomatis.';
+  }
+  return null;
+}
+
+/// Banner peringatan form (desimal invalid dll), tampil di preview agar
+/// angka preview tidak dipercaya sebelum isian diperbaiki.
+Widget bannerPeringatanForm(String? pesan) => pesan == null
+    ? const SizedBox.shrink()
+    : Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF3CD),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: gold),
+        ),
+        child: Text(pesan,
+            style: const TextStyle(color: ink, fontSize: 12.5, height: 1.4)),
+      );
 
 /// Persen nullable dari JSON: null/kosong tetap null (artinya nominal
 /// Rp yang dipakai), BUKAN 0 (0% akan menimpa nominal di server).
@@ -3383,8 +3535,9 @@ String formatDesimal(double v) {
       .replaceAll('.', ',');
 }
 
-/// Nilai kirim JSON: bulat sebagai int, desimal dibulatkan 2 angka
-/// (kolom server decimal 12,2).
+/// Nilai kirim JSON: bulat sebagai int, desimal 2 angka (kolom server
+/// decimal 12,2). Isian form >2 desimal sudah ditolak validasi
+/// [pesanDesimalTidakValid], jadi ini hanya membersihkan sisa float.
 num angkaKirimDesimal(double v) =>
     v == v.roundToDouble() ? v.round() : (v * 100).round() / 100;
 
@@ -3519,7 +3672,7 @@ class ManualInvoice {
 }
 
 /// Respons GET /api/manual-invoices: {data:{summary, invoices:[...]}}.
-({Map<String, dynamic> ringkasan, List<ManualInvoice> daftar})
+({Map<String, dynamic> ringkasan, List<ManualInvoice> daftar, int halaman, int halamanTerakhir, int totalServer})
 parseDaftarInvoiceManual(dynamic r) {
   final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
   return (
@@ -3528,6 +3681,9 @@ parseDaftarInvoiceManual(dynamic r) {
       for (final e in _daftar(data['invoices']))
         if (e is Map) ManualInvoice.dariJson(Map<String, dynamic>.from(e)),
     ],
+    halaman: paginationDari(r).halaman,
+    halamanTerakhir: paginationDari(r).halamanTerakhir,
+    totalServer: paginationDari(r).total,
   );
 }
 
@@ -3569,6 +3725,7 @@ List<String> barisInvoiceManualPdf(ManualInvoice inv) {
     if (inv.notes.isNotEmpty) 'Catatan: ${inv.notes}',
     if (v('terms').isNotEmpty) 'Terms: ${v('terms')}',
     '',
+    '______________________',
     'Penanda tangan: '
         '${inv.signerName.isEmpty ? v('signer_name') : inv.signerName}',
     if (inv.issuedBy.isNotEmpty) 'Dibuat oleh: ${inv.issuedBy}',
@@ -3579,6 +3736,8 @@ Future<void> bagikanInvoiceManualPdf(ManualInvoice inv) => bagikanPdf(
   'invoice-${inv.invoiceNo.isEmpty ? inv.id : inv.invoiceNo}.pdf',
   'INVOICE ${inv.clientName}',
   barisInvoiceManualPdf(inv),
+  signatureUrl: inv.signatureUrl,
+  pakaiLogo: true,
 );
 
 /// Lembar invoice Advance: format Barokah yang sama dengan _InvoiceSheet
@@ -3730,7 +3889,7 @@ class _ManualInvoiceSheet extends StatelessWidget {
           gambarServer(signatureUrl,
               height: 52,
               cacheWidth: 360,
-              cadangan: const SizedBox(height: 44)),
+              cadangan: fallbackTandaTangan(ttd)),
           Text(
             ttd.isEmpty ? '—' : ttd,
             style: teks.copyWith(fontWeight: FontWeight.w700),
@@ -3997,6 +4156,9 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
   // Pagination render: bangun 30 kartu dulu (RAM 4GB).
   static const _perTampil = 30;
   int _tampilSebatas = _perTampil;
+  // Pagination server (page/per_page): daftar tidak mentok 50 pertama.
+  int _halaman = 1, _halamanTerakhir = 1, _totalServer = 0;
+  bool _memuatLagi = false;
   bool get _modeAwal => widget.dataAwal != null;
 
   @override
@@ -4018,37 +4180,59 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
     super.dispose();
   }
 
-  Future<void> _muat() async {
+  Future<void> _muat({bool lagi = false}) async {
+    if (lagi && (_memuatLagi || _modeAwal || _halaman >= _halamanTerakhir)) {
+      return;
+    }
     _tundaCari?.cancel();
     final urutan = ++_urutanMuat;
-    _tampilSebatas = _perTampil;
+    if (!lagi) _tampilSebatas = _perTampil;
+    final halamanTujuan = lagi ? _halaman + 1 : 1;
     if (_modeAwal) {
       if (mounted) setState(() {});
       return;
     }
     if (mounted) {
       setState(() {
-        _memuat = true;
+        if (lagi) {
+          _memuatLagi = true;
+        } else {
+          _memuat = true;
+        }
         _error = '';
       });
     }
     try {
       final q = Uri.encodeQueryComponent(_cari.text.trim());
       final r = await ApiClient.get(
-        '/api/manual-invoices?q=$q&status=$_status',
+        '/api/manual-invoices?q=$q&status=$_status&page=$halamanTujuan&per_page=50',
       );
       final hasil = parseDaftarInvoiceManual(r);
       if (!mounted || urutan != _urutanMuat) return;
       setState(() {
-        _daftar = hasil.daftar;
+        if (lagi) {
+          final ada = _daftar.map((e) => e.id).toSet();
+          _daftar = [
+            ..._daftar,
+            ...hasil.daftar.where((e) => !ada.contains(e.id)),
+          ];
+          _tampilSebatas += _perTampil;
+        } else {
+          _daftar = hasil.daftar;
+        }
         _ringkasan = hasil.ringkasan;
+        _halaman = hasil.halaman;
+        _halamanTerakhir = hasil.halamanTerakhir;
+        _totalServer = hasil.totalServer;
         _memuat = false;
+        _memuatLagi = false;
       });
     } catch (e) {
       if (!mounted || urutan != _urutanMuat) return;
       // Daftar lama tetap tampil; error jujur di banner, bukan layar kosong.
       setState(() {
         _memuat = false;
+        _memuatLagi = false;
         _error = '$e';
       });
     }
@@ -4160,8 +4344,9 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
       context,
       'Hapus invoice ini?',
       'Invoice ${inv.invoiceNo.isEmpty ? '' : '${inv.invoiceNo} '}'
-          'untuk ${inv.clientName} (${rp(inv.total)}) akan dihapus '
-          'permanen dari server. Tindakan ini tidak bisa dibatalkan.',
+          'untuk ${inv.clientName} (${rp(inv.total)}) akan '
+          'dipindah ke Sampah (soft-delete) dan bisa dipulihkan dari '
+          'menu Lainnya → Sampah. Hapus permanen hanya dari Sampah.',
       labelYa: 'Hapus Invoice',
     );
     if (!yakin || !mounted) return;
@@ -4169,7 +4354,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
       'manual-invoice-hapus-${inv.id}',
       () async {
         try {
-          await ApiClient.delete('/api/manual-invoices/${inv.id}');
+          await hapusDenganIdempotency('/api/manual-invoices/${inv.id}');
           return true;
         } catch (e) {
           if (mounted) _info(context, 'Gagal menghapus invoice: $e');
@@ -4179,7 +4364,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
     );
     if (hasil == true && mounted) {
       await _muat();
-      if (mounted) _info(context, 'Invoice ${inv.clientName} terhapus.');
+      if (mounted) _info(context, 'Invoice ${inv.clientName} dipindah ke Sampah.');
     }
   }
 
@@ -4222,7 +4407,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
                       ),
                     ),
                     CupertinoButton(
-                      padding: EdgeInsets.zero,
+                      padding: const EdgeInsets.all(10),
                       onPressed: () => Navigator.pop(ctx),
                       child: const Icon(
                         CupertinoIcons.xmark_circle_fill,
@@ -4356,7 +4541,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
         if (!_modeAwal) _muat();
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         decoration: BoxDecoration(
           color: aktif
               ? azure.withValues(alpha: 0.20)
@@ -4383,7 +4568,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
     Color? warna,
   }) => Expanded(
     child: CupertinoButton(
-      padding: const EdgeInsets.symmetric(vertical: 9),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       color: (warna ?? azure).withValues(alpha: 0.10),
       borderRadius: BorderRadius.circular(14),
       onPressed: onTap,
@@ -4568,13 +4753,23 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
           padding: const EdgeInsets.only(bottom: 40),
           itemCount: 1 +
               (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas) +
-              (tampil.length > _tampilSebatas ? 1 : 0),
+              ((tampil.length > _tampilSebatas ||
+                      (!_modeAwal && _halaman < _halamanTerakhir))
+                  ? 1
+                  : 0),
           itemBuilder: (context, i) {
             if (i > (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas)) {
               return tombolMuatLagiTemple(
-                  _tampilSebatas, tampil.length,
-                  () => setState(
-                      () => _tampilSebatas += _perTampil));
+                  tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas,
+                  _totalServer > tampil.length ? _totalServer : tampil.length,
+                  () {
+                    if (tampil.length > _tampilSebatas) {
+                      setState(() => _tampilSebatas += _perTampil);
+                    } else {
+                      _muat(lagi: true); // halaman server berikutnya
+                    }
+                  },
+                  memuat: _memuatLagi);
             }
             if (i > 0) return _kartu(tampil[i - 1]);
             return Column(
@@ -4829,6 +5024,21 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
       );
   int get _total => _hitung.total;
   int get _sisa => _hitung.sisa;
+  String? get _pesanDesimal {
+    for (var i = 0; i < _items.length; i++) {
+      final m = pesanDesimalTidakValid('Qty item ${i + 1}', _items[i].qty.text);
+      if (m != null) return m;
+    }
+    if (!_discountPakaiNominal) {
+      final m = pesanDesimalTidakValid('Discount persen', _discountPersen.text);
+      if (m != null) return m;
+    }
+    if (!_taxPakaiNominal) {
+      final m = pesanDesimalTidakValid('Tax persen', _taxPersen.text);
+      if (m != null) return m;
+    }
+    return null;
+  }
   String get _kategoriKirim =>
       _kategori == 'Lainnya' ? _kategoriBebas.text.trim() : _kategori;
 
@@ -5210,6 +5420,11 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
       );
       return;
     }
+    final pesanDesimal = _pesanDesimal;
+    if (pesanDesimal != null) {
+      _info(context, pesanDesimal);
+      return;
+    }
     final items = [for (final e in _items) e.item];
     if (items.isEmpty ||
         items.any((e) => e.description.isEmpty || e.qty <= 0)) {
@@ -5272,6 +5487,9 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
       'tax_percent': _tax,
       'tax_amount': _taxRp,
       'paid': _paid,
+      // Edit: paid saat form dibuka, agar kwitansi yang masuk setelah
+      // form dibuka tidak tertimpa form lama (semantik server/web).
+      if (_edit) 'expected_paid': widget.invoice!.paid,
       'paid_date': _paid > 0 && _tanggalBayar != null
           ? tanggalIso(_tanggalBayar!)
           : null,
@@ -5809,6 +6027,7 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
             ),
           ),
           const SizedBox(height: 18),
+          bannerPeringatanForm(_pesanDesimal),
           const Padding(
             padding: EdgeInsets.only(left: 4, bottom: 10),
             child: Text('Preview Invoice (live)', style: cardTitle),
@@ -5976,7 +6195,7 @@ class Estimate {
 }
 
 /// Respons GET /api/estimates: {data:{summary, estimates:[...]}}.
-({Map<String, dynamic> ringkasan, List<Estimate> daftar}) parseDaftarEstimate(
+({Map<String, dynamic> ringkasan, List<Estimate> daftar, int halaman, int halamanTerakhir, int totalServer}) parseDaftarEstimate(
     dynamic r) {
   final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
   return (
@@ -5985,6 +6204,9 @@ class Estimate {
       for (final e in _daftar(data['estimates']))
         if (e is Map) Estimate.dariJson(Map<String, dynamic>.from(e)),
     ],
+    halaman: paginationDari(r).halaman,
+    halamanTerakhir: paginationDari(r).halamanTerakhir,
+    totalServer: paginationDari(r).total,
   );
 }
 
@@ -6064,7 +6286,7 @@ class PurchaseOrder {
 }
 
 /// Respons GET /api/purchase-orders: {data:{summary, purchase_orders:[...]}}.
-({Map<String, dynamic> ringkasan, List<PurchaseOrder> daftar})
+({Map<String, dynamic> ringkasan, List<PurchaseOrder> daftar, int halaman, int halamanTerakhir, int totalServer})
     parseDaftarPurchaseOrder(dynamic r) {
   final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
   return (
@@ -6073,6 +6295,9 @@ class PurchaseOrder {
       for (final e in _daftar(data['purchase_orders']))
         if (e is Map) PurchaseOrder.dariJson(Map<String, dynamic>.from(e)),
     ],
+    halaman: paginationDari(r).halaman,
+    halamanTerakhir: paginationDari(r).halamanTerakhir,
+    totalServer: paginationDari(r).total,
   );
 }
 
@@ -6153,7 +6378,7 @@ class InventoryItem {
 }
 
 /// Respons GET /api/inventory-items: {data:{summary, items:[...]}}.
-({Map<String, dynamic> ringkasan, List<InventoryItem> daftar})
+({Map<String, dynamic> ringkasan, List<InventoryItem> daftar, int halaman, int halamanTerakhir, int totalServer})
     parseDaftarInventory(dynamic r) {
   final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
   return (
@@ -6162,6 +6387,9 @@ class InventoryItem {
       for (final e in _daftar(data['items']))
         if (e is Map) InventoryItem.dariJson(Map<String, dynamic>.from(e)),
     ],
+    halaman: paginationDari(r).halaman,
+    halamanTerakhir: paginationDari(r).halamanTerakhir,
+    totalServer: paginationDari(r).total,
   );
 }
 
@@ -6206,7 +6434,7 @@ class Receipt {
 }
 
 /// Respons GET /api/receipts: {data:{summary, receipts:[...]}}.
-({Map<String, dynamic> ringkasan, List<Receipt> daftar}) parseDaftarReceipt(
+({Map<String, dynamic> ringkasan, List<Receipt> daftar, int halaman, int halamanTerakhir, int totalServer}) parseDaftarReceipt(
     dynamic r) {
   final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
   return (
@@ -6215,6 +6443,9 @@ class Receipt {
       for (final e in _daftar(data['receipts']))
         if (e is Map) Receipt.dariJson(Map<String, dynamic>.from(e)),
     ],
+    halaman: paginationDari(r).halaman,
+    halamanTerakhir: paginationDari(r).halamanTerakhir,
+    totalServer: paginationDari(r).total,
   );
 }
 
@@ -6293,6 +6524,7 @@ Future<void> bagikanEstimatePdf(Estimate est) => bagikanPdf(
       'estimate-${est.estimateNo.isEmpty ? est.id : est.estimateNo}.pdf',
       'ESTIMATE ${est.clientName}',
       barisEstimatePdf(est),
+      pakaiLogo: true,
     );
 
 List<String> barisPurchaseOrderPdf(PurchaseOrder po) => [
@@ -6326,6 +6558,7 @@ Future<void> bagikanPurchaseOrderPdf(PurchaseOrder po) => bagikanPdf(
       'purchase-order-${po.poNo.isEmpty ? po.id : po.poNo}.pdf',
       'PURCHASE ORDER ${po.vendorName}',
       barisPurchaseOrderPdf(po),
+      pakaiLogo: true,
     );
 
 List<String> barisReceiptPdf(Receipt rc) => [
@@ -6345,6 +6578,7 @@ Future<void> bagikanReceiptPdf(Receipt rc) => bagikanPdf(
       'receipt-${rc.receiptNo.isEmpty ? rc.id : rc.receiptNo}.pdf',
       'RECEIPT ${rc.clientName}',
       barisReceiptPdf(rc),
+      pakaiLogo: true,
     );
 
 /// Angka ringkasan dari server; [cadangan] dihitung dari daftar tampil
@@ -6363,7 +6597,7 @@ Widget chipTemple(String label, bool aktif, VoidCallback onTap) =>
     GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         decoration: BoxDecoration(
           color: aktif
               ? azure.withValues(alpha: 0.20)
@@ -6411,7 +6645,7 @@ Widget aksiTemple(IconData icon, String label, VoidCallback onTap,
         {Color? warna}) =>
     Expanded(
       child: CupertinoButton(
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        padding: const EdgeInsets.symmetric(vertical: 14),
         color: (warna ?? azure).withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(14),
         onPressed: onTap,
@@ -6437,7 +6671,8 @@ Widget aksiTemple(IconData icon, String label, VoidCallback onTap,
 
 /// Footer pagination render bertahap (RAM 4GB): daftar panjang hanya
 /// dibangun 30 kartu dulu, sisanya lewat tombol ini.
-Widget tombolMuatLagiTemple(int tampil, int total, VoidCallback onTap) =>
+Widget tombolMuatLagiTemple(int tampil, int total, VoidCallback onTap,
+        {bool memuat = false}) =>
     Padding(
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
       child: Column(children: [
@@ -6449,9 +6684,10 @@ Widget tombolMuatLagiTemple(int tampil, int total, VoidCallback onTap) =>
           child: CupertinoButton(
             color: azure.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(16),
-            onPressed: onTap,
-            child: const Text('Muat Lebih Banyak',
-                style: TextStyle(color: ink, fontWeight: FontWeight.w800)),
+            onPressed: memuat ? null : onTap,
+            child: Text(memuat ? 'Memuat…' : 'Muat Lebih Banyak',
+                style:
+                    const TextStyle(color: ink, fontWeight: FontWeight.w800)),
           ),
         ),
       ]),
@@ -6661,7 +6897,7 @@ Future<bool> hapusTemple(
   if (!yakin || !context.mounted) return false;
   final hasil = await jagaSekali<bool>(kunci, () async {
     try {
-      await ApiClient.delete(path);
+      await hapusDenganIdempotency(path);
       return true;
     } catch (e) {
       if (context.mounted) _info(context, '$labelGagal: $e');
@@ -6711,7 +6947,7 @@ void lembarTemple(
                     ),
                   ),
                   CupertinoButton(
-                    padding: EdgeInsets.zero,
+                    padding: const EdgeInsets.all(10),
                     onPressed: () => Navigator.pop(ctx),
                     child: const Icon(CupertinoIcons.xmark_circle_fill,
                         color: inkSoft, size: 26),
@@ -6980,6 +7216,8 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
   bool _discountPakaiNominal = false;
   bool _taxPakaiNominal = false;
   List<InventoryItem> _inventory = [];
+  int _inventoryHalaman = 1, _inventoryHalamanTerakhir = 1;
+  int _inventoryTotal = 0;
   final _kunciIdem = KunciIdempotencyForm();
   bool _memuatInventory = false;
   String _errorInventory = '';
@@ -7016,6 +7254,21 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
       );
   String get _kategoriKirim =>
       _kategori == 'Lainnya' ? _kategoriBebas.text.trim() : _kategori;
+  String? get _pesanDesimal {
+    for (var i = 0; i < _items.length; i++) {
+      final m = pesanDesimalTidakValid('Qty item ${i + 1}', _items[i].qty.text);
+      if (m != null) return m;
+    }
+    if (!_discountPakaiNominal) {
+      final m = pesanDesimalTidakValid('Discount persen', _discountPersen.text);
+      if (m != null) return m;
+    }
+    if (!_taxPakaiNominal) {
+      final m = pesanDesimalTidakValid('Tax persen', _taxPersen.text);
+      if (m != null) return m;
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -7078,13 +7331,29 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
     super.dispose();
   }
 
-  Future<void> _muatInventory() async {
+  Future<void> _muatInventory({bool lagi = false, String q = ''}) async {
+    if (lagi && _inventoryHalaman >= _inventoryHalamanTerakhir) return;
     setState(() => _memuatInventory = true);
     try {
-      final r = await ApiClient.get('/api/inventory-items?q=');
+      final tujuan = lagi ? _inventoryHalaman + 1 : 1;
+      final r = await ApiClient.get(
+          '/api/inventory-items?q=${Uri.encodeQueryComponent(q)}'
+          '&page=$tujuan&per_page=50');
       if (!mounted) return;
+      final hasil = parseDaftarInventory(r);
       setState(() {
-        _inventory = parseDaftarInventory(r).daftar;
+        if (lagi) {
+          final ada = _inventory.map((e) => e.id).toSet();
+          _inventory = [
+            ..._inventory,
+            ...hasil.daftar.where((e) => !ada.contains(e.id)),
+          ];
+        } else {
+          _inventory = hasil.daftar;
+        }
+        _inventoryHalaman = hasil.halaman;
+        _inventoryHalamanTerakhir = hasil.halamanTerakhir;
+        _inventoryTotal = hasil.totalServer;
         _memuatInventory = false;
         _errorInventory = '';
       });
@@ -7110,19 +7379,60 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
           'Item tetap bisa disimpan tanpa link inventory.');
       return;
     }
+    // Picker berpaginasi server: pencarian q= ke server (bukan saring
+    // 50 pertama lokal), Muat lagi mengambil halaman berikutnya.
     var cari = '';
+    var daftarPicker = List<InventoryItem>.of(_inventory);
+    var halamanPicker = _inventoryHalaman;
+    var halamanTerakhirPicker = _inventoryHalamanTerakhir;
+    var totalPicker = _inventoryTotal;
+    var memuatPicker = false;
+    var errorPicker = '';
+    Timer? tundaCariPicker;
     final cariC = TextEditingController();
     final dipilih = await showCupertinoModalPopup<InventoryItem?>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
-          final tampil = _inventory
-              .where((e) =>
-                  cari.isEmpty ||
-                  e.name.toLowerCase().contains(cari) ||
-                  e.sku.toLowerCase().contains(cari))
-              .take(50)
-              .toList();
+          Future<void> muatPicker({bool lagi = false}) async {
+            if (memuatPicker) return;
+            if (lagi && halamanPicker >= halamanTerakhirPicker) return;
+            setSheet(() {
+              memuatPicker = true;
+              errorPicker = '';
+            });
+            try {
+              final tujuan = lagi ? halamanPicker + 1 : 1;
+              final r = await ApiClient.get(
+                  '/api/inventory-items?q=${Uri.encodeQueryComponent(cari)}'
+                  '&page=$tujuan&per_page=50');
+              final hasil = parseDaftarInventory(r);
+              if (!ctx.mounted) return;
+              setSheet(() {
+                if (lagi) {
+                  final ada = daftarPicker.map((e) => e.id).toSet();
+                  daftarPicker = [
+                    ...daftarPicker,
+                    ...hasil.daftar.where((e) => !ada.contains(e.id)),
+                  ];
+                } else {
+                  daftarPicker = hasil.daftar;
+                }
+                halamanPicker = hasil.halaman;
+                halamanTerakhirPicker = hasil.halamanTerakhir;
+                totalPicker = hasil.totalServer;
+                memuatPicker = false;
+              });
+            } catch (e) {
+              if (!ctx.mounted) return;
+              setSheet(() {
+                memuatPicker = false;
+                errorPicker = '$e';
+              });
+            }
+          }
+
+          final tampil = daftarPicker;
           return Container(
             height: MediaQuery.of(ctx).size.height * 0.72,
             decoration: const BoxDecoration(
@@ -7156,16 +7466,38 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
                   cariTemple(
                     cariC,
                     'Cari nama barang / SKU',
-                    onChanged: (v) =>
-                        setSheet(() => cari = v.trim().toLowerCase()),
-                    onSubmitted: () {},
+                    onChanged: (v) {
+                      cari = v.trim();
+                      tundaCariPicker?.cancel();
+                      tundaCariPicker = Timer(
+                          const Duration(milliseconds: 450),
+                          () => muatPicker());
+                    },
+                    onSubmitted: () => muatPicker(),
                   ),
+                  if (errorPicker.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+                      child: Text('Gagal memuat inventory: $errorPicker',
+                          style: sub),
+                    ),
                   const SizedBox(height: 10),
                   Expanded(
                     child: ListView.builder(
                       padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
-                      itemCount: tampil.length + 1,
+                      itemCount: tampil.length +
+                          1 +
+                          (halamanPicker < halamanTerakhirPicker ? 1 : 0),
                       itemBuilder: (ctx, j) {
+                        if (j > tampil.length) {
+                          return tombolMuatLagiTemple(
+                              tampil.length,
+                              totalPicker > tampil.length
+                                  ? totalPicker
+                                  : tampil.length,
+                              () => muatPicker(lagi: true),
+                              memuat: memuatPicker);
+                        }
                         if (j == 0) {
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 10),
@@ -7224,6 +7556,7 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
         },
       ),
     );
+    tundaCariPicker?.cancel();
     Future<void>.delayed(
         const Duration(milliseconds: 500), cariC.dispose);
     if (!mounted) return;
@@ -7257,6 +7590,11 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
         'Isi jenis layanan bebasnya, atau pilih salah satu '
         'jenis layanan di atas.',
       );
+      return;
+    }
+    final pesanDesimal = _pesanDesimal;
+    if (pesanDesimal != null) {
+      _info(context, pesanDesimal);
       return;
     }
     final items = [for (final e in _items) e.item];
@@ -7623,6 +7961,7 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
             teks: ink,
           ),
           const SizedBox(height: 16),
+          bannerPeringatanForm(_pesanDesimal),
           Glass(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -7943,6 +8282,9 @@ class _EstimatesPageState extends State<EstimatesPage> {
   // Pagination render: bangun 30 kartu dulu (RAM 4GB).
   static const _perTampil = 30;
   int _tampilSebatas = _perTampil;
+  // Pagination server (page/per_page): daftar tidak mentok 50 pertama.
+  int _halaman = 1, _halamanTerakhir = 1, _totalServer = 0;
+  bool _memuatLagi = false;
   bool get _modeAwal => widget.dataAwal != null;
 
   @override
@@ -7964,34 +8306,56 @@ class _EstimatesPageState extends State<EstimatesPage> {
     super.dispose();
   }
 
-  Future<void> _muat() async {
+  Future<void> _muat({bool lagi = false}) async {
+    if (lagi && (_memuatLagi || _modeAwal || _halaman >= _halamanTerakhir)) {
+      return;
+    }
     _tundaCari?.cancel();
     final urutan = ++_urutanMuat;
-    _tampilSebatas = _perTampil;
+    if (!lagi) _tampilSebatas = _perTampil;
+    final halamanTujuan = lagi ? _halaman + 1 : 1;
     if (_modeAwal) {
       if (mounted) setState(() {});
       return;
     }
     if (mounted) {
       setState(() {
-        _memuat = true;
+        if (lagi) {
+          _memuatLagi = true;
+        } else {
+          _memuat = true;
+        }
         _error = '';
       });
     }
     try {
       final q = Uri.encodeQueryComponent(_cari.text.trim());
-      final r = await ApiClient.get('/api/estimates?q=$q&status=$_status');
+      final r = await ApiClient.get('/api/estimates?q=$q&status=$_status&page=$halamanTujuan&per_page=50');
       final hasil = parseDaftarEstimate(r);
       if (!mounted || urutan != _urutanMuat) return;
       setState(() {
-        _daftar = hasil.daftar;
+        if (lagi) {
+          final ada = _daftar.map((e) => e.id).toSet();
+          _daftar = [
+            ..._daftar,
+            ...hasil.daftar.where((e) => !ada.contains(e.id)),
+          ];
+          _tampilSebatas += _perTampil;
+        } else {
+          _daftar = hasil.daftar;
+        }
         _ringkasan = hasil.ringkasan;
+        _halaman = hasil.halaman;
+        _halamanTerakhir = hasil.halamanTerakhir;
+        _totalServer = hasil.totalServer;
         _memuat = false;
+        _memuatLagi = false;
       });
     } catch (e) {
       if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _memuat = false;
+        _memuatLagi = false;
         _error = '$e';
       });
     }
@@ -8047,8 +8411,9 @@ class _EstimatesPageState extends State<EstimatesPage> {
       context,
       judul: 'Hapus estimate ini?',
       isi: 'Estimate ${est.estimateNo.isEmpty ? '' : '${est.estimateNo} '}'
-          'untuk ${est.clientName} (${rp(est.total)}) akan dihapus '
-          'permanen dari server. Tindakan ini tidak bisa dibatalkan.',
+          'untuk ${est.clientName} (${rp(est.total)}) akan '
+          'dipindah ke Sampah (soft-delete) dan bisa dipulihkan dari '
+          'menu Lainnya → Sampah. Hapus permanen hanya dari Sampah.',
       labelYa: 'Hapus Estimate',
       kunci: 'estimate-hapus-${est.id}',
       path: '/api/estimates/${est.id}',
@@ -8056,7 +8421,7 @@ class _EstimatesPageState extends State<EstimatesPage> {
     );
     if (terhapus && mounted) {
       await _muat();
-      if (mounted) _info(context, 'Estimate ${est.clientName} terhapus.');
+      if (mounted) _info(context, 'Estimate ${est.clientName} dipindah ke Sampah.');
     }
   }
 
@@ -8304,13 +8669,23 @@ class _EstimatesPageState extends State<EstimatesPage> {
         padding: const EdgeInsets.only(bottom: 40),
         itemCount: 1 +
             (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas) +
-            (tampil.length > _tampilSebatas ? 1 : 0),
+            ((tampil.length > _tampilSebatas ||
+                    (!_modeAwal && _halaman < _halamanTerakhir))
+                ? 1
+                : 0),
         itemBuilder: (context, i) {
           if (i > (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas)) {
             return tombolMuatLagiTemple(
-                _tampilSebatas, tampil.length,
-                () => setState(
-                    () => _tampilSebatas += _perTampil));
+                tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas,
+                _totalServer > tampil.length ? _totalServer : tampil.length,
+                () {
+                  if (tampil.length > _tampilSebatas) {
+                    setState(() => _tampilSebatas += _perTampil);
+                  } else {
+                    _muat(lagi: true); // halaman server berikutnya
+                  }
+                },
+                memuat: _memuatLagi);
           }
           if (i > 0) return _kartu(tampil[i - 1]);
           return Column(
@@ -8419,6 +8794,9 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
   // Pagination render: bangun 30 kartu dulu (RAM 4GB).
   static const _perTampil = 30;
   int _tampilSebatas = _perTampil;
+  // Pagination server (page/per_page): daftar tidak mentok 50 pertama.
+  int _halaman = 1, _halamanTerakhir = 1, _totalServer = 0;
+  bool _memuatLagi = false;
   bool get _modeAwal => widget.dataAwal != null;
 
   @override
@@ -8440,35 +8818,57 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
     super.dispose();
   }
 
-  Future<void> _muat() async {
+  Future<void> _muat({bool lagi = false}) async {
+    if (lagi && (_memuatLagi || _modeAwal || _halaman >= _halamanTerakhir)) {
+      return;
+    }
     _tundaCari?.cancel();
     final urutan = ++_urutanMuat;
-    _tampilSebatas = _perTampil;
+    if (!lagi) _tampilSebatas = _perTampil;
+    final halamanTujuan = lagi ? _halaman + 1 : 1;
     if (_modeAwal) {
       if (mounted) setState(() {});
       return;
     }
     if (mounted) {
       setState(() {
-        _memuat = true;
+        if (lagi) {
+          _memuatLagi = true;
+        } else {
+          _memuat = true;
+        }
         _error = '';
       });
     }
     try {
       final q = Uri.encodeQueryComponent(_cari.text.trim());
       final r =
-          await ApiClient.get('/api/purchase-orders?q=$q&status=$_status');
+          await ApiClient.get('/api/purchase-orders?q=$q&status=$_status&page=$halamanTujuan&per_page=50');
       final hasil = parseDaftarPurchaseOrder(r);
       if (!mounted || urutan != _urutanMuat) return;
       setState(() {
-        _daftar = hasil.daftar;
+        if (lagi) {
+          final ada = _daftar.map((e) => e.id).toSet();
+          _daftar = [
+            ..._daftar,
+            ...hasil.daftar.where((e) => !ada.contains(e.id)),
+          ];
+          _tampilSebatas += _perTampil;
+        } else {
+          _daftar = hasil.daftar;
+        }
         _ringkasan = hasil.ringkasan;
+        _halaman = hasil.halaman;
+        _halamanTerakhir = hasil.halamanTerakhir;
+        _totalServer = hasil.totalServer;
         _memuat = false;
+        _memuatLagi = false;
       });
     } catch (e) {
       if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _memuat = false;
+        _memuatLagi = false;
         _error = '$e';
       });
     }
@@ -8523,8 +8923,9 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
       context,
       judul: 'Hapus purchase order ini?',
       isi: 'Purchase order ${po.poNo.isEmpty ? '' : '${po.poNo} '}'
-          'ke ${po.vendorName} (${rp(po.total)}) akan dihapus '
-          'permanen dari server. Tindakan ini tidak bisa dibatalkan.',
+          'ke ${po.vendorName} (${rp(po.total)}) akan '
+          'dipindah ke Sampah (soft-delete) dan bisa dipulihkan dari '
+          'menu Lainnya → Sampah. Hapus permanen hanya dari Sampah.',
       labelYa: 'Hapus Purchase Order',
       kunci: 'purchase-order-hapus-${po.id}',
       path: '/api/purchase-orders/${po.id}',
@@ -8533,7 +8934,7 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
     if (terhapus && mounted) {
       await _muat();
       if (mounted) {
-        _info(context, 'Purchase order ${po.vendorName} terhapus.');
+        _info(context, 'Purchase order ${po.vendorName} dipindah ke Sampah.');
       }
     }
   }
@@ -8801,13 +9202,23 @@ class _PurchaseOrdersPageState extends State<PurchaseOrdersPage> {
         padding: const EdgeInsets.only(bottom: 40),
         itemCount: 1 +
             (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas) +
-            (tampil.length > _tampilSebatas ? 1 : 0),
+            ((tampil.length > _tampilSebatas ||
+                    (!_modeAwal && _halaman < _halamanTerakhir))
+                ? 1
+                : 0),
         itemBuilder: (context, i) {
           if (i > (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas)) {
             return tombolMuatLagiTemple(
-                _tampilSebatas, tampil.length,
-                () => setState(
-                    () => _tampilSebatas += _perTampil));
+                tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas,
+                _totalServer > tampil.length ? _totalServer : tampil.length,
+                () {
+                  if (tampil.length > _tampilSebatas) {
+                    setState(() => _tampilSebatas += _perTampil);
+                  } else {
+                    _muat(lagi: true); // halaman server berikutnya
+                  }
+                },
+                memuat: _memuatLagi);
           }
           if (i > 0) return _kartu(tampil[i - 1]);
           return Column(
@@ -8950,6 +9361,12 @@ class _InventoryFormPageState extends State<InventoryFormPage> {
     if (_menyimpan) return;
     if (_nama.text.trim().isEmpty) {
       _info(context, 'Nama barang wajib diisi.');
+      return;
+    }
+    final pesanDesimal = pesanDesimalTidakValid('Stok', _stok.text) ??
+        pesanDesimalTidakValid('Stok minimum', _stokMinimum.text);
+    if (pesanDesimal != null) {
+      _info(context, pesanDesimal);
       return;
     }
     // Stok desimal; kolom kosong saat EDIT tidak boleh diam-diam
@@ -9148,6 +9565,9 @@ class _InventoryPageState extends State<InventoryPage> {
   // Pagination render: bangun 30 kartu dulu (RAM 4GB).
   static const _perTampil = 30;
   int _tampilSebatas = _perTampil;
+  // Pagination server (page/per_page): daftar tidak mentok 50 pertama.
+  int _halaman = 1, _halamanTerakhir = 1, _totalServer = 0;
+  bool _memuatLagi = false;
   bool get _modeAwal => widget.dataAwal != null;
 
   @override
@@ -9169,35 +9589,57 @@ class _InventoryPageState extends State<InventoryPage> {
     super.dispose();
   }
 
-  Future<void> _muat() async {
+  Future<void> _muat({bool lagi = false}) async {
+    if (lagi && (_memuatLagi || _modeAwal || _halaman >= _halamanTerakhir)) {
+      return;
+    }
     _tundaCari?.cancel();
     final urutan = ++_urutanMuat;
-    _tampilSebatas = _perTampil;
+    if (!lagi) _tampilSebatas = _perTampil;
+    final halamanTujuan = lagi ? _halaman + 1 : 1;
     if (_modeAwal) {
       if (mounted) setState(() {});
       return;
     }
     if (mounted) {
       setState(() {
-        _memuat = true;
+        if (lagi) {
+          _memuatLagi = true;
+        } else {
+          _memuat = true;
+        }
         _error = '';
       });
     }
     try {
       final q = Uri.encodeQueryComponent(_cari.text.trim());
       final r = await ApiClient.get(
-          '/api/inventory-items?q=$q${_hanyaMenipis ? '&low=1' : ''}');
+          '/api/inventory-items?q=$q${_hanyaMenipis ? '&low=1' : ''}&page=$halamanTujuan&per_page=50');
       final hasil = parseDaftarInventory(r);
       if (!mounted || urutan != _urutanMuat) return;
       setState(() {
-        _daftar = hasil.daftar;
+        if (lagi) {
+          final ada = _daftar.map((e) => e.id).toSet();
+          _daftar = [
+            ..._daftar,
+            ...hasil.daftar.where((e) => !ada.contains(e.id)),
+          ];
+          _tampilSebatas += _perTampil;
+        } else {
+          _daftar = hasil.daftar;
+        }
         _ringkasan = hasil.ringkasan;
+        _halaman = hasil.halaman;
+        _halamanTerakhir = hasil.halamanTerakhir;
+        _totalServer = hasil.totalServer;
         _memuat = false;
+        _memuatLagi = false;
       });
     } catch (e) {
       if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _memuat = false;
+        _memuatLagi = false;
         _error = '$e';
       });
     }
@@ -9248,8 +9690,8 @@ class _InventoryPageState extends State<InventoryPage> {
       judul: 'Hapus barang ini?',
       isi: 'Barang ${item.name} (stok ${formatDesimal(item.stock)}'
           '${item.unit.isEmpty ? '' : ' ${item.unit}'}) beserta '
-          'riwayat stoknya akan dihapus permanen dari server. '
-          'Tindakan ini tidak bisa dibatalkan.',
+          'riwayat stoknya akan dipindah ke Sampah (soft-delete) dan '
+          'bisa dipulihkan dari menu Lainnya → Sampah.',
       labelYa: 'Hapus Barang',
       kunci: 'inventory-hapus-${item.id}',
       path: '/api/inventory-items/${item.id}',
@@ -9257,7 +9699,7 @@ class _InventoryPageState extends State<InventoryPage> {
     );
     if (terhapus && mounted) {
       await _muat();
-      if (mounted) _info(context, 'Barang ${item.name} terhapus.');
+      if (mounted) _info(context, 'Barang ${item.name} dipindah ke Sampah.');
     }
   }
 
@@ -9357,6 +9799,13 @@ class _InventoryPageState extends State<InventoryPage> {
                             onPressed: menyimpan
                                 ? null
                                 : () async {
+                                    final pesanDesimal =
+                                        pesanDesimalTidakValid(
+                                            'Jumlah stok', qtyC.text);
+                                    if (pesanDesimal != null) {
+                                      _info(ctx, pesanDesimal);
+                                      return;
+                                    }
                                     final qty = desimalDariTeks(qtyC.text);
                                     if (qty == null) {
                                       _info(ctx,
@@ -9678,13 +10127,23 @@ class _InventoryPageState extends State<InventoryPage> {
         padding: const EdgeInsets.only(bottom: 40),
         itemCount: 1 +
             (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas) +
-            (tampil.length > _tampilSebatas ? 1 : 0),
+            ((tampil.length > _tampilSebatas ||
+                    (!_modeAwal && _halaman < _halamanTerakhir))
+                ? 1
+                : 0),
         itemBuilder: (context, i) {
           if (i > (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas)) {
             return tombolMuatLagiTemple(
-                _tampilSebatas, tampil.length,
-                () => setState(
-                    () => _tampilSebatas += _perTampil));
+                tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas,
+                _totalServer > tampil.length ? _totalServer : tampil.length,
+                () {
+                  if (tampil.length > _tampilSebatas) {
+                    setState(() => _tampilSebatas += _perTampil);
+                  } else {
+                    _muat(lagi: true); // halaman server berikutnya
+                  }
+                },
+                memuat: _memuatLagi);
           }
           if (i > 0) return _kartu(tampil[i - 1]);
           return Column(
@@ -9816,122 +10275,200 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
   /// Pilih Invoice Advance dari server (GET /api/manual-invoices),
   /// hanya yang masih ada sisa; nominal terisi sisa invoice itu.
   Future<void> _pilihInvoice() async {
-    var daftar = widget.daftarInvoiceAwal;
+    // Picker berpaginasi server (page/per_page) + pencarian q= server,
+    // tidak mentok 50 invoice pertama. daftarInvoiceAwal hanya untuk tes.
+    var daftar = widget.daftarInvoiceAwal ?? const <ManualInvoice>[];
+    var halaman = 1, halamanTerakhir = 1, totalServer = daftar.length;
     String error = '';
-    if (daftar == null) {
+    if (widget.daftarInvoiceAwal == null) {
       try {
-        final r = await ApiClient.get('/api/manual-invoices?q=&status=');
-        daftar = parseDaftarInvoiceManual(r).daftar;
+        final r = await ApiClient.get(
+            '/api/manual-invoices?q=&status=&page=1&per_page=50');
+        final hasil = parseDaftarInvoiceManual(r);
+        daftar = hasil.daftar;
+        halaman = hasil.halaman;
+        halamanTerakhir = hasil.halamanTerakhir;
+        totalServer = hasil.totalServer;
       } catch (e) {
         error = '$e';
-        daftar = const [];
       }
     }
     if (!mounted) return;
-    final belumLunas = daftar.where((e) => e.sisa > 0).toList();
+    var cari = '';
+    var memuatPicker = false;
+    Timer? tundaCariPicker;
+    final cariC = TextEditingController();
     final dipilih = await showCupertinoModalPopup<ManualInvoice?>(
       context: context,
-      builder: (ctx) => Container(
-        height: MediaQuery.of(ctx).size.height * 0.72,
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 18, 14, 6),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Pilih Invoice Advance',
-                            style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                                color: ink),
-                          ),
-                          Text(
-                            'Nominal receipt terisi sisa invoice yang dipilih.',
-                            style: sub,
-                          ),
-                        ],
-                      ),
-                    ),
-                    CupertinoButton(
-                      padding: EdgeInsets.zero,
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Icon(CupertinoIcons.xmark_circle_fill,
-                          color: inkSoft, size: 26),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
-                  children: [
-                    if (error.isNotEmpty)
-                      pesanTemple('Gagal memuat invoice Advance: $error'),
-                    if (belumLunas.isEmpty && error.isEmpty)
-                      pesanTemple(
-                          'Tidak ada Invoice Advance yang masih ada sisa. '
-                          'Receipt tetap bisa dibuat bebas tanpa invoice.'),
-                    for (final inv in belumLunas)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: GestureDetector(
-                          onTap: () => Navigator.pop(ctx, inv),
-                          child: Glass(
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        inv.clientName,
-                                        style: const TextStyle(
-                                            color: ink,
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w800),
-                                      ),
-                                      Text(
-                                        '${inv.invoiceNo.isEmpty ? 'Invoice Advance' : inv.invoiceNo}'
-                                        '${inv.category.isEmpty ? '' : ' • ${inv.category}'}'
-                                        ' • Total ${rp(inv.total)}',
-                                        style: sub,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Text(
-                                  'Sisa ${rp(inv.sisa)}',
-                                  style: const TextStyle(
-                                      color: goldText,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w800),
-                                ),
-                              ],
-                            ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          Future<void> muatPicker({bool lagi = false}) async {
+            if (memuatPicker || widget.daftarInvoiceAwal != null) return;
+            if (lagi && halaman >= halamanTerakhir) return;
+            setSheet(() {
+              memuatPicker = true;
+              error = '';
+            });
+            try {
+              final tujuan = lagi ? halaman + 1 : 1;
+              final r = await ApiClient.get(
+                  '/api/manual-invoices?q=${Uri.encodeQueryComponent(cari)}'
+                  '&status=&page=$tujuan&per_page=50');
+              final hasil = parseDaftarInvoiceManual(r);
+              if (!ctx.mounted) return;
+              setSheet(() {
+                if (lagi) {
+                  final ada = daftar.map((e) => e.id).toSet();
+                  daftar = [
+                    ...daftar,
+                    ...hasil.daftar.where((e) => !ada.contains(e.id)),
+                  ];
+                } else {
+                  daftar = hasil.daftar;
+                }
+                halaman = hasil.halaman;
+                halamanTerakhir = hasil.halamanTerakhir;
+                totalServer = hasil.totalServer;
+                memuatPicker = false;
+              });
+            } catch (e) {
+              if (!ctx.mounted) return;
+              setSheet(() {
+                memuatPicker = false;
+                error = '$e';
+              });
+            }
+          }
+
+          final belumLunas = daftar.where((e) => e.sisa > 0).toList();
+          return Container(
+            height: MediaQuery.of(ctx).size.height * 0.72,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 18, 14, 6),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Pilih Invoice Advance',
+                                style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    color: ink),
+                              ),
+                              Text(
+                                'Nominal receipt terisi sisa invoice yang dipilih.',
+                                style: sub,
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                  ],
-                ),
+                        CupertinoButton(
+                          padding: const EdgeInsets.all(10),
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Icon(CupertinoIcons.xmark_circle_fill,
+                              color: inkSoft, size: 26),
+                        ),
+                      ],
+                    ),
+                  ),
+                  cariTemple(
+                    cariC,
+                    'Cari nama klien / nomor invoice',
+                    onChanged: (v) {
+                      cari = v.trim();
+                      tundaCariPicker?.cancel();
+                      tundaCariPicker = Timer(
+                          const Duration(milliseconds: 450),
+                          () => muatPicker());
+                    },
+                    onSubmitted: () => muatPicker(),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
+                      children: [
+                        if (error.isNotEmpty)
+                          pesanTemple('Gagal memuat invoice Advance: $error'),
+                        if (belumLunas.isEmpty && error.isEmpty)
+                          pesanTemple(
+                              'Tidak ada Invoice Advance yang masih ada sisa '
+                              'di halaman ini. Receipt tetap bisa dibuat '
+                              'bebas tanpa invoice.'),
+                        for (final inv in belumLunas)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: GestureDetector(
+                              onTap: () => Navigator.pop(ctx, inv),
+                              child: Glass(
+                                padding: const EdgeInsets.all(16),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            inv.clientName,
+                                            style: const TextStyle(
+                                                color: ink,
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w800),
+                                          ),
+                                          Text(
+                                            '${inv.invoiceNo.isEmpty ? 'Invoice Advance' : inv.invoiceNo}'
+                                            '${inv.category.isEmpty ? '' : ' • ${inv.category}'}'
+                                            ' • Total ${rp(inv.total)}',
+                                            style: sub,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Text(
+                                      'Sisa ${rp(inv.sisa)}',
+                                      style: const TextStyle(
+                                          color: goldText,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (halaman < halamanTerakhir)
+                          tombolMuatLagiTemple(
+                              daftar.length,
+                              totalServer > daftar.length
+                                  ? totalServer
+                                  : daftar.length,
+                              () => muatPicker(lagi: true),
+                              memuat: memuatPicker),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
+    tundaCariPicker?.cancel();
+    Future<void>.delayed(
+        const Duration(milliseconds: 500), cariC.dispose);
     if (dipilih != null && mounted) {
       setState(() => _terapkanInvoice(dipilih));
     }
@@ -10207,6 +10744,9 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
   // Pagination render: bangun 30 kartu dulu (RAM 4GB).
   static const _perTampil = 30;
   int _tampilSebatas = _perTampil;
+  // Pagination server (page/per_page): daftar tidak mentok 50 pertama.
+  int _halaman = 1, _halamanTerakhir = 1, _totalServer = 0;
+  bool _memuatLagi = false;
   bool get _modeAwal => widget.dataAwal != null;
 
   @override
@@ -10228,34 +10768,56 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
     super.dispose();
   }
 
-  Future<void> _muat() async {
+  Future<void> _muat({bool lagi = false}) async {
+    if (lagi && (_memuatLagi || _modeAwal || _halaman >= _halamanTerakhir)) {
+      return;
+    }
     _tundaCari?.cancel();
     final urutan = ++_urutanMuat;
-    _tampilSebatas = _perTampil;
+    if (!lagi) _tampilSebatas = _perTampil;
+    final halamanTujuan = lagi ? _halaman + 1 : 1;
     if (_modeAwal) {
       if (mounted) setState(() {});
       return;
     }
     if (mounted) {
       setState(() {
-        _memuat = true;
+        if (lagi) {
+          _memuatLagi = true;
+        } else {
+          _memuat = true;
+        }
         _error = '';
       });
     }
     try {
       final q = Uri.encodeQueryComponent(_cari.text.trim());
-      final r = await ApiClient.get('/api/receipts?q=$q');
+      final r = await ApiClient.get('/api/receipts?q=$q&page=$halamanTujuan&per_page=50');
       final hasil = parseDaftarReceipt(r);
       if (!mounted || urutan != _urutanMuat) return;
       setState(() {
-        _daftar = hasil.daftar;
+        if (lagi) {
+          final ada = _daftar.map((e) => e.id).toSet();
+          _daftar = [
+            ..._daftar,
+            ...hasil.daftar.where((e) => !ada.contains(e.id)),
+          ];
+          _tampilSebatas += _perTampil;
+        } else {
+          _daftar = hasil.daftar;
+        }
         _ringkasan = hasil.ringkasan;
+        _halaman = hasil.halaman;
+        _halamanTerakhir = hasil.halamanTerakhir;
+        _totalServer = hasil.totalServer;
         _memuat = false;
+        _memuatLagi = false;
       });
     } catch (e) {
       if (!mounted || urutan != _urutanMuat) return;
       setState(() {
         _memuat = false;
+        _memuatLagi = false;
         _error = '$e';
       });
     }
@@ -10299,8 +10861,9 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
       context,
       judul: 'Hapus receipt ini?',
       isi: 'Receipt ${rc.receiptNo.isEmpty ? '' : '${rc.receiptNo} '}'
-          'untuk ${rc.clientName} (${rp(rc.amount)}) akan dihapus '
-          'permanen dari server. Tindakan ini tidak bisa dibatalkan.',
+          'untuk ${rc.clientName} (${rp(rc.amount)}) akan '
+          'dipindah ke Sampah (soft-delete) dan bisa dipulihkan dari '
+          'menu Lainnya → Sampah. Hapus permanen hanya dari Sampah.',
       labelYa: 'Hapus Receipt',
       kunci: 'receipt-hapus-${rc.id}',
       path: '/api/receipts/${rc.id}',
@@ -10308,7 +10871,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
     );
     if (terhapus && mounted) {
       await _muat();
-      if (mounted) _info(context, 'Receipt ${rc.clientName} terhapus.');
+      if (mounted) _info(context, 'Receipt ${rc.clientName} dipindah ke Sampah.');
     }
   }
 
@@ -10464,13 +11027,23 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
         padding: const EdgeInsets.only(bottom: 40),
         itemCount: 1 +
             (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas) +
-            (tampil.length > _tampilSebatas ? 1 : 0),
+            ((tampil.length > _tampilSebatas ||
+                    (!_modeAwal && _halaman < _halamanTerakhir))
+                ? 1
+                : 0),
         itemBuilder: (context, i) {
           if (i > (tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas)) {
             return tombolMuatLagiTemple(
-                _tampilSebatas, tampil.length,
-                () => setState(
-                    () => _tampilSebatas += _perTampil));
+                tampil.length < _tampilSebatas ? tampil.length : _tampilSebatas,
+                _totalServer > tampil.length ? _totalServer : tampil.length,
+                () {
+                  if (tampil.length > _tampilSebatas) {
+                    setState(() => _tampilSebatas += _perTampil);
+                  } else {
+                    _muat(lagi: true); // halaman server berikutnya
+                  }
+                },
+                memuat: _memuatLagi);
           }
           if (i > 0) return _kartu(tampil[i - 1]);
           return Column(
@@ -10751,15 +11324,20 @@ class _ReminderPageState extends State<ReminderPage> {
               color: const Color(0xFF25D366), borderRadius: BorderRadius.circular(14),
               onPressed: () async {
                 if (r.billingLink.isNotEmpty) {
-                  await bukaLinkEksternal(r.billingLink);
+                  if (!await bukaLinkEksternal(r.billingLink) && mounted) {
+                    _info(context, 'Tidak bisa membuka WhatsApp.');
+                  }
                   return;
                 }
-                await bukaWa(p.wa,
+                final terbuka = await bukaWa(p.wa,
                     'Halo Kak ${p.nama}, kami dari Barokah Tour Indonesia. '
                     'Keberangkatan ${p.tripNama} tinggal ${r.daysLeft} hari lagi (${r.bucket})'
                     '${p.tripTanggal.isEmpty ? '' : ' pada ${p.tripTanggal}'}. '
                     'Mengingatkan sisa pembayaran ${rp(p.sisaBayar)}. '
                     'Mohon konfirmasi setelah transfer ya Kak. Terima kasih');
+                if (!terbuka && mounted) {
+                  _info(context, 'Tidak bisa membuka WhatsApp.');
+                }
               },
               child: const Text('Tagih WA', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13))),
           ])));
@@ -10816,6 +11394,26 @@ class _DenahPageState extends State<DenahPage> {
   @override
   void initState() {
     super.initState();
+    // Default denah mengikuti kuota trip (bukan selalu Bus Besar 50);
+    // data seat-map server, bila ada, menimpa nilai awal ini.
+    final kuota = widget.trip.kuota;
+    if (kuota > 0) {
+      total = kuota > 100 ? 100 : kuota;
+      final cocok = presets.entries
+          .where((e) => e.key != 'Custom' && e.value.$1 == total)
+          .firstOrNull;
+      if (cocok != null) {
+        preset = cocok.key;
+        kiri = cocok.value.$2;
+        kanan = cocok.value.$3;
+        belakang = cocok.value.$4;
+      } else {
+        preset = 'Custom';
+        kiri = 2;
+        kanan = 2;
+        belakang = total > 10 ? 6 : (total > 4 ? 2 : 0);
+      }
+    }
     final kata = widget.trip.nama.split(' ');
     judulTrip1 = kata.take(2).join(' ');
     judulTrip2 = kata.skip(2).join(' ');
@@ -10910,16 +11508,41 @@ class _DenahPageState extends State<DenahPage> {
   }
   void pakaiPreset(String nama) {
     final p = presets[nama]!;
+    // Snapshot untuk rollback: bila server menolak/gagal, denah kembali
+    // persis seperti sebelum preset dipilih (termasuk kursi terpotong).
+    final presetLama = preset;
+    final totalLama = total, kiriLama = kiri, kananLama = kanan;
+    final belakangLama = belakang;
+    final isiLama = Map<int, KursiIsi>.of(isi);
     setState(() {
       preset = nama;
       if (nama != 'Custom') { total = p.$1; kiri = p.$2; kanan = p.$3; belakang = p.$4; }
       isi.removeWhere((no, _) => no > total);
     });
-    if (nama != 'Custom') _simpanLayout(diam: true);
+    if (nama != 'Custom') {
+      _simpanLayout(diam: true, rollback: () {
+        setState(() {
+          preset = presetLama;
+          total = totalLama;
+          kiri = kiriLama;
+          kanan = kananLama;
+          belakang = belakangLama;
+          isi
+            ..clear()
+            ..addAll(isiLama);
+        });
+      });
+    }
   }
-  /// Simpan layout denah ke API (PUT /api/trips/{id}/seat-map), bukan lokal saja.
-  Future<void> _simpanLayout({bool diam = false}) async {
-    if (aksiSedangBerjalan('denah-layout-${widget.trip.id}')) return;
+  /// Simpan layout denah ke API (PUT /api/trips/{id}/seat-map), bukan
+  /// lokal saja. Bila server gagal, [rollback] mengembalikan tampilan
+  /// ke keadaan sebelum perubahan (preset/chip tidak berbohong).
+  Future<void> _simpanLayout(
+      {bool diam = false, void Function()? rollback}) async {
+    if (aksiSedangBerjalan('denah-layout-${widget.trip.id}')) {
+      rollback?.call();
+      return;
+    }
     if (widget.trip.id <= 0) {
       if (!diam) _info(context, 'Denah ini belum terikat trip server, layout hanya tampil lokal. Buka denah dari kartu trip untuk menyimpan ke server.');
       return;
@@ -10947,7 +11570,12 @@ class _DenahPageState extends State<DenahPage> {
       await _muatDenahServer();
       if (!diam && mounted) _info(context, 'Layout denah tersimpan di server.');
     } catch (e) {
-      if (mounted) _info(context, 'Layout denah gagal disimpan ke server: $e');
+      if (mounted) {
+        rollback?.call();
+        _info(context,
+            'Layout denah gagal disimpan ke server, tampilan dikembalikan '
+            'seperti sebelumnya: $e');
+      }
     } finally {
       _aksiBerjalan.remove('denah-layout-${widget.trip.id}');
     }
@@ -10985,7 +11613,7 @@ class _DenahPageState extends State<DenahPage> {
     }
   }
   Widget _chipLayout(String label, VoidCallback onTap) => GestureDetector(onTap: onTap,
-    child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+    child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
       decoration: BoxDecoration(color: azure.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(99),
         border: Border.all(color: lineSoft)),
@@ -11042,7 +11670,18 @@ class _DenahPageState extends State<DenahPage> {
     final teks = Uri.encodeComponent('*$judul*\n$judulTrip1 $judulTrip2\n$teksTanggal\n\n'
         '${barisTeks.map((e) => 'Kursi ${e.value.label.isEmpty ? e.key : e.value.label}: ${e.value.nama}').join('\n')}'
         '\n\n— Barokah Tour Indonesia');
-    await launchUrl(Uri.parse('https://wa.me/?text=$teks'), mode: LaunchMode.externalApplication);
+    var terbuka = false;
+    try {
+      terbuka = await launchUrl(Uri.parse('https://wa.me/?text=$teks'),
+          mode: LaunchMode.externalApplication);
+    } catch (_) {
+      terbuka = false;
+    }
+    if (!terbuka && mounted) {
+      _info(context,
+          'Tidak bisa membuka WhatsApp untuk membagikan denah. '
+          'Periksa aplikasi WhatsApp di HP ini, lalu coba lagi.');
+    }
   }
   Future<void> bagikanLinkDenah() async {
     await jagaSekali('share-denah-${widget.trip.id}', () async {
@@ -11066,7 +11705,14 @@ class _DenahPageState extends State<DenahPage> {
           '${link.isEmpty ? '' : '\nLink denah: $link\n'}'
           '\n${barisTeks.map((e) => 'Kursi ${e.value.label.isEmpty ? e.key : e.value.label}: ${e.value.nama}').join('\n')}'
           '\n\n— Barokah Tour Indonesia';
-      await SharePlus.instance.share(ShareParams(text: teks));
+      try {
+        await SharePlus.instance.share(ShareParams(text: teks));
+      } catch (e) {
+        if (mounted) {
+          _info(context, 'Gagal membagikan denah: $e');
+        }
+        return;
+      }
       if (link.isEmpty && mounted) {
         _info(context, 'Teks denah dibagikan. Link denah publik belum '
             'disediakan server (share_url kosong), jadi tidak ada URL yang dikarang.');
@@ -11092,7 +11738,7 @@ class _DenahPageState extends State<DenahPage> {
           // Endpoint per kursi yang sudah ada; asumsi endpoint massal
           // POST .../seat-map/clear dicatat, tapi loop ini pasti jalan.
           for (final no in isi.keys.toList()) {
-            await ApiClient.delete(
+            await hapusDenganIdempotency(
                 '/api/trips/${widget.trip.id}/seat-map/seats/$no');
           }
           await _muatDenahServer();
@@ -11133,6 +11779,9 @@ class _DenahPageState extends State<DenahPage> {
     }
     if (tukarDari != null && tukarDari != no) {
       final dari = tukarDari!;
+      // Snapshot dua kursi untuk rollback bila server gagal: tampilan
+      // tidak boleh menunjukkan tukar yang tidak tersimpan.
+      final isiLama = Map<int, KursiIsi>.of(isi);
       setState(() {
         final a = isi.remove(dari), b = isi.remove(no);
         if (b != null) isi[dari] = b;
@@ -11142,7 +11791,17 @@ class _DenahPageState extends State<DenahPage> {
       if (widget.trip.id > 0) {
         ApiClient.post('/api/trips/${widget.trip.id}/seat-map/swap',
             {'seat_a': dari, 'seat_b': no}).then((_) => muatDataLive(hanya: {'peserta'})).catchError((e) {
-          if (mounted) _info(context, 'Tukar kursi gagal disimpan: $e');
+          if (mounted) {
+            setState(() {
+              isi
+                ..clear()
+                ..addAll(isiLama);
+              tukarDari = dari;
+            });
+            _info(context,
+                'Tukar kursi gagal disimpan, denah dikembalikan seperti '
+                'sebelumnya: $e');
+          }
         });
       }
       return;
@@ -11203,7 +11862,7 @@ class _DenahPageState extends State<DenahPage> {
                   try {
                     if (widget.trip.id > 0) {
                       if (namaC.text.trim().isEmpty && labelC.text.trim().isEmpty) {
-                        await ApiClient.delete('/api/trips/${widget.trip.id}/seat-map/seats/$no');
+                        await hapusDenganIdempotency('/api/trips/${widget.trip.id}/seat-map/seats/$no');
                       } else {
                         await ApiClient.put('/api/trips/${widget.trip.id}/seat-map/seats/$no', {
                           'participant_id': participantId > 0 ? participantId : null,
@@ -11244,7 +11903,7 @@ class _DenahPageState extends State<DenahPage> {
                 await jagaSekali('kursi-kosong-${widget.trip.id}-$no', () async {
                   try {
                     if (widget.trip.id > 0) {
-                      await ApiClient.delete('/api/trips/${widget.trip.id}/seat-map/seats/$no');
+                      await hapusDenganIdempotency('/api/trips/${widget.trip.id}/seat-map/seats/$no');
                     } else {
                       setState(() => isi.remove(no));
                     }
@@ -11278,10 +11937,10 @@ class _DenahPageState extends State<DenahPage> {
     child: Column(children: [
       Text(label, style: sub, textAlign: TextAlign.center),
       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        CupertinoButton(padding: EdgeInsets.zero, onPressed: nilai > min ? () => ubah(nilai - 1) : null,
+        CupertinoButton(padding: const EdgeInsets.all(11), onPressed: nilai > min ? () => ubah(nilai - 1) : null,
           child: const Icon(CupertinoIcons.minus_circle_fill, color: ink, size: 22)),
         Text('$nilai', style: const TextStyle(color: ink, fontWeight: FontWeight.w800, fontSize: 16)),
-        CupertinoButton(padding: EdgeInsets.zero, onPressed: nilai < maks ? () => ubah(nilai + 1) : null,
+        CupertinoButton(padding: const EdgeInsets.all(11), onPressed: nilai < maks ? () => ubah(nilai + 1) : null,
           child: const Icon(CupertinoIcons.plus_circle_fill, color: goldText, size: 22)),
       ]),
     ]));
@@ -11298,7 +11957,7 @@ class _DenahPageState extends State<DenahPage> {
         brandHeader(context),
         Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
           child: Row(children: [
-            CupertinoButton(padding: EdgeInsets.zero, onPressed: () => Navigator.pop(context),
+            CupertinoButton(padding: const EdgeInsets.all(11), onPressed: () => Navigator.pop(context),
               child: const Icon(CupertinoIcons.chevron_left, color: ink, size: 26)),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Denah Duduk', style: h1),
@@ -11360,7 +12019,7 @@ class _DenahPageState extends State<DenahPage> {
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final nama in presets.keys)
                 GestureDetector(onTap: () => pakaiPreset(nama),
-                  child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                  child: Container(padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
                     decoration: BoxDecoration(
                       color: preset == nama ? azure.withValues(alpha: 0.20) : azure.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(99),
@@ -11391,8 +12050,8 @@ class _DenahPageState extends State<DenahPage> {
             ],
             const SizedBox(height: 10),
             Wrap(spacing: 8, runSpacing: 8, children: [
-              _chipLayout(tabelKanan ? 'Tabel: Kanan' : 'Tabel: Bawah', () { setState(() => tabelKanan = !tabelKanan); _simpanLayout(diam: true); }),
-              _chipLayout(tampilFasilitas ? 'Fasilitas: Tampil' : 'Fasilitas: Sembunyi', () { setState(() => tampilFasilitas = !tampilFasilitas); _simpanLayout(diam: true); }),
+              _chipLayout(tabelKanan ? 'Tabel: Kanan' : 'Tabel: Bawah', () { final lama = tabelKanan; setState(() => tabelKanan = !tabelKanan); _simpanLayout(diam: true, rollback: () => setState(() => tabelKanan = lama)); }),
+              _chipLayout(tampilFasilitas ? 'Fasilitas: Tampil' : 'Fasilitas: Sembunyi', () { final lama = tampilFasilitas; setState(() => tampilFasilitas = !tampilFasilitas); _simpanLayout(diam: true, rollback: () => setState(() => tampilFasilitas = lama)); }),
               _chipLayout('Simpan Layout ke Server', () => _simpanLayout()),
               _chipLayout('Judul Trip & Fasilitas', _editJudul),
             ]),
@@ -11820,7 +12479,7 @@ class _MarketingPageState extends State<MarketingPage> {
             ? const Color(0xFFD63A55).withValues(alpha: 0.12)
             : azure.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(13),
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        padding: const EdgeInsets.symmetric(vertical: 14),
         onPressed: onTap,
         child: Text(label,
             style: TextStyle(
@@ -11867,7 +12526,7 @@ class _MarketingPageState extends State<MarketingPage> {
             const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: CupertinoButton(
               color: gold, borderRadius: BorderRadius.circular(14),
-              padding: const EdgeInsets.symmetric(vertical: 9),
+              padding: const EdgeInsets.symmetric(vertical: 14),
               onPressed: () => _tandaiTerposting(k),
               child: const Text('Tandai Terposting',
                   style: TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13)))),
@@ -11896,7 +12555,7 @@ class _MarketingPageState extends State<MarketingPage> {
             const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: CupertinoButton(
               color: gold, borderRadius: BorderRadius.circular(14),
-              padding: const EdgeInsets.symmetric(vertical: 9),
+              padding: const EdgeInsets.symmetric(vertical: 14),
               onPressed: () async {
                 final platform = await showCupertinoModalPopup<String>(
                   context: context,
@@ -12071,7 +12730,7 @@ class _MarketingPageState extends State<MarketingPage> {
         labelYa: 'Hapus Konten');
     if (!yakin || !mounted) return;
     await jalankanAksi(context, 'Gagal menghapus konten',
-        () => ApiClient.delete('/api/marketing/contents/${k.id}'),
+        () => hapusDenganIdempotency('/api/marketing/contents/${k.id}'),
         kunci: 'konten-hapus-${k.id}', hanya: {'marketing'});
     if (mounted) setState(() {});
   }
@@ -12081,7 +12740,7 @@ class _MarketingPageState extends State<MarketingPage> {
         '"${i.judul}" dihapus dari bank ide server.', labelYa: 'Hapus Ide');
     if (!yakin || !mounted) return;
     await jalankanAksi(context, 'Gagal menghapus ide',
-        () => ApiClient.delete('/api/marketing/ideas/${i.id}'),
+        () => hapusDenganIdempotency('/api/marketing/ideas/${i.id}'),
         kunci: 'ide-hapus-${i.id}', hanya: {'marketing'});
     if (mounted) setState(() {});
   }
@@ -12442,7 +13101,9 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
       } else if (trip != null) {
         tujuan = DenahPage(trip: trip);
       } else if (n.url.isNotEmpty) {
-        await bukaLinkEksternal(n.url);
+        if (!await bukaLinkEksternal(n.url) && mounted) {
+          _info(context, 'Tidak bisa membuka link notifikasi ini.');
+        }
         return;
       } else {
         tujuan = const Scaffold(body: ManifestPage());
@@ -12547,6 +13208,12 @@ class _LainnyaPageState extends State<LainnyaPage> {
       _menu(context, CupertinoIcons.cloud_upload_fill, 'Backup',
           'Lihat daftar backup, buat backup baru, unduh/bagikan file backup',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const BackupPage()))),
+      _menu(context, CupertinoIcons.trash_fill, 'Sampah',
+          'Data terhapus (soft-delete): pulihkan atau hapus permanen',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const SampahPage()))),
+      _menu(context, CupertinoIcons.lock_shield_fill, 'Token API',
+          'Perangkat yang login: lihat & cabut token yang tidak dikenal',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const TokenApiPage()))),
       _menu(context, CupertinoIcons.person_crop_circle_badge_checkmark, 'Penanda Tangan Invoice',
           'Tambah, edit, jadikan default, dan hapus profil penanda tangan',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const InvoiceSignersPage()))),
@@ -12690,7 +13357,7 @@ class _LainnyaPageState extends State<LainnyaPage> {
                     onPressed: () => Navigator.pop(ctx, true)),
               ]));
     if (yakin != true) return;
-    await ApiClient.logout();
+    final tercabutDiServer = await ApiClient.logout();
     await hapusCache();
     liveTrips.clear(); livePeserta.clear(); liveReminder.clear();
     liveNotifikasi.clear(); liveKonten.clear(); liveIde.clear();
@@ -12699,6 +13366,15 @@ class _LainnyaPageState extends State<LainnyaPage> {
     if (!context.mounted) return;
     Navigator.pushAndRemoveUntil(context,
         CupertinoPageRoute(builder: (_) => const LoginScreen()), (_) => false);
+    if (!tercabutDiServer) {
+      // Offline: token lokal sudah dihapus, tetapi token di server
+      // mungkin masih hidup. Sampaikan jujur, jangan klaim tercabut.
+      WidgetsBinding.instance.addPostFrameCallback((_) => infoGlobal(
+          'Logout selesai di HP ini, tetapi server tidak terjangkau '
+          'sehingga token login di server MUNGKIN MASIH HIDUP sampai '
+          'kedaluwarsa. Setelah online dan login lagi, buka Lainnya → '
+          'Token API lalu cabut token perangkat yang tidak dikenal.'));
+    }
   }
   Widget _menu(BuildContext c, IconData icon, String judul, String ket, {required VoidCallback onTap}) =>
       Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
@@ -12936,7 +13612,7 @@ Widget pilihanChip(List<(String, bool)> opsi, ValueChanged<int> onPilih,
   Widget chip(int i) => GestureDetector(
         onTap: () => onPilih(i),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 13),
           decoration: BoxDecoration(
             color: opsi[i].$2
                 ? azure.withValues(alpha: 0.20)
@@ -12957,7 +13633,7 @@ Widget pilihanChip(List<(String, bool)> opsi, ValueChanged<int> onPilih,
     );
   }
   return SizedBox(
-    height: 38,
+    height: 48,
     child: ListView.builder(
       scrollDirection: Axis.horizontal,
       itemCount: opsi.length,
@@ -12982,85 +13658,461 @@ String ukuranFile(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
-/// PDF teks sederhana dibuat lokal (tanpa paket berat): cukup untuk
-/// cetak/bagikan invoice & laporan dari HP RAM 4GB.
-Uint8List buatPdfTeks(String judul, List<String> baris) {
-  String bersih(String t) => t
-      .replaceAll(RegExp(r'[^\x20-\x7E]'), ' ')
-      .replaceAll('\\', '\\\\')
-      .replaceAll('(', '\\(')
-      .replaceAll(')', '\\)');
+/// Gambar siap tanam di PDF lokal: JPEG diteruskan apa adanya
+/// (DCTDecode), PNG diurai ke RGB + FlateDecode (alpha dikomposit ke
+/// putih). Tanpa paket berat, cukup untuk logo & tanda tangan.
+class GambarPdf {
+  final Uint8List data;
+  final int lebar, tinggi;
+  final String filter; // DCTDecode | FlateDecode
+  final String ruangWarna; // DeviceRGB | DeviceGray
+  const GambarPdf(this.data, this.lebar, this.tinggi, this.filter,
+      [this.ruangWarna = 'DeviceRGB']);
+}
+
+int _u32be(Uint8List b, int o) =>
+    (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3];
+
+/// Urai PNG 8-bit non-interlace (gray/RGB/palette/gray+alpha/RGBA)
+/// menjadi RGB mentah terkompresi. Null bila format tidak didukung
+/// (pemanggil memakai fallback teks, bukan gambar rusak).
+GambarPdf? gambarPdfDariPng(Uint8List bytes, {int maksLebar = 800}) {
+  try {
+    if (bytes.length < 8 ||
+        bytes[0] != 0x89 ||
+        bytes[1] != 0x50 ||
+        bytes[2] != 0x4E ||
+        bytes[3] != 0x47) {
+      return null;
+    }
+    var lebar = 0, tinggi = 0, bitDepth = 0, colorType = -1, interlace = 1;
+    Uint8List? palet, transparansi;
+    final idat = BytesBuilder();
+    var o = 8;
+    while (o + 12 <= bytes.length) {
+      final panjang = _u32be(bytes, o);
+      final tipe = String.fromCharCodes(bytes.sublist(o + 4, o + 8));
+      final data = bytes.sublist(o + 8, o + 8 + panjang);
+      switch (tipe) {
+        case 'IHDR':
+          lebar = _u32be(data, 0);
+          tinggi = _u32be(data, 4);
+          bitDepth = data[8];
+          colorType = data[9];
+          interlace = data[12];
+        case 'PLTE':
+          palet = data;
+        case 'tRNS':
+          transparansi = data;
+        case 'IDAT':
+          idat.add(data);
+        case 'IEND':
+          o = bytes.length;
+      }
+      o += 12 + panjang;
+    }
+    if (lebar <= 0 ||
+        tinggi <= 0 ||
+        lebar * tinggi > 4000000 ||
+        bitDepth != 8 ||
+        interlace != 0 ||
+        ![0, 2, 3, 4, 6].contains(colorType)) {
+      return null;
+    }
+    final kanal = switch (colorType) { 0 => 1, 2 => 3, 3 => 1, 4 => 2, _ => 4 };
+    final mentah = ZLibCodec().decode(idat.toBytes());
+    final stride = lebar * kanal;
+    if (mentah.length < tinggi * (stride + 1)) return null;
+    // Unfilter PNG (None/Sub/Up/Average/Paeth) per baris.
+    final piksel = Uint8List(tinggi * stride);
+    for (var y = 0; y < tinggi; y++) {
+      final filter = mentah[y * (stride + 1)];
+      final awal = y * (stride + 1) + 1;
+      for (var x = 0; x < stride; x++) {
+        final kiri = x >= kanal ? piksel[y * stride + x - kanal] : 0;
+        final atas = y > 0 ? piksel[(y - 1) * stride + x] : 0;
+        final kiriAtas =
+            (x >= kanal && y > 0) ? piksel[(y - 1) * stride + x - kanal] : 0;
+        final nilai = mentah[awal + x];
+        piksel[y * stride + x] = switch (filter) {
+          0 => nilai,
+          1 => (nilai + kiri) & 0xFF,
+          2 => (nilai + atas) & 0xFF,
+          3 => (nilai + ((kiri + atas) >> 1)) & 0xFF,
+          4 => (nilai + _paeth(kiri, atas, kiriAtas)) & 0xFF,
+          _ => nilai,
+        };
+      }
+    }
+    // Kecilkan (nearest) bila lebih lebar dari kebutuhan cetak.
+    final skala = lebar > maksLebar ? maksLebar / lebar : 1.0;
+    final lebarOut = math.max(1, (lebar * skala).round());
+    final tinggiOut = math.max(1, (tinggi * skala).round());
+    final rgb = Uint8List(lebarOut * tinggiOut * 3);
+    for (var y = 0; y < tinggiOut; y++) {
+      final sy = math.min(tinggi - 1, math.max(0, (y / skala).floor()));
+      for (var x = 0; x < lebarOut; x++) {
+        final sx = math.min(lebar - 1, math.max(0, (x / skala).floor()));
+        final i = (sy * lebar + sx) * kanal;
+        var r = 255, g = 255, b = 255, a = 255;
+        switch (colorType) {
+          case 0:
+            r = g = b = piksel[i];
+          case 2:
+            r = piksel[i];
+            g = piksel[i + 1];
+            b = piksel[i + 2];
+          case 3:
+            final idx = piksel[i];
+            if (palet != null && idx * 3 + 2 < palet.length) {
+              r = palet[idx * 3];
+              g = palet[idx * 3 + 1];
+              b = palet[idx * 3 + 2];
+            }
+            if (transparansi != null && idx < transparansi.length) {
+              a = transparansi[idx];
+            }
+          case 4:
+            r = g = b = piksel[i];
+            a = piksel[i + 1];
+          case 6:
+            r = piksel[i];
+            g = piksel[i + 1];
+            b = piksel[i + 2];
+            a = piksel[i + 3];
+        }
+        final o2 = (y * lebarOut + x) * 3;
+        rgb[o2] = (r * a + 255 * (255 - a)) ~/ 255;
+        rgb[o2 + 1] = (g * a + 255 * (255 - a)) ~/ 255;
+        rgb[o2 + 2] = (b * a + 255 * (255 - a)) ~/ 255;
+      }
+    }
+    return GambarPdf(Uint8List.fromList(ZLibCodec().encode(rgb)), lebarOut,
+        tinggiOut, 'FlateDecode');
+  } catch (_) {
+    return null;
+  }
+}
+
+int _paeth(int a, int b, int c) {
+  final p = a + b - c;
+  final pa = (p - a).abs(), pb = (p - b).abs(), pc = (p - c).abs();
+  return pa <= pb && pa <= pc ? a : (pb <= pc ? b : c);
+}
+
+/// JPEG diteruskan apa adanya; dimensi dari segmen SOF0/SOF2.
+GambarPdf? gambarPdfDariJpeg(Uint8List bytes) {
+  try {
+    if (bytes.length < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8) return null;
+    var o = 2;
+    while (o + 9 < bytes.length) {
+      if (bytes[o] != 0xFF) return null;
+      final marker = bytes[o + 1];
+      final panjang = (bytes[o + 2] << 8) | bytes[o + 3];
+      if (marker == 0xC0 || marker == 0xC2) {
+        final tinggi = (bytes[o + 5] << 8) | bytes[o + 6];
+        final lebar = (bytes[o + 7] << 8) | bytes[o + 8];
+        final komponen = bytes[o + 9];
+        if (lebar <= 0 || tinggi <= 0 || ![1, 3].contains(komponen)) {
+          return null;
+        }
+        return GambarPdf(bytes, lebar, tinggi, 'DCTDecode',
+            komponen == 1 ? 'DeviceGray' : 'DeviceRGB');
+      }
+      if (panjang < 2) return null;
+      o += 2 + panjang;
+    }
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+GambarPdf? gambarPdfDariBytes(Uint8List bytes, {int maksLebar = 800}) =>
+    gambarPdfDariPng(bytes, maksLebar: maksLebar) ??
+    gambarPdfDariJpeg(bytes);
+
+/// Logo Barokah dari asset aplikasi untuk kop PDF.
+Future<GambarPdf?> _logoPdf() async {
+  try {
+    final data = await rootBundle.load('assets/logo-barokah.png');
+    return gambarPdfDariBytes(data.buffer.asUint8List(), maksLebar: 744);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Gambar tanda tangan dari server (hanya URL allowlist gambar server,
+/// dibatasi ukuran). Gagal -> null, PDF memakai garis + nama (fallback).
+Future<GambarPdf?> _tandaTanganPdf(String? url) async {
+  if (!urlGambarDiizinkan(url)) return null;
+  try {
+    final r = await http
+        .get(Uri.parse(url!.trim()))
+        .timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200 || r.bodyBytes.length > 3 * 1024 * 1024) {
+      return null;
+    }
+    return gambarPdfDariBytes(r.bodyBytes, maksLebar: 600);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Encode teks ke WinAnsi (Helvetica): huruf beraksen Latin-1 dan
+/// tanda baca umum (—, –, •, ', ", …, €, ×) dipertahankan sebagai
+/// escape oktal, bukan dibuang jadi spasi. Simbol di luar WinAnsi
+/// diganti padanan teks terdekat (✓ -> v, → -> ->, ≤ -> <=).
+String encodePdfWinAnsi(String t) {
+  const peta = <int, String>{
+    0x2013: r'\226', // en dash
+    0x2014: r'\227', // em dash
+    0x2018: r'\221',
+    0x2019: r'\222',
+    0x201C: r'\223',
+    0x201D: r'\224',
+    0x2022: r'\225', // bullet
+    0x2026: r'\205', // ellipsis
+    0x20AC: r'\200', // euro
+    0x2122: r'\231', // trademark
+    0x2713: 'v',
+    0x2714: 'v',
+    0x2192: '->',
+    0x2190: '<-',
+    0x2264: '<=',
+    0x2265: '>=',
+    0x00A0: ' ',
+  };
+  final out = StringBuffer();
+  for (final rune in t.runes) {
+    if (rune == 0x5C) {
+      out.write(r'\\');
+    } else if (rune == 0x28) {
+      out.write(r'\(');
+    } else if (rune == 0x29) {
+      out.write(r'\)');
+    } else if (rune >= 0x20 && rune <= 0x7E) {
+      out.writeCharCode(rune);
+    } else if (peta.containsKey(rune)) {
+      out.write(peta[rune]);
+    } else if (rune >= 0xA1 && rune <= 0xFF) {
+      out.write('\\${rune.toRadixString(8).padLeft(3, '0')}');
+    } else if (rune == 0x0A || rune == 0x0D || rune == 0x09) {
+      out.write(' ');
+    } else {
+      // Aksara di luar WinAnsi (mis. emoji/aksara lain): tanda tanya
+      // jujur, bukan hilang diam-diam menggeser arti kalimat.
+      out.write('?');
+    }
+  }
+  return out.toString();
+}
+
+/// PDF dibuat lokal (tanpa paket berat): teks WinAnsi + logo kop +
+/// gambar tanda tangan bila tersedia, aman untuk HP RAM 4GB.
+Uint8List buatPdfTeks(String judul, List<String> baris,
+    {GambarPdf? logo, GambarPdf? tandaTangan}) {
   final semua = <String>[judul, '', ...baris];
   final terbungkus = <String>[];
   for (final b in semua) {
-    if (b.length <= 92) {
-      terbungkus.add(b);
-    } else {
-      var sisa = b;
-      while (sisa.length > 92) {
-        var potong = sisa.lastIndexOf(' ', 92);
-        if (potong < 40) potong = 92;
-        terbungkus.add(sisa.substring(0, potong));
-        sisa = sisa.substring(potong).trimLeft();
+    var sisa = b;
+    while (sisa.runes.length > 92) {
+      final runes = sisa.runes.toList();
+      var potong = 92;
+      for (var i = 92; i >= 40; i--) {
+        if (runes[i - 1] == 0x20) {
+          potong = i - 1;
+          break;
+        }
       }
-      terbungkus.add(sisa);
+      terbungkus.add(String.fromCharCodes(runes.take(potong)));
+      sisa = String.fromCharCodes(runes.skip(potong)).trimLeft();
     }
+    terbungkus.add(sisa);
   }
-  const perHalaman = 44;
-  final halaman = <List<String>>[
-    for (var i = 0; i < terbungkus.length; i += perHalaman)
-      terbungkus.sublist(i, math.min(i + perHalaman, terbungkus.length)),
-  ];
-  if (halaman.isEmpty) halaman.add(const []);
-  final objek = <String>[];
-  // 1 katalog, 2 halaman induk, 3 font, lalu per halaman: page + content.
-  final kids = [for (var i = 0; i < halaman.length; i++) '${4 + i * 2} 0 R'].join(' ');
-  objek.add('<< /Type /Catalog /Pages 2 0 R >>');
-  objek.add('<< /Type /Pages /Kids [$kids] /Count ${halaman.length} >>');
-  objek.add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  // Halaman pertama lebih pendek bila ada logo di kop.
+  final halaman = <List<String>>[];
+  var indeks = 0;
+  var pertama = true;
+  while (indeks < terbungkus.length || halaman.isEmpty) {
+    final kapasitas = pertama && logo != null ? 38 : 44;
+    final akhir = math.min(indeks + kapasitas, terbungkus.length);
+    halaman.add(terbungkus.sublist(indeks, akhir));
+    indeks = akhir;
+    pertama = false;
+    if (indeks >= terbungkus.length) break;
+  }
+  // Objek: 1 katalog, 2 pages, 3 font, lalu gambar, lalu page+content.
+  final objek = <Uint8List>[];
+  Uint8List teksObjek(String isi) => Uint8List.fromList(isi.codeUnits);
+  int? objekLogo, objekTtd;
+  var nomorBerikut = 4;
+  if (logo != null) objekLogo = nomorBerikut++;
+  if (tandaTangan != null) objekTtd = nomorBerikut++;
+  final nomorHalaman = <int>[];
   for (var i = 0; i < halaman.length; i++) {
-    final isi = StringBuffer('BT /F1 11 Tf 48 800 Td 15 TL');
+    nomorHalaman.add(nomorBerikut);
+    nomorBerikut += 2;
+  }
+  // Tanda tangan butuh halaman sendiri bila ruang di halaman akhir habis.
+  final barisAkhir = halaman.last.length;
+  final yTtd = 800 - barisAkhir * 15 - 76;
+  final ttdHalamanSendiri = tandaTangan != null && yTtd < 70;
+  int? nomorHalamanTtd;
+  if (ttdHalamanSendiri) {
+    nomorHalamanTtd = nomorBerikut;
+    nomorBerikut += 2;
+  }
+  final kids = [
+    for (final n in nomorHalaman) '$n 0 R',
+    if (nomorHalamanTtd != null) '$nomorHalamanTtd 0 R',
+  ].join(' ');
+  final jumlahHalaman = halaman.length + (ttdHalamanSendiri ? 1 : 0);
+  objek.add(teksObjek('<< /Type /Catalog /Pages 2 0 R >>'));
+  objek.add(
+      teksObjek('<< /Type /Pages /Kids [$kids] /Count $jumlahHalaman >>'));
+  objek.add(
+      teksObjek('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica '
+          '/Encoding /WinAnsiEncoding >>'));
+  void tambahGambar(GambarPdf g) {
+    final kepala = teksObjek('<< /Type /XObject /Subtype /Image '
+        '/Width ${g.lebar} /Height ${g.tinggi} '
+        '/ColorSpace /${g.ruangWarna} /BitsPerComponent 8 '
+        '/Filter /${g.filter} /Length ${g.data.length} >>\nstream\n');
+    final ekor = teksObjek('\nendstream');
+    objek.add(Uint8List.fromList([...kepala, ...g.data, ...ekor]));
+  }
+
+  if (logo != null) tambahGambar(logo);
+  if (tandaTangan != null) tambahGambar(tandaTangan);
+  String sumberDaya({bool pakaiLogo = false, bool pakaiTtd = false}) =>
+      '<< /Font << /F1 3 0 R >> /XObject << '
+      '${pakaiLogo && objekLogo != null ? '/Logo $objekLogo 0 R ' : ''}'
+      '${pakaiTtd && objekTtd != null ? '/Ttd $objekTtd 0 R ' : ''}'
+      '>> >>';
+  void tambahHalaman(String isi, String sumber) {
+    final isiBytes = Uint8List.fromList(isi.codeUnits);
+    objek.add(teksObjek('<< /Type /Page /Parent 2 0 R '
+        '/MediaBox [0 0 595 842] /Contents ${objek.length + 2} 0 R '
+        '/Resources $sumber >>'));
+    objek.add(Uint8List.fromList([
+      ...teksObjek('<< /Length ${isiBytes.length} >>\nstream\n'),
+      ...isiBytes,
+      ...teksObjek('\nendstream'),
+    ]));
+  }
+
+  for (var i = 0; i < halaman.length; i++) {
+    final isi = StringBuffer();
+    var yMulai = 800;
+    if (i == 0 && logo != null) {
+      final lebarLogo = 150.0;
+      final tinggiLogo = lebarLogo * logo.tinggi / logo.lebar;
+      isi.write('q $lebarLogo 0 0 ${tinggiLogo.toStringAsFixed(1)} '
+          '48 ${(842 - 36 - tinggiLogo).toStringAsFixed(1)} cm /Logo Do Q\n');
+      yMulai = (842 - 36 - tinggiLogo - 18).floor();
+    }
+    isi.write('BT /F1 11 Tf 48 $yMulai Td 15 TL');
     for (final b in halaman[i]) {
-      isi.write(' (${bersih(b)}) Tj T*');
+      isi.write(' (${encodePdfWinAnsi(b)}) Tj T*');
     }
     isi.write(' ET');
-    objek.add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] '
-        '/Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>');
-    objek.add('<< /Length ${isi.length} >>\nstream\n$isi\nendstream');
+    final halamanTerakhir = i == halaman.length - 1;
+    if (halamanTerakhir && tandaTangan != null && !ttdHalamanSendiri) {
+      final lebarTtd = 150.0;
+      final tinggiTtd =
+          math.min(64.0, lebarTtd * tandaTangan.tinggi / tandaTangan.lebar);
+      isi.write('\nq $lebarTtd 0 0 ${tinggiTtd.toStringAsFixed(1)} '
+          '48 ${yTtd.toStringAsFixed(1)} cm /Ttd Do Q');
+    }
+    tambahHalaman(
+        isi.toString(),
+        sumberDaya(
+            pakaiLogo: i == 0 && logo != null,
+            pakaiTtd: halamanTerakhir && tandaTangan != null));
   }
-  final out = StringBuffer('%PDF-1.4\n');
+  if (ttdHalamanSendiri) {
+    final lebarTtd = 150.0;
+    final tinggiTtd =
+        math.min(64.0, lebarTtd * tandaTangan!.tinggi / tandaTangan.lebar);
+    tambahHalaman(
+        'q $lebarTtd 0 0 ${tinggiTtd.toStringAsFixed(1)} '
+        '48 700 cm /Ttd Do Q',
+        sumberDaya(pakaiTtd: true));
+  }
+  final out = BytesBuilder();
+  out.add('%PDF-1.4\n'.codeUnits);
   final offsets = <int>[];
   for (var i = 0; i < objek.length; i++) {
     offsets.add(out.length);
-    out.write('${i + 1} 0 obj\n${objek[i]}\nendobj\n');
+    out.add('${i + 1} 0 obj\n'.codeUnits);
+    out.add(objek[i]);
+    out.add('\nendobj\n'.codeUnits);
   }
   final xref = out.length;
-  out.write('xref\n0 ${objek.length + 1}\n0000000000 65535 f \n');
+  final ekor = StringBuffer('xref\n0 ${objek.length + 1}\n'
+      '0000000000 65535 f \n');
   for (final o in offsets) {
-    out.write('${o.toString().padLeft(10, '0')} 00000 n \n');
+    ekor.write('${o.toString().padLeft(10, '0')} 00000 n \n');
   }
-  out.write('trailer\n<< /Size ${objek.length + 1} /Root 1 0 R >>\n'
+  ekor.write('trailer\n<< /Size ${objek.length + 1} /Root 1 0 R >>\n'
       'startxref\n$xref\n%%EOF');
-  return Uint8List.fromList(out.toString().codeUnits);
+  out.add(ekor.toString().codeUnits);
+  return out.toBytes();
 }
-Future<void> bagikanPdf(String namaFile, String judul, List<String> baris) =>
-    SharePlus.instance.share(ShareParams(
-      files: [XFile.fromData(buatPdfTeks(judul, baris),
-          name: namaFile, mimeType: 'application/pdf')],
+
+/// Bagikan PDF lokal; kegagalan share sheet ditampilkan ke admin
+/// (tidak diam). [signatureUrl] gambar TTD server bila ada; tanpa
+/// gambar, garis + nama penanda tangan di teks menjadi fallback.
+Future<void> bagikanPdf(String namaFile, String judul, List<String> baris,
+    {String? signatureUrl, bool pakaiLogo = false}) async {
+  try {
+    final logo = pakaiLogo ? await _logoPdf() : null;
+    final ttd = await _tandaTanganPdf(signatureUrl);
+    await SharePlus.instance.share(ShareParams(
+      files: [
+        XFile.fromData(
+            buatPdfTeks(judul, baris, logo: logo, tandaTangan: ttd),
+            name: namaFile,
+            mimeType: 'application/pdf')
+      ],
       text: judul,
     ));
+  } catch (e) {
+    infoGlobal('Gagal membagikan PDF: $e');
+  }
+}
+
 String selCsv(Object? v) {
   final t = '${v ?? ''}';
   return t.contains(RegExp(r'[",\n;]')) ? '"${t.replaceAll('"', '""')}"' : t;
 }
-Future<void> bagikanCsv(String namaFile, List<List<Object?>> baris) =>
-    SharePlus.instance.share(ShareParams(
-      files: [XFile.fromData(
-          Uint8List.fromList(utf8.encode(
-              baris.map((r) => r.map(selCsv).join(',')).join('\n'))),
-          name: namaFile, mimeType: 'text/csv')],
+
+Future<void> bagikanCsv(String namaFile, List<List<Object?>> baris) async {
+  try {
+    await SharePlus.instance.share(ShareParams(
+      files: [
+        XFile.fromData(
+            Uint8List.fromList(utf8.encode(
+                baris.map((r) => r.map(selCsv).join(',')).join('\n'))),
+            name: namaFile,
+            mimeType: 'text/csv')
+      ],
       text: namaFile,
     ));
+  } catch (e) {
+    infoGlobal('Gagal membagikan CSV: $e');
+  }
+}
+
+/// Bagikan teks biasa; kegagalan share sheet ditampilkan ke admin.
+Future<void> bagikanTeksAman(String teks, String label) async {
+  try {
+    await SharePlus.instance.share(ShareParams(text: teks));
+  } catch (e) {
+    infoGlobal('Gagal membagikan $label: $e');
+  }
+}
 
 /// Dialog konfirmasi wajib sebelum aksi merusak (hapus/refund/dll).
 Future<bool> konfirmasi(BuildContext context, String judul, String isi,
@@ -13141,22 +14193,27 @@ Future<void> duplikatTrip(
     _info(context, 'Format tanggal harus YYYY-MM-DD.');
     return;
   }
+  final body = <String, dynamic>{
+    'name': t.nama,
+    'destination': t.destination.isEmpty ? null : t.destination,
+    'departure_date': tanggalIso(tanggal),
+    'price_per_person': t.harga,
+    'seat_quota': t.kuota,
+    'meeting_points': t.meetingPoints.isEmpty ? null : t.meetingPoints,
+    'notes': t.notes.isEmpty ? null : t.notes,
+  };
+  final kunciIdem = kunciIdempotencyStabil('trip-duplikat-${t.id}', body);
   final ok = await jalankanAksi(
     context,
     'Gagal menduplikat trip',
-    () => ApiClient.post('/api/trips', {
-      'name': t.nama,
-      'destination': t.destination.isEmpty ? null : t.destination,
-      'departure_date': tanggalIso(tanggal),
-      'price_per_person': t.harga,
-      'seat_quota': t.kuota,
-      'meeting_points': t.meetingPoints.isEmpty ? null : t.meetingPoints,
-      'notes': t.notes.isEmpty ? null : t.notes,
-    }),
+    () => ApiClient.post('/api/trips',
+        {...body, 'idempotency_key': kunciIdem},
+        idempotencyKey: kunciIdem),
     kunci: 'duplikat-trip-${t.id}',
     hanya: {'peserta'},
   );
   if (ok) {
+    lupakanKunciIdempotency('trip-duplikat-${t.id}', body);
     onChanged?.call();
     if (context.mounted) {
       _info(context, 'Trip "${t.nama}" terduplikat untuk ${_tanggalId(tanggalIso(tanggal))}.');
@@ -13170,13 +14227,14 @@ Future<void> hapusTrip(
     context,
     'Hapus trip ini?',
     'Trip "${t.nama}" (${t.tanggal}) beserta ${t.terisi} peserta di dalamnya '
-        'akan dihapus permanen dari server. Tindakan ini tidak bisa dibatalkan.',
+        'akan dipindah ke Sampah (soft-delete) beserta pesertanya dan '
+        'bisa dipulihkan dari menu Lainnya → Sampah.',
     labelYa: 'Hapus Trip',
   );
   if (!yakin || !context.mounted) return;
   String pesan = '';
   final ok = await jalankanAksi(context, 'Gagal menghapus trip', () async {
-    final r = await ApiClient.delete('/api/trips/${t.id}');
+    final r = await hapusDenganIdempotency('/api/trips/${t.id}');
     pesan = r is Map ? _teks(r['message']) : '';
     return r;
   }, kunci: 'hapus-trip-${t.id}', hanya: {'peserta'});
@@ -13194,14 +14252,14 @@ Future<void> hapusPeserta(
     context,
     'Hapus peserta ini?',
     '${p.nama} (${p.jumlah} orang, dibayar ${rp(p.dibayar)}) akan dihapus '
-        'permanen dari manifest beserta riwayat pembayarannya. '
-        'Tindakan ini tidak bisa dibatalkan.',
+        'dipindah ke Sampah (soft-delete) beserta riwayat '
+        'pembayarannya, dan bisa dipulihkan dari menu Lainnya → Sampah.',
     labelYa: 'Hapus Peserta',
   );
   if (!yakin || !context.mounted) return;
   String pesan = '';
   final ok = await jalankanAksi(context, 'Gagal menghapus peserta', () async {
-    final r = await ApiClient.delete('/api/participants/${p.id}');
+    final r = await hapusDenganIdempotency('/api/participants/${p.id}');
     pesan = r is Map ? _teks(r['message']) : '';
     return r;
   }, kunci: 'hapus-peserta-${p.id}', hanya: {'peserta'});
@@ -13264,16 +14322,19 @@ Future<void> lunasiPeserta(
     ),
   );
   if (kirim != true || !context.mounted) return;
-  final kunciIdem = buatIdempotencyKey('lunas-${p.id}');
+  final bodyLunas = <String, dynamic>{
+    'method': metode,
+    'paid_at': tanggalIso(tanggal),
+    if (catatan.text.trim().isNotEmpty) 'note': catatan.text.trim(),
+  };
+  final kunciIdem = kunciIdempotencyStabil('lunas-${p.id}', bodyLunas);
   String pesan = '';
   final ok = await jalankanAksi(
     context,
     'Gagal melunasi peserta',
     () async {
       final r = await ApiClient.post('/api/participants/${p.id}/pay-off', {
-        'method': metode,
-        'paid_at': tanggalIso(tanggal),
-        if (catatan.text.trim().isNotEmpty) 'note': catatan.text.trim(),
+        ...bodyLunas,
         'idempotency_key': kunciIdem,
       }, idempotencyKey: kunciIdem);
       pesan = r is Map ? _teks(r['message']) : '';
@@ -13283,6 +14344,7 @@ Future<void> lunasiPeserta(
     hanya: {'peserta', 'notifikasi', 'reminder'},
   );
   if (ok) {
+    lupakanKunciIdempotency('lunas-${p.id}', bodyLunas);
     onChanged?.call();
     if (context.mounted) {
       _info(context, pesan.isEmpty ? '${p.nama} sekarang Lunas.' : pesan);
@@ -13317,8 +14379,8 @@ Future<void> terbitkanInvoice(
 const metodePembayaran = ['Transfer', 'Tunai', 'QRIS', 'E-Wallet', 'Lainnya'];
 
 /// Dialog catat pembayaran lengkap: nominal, metode, tanggal, catatan.
-/// Idempotency key dibuat sekali per dialog dan dipakai ulang bila admin
-/// menekan simpan lagi setelah error jaringan, agar server tidak dobel.
+/// Idempotency key mengikuti sidik isi penuh pembayaran: retry isi sama
+/// memakai kunci sama (server menolak dobel), isi diubah = kunci baru.
 Future<bool> catatPembayaranDialog(BuildContext context,
     {required int participantId, required String nama, int sisa = 0}) async {
   final nominal = TextEditingController();
@@ -13326,7 +14388,9 @@ Future<bool> catatPembayaranDialog(BuildContext context,
   var metode = 'Transfer';
   var tanggal = DateTime.now();
   var sibuk = false;
-  final kunciIdem = buatIdempotencyKey('bayar-$participantId');
+  // Kunci mengikuti isi penuh: retry isi sama = kunci sama, nominal/
+  // metode/tanggal/catatan diubah setelah gagal = kunci baru.
+  final kunciForm = KunciIdempotencyForm();
   final hasil = await showCupertinoModalPopup<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -13424,19 +14488,21 @@ Future<bool> catatPembayaranDialog(BuildContext context,
                         return;
                       }
                       setSheet(() => sibuk = true);
+                      final bodyBayar = <String, dynamic>{
+                        'amount': amount,
+                        'method': metode,
+                        'paid_at': tanggalIso(tanggal),
+                        if (catatan.text.trim().isNotEmpty)
+                          'note': catatan.text.trim(),
+                      };
+                      final kunciIdem =
+                          kunciForm.untuk('bayar-$participantId', bodyBayar);
                       final ok = await jalankanAksi(
                         ctx,
                         'Catat pembayaran gagal',
                         () => ApiClient.post(
                           '/api/participants/$participantId/payments',
-                          {
-                            'amount': amount,
-                            'method': metode,
-                            'paid_at': tanggalIso(tanggal),
-                            if (catatan.text.trim().isNotEmpty)
-                              'note': catatan.text.trim(),
-                            'idempotency_key': kunciIdem,
-                          },
+                          {...bodyBayar, 'idempotency_key': kunciIdem},
                           idempotencyKey: kunciIdem,
                         ),
                         kunci: 'bayar-$participantId',
@@ -13472,7 +14538,10 @@ List<String> barisInvoicePdf(Peserta p) {
     if (v('email').isNotEmpty) 'Email: ${v('email')}',
     '',
     'Invoice No: ${p.invoiceNumber.isEmpty ? '-' : p.invoiceNumber}',
-    'Invoice Date: ${_tanggalId(DateTime.now().toIso8601String())}',
+    // Tanggal invoice ASLI dari server; bila server belum mengirimnya,
+    // baris tanggal dihilangkan — bukan diganti tanggal hari ini.
+    if (p.invoiceIssuedAt.isNotEmpty)
+      'Invoice Date: ${_tanggalId(p.invoiceIssuedAt)}',
     if (p.invoiceDueDate.isNotEmpty)
       'Due Date: ${_tanggalId(p.invoiceDueDate)}',
     'Bill To: ${p.nama} (${p.jumlah} pax)',
@@ -13491,13 +14560,15 @@ List<String> barisInvoicePdf(Peserta p) {
     if (p.invoiceCustomTerms.isEmpty && v('terms').isNotEmpty)
       'Terms: ${v('terms')}',
     '',
+    '______________________',
     'Penanda tangan: ${p.invoiceSignerName.isEmpty ? v('signer_name') : p.invoiceSignerName}',
     if (p.invoiceIssuedBy.isNotEmpty) 'Dibuat oleh: ${p.invoiceIssuedBy}',
   ];
 }
 Future<void> bagikanInvoicePdf(Peserta p) => bagikanPdf(
     'invoice-${p.invoiceNumber.isEmpty ? p.id : p.invoiceNumber}.pdf',
-    'INVOICE ${p.nama}', barisInvoicePdf(p));
+    'INVOICE ${p.nama}', barisInvoicePdf(p),
+    signatureUrl: p.invoiceSignatureUrl, pakaiLogo: true);
 
 /// Custom invoice PER PESERTA (deskripsi, jatuh tempo, terms khusus).
 /// PUT /api/participants/{id}/invoice/custom {description, due_date, terms, note}.
@@ -13660,7 +14731,7 @@ void riwayatPembayaran(
                                 final ok = await jalankanAksi(
                                     ctx,
                                     'Gagal menghapus pembayaran',
-                                    () => ApiClient.delete(
+                                    () => hapusDenganIdempotency(
                                         '/api/payments/${b.id}'),
                                     kunci: 'hapus-bayar-${b.id}',
                                     hanya: {'peserta', 'notifikasi', 'reminder'});
@@ -13749,19 +14820,24 @@ Future<void> refundPeserta(
     labelYa: 'Ya, Refund',
   );
   if (!yakin || !context.mounted) return;
+  final bodyRefund = <String, dynamic>{
+    'refund_amount': jumlah > 0 ? jumlah : p.dibayar,
+    if (alasan.text.trim().isNotEmpty) 'refund_note': alasan.text.trim(),
+  };
+  final kunciIdem = kunciIdempotencyStabil('refund-${p.id}', bodyRefund);
   final ok = await jalankanAksi(
     context,
     'Gagal memproses refund',
     // Kontrak final: refund_amount wajib (kosong di form = refund penuh),
     // alasan opsional sebagai refund_note.
-    () => ApiClient.post('/api/participants/${p.id}/refund', {
-      'refund_amount': jumlah > 0 ? jumlah : p.dibayar,
-      if (alasan.text.trim().isNotEmpty) 'refund_note': alasan.text.trim(),
-    }),
+    () => ApiClient.post('/api/participants/${p.id}/refund',
+        {...bodyRefund, 'idempotency_key': kunciIdem},
+        idempotencyKey: kunciIdem),
     kunci: 'refund-${p.id}',
     hanya: {'peserta', 'notifikasi', 'reminder'},
   );
   if (ok) {
+    lupakanKunciIdempotency('refund-${p.id}', bodyRefund);
     onChanged?.call();
     if (context.mounted) _info(context, 'Refund ${p.nama} tercatat.');
   }
@@ -13849,15 +14925,20 @@ Future<void> reschedulePeserta(
     merusak: false,
   );
   if (!yakin || !context.mounted) return;
+  final bodyReschedule = <String, dynamic>{'to_trip_id': dipilih.id};
+  final kunciIdem =
+      kunciIdempotencyStabil('reschedule-${p.id}', bodyReschedule);
   final ok = await jalankanAksi(
     context,
     'Gagal reschedule peserta',
     () => ApiClient.post('/api/participants/${p.id}/reschedule',
-        {'to_trip_id': dipilih.id}),
+        {...bodyReschedule, 'idempotency_key': kunciIdem},
+        idempotencyKey: kunciIdem),
     kunci: 'reschedule-${p.id}',
     hanya: {'peserta', 'notifikasi', 'reminder'},
   );
   if (ok) {
+    lupakanKunciIdempotency('reschedule-${p.id}', bodyReschedule);
     onChanged?.call();
     if (context.mounted) {
       _info(context, '${p.nama} pindah ke ${dipilih.nama}.');
@@ -14008,10 +15089,19 @@ class _TripFormPageState extends State<TripFormPage> {
     };
     final edit = widget.trip != null && widget.trip!.id > 0;
     int tripId = edit ? widget.trip!.id : 0;
+    // Kunci stabil isi penuh: retry buat trip yang sama setelah respons
+    // hilang tidak membuat trip dobel di server yang mendukungnya.
+    final lingkupIdem = edit ? 'trip-edit-${widget.trip!.id}' : 'trip-buat';
+    final kunciIdem = kunciIdempotencyStabil(lingkupIdem, body);
     try {
       final r = edit
-          ? await ApiClient.put('/api/trips/${widget.trip!.id}', body)
-          : await ApiClient.post('/api/trips', body);
+          ? await ApiClient.put('/api/trips/${widget.trip!.id}',
+              {...body, 'idempotency_key': kunciIdem},
+              idempotencyKey: kunciIdem)
+          : await ApiClient.post('/api/trips',
+              {...body, 'idempotency_key': kunciIdem},
+              idempotencyKey: kunciIdem);
+      lupakanKunciIdempotency(lingkupIdem, body);
       if (!edit) {
         tripId = _angka(_peta(r is Map ? (r['data'] ?? r) : null)['id']);
       }
@@ -14032,7 +15122,7 @@ class _TripFormPageState extends State<TripFormPage> {
             fields: const {}, fileField: 'photo',
             fileBytes: fotoBytes!, filename: fotoNama);
       } else if (tripId > 0 && hapusFoto) {
-        await ApiClient.delete('/api/trips/$tripId/photo');
+        await hapusDenganIdempotency('/api/trips/$tripId/photo');
       } else if (fotoBytes != null && tripId <= 0) {
         pesanFoto = 'Trip tersimpan, tapi ID trip baru tidak terbaca dari '
             'server sehingga foto belum terupload. Edit trip ini untuk '
@@ -14282,15 +15372,23 @@ class _PesertaFormPageState extends State<PesertaFormPage> {
       'meeting_point': titik.text.trim().isEmpty ? null : titik.text.trim(),
       'lead_source': sumber,
     };
+    final lingkupIdem =
+        edit ? 'peserta-edit-${widget.peserta!.id}' : 'peserta-buat-$tripId';
+    final kunciIdem = kunciIdempotencyStabil(lingkupIdem, body);
     final ok = await jalankanAksi(
       context,
       edit ? 'Gagal menyimpan peserta' : 'Gagal menambah peserta',
       () => edit
-          ? ApiClient.put('/api/participants/${widget.peserta!.id}', body)
-          : ApiClient.post('/api/trips/$tripId/participants', body),
+          ? ApiClient.put('/api/participants/${widget.peserta!.id}',
+              {...body, 'idempotency_key': kunciIdem},
+              idempotencyKey: kunciIdem)
+          : ApiClient.post('/api/trips/$tripId/participants',
+              {...body, 'idempotency_key': kunciIdem},
+              idempotencyKey: kunciIdem),
       kunci: 'peserta-simpan-${widget.peserta?.id ?? 0}',
       hanya: {'peserta', 'notifikasi'},
     );
+    if (ok) lupakanKunciIdempotency(lingkupIdem, body);
     if (!mounted) return;
     setState(() => sibuk = false);
     if (ok) Navigator.pop(context);
@@ -14569,8 +15667,10 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
       hasil = null;
       galat = [];
     });
-    // Idempotency key sama untuk isi rows yang sama (retry aman).
-    final sidik = '$tripId:${rows.length}:${rows.map((r) => r['whatsapp']).join(',')}';
+    // Idempotency key sama hanya untuk ISI PENUH rows yang sama
+    // (semua kolom semua baris), bukan hanya nomor WA + jumlah baris:
+    // nama/pax/titik/sumber berubah = import berbeda = kunci baru.
+    final sidik = jsonEncode({'trip_id': tripId, 'rows': rows});
     if (_kunciImport == null || _sidikRows != sidik) {
       _kunciImport = buatIdempotencyKey('import-$tripId');
       _sidikRows = sidik;
@@ -15284,8 +16384,8 @@ class _LaporanPageState extends State<LaporanPage> {
                     color: gold,
                     borderRadius: BorderRadius.circular(15),
                     padding: const EdgeInsets.symmetric(vertical: 12),
-                    onPressed: () => SharePlus.instance.share(
-                        ShareParams(text: _teksLaporan())),
+                    onPressed: () =>
+                        bagikanTeksAman(_teksLaporan(), 'laporan'),
                     child: const Text('Bagikan Laporan',
                         style: TextStyle(
                             color: navy, fontWeight: FontWeight.w800)),
@@ -15374,6 +16474,593 @@ class _LaporanPageState extends State<LaporanPage> {
 
 /// Backup native: daftar GET /api/backups, buat POST /api/backup,
 /// unduh/bagikan GET /api/backups/{name}/download.
+// ---------- Sampah (soft-delete) & Token API ----------
+// Parity web: GET /api/trash (pagination per jenis), POST
+// /api/trash/{jenis}/{id}/restore, DELETE /api/trash/{jenis}/{id}
+// (hapus PERMANEN, hanya dari sini), GET /api/tokens,
+// DELETE /api/tokens/{id}, POST /api/tokens/revoke-others.
+
+class ItemSampah {
+  final String jenis; // trips|participants|manual-invoices|estimates|...
+  final String labelJenis;
+  final int id;
+  final String judul, detail, dihapusPada;
+  const ItemSampah(this.jenis, this.labelJenis, this.id, this.judul,
+      this.detail, this.dihapusPada);
+  String get pathRestore => '/api/trash/$jenis/$id/restore';
+  String get pathPermanen => '/api/trash/$jenis/$id';
+}
+
+/// Respons GET /api/trash: {data:{trips:[],participants:[],
+/// manual_invoices:[],estimates:[],purchase_orders:[],
+/// inventory_items:[],receipts:[]}, meta:{..._total, pagination:{...}}}.
+({List<ItemSampah> daftar, bool adaHalamanBerikut, int total})
+    parseSampah(dynamic r) {
+  final root = _peta(r);
+  final data = _peta(root['data']);
+  final meta = _peta(root['meta']);
+  final pagination = _peta(meta['pagination']);
+  final daftar = <ItemSampah>[];
+  var adaBerikut = false;
+  void tambah(String kunciData, String jenis, String label,
+      String Function(Map<String, dynamic>) judul,
+      String Function(Map<String, dynamic>) detail) {
+    final pag = _peta(pagination[kunciData]);
+    if (_angka(pag['current_page']) > 0 &&
+        _angka(pag['current_page']) < _angka(pag['last_page'])) {
+      adaBerikut = true;
+    }
+    for (final e in _daftar(data[kunciData])) {
+      if (e is! Map) continue;
+      final j = Map<String, dynamic>.from(e);
+      daftar.add(ItemSampah(jenis, label, _angka(j['id']), judul(j),
+          detail(j), _tanggalId(j['deleted_at'])));
+    }
+  }
+
+  tambah('trips', 'trips', 'Trip', (j) => _teks(j['name']),
+      (j) => 'Berangkat ${_tanggalId(j['departure_date'])}');
+  tambah(
+      'participants',
+      'participants',
+      'Peserta',
+      (j) => _teks(j['name']),
+      (j) =>
+          '${_teks(j['trip_name'])} • ${_angka(j['pax'])} orang');
+  tambah(
+      'manual_invoices',
+      'manual-invoices',
+      'Invoice Advance',
+      (j) => _teks(j['client_name']),
+      (j) =>
+          '${_teks(j['invoice_no'])} • Total ${rp(_angka(j['total']))} • '
+          'Dibayar ${rp(_angka(j['paid']))}');
+  tambah(
+      'estimates',
+      'estimates',
+      'Estimate',
+      (j) => _teks(j['client_name']),
+      (j) => '${_teks(j['estimate_no'])} • Total ${rp(_angka(j['total']))}');
+  tambah(
+      'purchase_orders',
+      'purchase-orders',
+      'Purchase Order',
+      (j) => _teks(j['vendor_name']),
+      (j) => '${_teks(j['po_no'])} • Total ${rp(_angka(j['total']))}');
+  tambah(
+      'inventory_items',
+      'inventory-items',
+      'Inventory',
+      (j) => _teks(j['name']),
+      (j) =>
+          '${_teks(j['sku'])} • Stok ${formatDesimal(desimalDari(j['stock']))} '
+          '${_teks(j['unit'])}');
+  tambah(
+      'receipts',
+      'receipts',
+      'Receipt',
+      (j) => _teks(j['client_name']),
+      (j) => '${_teks(j['receipt_no'])} • ${rp(_angka(j['amount']))}');
+  final total = _angka(meta['trips_total']) +
+      _angka(meta['participants_total']) +
+      _angka(meta['manual_invoices_total']) +
+      _angka(meta['estimates_total']) +
+      _angka(meta['purchase_orders_total']) +
+      _angka(meta['inventory_items_total']) +
+      _angka(meta['receipts_total']);
+  return (
+    daftar: daftar,
+    adaHalamanBerikut: adaBerikut,
+    total: total > 0 ? total : daftar.length,
+  );
+}
+
+class SampahPage extends StatefulWidget {
+  final List<ItemSampah>? dataAwal;
+  const SampahPage({super.key, this.dataAwal});
+  @override
+  State<SampahPage> createState() => _SampahPageState();
+}
+
+class _SampahPageState extends State<SampahPage> {
+  List<ItemSampah> _daftar = [];
+  bool _memuat = true, _memuatLagi = false, _adaBerikut = false;
+  String _error = '';
+  int _halaman = 1, _total = 0;
+  final _sibuk = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.dataAwal != null) {
+      _daftar = widget.dataAwal!;
+      _total = _daftar.length;
+      _memuat = false;
+    } else {
+      _muat();
+    }
+  }
+
+  Future<void> _muat({bool lagi = false}) async {
+    if (widget.dataAwal != null) return;
+    if (lagi && (_memuatLagi || !_adaBerikut)) return;
+    setState(() {
+      if (lagi) {
+        _memuatLagi = true;
+      } else {
+        _memuat = true;
+      }
+      _error = '';
+    });
+    try {
+      final tujuan = lagi ? _halaman + 1 : 1;
+      // Pagination per jenis di server; satu tombol memajukan semua jenis.
+      final r = await ApiClient.get('/api/trash?per_page=50'
+          '&trips_page=$tujuan&participants_page=$tujuan'
+          '&invoices_page=$tujuan&estimates_page=$tujuan'
+          '&purchase_orders_page=$tujuan&inventory_page=$tujuan'
+          '&receipts_page=$tujuan');
+      final hasil = parseSampah(r);
+      if (!mounted) return;
+      setState(() {
+        if (lagi) {
+          final ada = _daftar.map((e) => '${e.jenis}-${e.id}').toSet();
+          _daftar = [
+            ..._daftar,
+            ...hasil.daftar
+                .where((e) => !ada.contains('${e.jenis}-${e.id}')),
+          ];
+        } else {
+          _daftar = hasil.daftar;
+        }
+        _halaman = tujuan;
+        _adaBerikut = hasil.adaHalamanBerikut;
+        _total = hasil.total;
+        _memuat = false;
+        _memuatLagi = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _memuat = false;
+        _memuatLagi = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  Future<void> _pulihkan(ItemSampah item) async {
+    final kunciAksi = 'sampah-pulih-${item.jenis}-${item.id}';
+    if (!_sibuk.add(kunciAksi)) return;
+    setState(() {});
+    try {
+      final kunci = kunciIdempotencyStabil('sampah-restore', item.pathRestore);
+      final r = await ApiClient.post(item.pathRestore,
+          {'idempotency_key': kunci},
+          idempotencyKey: kunci);
+      lupakanKunciIdempotency('sampah-restore', item.pathRestore);
+      if (!mounted) return;
+      setState(() => _daftar.remove(item));
+      _info(context,
+          r is Map && _teks(r['message']).isNotEmpty
+              ? _teks(r['message'])
+              : '${item.labelJenis} "${item.judul}" dipulihkan.');
+      await muatDataLive(hanya: {'peserta'});
+    } catch (e) {
+      if (mounted) _info(context, 'Gagal memulihkan: $e');
+    } finally {
+      _sibuk.remove(kunciAksi);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _hapusPermanen(ItemSampah item) async {
+    final yakin = await konfirmasi(
+      context,
+      'Hapus permanen?',
+      '${item.labelJenis} "${item.judul}" akan dihapus PERMANEN dari '
+          'server. Ini satu-satunya hapus yang tidak bisa dipulihkan.',
+      labelYa: 'Hapus Permanen',
+    );
+    if (!yakin || !mounted) return;
+    final kunciAksi = 'sampah-permanen-${item.jenis}-${item.id}';
+    if (!_sibuk.add(kunciAksi)) return;
+    setState(() {});
+    try {
+      await hapusDenganIdempotency(item.pathPermanen);
+      if (!mounted) return;
+      setState(() => _daftar.remove(item));
+      _info(context, '${item.labelJenis} "${item.judul}" dihapus permanen.');
+    } catch (e) {
+      if (mounted) _info(context, 'Gagal menghapus permanen: $e');
+    } finally {
+      _sibuk.remove(kunciAksi);
+      if (mounted) setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return halamanTurunan(
+      context,
+      'Sampah',
+      'Data yang dihapus masuk sini dulu (soft-delete): pulihkan, atau '
+          'hapus permanen bila memang sudah tidak dibutuhkan.',
+      RefreshIndicator(
+        color: azure,
+        onRefresh: _muat,
+        child: ListView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
+          itemCount: _daftar.length + 2,
+          itemBuilder: (context, i) {
+            if (i == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_memuat)
+                    const Padding(
+                      padding: EdgeInsets.all(28),
+                      child: Center(
+                          child:
+                              CupertinoActivityIndicator(color: azureDeep)),
+                    )
+                  else if (_error.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Glass(
+                          child: Text(
+                              'Gagal memuat Sampah: $_error\n'
+                              'Tarik layar untuk mencoba lagi.',
+                              style: sub)),
+                    )
+                  else if (_daftar.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: Glass(
+                          child: Text(
+                              'Sampah kosong. Data yang dihapus dari '
+                              'aplikasi akan muncul di sini dan bisa '
+                              'dipulihkan.',
+                              style: sub)),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                          'Menampilkan ${_daftar.length} dari $_total '
+                          'item di Sampah.',
+                          style: sub),
+                    ),
+                ],
+              );
+            }
+            if (i == _daftar.length + 1) {
+              return _adaBerikut
+                  ? tombolMuatLagiTemple(_daftar.length, _total,
+                      () => _muat(lagi: true),
+                      memuat: _memuatLagi)
+                  : const SizedBox.shrink();
+            }
+            final item = _daftar[i - 1];
+            final sibuk = _sibuk.any((k) => k.endsWith('${item.jenis}-${item.id}'));
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Glass(
+                padding: const EdgeInsets.all(15),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text(item.judul.isEmpty ? '(tanpa nama)' : item.judul,
+                            style: cardTitle),
+                      ),
+                      badgeTemple(item.labelJenis, goldText),
+                    ]),
+                    const SizedBox(height: 3),
+                    Text(item.detail, style: sub),
+                    if (item.dihapusPada.isNotEmpty)
+                      Text('Dihapus ${item.dihapusPada}', style: sub),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      Expanded(
+                        child: CupertinoButton(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          color: azure.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          onPressed: sibuk ? null : () => _pulihkan(item),
+                          child: const Text('Pulihkan',
+                              style: TextStyle(
+                                  color: ink, fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: CupertinoButton(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          color: const Color(0xFFD63A55)
+                              .withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          onPressed:
+                              sibuk ? null : () => _hapusPermanen(item),
+                          child: const Text('Hapus Permanen',
+                              style: TextStyle(
+                                  color: Color(0xFFD63A55),
+                                  fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                    ]),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class TokenApi {
+  final int id;
+  final String nama, terakhirDipakai, kedaluwarsa, dibuat;
+  final bool saatIni, sudahKedaluwarsa;
+  const TokenApi(this.id, this.nama, this.terakhirDipakai, this.kedaluwarsa,
+      this.dibuat, this.saatIni, this.sudahKedaluwarsa);
+  factory TokenApi.dariJson(Map<String, dynamic> j) => TokenApi(
+        _angka(j['id']),
+        _teks(j['name']),
+        _tanggalId(j['last_used_at']),
+        _tanggalId(j['expires_at']),
+        _tanggalId(j['created_at']),
+        j['is_current'] == true,
+        j['is_expired'] == true,
+      );
+}
+
+/// Respons GET /api/tokens: {data:[{id,name,last_used_at,expires_at,
+/// created_at,is_current,is_expired}]}.
+List<TokenApi> parseDaftarTokenApi(dynamic r) => <TokenApi>[
+      for (final e in _daftar(_peta(r)['data']))
+        if (e is Map) TokenApi.dariJson(Map<String, dynamic>.from(e)),
+    ];
+
+class TokenApiPage extends StatefulWidget {
+  final List<TokenApi>? dataAwal;
+  const TokenApiPage({super.key, this.dataAwal});
+  @override
+  State<TokenApiPage> createState() => _TokenApiPageState();
+}
+
+class _TokenApiPageState extends State<TokenApiPage> {
+  List<TokenApi> _daftar = [];
+  bool _memuat = true, _sibuk = false;
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.dataAwal != null) {
+      _daftar = widget.dataAwal!;
+      _memuat = false;
+    } else {
+      _muat();
+    }
+  }
+
+  Future<void> _muat() async {
+    if (widget.dataAwal != null) return;
+    setState(() {
+      _memuat = true;
+      _error = '';
+    });
+    try {
+      final r = await ApiClient.get('/api/tokens');
+      if (!mounted) return;
+      setState(() {
+        _daftar = parseDaftarTokenApi(r);
+        _memuat = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _memuat = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  Future<void> _cabut(TokenApi token) async {
+    final yakin = await konfirmasi(
+      context,
+      token.saatIni ? 'Cabut token HP ini?' : 'Cabut token ini?',
+      token.saatIni
+          ? 'Ini token yang sedang dipakai HP ini. Mencabutnya akan '
+              'mengeluarkan Anda dari aplikasi dan harus login lagi.'
+          : 'Perangkat "${token.nama.isEmpty ? 'tanpa nama' : token.nama}" '
+              'akan dikeluarkan dan harus login lagi untuk masuk.',
+      labelYa: 'Cabut Token',
+    );
+    if (!yakin || !mounted || _sibuk) return;
+    setState(() => _sibuk = true);
+    try {
+      await hapusDenganIdempotency('/api/tokens/${token.id}');
+      if (!mounted) return;
+      if (token.saatIni) {
+        await paksaKeLogin();
+        return;
+      }
+      setState(() => _daftar.remove(token));
+      _info(context, 'Token dicabut. Perangkat itu harus login ulang.');
+    } catch (e) {
+      if (mounted) _info(context, 'Gagal mencabut token: $e');
+    } finally {
+      if (mounted) setState(() => _sibuk = false);
+    }
+  }
+
+  Future<void> _cabutLainnya() async {
+    final yakin = await konfirmasi(
+      context,
+      'Cabut semua token lain?',
+      'Semua perangkat lain akan dikeluarkan dan harus login lagi. '
+          'HP ini tetap masuk.',
+      labelYa: 'Cabut Token Lain',
+    );
+    if (!yakin || !mounted || _sibuk) return;
+    setState(() => _sibuk = true);
+    try {
+      final kunci = kunciIdempotencyStabil('token-revoke-others', 'semua');
+      final r = await ApiClient.post('/api/tokens/revoke-others',
+          {'idempotency_key': kunci},
+          idempotencyKey: kunci);
+      lupakanKunciIdempotency('token-revoke-others', 'semua');
+      if (!mounted) return;
+      await _muat();
+      if (mounted) {
+        _info(context,
+            r is Map && _teks(r['message']).isNotEmpty
+                ? _teks(r['message'])
+                : 'Token perangkat lain dicabut.');
+      }
+    } catch (e) {
+      if (mounted) _info(context, 'Gagal mencabut token lain: $e');
+    } finally {
+      if (mounted) setState(() => _sibuk = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final adaLain = _daftar.any((t) => !t.saatIni);
+    return halamanTurunan(
+      context,
+      'Token API',
+      'Setiap login membuat token perangkat. Cabut token yang tidak '
+          'dikenal supaya perangkat itu tidak bisa masuk lagi.',
+      RefreshIndicator(
+        color: azure,
+        onRefresh: _muat,
+        child: ListView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
+          itemCount: _daftar.length + 2,
+          itemBuilder: (context, i) {
+            if (i == 0) {
+              return Column(children: [
+                if (_memuat)
+                  const Padding(
+                    padding: EdgeInsets.all(28),
+                    child: Center(
+                        child: CupertinoActivityIndicator(color: azureDeep)),
+                  )
+                else if (_error.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Glass(
+                        child: Text(
+                            'Gagal memuat token: $_error\n'
+                            'Tarik layar untuk mencoba lagi.',
+                            style: sub)),
+                  )
+                else if (_daftar.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Glass(
+                        child: Text('Tidak ada token aktif.', style: sub)),
+                  ),
+                if (adaLain)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: tombolUtama(
+                        'Cabut Semua Token Perangkat Lain',
+                        _sibuk ? null : _cabutLainnya,
+                        warna: const Color(0xFFD63A55)),
+                  ),
+              ]);
+            }
+            if (i == _daftar.length + 1) return const SizedBox.shrink();
+            final token = _daftar[i - 1];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Glass(
+                padding: const EdgeInsets.all(15),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text(
+                            token.nama.isEmpty
+                                ? 'Perangkat tanpa nama'
+                                : token.nama,
+                            style: cardTitle),
+                      ),
+                      if (token.saatIni) badgeTemple('HP ini', artTeal),
+                      if (token.sudahKedaluwarsa)
+                        badgeTemple('Kedaluwarsa', const Color(0xFFD63A55)),
+                    ]),
+                    const SizedBox(height: 3),
+                    Text(
+                        [
+                          if (token.dibuat.isNotEmpty)
+                            'Login ${token.dibuat}',
+                          if (token.terakhirDipakai.isNotEmpty)
+                            'Terakhir dipakai ${token.terakhirDipakai}',
+                          if (token.kedaluwarsa.isNotEmpty)
+                            'Kedaluwarsa ${token.kedaluwarsa}',
+                        ].join(' • '),
+                        style: sub),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CupertinoButton(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        color:
+                            const Color(0xFFD63A55).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(14),
+                        onPressed: _sibuk ? null : () => _cabut(token),
+                        child: Text(
+                            token.saatIni
+                                ? 'Cabut & Keluar dari HP Ini'
+                                : 'Cabut Token',
+                            style: const TextStyle(
+                                color: Color(0xFFD63A55),
+                                fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 class BackupPage extends StatefulWidget {
   const BackupPage({super.key});
   @override
@@ -15428,8 +17115,15 @@ class _BackupPageState extends State<BackupPage> {
     );
     if (!yakin || !mounted) return;
     setState(() => membuat = true);
+    // Kunci stabil untuk percobaan ini: retry setelah respons hilang
+    // tidak membuat backup dobel; dilupakan setelah sukses supaya
+    // backup berikutnya yang disengaja tetap bisa dibuat.
+    final kunciIdem = kunciIdempotencyStabil('backup-buat', 'backup');
     try {
-      final r = await ApiClient.post('/api/backup', {});
+      final r = await ApiClient.post('/api/backup',
+          {'idempotency_key': kunciIdem},
+          idempotencyKey: kunciIdem);
+      lupakanKunciIdempotency('backup-buat', 'backup');
       final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
       final nama = _teks(data['name']);
       await _muat();
@@ -15450,6 +17144,18 @@ class _BackupPageState extends State<BackupPage> {
   Future<void> _unduh(Map<String, dynamic> b) async {
     final nama = _teks(b['name'] ?? b['filename'] ?? b['file']);
     if (nama.isEmpty || mengunduh.contains(nama)) return;
+    // File backup berisi SELURUH database (nama/WA peserta, pembayaran):
+    // peringatkan sensitivitasnya sebelum dibagikan ke aplikasi lain.
+    final yakin = await konfirmasi(
+      context,
+      'Unduh file backup?',
+      'File backup berisi seluruh data manifest: nama & nomor WA '
+          'peserta, pembayaran, dan invoice. Simpan hanya di tempat '
+          'aman dan jangan kirim ke orang/aplikasi yang tidak dipercaya.',
+      labelYa: 'Ya, Unduh',
+      merusak: false,
+    );
+    if (!yakin || !mounted) return;
     setState(() => mengunduh.add(nama));
     try {
       final bytes = await ApiClient.downloadBytes(
@@ -15856,7 +17562,7 @@ class _InvoiceSignersPageState extends State<InvoiceSignersPage> {
     if (aksiSedangBerjalan('signer-hapus-${_angka(s['id'])}')) return;
     _aksiBerjalan.add('signer-hapus-${_angka(s['id'])}');
     try {
-      await ApiClient.delete('/api/invoice-signers/${_angka(s['id'])}');
+      await hapusDenganIdempotency('/api/invoice-signers/${_angka(s['id'])}');
       await _muat();
       if (mounted) _info(context, 'Penanda tangan terhapus.');
     } catch (e) {
@@ -15973,7 +17679,7 @@ class _InvoiceSignersPageState extends State<InvoiceSignersPage> {
                       Row(children: [
                         Expanded(
                           child: CupertinoButton(
-                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
                             color: azure.withValues(alpha: 0.10),
                             borderRadius: BorderRadius.circular(12),
                             onPressed: () => _form(s),
@@ -15988,7 +17694,7 @@ class _InvoiceSignersPageState extends State<InvoiceSignersPage> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: CupertinoButton(
-                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              padding: const EdgeInsets.symmetric(vertical: 14),
                               color: azure,
                               borderRadius: BorderRadius.circular(12),
                               onPressed: () => _jadikanDefault(s),
@@ -16003,7 +17709,7 @@ class _InvoiceSignersPageState extends State<InvoiceSignersPage> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: CupertinoButton(
-                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
                             color: const Color(0xFFD63A55)
                                 .withValues(alpha: 0.85),
                             borderRadius: BorderRadius.circular(12),
@@ -16278,8 +17984,9 @@ class _LogErrorPageState extends State<LogErrorPage> {
                       padding: const EdgeInsets.symmetric(vertical: 11),
                       onPressed: logs.isEmpty
                           ? null
-                          : () => SharePlus.instance.share(ShareParams(
-                              text: 'Log error Barokah Manifest:\n${logs.join('\n')}')),
+                          : () => bagikanTeksAman(
+                              'Log error Barokah Manifest:\n${logs.join('\n')}',
+                              'log error'),
                       child: const Text('Bagikan Log',
                           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
                     )),

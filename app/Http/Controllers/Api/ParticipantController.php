@@ -19,10 +19,10 @@ class ParticipantController extends Controller
     /** POST /api/participants/{participant}/payments (dukung Idempotency-Key). */
     public function storePayment(Request $request, Participant $participant): JsonResponse
     {
-        return Idempotency::api($request, 'payment.store', function () use ($request, $participant) {
+        return Idempotency::api($request, 'payment.store.'.$participant->id, function () use ($request, $participant) {
             $data = $request->validate([
-                'amount' => ['required', 'integer', 'min:1'],
-                'paid_at' => ['nullable', 'date', 'before_or_equal:today'],
+                'amount' => ['required', 'integer', 'min:1', 'max:999999999999'],
+                'paid_at' => ['nullable', 'date_format:Y-m-d', ManifestRules::strictDate(), 'before_or_equal:today'],
                 'method' => ['nullable', 'string', 'max:100'],
                 'note' => ['nullable', 'string', 'max:255'],
             ], [
@@ -61,70 +61,86 @@ class ParticipantController extends Controller
     }
 
     /** PUT /api/participants/{participant} */
-    public function update(Request $request, Participant $participant): JsonResponse
+    public function update(Request $request, int $participant): JsonResponse
     {
-        $data = $request->validate(ManifestRules::participantRules());
-        $updated = ParticipantActions::updateParticipant($participant, $data, ' lewat API');
-        $updated->load('trip', 'payments');
+        return Idempotency::api($request, 'participant.update.'.$participant,
+            function () use ($request, $participant) {
+                $participant = Participant::findOrFail($participant);
+                $data = $request->validate(ManifestRules::participantRules());
+                $updated = ParticipantActions::updateParticipant($participant, $data, ' lewat API');
+                $updated->load('trip', 'payments');
 
-        return response()->json([
-            'data' => $this->participantArray($updated),
-            'message' => 'Data peserta diperbarui.',
-        ]);
+                return response()->json([
+                    'data' => $this->participantArray($updated),
+                    'message' => 'Data peserta diperbarui.',
+                ]);
+            });
     }
 
     /** DELETE /api/participants/{participant} — soft-delete ke Sampah. */
-    public function destroy(Participant $participant): JsonResponse
+    public function destroy(Request $request, int $participant): JsonResponse
     {
-        $deleted = [
-            'id' => $participant->id,
-            'trip_id' => $participant->trip_id,
-            'name' => $participant->name,
-            'pax' => (int) $participant->pax,
-        ];
-        ParticipantActions::deleteParticipant($participant, ' lewat API');
+        return Idempotency::api($request, 'participant.destroy.'.$participant,
+            function () use ($participant) {
+                $participant = Participant::findOrFail($participant);
+                $deleted = [
+                    'id' => $participant->id,
+                    'trip_id' => $participant->trip_id,
+                    'name' => $participant->name,
+                    'pax' => (int) $participant->pax,
+                ];
+                ParticipantActions::deleteParticipant($participant, ' lewat API');
 
-        return response()->json([
-            'data' => $deleted,
-            'message' => 'Peserta dihapus dari manifest (masuk Sampah, bisa dipulihkan).',
-        ]);
+                return response()->json([
+                    'data' => $deleted,
+                    'message' => 'Peserta dihapus dari manifest (masuk Sampah, bisa dipulihkan).',
+                ]);
+            });
     }
 
     /** POST /api/participants/{participant}/refund */
-    public function refund(Request $request, Participant $participant): JsonResponse
+    public function refund(Request $request, int $participant): JsonResponse
     {
-        $data = $request->validate([
-            'refund_amount' => ['required', 'integer', 'min:0'],
-            'refund_note' => ['nullable', 'string', 'max:255'],
-        ]);
-        $updated = ParticipantActions::refund(
-            $participant, (int) $data['refund_amount'], $data['refund_note'] ?? null, ' lewat API'
-        );
-        $updated->load('trip', 'payments');
+        return Idempotency::api($request, 'participant.refund.'.$participant,
+            function () use ($request, $participant) {
+                $participant = Participant::findOrFail($participant);
+                $data = $request->validate([
+                    'refund_amount' => ['required', 'integer', 'min:0', 'max:999999999999'],
+                    'refund_note' => ['nullable', 'string', 'max:255'],
+                ]);
+                $updated = ParticipantActions::refund(
+                    $participant, (int) $data['refund_amount'], $data['refund_note'] ?? null, ' lewat API'
+                );
+                $updated->load('trip', 'payments');
 
-        return response()->json([
-            'data' => $this->participantArray($updated),
-            'message' => 'Refund '.$updated->name.' tercatat; kursinya dibebaskan.',
-        ]);
+                return response()->json([
+                    'data' => $this->participantArray($updated),
+                    'message' => 'Refund '.$updated->name.' tercatat; kursinya dibebaskan.',
+                ]);
+            });
     }
 
     /** POST /api/participants/{participant}/reschedule */
-    public function reschedule(Request $request, Participant $participant): JsonResponse
+    public function reschedule(Request $request, int $participant): JsonResponse
     {
-        $data = $request->validate([
-            'to_trip_id' => ['required', 'integer', Rule::exists('trips', 'id')->whereNull('deleted_at')],
-            'note' => ['nullable', 'string', 'max:255'],
-        ]);
-        $updated = ParticipantActions::reschedule(
-            $participant, (int) $data['to_trip_id'], $data['note'] ?? null, ' lewat API'
-        );
-        $updated->load('trip', 'payments');
+        return Idempotency::api($request, 'participant.reschedule.'.$participant,
+            function () use ($request, $participant) {
+                $participant = Participant::findOrFail($participant);
+                $data = $request->validate([
+                    'to_trip_id' => ['required', 'integer', Rule::exists('trips', 'id')->whereNull('deleted_at')],
+                    'note' => ['nullable', 'string', 'max:255'],
+                ]);
+                $updated = ParticipantActions::reschedule(
+                    $participant, (int) $data['to_trip_id'], $data['note'] ?? null, ' lewat API'
+                );
+                $updated->load('trip', 'payments');
 
-        return response()->json([
-            'data' => $this->participantArray($updated),
-            'message' => $updated->name.' dipindah (reschedule) ke trip '.$updated->trip->name
-                .'; kursi lama dibebaskan.',
-        ]);
+                return response()->json([
+                    'data' => $this->participantArray($updated),
+                    'message' => $updated->name.' dipindah (reschedule) ke trip '.$updated->trip->name
+                        .'; kursi lama dibebaskan.',
+                ]);
+            });
     }
 
     /**

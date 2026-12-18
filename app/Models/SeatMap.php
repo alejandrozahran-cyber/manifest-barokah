@@ -94,30 +94,50 @@ class SeatMap extends Model
         return $this->hasMany(SeatAssignment::class)->orderBy('seat_number');
     }
 
-    /** Denah trip ini, dibuat otomatis (preset bus besar 50) bila belum ada. */
+    /**
+     * Denah trip ini, dibuat otomatis bila belum ada. Kapasitas
+     * default mengikuti kuota trip (1-100); kuota 0/belum diatur
+     * atau >100 memakai preset bus besar 50.
+     */
     public static function forTrip(Trip $trip): self
     {
-        return static::firstOrCreate(
-            ['trip_id' => $trip->id],
-            [
-                'preset' => 'bus_besar',
-                'total_seats' => 50,
-                'seats_left' => 2,
-                'seats_right' => 2,
-                'back_row_seats' => 6,
-                'facilities' => null,
-                'co_driver_label' => 'CO DRIVER',
-                'tl_label' => 'TL',
-                'driver_label' => 'DRIVER',
-                'share_token' => Str::random(40),
-                'share_expires_at' => now()->addDays(self::SHARE_DAYS),
-            ]
-        );
+        $quota = (int) $trip->seat_quota;
+        $total = ($quota >= self::MIN_SEATS && $quota <= self::MAX_SEATS) ? $quota : 50;
+        try {
+            return static::firstOrCreate(
+                ['trip_id' => $trip->id],
+                [
+                    'preset' => $total === 50 ? 'bus_besar' : 'custom',
+                    'total_seats' => $total,
+                    'seats_left' => 2,
+                    'seats_right' => 2,
+                    'back_row_seats' => min(6, $total),
+                    'facilities' => null,
+                    'co_driver_label' => 'CO DRIVER',
+                    'tl_label' => 'TL',
+                    'driver_label' => 'DRIVER',
+                    'share_token' => Str::random(40),
+                    'share_expires_at' => now()->addDays(self::SHARE_DAYS),
+                ]
+            );
+        } catch (\Illuminate\Database\QueryException $e) {
+            // Balapan dua admin membuat denah trip yang sama.
+            $existing = static::where('trip_id', $trip->id)->first();
+            if ($existing) {
+                return $existing;
+            }
+            throw $e;
+        }
     }
 
     public function ensureShareToken(): string
     {
         if (! $this->share_token) {
+            $this->update([
+                'share_token' => Str::random(40),
+                'share_expires_at' => now()->addDays(self::SHARE_DAYS),
+            ]);
+        } elseif ($this->shareExpired()) {
             $this->update([
                 'share_token' => Str::random(40),
                 'share_expires_at' => now()->addDays(self::SHARE_DAYS),
@@ -133,10 +153,45 @@ class SeatMap extends Model
         return $this->share_token;
     }
 
-    /** Perpanjang masa berlaku link publik (dipanggil saat denah disimpan / link diganti). */
+    /**
+     * Perpanjang masa berlaku link publik. Bila link sudah
+     * kedaluwarsa, token WAJIB dirotasi: link lama yang pernah
+     * tersebar tidak hidup lagi hanya karena editor dibuka/disimpan.
+     */
     public function extendShareExpiry(): void
     {
+        if ($this->shareExpired() || ! $this->share_token) {
+            $this->update([
+                'share_token' => Str::random(40),
+                'share_expires_at' => now()->addDays(self::SHARE_DAYS),
+            ]);
+
+            return;
+        }
         $this->update(['share_expires_at' => now()->addDays(self::SHARE_DAYS)]);
+    }
+
+    /**
+     * Simpan layout secara transaksional: baris denah dikunci,
+     * guard shrink dicek ulang di dalam kunci (kursi yang baru
+     * ditempati/refund bersamaan tidak terhapus diam-diam), kursi
+     * di luar total baru dibersihkan dalam transaksi yang sama.
+     */
+    public function updateLayout(array $data, bool $confirmShrink): self
+    {
+        return DB::transaction(function () use ($data, $confirmShrink) {
+            $locked = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            if (isset($data['total_seats'])) {
+                $locked->assertLayoutShrink((int) $data['total_seats'], $confirmShrink);
+            }
+            $locked->update($data);
+            $locked->assignments()
+                ->where('seat_number', '>', (int) $locked->total_seats)->delete();
+            $locked->extendShareExpiry();
+            $this->forceFill($locked->getAttributes());
+
+            return $locked;
+        });
     }
 
     public function shareExpired(): bool
@@ -346,7 +401,30 @@ class SeatMap extends Model
         }
         try {
         DB::transaction(function () use ($participant, $seats) {
-            static::whereKey($this->id)->lockForUpdate()->first();
+            $lockedMap = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            // Cek ulang di dalam kunci: pax/status refund/total kursi
+            // bisa berubah sejak model dimuat (balapan refund/shrink).
+            $lockedParticipant = Participant::whereKey($participant->id)
+                ->lockForUpdate()->firstOrFail();
+            if ((int) $lockedParticipant->trip_id !== (int) $this->trip_id
+                || $lockedParticipant->isRefunded()) {
+                throw ValidationException::withMessages([
+                    'seats' => 'Peserta sudah refund/pindah trip dan tidak bisa memilih kursi.',
+                ]);
+            }
+            if ($seats->count() > (int) $lockedParticipant->pax) {
+                throw ValidationException::withMessages([
+                    'seats' => $lockedParticipant->name.' hanya '.$lockedParticipant->pax
+                        .' orang, kursi yang dipilih tidak boleh lebih dari itu.',
+                ]);
+            }
+            foreach ($seats as $seat) {
+                if ($seat < 1 || $seat > (int) $lockedMap->total_seats) {
+                    throw ValidationException::withMessages([
+                        'seats' => 'Kursi '.$seat.' di luar denah (1-'.$lockedMap->total_seats.').',
+                    ]);
+                }
+            }
             $existing = $this->assignments()->lockForUpdate()->get()->keyBy('seat_number');
             foreach ($seats as $seat) {
                 $a = $existing->get($seat);

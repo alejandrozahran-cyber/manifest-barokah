@@ -25,10 +25,10 @@ class PaymentController extends Controller
      */
     public function payOff(\Illuminate\Http\Request $request, Participant $participant): JsonResponse
     {
-        return Idempotency::api($request, 'payment.payOff', function () use ($request, $participant) {
+        return Idempotency::api($request, 'payment.payOff.'.$participant->id, function () use ($request, $participant) {
             $data = $request->validate([
                 'method' => ['nullable', 'string', 'max:100'],
-                'paid_at' => ['nullable', 'date', 'before_or_equal:today'],
+                'paid_at' => ['nullable', 'date_format:Y-m-d', \App\Support\ManifestRules::strictDate(), 'before_or_equal:today'],
                 'note' => ['nullable', 'string', 'max:255'],
                 'idempotency_key' => ['nullable', 'string', 'max:128'],
             ], [

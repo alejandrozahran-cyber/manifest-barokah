@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\AdminNotification;
 use App\Models\AuditLog;
 use App\Models\Participant;
+use App\Models\SeatMap;
 use App\Models\Payment;
 use App\Models\Trip;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,20 @@ use Illuminate\Validation\ValidationException;
  */
 class ParticipantActions
 {
+    /**
+     * Kunci baris denah trip SEBELUM baris peserta (urutan sama
+     * dengan SeatMap::assignSeat/pickSeats) supaya refund/reschedule/
+     * shrink pax tidak balapan dengan penempatan kursi dan tidak
+     * deadlock. Trip peserta dibaca tanpa kunci dulu.
+     */
+    private static function lockSeatMapForParticipant(int $participantId): void
+    {
+        $tripId = Participant::withTrashed()->whereKey($participantId)->value('trip_id');
+        if ($tripId) {
+            SeatMap::where('trip_id', $tripId)->lockForUpdate()->first();
+        }
+    }
+
     public static function createParticipant(Trip $trip, array $data, string $via = ''): Participant
     {
         return DB::transaction(function () use ($trip, $data, $via) {
@@ -37,6 +52,7 @@ class ParticipantActions
     public static function updateParticipant(Participant $participant, array $data, string $via = ''): Participant
     {
         return DB::transaction(function () use ($participant, $data, $via) {
+            self::lockSeatMapForParticipant($participant->id);
             $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
             $trip = Trip::whereKey($locked->trip_id)->lockForUpdate()->firstOrFail();
             ManifestRules::assertNoExactDuplicate($trip->id, $data['name'], $data['whatsapp'], $locked->id);
@@ -77,6 +93,7 @@ class ParticipantActions
     public static function deleteParticipant(Participant $participant, string $via = ''): void
     {
         DB::transaction(function () use ($participant, $via) {
+            self::lockSeatMapForParticipant($participant->id);
             $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
             AuditLog::record('participant.deleted',
                 'Peserta '.$locked->name.' dihapus dari manifest'.$via.' (masuk Sampah, bisa dipulihkan).',
@@ -114,7 +131,10 @@ class ParticipantActions
     public static function forceDeleteParticipant(int $participantId, string $via = ''): void
     {
         DB::transaction(function () use ($participantId, $via) {
-            $locked = Participant::withTrashed()->whereKey($participantId)->lockForUpdate()->firstOrFail();
+            self::lockSeatMapForParticipant($participantId);
+            // Hanya peserta yang benar-benar di Sampah: peserta aktif
+            // tidak boleh dihapus permanen lewat jalur Sampah.
+            $locked = Participant::onlyTrashed()->whereKey($participantId)->lockForUpdate()->firstOrFail();
             AuditLog::record('participant.force_deleted',
                 'Peserta '.$locked->name.' dihapus PERMANEN dari Sampah'.$via.'.', $locked);
             $locked->freeSeats();
@@ -145,7 +165,11 @@ class ParticipantActions
             $payment = $locked->payments()->create($data);
             AuditLog::record('payment.created',
                 'Pembayaran '.Rupiah::format($payment->amount).' untuk '.$locked->name.' tercatat'.$via.'.',
-                $payment);
+                $payment, details: [
+                    'amount' => (int) $payment->amount,
+                    'participant_id' => (int) $locked->id,
+                    'balance_before' => $balance,
+                ], strict: true);
 
             return $payment;
         });
@@ -174,7 +198,10 @@ class ParticipantActions
             ]);
             AuditLog::record('payment.pay_off',
                 'Pelunasan '.Rupiah::format($balance).' untuk '.$locked->name.' tercatat'.$via.'.',
-                $payment);
+                $payment, details: [
+                    'amount' => $balance,
+                    'participant_id' => (int) $locked->id,
+                ], strict: true);
 
             return ['already' => false, 'payment' => $payment, 'participant' => $locked];
         });
@@ -183,12 +210,40 @@ class ParticipantActions
     public static function deletePayment(Payment $payment, string $via = ''): void
     {
         DB::transaction(function () use ($payment, $via) {
-            Participant::withTrashed()->whereKey($payment->participant_id)->lockForUpdate()->first();
+            $participant = Participant::withTrashed()
+                ->whereKey($payment->participant_id)->lockForUpdate()->first();
             $locked = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
-            AuditLog::record('payment.deleted',
-                'Catatan pembayaran '.Rupiah::format($locked->amount)
-                .' (peserta #'.$locked->participant_id.') dihapus'.$via.'.', $locked);
+            $amount = (int) $locked->amount;
             $locked->delete();
+            // Peserta refund: refund tercatat tidak boleh melebihi
+            // pembayaran yang tersisa, kalau tidak laporan uang masuk
+            // (pembayaran - refund) menyimpang/negatif. Refund
+            // disesuaikan turun dan dicatat eksplisit di audit.
+            $refundAdjusted = null;
+            if ($participant && (int) $participant->refund_amount > 0) {
+                $remainingPaid = (int) $participant->payments()->sum('amount');
+                if ((int) $participant->refund_amount > $remainingPaid) {
+                    $refundAdjusted = [
+                        'refund_before' => (int) $participant->refund_amount,
+                        'refund_after' => $remainingPaid,
+                    ];
+                    $participant->update(['refund_amount' => $remainingPaid]);
+                }
+            }
+            AuditLog::record('payment.deleted',
+                'Catatan pembayaran '.Rupiah::format($amount)
+                .' (peserta #'.$locked->participant_id.') dihapus'.$via
+                .($refundAdjusted
+                    ? '; refund peserta disesuaikan dari '
+                        .Rupiah::format($refundAdjusted['refund_before']).' ke '
+                        .Rupiah::format($refundAdjusted['refund_after'])
+                        .' supaya laporan tidak menyimpang'
+                    : '').'.',
+                $locked, details: [
+                    'amount' => $amount,
+                    'participant_id' => (int) $locked->participant_id,
+                    'refund_adjusted' => $refundAdjusted,
+                ], strict: true);
         });
     }
 
@@ -199,6 +254,7 @@ class ParticipantActions
     public static function refund(Participant $participant, int $amount, ?string $note, string $via = ''): Participant
     {
         return DB::transaction(function () use ($participant, $amount, $note, $via) {
+            self::lockSeatMapForParticipant($participant->id);
             $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
             Trip::whereKey($locked->trip_id)->lockForUpdate()->first();
             if ($locked->isRefunded()) {
@@ -232,7 +288,11 @@ class ParticipantActions
             AdminNotification::clearRemindersForParticipant($locked->id);
             AuditLog::record('participant.refund',
                 'Refund '.Rupiah::format($amount).' untuk '.$locked->name.' tercatat'.$via
-                .'; kursi dibebaskan.', $locked);
+                .'; kursi dibebaskan.', $locked, details: [
+                    'refund_amount' => $amount,
+                    'total_paid' => $paid,
+                    'participant_id' => (int) $locked->id,
+                ], strict: true);
 
             return $locked;
         });
@@ -246,6 +306,7 @@ class ParticipantActions
     public static function reschedule(Participant $participant, int $toTripId, ?string $note, string $via = ''): Participant
     {
         return DB::transaction(function () use ($participant, $toTripId, $note, $via) {
+            self::lockSeatMapForParticipant($participant->id);
             $locked = Participant::whereKey($participant->id)->lockForUpdate()->firstOrFail();
             // Kunci kedua trip urutan id menaik untuk hindari deadlock.
             $trips = Trip::whereIn('id', [$locked->trip_id, $toTripId])
@@ -270,6 +331,20 @@ class ParticipantActions
                 ]);
             }
             ManifestRules::assertQuota($target, (int) $locked->pax, 'to_trip_id', $locked->id);
+            // Trip tujuan lebih murah: uang bersih yang sudah masuk
+            // (dibayar - refund lama) tidak boleh melebihi tagihan
+            // baru, supaya tidak ada kelebihan bayar tersembunyi.
+            $locked->load('payments');
+            $netPaid = $locked->totalPaid() - (int) $locked->refund_amount;
+            $newDue = (int) $target->price_per_person * (int) $locked->pax;
+            if ($newDue < $netPaid) {
+                throw ValidationException::withMessages([
+                    'to_trip_id' => 'Reschedule ke trip lebih murah ditolak: tagihan baru '
+                        .Rupiah::format($newDue).' lebih kecil dari uang bersih yang sudah masuk '
+                        .Rupiah::format($netPaid).' untuk '.$locked->name
+                        .'. Catat refund selisihnya dulu, baru reschedule.',
+                ]);
+            }
 
             $locked->freeSeats();
             $locked->update([
@@ -328,13 +403,63 @@ class ParticipantActions
     public static function forceDeleteTrip(int $tripId, string $via = ''): void
     {
         DB::transaction(function () use ($tripId, $via) {
-            $locked = Trip::withTrashed()->whereKey($tripId)->lockForUpdate()->firstOrFail();
+            $locked = Trip::onlyTrashed()->whereKey($tripId)->lockForUpdate()->firstOrFail();
             AuditLog::record('trip.force_deleted',
                 'Trip "'.$locked->name.'" beserta manifestnya dihapus PERMANEN dari Sampah'.$via.'.',
                 $locked);
             AdminNotification::clearRemindersForTrip($locked->id);
             $locked->deletePhotoFile();
             $locked->forceDelete(); // FK cascade: peserta, pembayaran, denah
+        });
+    }
+
+    /**
+     * Update trip dalam transaksi + kunci baris: kuota dicek ulang
+     * di dalam kunci (bukan snapshot sebelum transaksi) dan penurunan
+     * harga ditolak bila membuat peserta tanpa snapshot invoice
+     * kelebihan bayar. Audit harga lama/baru strict.
+     */
+    public static function updateTrip(Trip $trip, array $data, string $via = ''): Trip
+    {
+        return DB::transaction(function () use ($trip, $data, $via) {
+            $locked = Trip::whereKey($trip->id)->lockForUpdate()->firstOrFail();
+            if (array_key_exists('seat_quota', $data) && $data['seat_quota'] !== null) {
+                self::assertTripQuota($locked, (int) $data['seat_quota']);
+            }
+            $oldPrice = (int) $locked->price_per_person;
+            $newPrice = array_key_exists('price_per_person', $data)
+                ? (int) $data['price_per_person'] : $oldPrice;
+            if ($newPrice < $oldPrice) {
+                $affected = Participant::where('trip_id', $locked->id)
+                    ->whereNull('invoice_price_per_person')
+                    ->where(fn ($q) => $q->whereNull('booking_status')
+                        ->orWhere('booking_status', '!=', 'refund'))
+                    ->withSum('payments', 'amount')->get()
+                    ->filter(fn (Participant $participant) => $newPrice * (int) $participant->pax
+                        < (int) ($participant->payments_sum_amount ?? 0));
+                if ($affected->isNotEmpty()) {
+                    $first = $affected->first();
+                    throw ValidationException::withMessages([
+                        'price_per_person' => 'Harga tidak bisa diturunkan ke '
+                            .Rupiah::format($newPrice).': '.$affected->count()
+                            .' peserta (mis. '.$first->name.') sudah membayar melebihi '
+                            .'tagihan harga baru. Catat refund selisihnya dulu.',
+                    ]);
+                }
+            }
+            $locked->update($data);
+            AuditLog::record('trip.updated',
+                'Trip "'.$locked->name.'" diperbarui'.$via
+                .($newPrice !== $oldPrice
+                    ? ' (harga '.Rupiah::format($oldPrice).' -> '.Rupiah::format($newPrice).')'
+                    : '').'.',
+                $locked, details: [
+                    'price_before' => $oldPrice,
+                    'price_after' => $newPrice,
+                    'seat_quota' => (int) $locked->seat_quota,
+                ], strict: true);
+
+            return $locked;
         });
     }
 

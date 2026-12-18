@@ -20,7 +20,6 @@
 <span class="eyebrow">Keuangan • Advance • {{ $isEstimate ? 'Estimates' : 'Purchase Orders' }}</span>
 <h1 style="margin-bottom:4px">{{ $doc ? 'Edit' : 'Buat' }} {{ $title }}</h1>
 <p class="muted" style="margin-top:0">Item bebas, matematika sama InvoiceTemple: amount = qty × rate, subtotal, diskon, pajak setelah diskon, total{{ $isEstimate ? '' : ', sisa = total − sudah dibayar' }}.</p>
-@include('invoices.advance.modules._tabs', ['activeTab' => $isEstimate ? 'estimates' : 'purchase-orders'])
 
 <form method="POST" action="{{ $action }}" class="card" id="doc-form">
     @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
@@ -30,7 +29,7 @@
             <input name="{{ $party }}_name" required maxlength="150"
                    value="{{ old($party.'_name', $doc?->{$party.'_name'}) }}"></div>
         <div><label style="margin-top:0">WhatsApp</label>
-            <input name="{{ $party }}_whatsapp" maxlength="20" placeholder="08xxxxxxxxxx"
+            <input name="{{ $party }}_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="\+?[0-9][0-9\s\(\)\.\-]{8,19}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" placeholder="08xxxxxxxxxx"
                    value="{{ old($party.'_whatsapp', $doc?->{$party.'_whatsapp'}) }}"></div>
         <div><label style="margin-top:0">Kategori / jenis</label>
             <input name="category" maxlength="100" list="kategori-list"
@@ -66,7 +65,7 @@
             <div><label style="margin-top:0">Qty *</label>
                 <input name="items[{{ $i }}][qty]" type="number" step="0.01" min="0.01" required class="qty" value="{{ $item['qty'] ?? 1 }}"></div>
             <div><label style="margin-top:0">Rate (Rp) *</label>
-                <input name="items[{{ $i }}][rate]" type="number" min="0" required class="rate" value="{{ $item['rate'] ?? 0 }}"></div>
+                <input name="items[{{ $i }}][rate]" type="number" min="0" step="1" required class="rate" value="{{ $item['rate'] ?? 0 }}"></div>
             @unless ($isEstimate)
             <div><label style="margin-top:0">Inventory (opsional)</label>
                 <select name="items[{{ $i }}][inventory_item_id]">
@@ -89,17 +88,17 @@
             <input name="discount_percent" type="number" step="0.01" min="0" max="100" id="discount-percent"
                    value="{{ old('discount_percent', $doc ? \App\Models\ManualInvoice::percentValue($doc->discount_percent) : null) }}"></div>
         <div><label style="margin-top:0">atau Diskon Rp</label>
-            <input name="discount_amount" type="number" min="0" id="discount-amount"
+            <input name="discount_amount" type="number" min="0" step="1" id="discount-amount"
                    value="{{ old('discount_amount', $doc?->discount_amount) }}"></div>
         <div><label style="margin-top:0">Pajak %</label>
             <input name="tax_percent" type="number" step="0.01" min="0" max="100" id="tax-percent"
                    value="{{ old('tax_percent', $doc ? \App\Models\ManualInvoice::percentValue($doc->tax_percent) : null) }}"></div>
         <div><label style="margin-top:0">atau Pajak Rp</label>
-            <input name="tax_amount" type="number" min="0" id="tax-amount"
+            <input name="tax_amount" type="number" min="0" step="1" id="tax-amount"
                    value="{{ old('tax_amount', $doc?->tax_amount) }}"></div>
         @unless ($isEstimate)
         <div><label style="margin-top:0">Sudah dibayar (Rp)</label>
-            <input name="paid" type="number" min="0" id="paid" value="{{ old('paid', $doc?->paid_amount ?? 0) }}"></div>
+            <input name="paid" type="number" min="0" step="1" id="paid" value="{{ old('paid', $doc?->paid_amount ?? 0) }}"></div>
         <div><label style="margin-top:0">Tanggal bayar</label>
             <input type="date" max="{{ now()->toDateString() }}" name="paid_date" value="{{ old('paid_date', $doc?->paid_date?->toDateString()) }}"></div>
         @endunless
@@ -113,6 +112,7 @@
         @unless ($isEstimate)
         <div class="row between"><span>Sisa (total − sudah dibayar)</span><strong id="sum-balance">Rp0</strong></div>
         @endunless
+        <div id="doc-warning" role="alert" style="display:none;color:#B4233F;font-weight:700;margin-top:8px">Preview belum valid (diskon melebihi subtotal / total negatif / dibayar melebihi total / item belum lengkap) — tombol simpan nonaktif.</div>
     </div>
 
     @if ($isEstimate)
@@ -141,7 +141,7 @@
     <label>Catatan</label>
     <textarea name="notes" rows="3" maxlength="2000">{{ old('notes', $doc?->notes) }}</textarea>
     <div class="row" style="margin-top:16px">
-        <button class="btn yellow" type="submit">{{ $doc ? 'Simpan Perubahan' : 'Buat '.$title }}</button>
+        <button class="btn yellow" type="submit" id="doc-submit">{{ $doc ? 'Simpan Perubahan' : 'Buat '.$title }}</button>
         <a class="btn ghost" href="{{ route($isEstimate ? 'invoices.advance.estimates.index' : 'invoices.advance.purchase-orders.index') }}">Batal</a>
     </div>
 </form>
@@ -149,45 +149,92 @@
 <script>
 (function () {
     var items = document.getElementById('items');
-    function rp(n) { return 'Rp' + Math.round(n).toLocaleString('id-ID'); }
-    function num(id) { var el = document.getElementById(id); return el ? (parseFloat(el.value) || 0) : 0; }
-    function has(id) { var el = document.getElementById(id); return el && el.value !== ''; }
+    var form = document.getElementById('doc-form');
+    var previewValid = false;
+    // Sama persis server: integer per-seratus round-half-up (BigInt),
+    // amount=floor((qtyH*rate+50)/100), persen=floor((base*ph+5000)/10000).
+    function hundredths(value) {
+        var m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(value == null ? '' : value).trim().replace(',', '.'));
+        return m ? BigInt(m[1]) * 100n + BigInt((m[2] || '').padEnd(2, '0') || '0') : null;
+    }
+    function intMoney(value) {
+        var text = String(value == null ? '' : value).trim();
+        if (text === '') return 0n;
+        return /^\d+$/.test(text) ? BigInt(text) : null;
+    }
+    function percentOf(base, raw) {
+        var ph = hundredths(raw);
+        return (ph === null || ph > 10000n || base < 0n) ? null : (base * ph + 5000n) / 10000n;
+    }
+    function rp(v) {
+        var neg = v < 0n;
+        return (neg ? '-Rp' : 'Rp') + (neg ? -v : v).toLocaleString('id-ID');
+    }
+    function el(id) { return document.getElementById(id); }
+    function raw(id) { var e = el(id); return e ? e.value.trim() : ''; }
     function recalc() {
-        var subtotal = 0;
+        var invalid = false;
+        var subtotal = 0n;
         items.querySelectorAll('.item-row').forEach(function (row) {
-            var qty = parseFloat(row.querySelector('.qty').value) || 0;
-            var rate = parseFloat(row.querySelector('.rate').value) || 0;
-            var amount = Math.round(qty * rate);
+            var desc = row.querySelector('input[name$="[description]"]');
+            var qtyH = hundredths(row.querySelector('.qty').value);
+            var rate = intMoney(row.querySelector('.rate').value);
+            if (!desc || !desc.value.trim() || qtyH === null || qtyH <= 0n || rate === null) invalid = true;
+            var amount = (qtyH !== null && rate !== null) ? (qtyH * rate + 50n) / 100n : 0n;
             subtotal += amount;
             row.querySelector('.amount').value = rp(amount);
         });
-        var discount = has('discount-percent')
-            ? Math.round(subtotal * num('discount-percent') / 100) : num('discount-amount');
+        var discount = raw('discount-percent') !== ''
+            ? percentOf(subtotal, raw('discount-percent')) : intMoney(raw('discount-amount'));
+        if (discount === null) { invalid = true; discount = 0n; }
         var taxBase = subtotal - discount;
-        var tax = has('tax-percent')
-            ? Math.round(taxBase * num('tax-percent') / 100) : num('tax-amount');
+        var tax = raw('tax-percent') !== ''
+            ? percentOf(taxBase, raw('tax-percent')) : intMoney(raw('tax-amount'));
+        if (tax === null) { invalid = true; tax = 0n; }
         var total = taxBase + tax;
-        document.getElementById('sum-subtotal').textContent = rp(subtotal);
-        document.getElementById('sum-discount').textContent = '−' + rp(discount);
-        document.getElementById('sum-tax').textContent = rp(tax);
-        document.getElementById('sum-total').textContent = rp(total);
-        var balance = document.getElementById('sum-balance');
-        if (balance) balance.textContent = rp(Math.max(0, total - num('paid')));
+        var paid = el('paid') ? intMoney(raw('paid')) : 0n;
+        if (paid === null) { invalid = true; paid = 0n; }
+        if (discount > subtotal || total < 0n || paid > total) invalid = true;
+        previewValid = !invalid;
+        el('sum-subtotal').textContent = rp(subtotal);
+        el('sum-discount').textContent = '−' + rp(discount);
+        el('sum-tax').textContent = rp(tax);
+        el('sum-total').textContent = rp(total);
+        var balance = el('sum-balance');
+        if (balance) balance.textContent = rp(total > paid ? total - paid : 0n);
+        el('doc-warning').style.display = invalid ? 'block' : 'none';
+        var submit = el('doc-submit');
+        submit.disabled = invalid;
+        if (invalid) submit.setAttribute('data-stay-disabled', '1');
+        else submit.removeAttribute('data-stay-disabled');
+        submit.title = invalid ? 'Perbaiki preview yang belum valid dulu' : '';
     }
     function reindex() {
         items.querySelectorAll('.item-row').forEach(function (row, i) {
-            row.querySelectorAll('input, select').forEach(function (el) {
-                if (el.name) el.name = el.name.replace(/items\[\d+\]/, 'items[' + i + ']');
+            row.querySelectorAll('input, select').forEach(function (field) {
+                if (field.name) field.name = field.name.replace(/items\[\d+\]/, 'items[' + i + ']');
             });
         });
     }
-    document.getElementById('doc-form').addEventListener('input', recalc);
+    form.addEventListener('input', recalc);
+    form.addEventListener('change', recalc);
+    form.addEventListener('submit', function (e) {
+        recalc();
+        if (!previewValid) {
+            e.preventDefault();
+            alert('Preview belum valid — perbaiki diskon/total/pembayaran/item dulu sebelum disimpan.');
+        }
+    });
     document.getElementById('add-item').addEventListener('click', function () {
         var row = items.querySelector('.item-row').cloneNode(true);
-        row.querySelectorAll('input').forEach(function (el) {
-            el.value = el.classList.contains('qty') ? 1 : (el.classList.contains('amount') ? 'Rp0' : '');
+        row.querySelectorAll('[id]').forEach(function (field) { field.removeAttribute('id'); });
+        row.querySelectorAll('label[for]').forEach(function (label) { label.removeAttribute('for'); });
+        row.querySelectorAll('input').forEach(function (field) {
+            field.value = field.classList.contains('qty') ? 1 : (field.classList.contains('amount') ? 'Rp0' : '');
+            field.removeAttribute('aria-invalid');
         });
-        row.querySelectorAll('select').forEach(function (el) { el.selectedIndex = 0; });
+        row.querySelectorAll('.field-error').forEach(function (e) { e.remove(); });
+        row.querySelectorAll('select').forEach(function (field) { field.selectedIndex = 0; });
         items.appendChild(row);
         reindex(); recalc();
     });

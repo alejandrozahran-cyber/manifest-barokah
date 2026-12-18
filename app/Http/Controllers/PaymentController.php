@@ -15,8 +15,8 @@ class PaymentController extends Controller
     public function store(Request $request, Participant $participant): RedirectResponse
     {
         $data = $request->validate([
-            'amount' => ['required', 'integer', 'min:1'],
-            'paid_at' => ['required', 'date', 'before_or_equal:today'],
+            'amount' => ['required', 'integer', 'min:1', 'max:999999999999'],
+            'paid_at' => ['required', 'date_format:Y-m-d', \App\Support\ManifestRules::strictDate(), 'before_or_equal:today'],
             'method' => ['nullable', 'string', 'max:100'],
             'note' => ['nullable', 'string', 'max:255'],
         ], [

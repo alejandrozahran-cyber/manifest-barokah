@@ -10,7 +10,6 @@
     </div>
     <a class="btn yellow" href="{{ route('invoices.advance.estimates.create') }}">＋ Buat Estimate</a>
 </div>
-@include('invoices.advance.modules._tabs', ['activeTab' => 'estimates'])
 <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
     <span class="badge scheduled">Open {{ $summary['open_count'] }} estimate</span>
     <span class="badge lunas">Closed {{ $summary['closed_count'] }} estimate</span>
@@ -45,7 +44,7 @@
             <a class="btn ghost small" href="{{ route('invoices.advance.show', $estimate->converted_invoice_id) }}">Lihat Invoice Hasil Convert</a>
         @else
             <form method="POST" action="{{ route('invoices.advance.estimates.convert', $estimate) }}" style="display:inline" onsubmit="return confirm('Ubah estimate ini jadi invoice?')">
-                @csrf<button class="btn yellow small" type="submit">Convert Jadi Invoice</button></form>
+                @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}"><button class="btn yellow small" type="submit">Convert Jadi Invoice</button></form>
         @endif
         <form method="POST" action="{{ route('invoices.advance.estimates.destroy', $estimate) }}" style="display:inline" onsubmit="return confirm('Hapus estimate ini?')">
             @csrf @method('DELETE')<button class="btn danger small" type="submit">Hapus</button></form>

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Http\Middleware\SanitizeScalarQuery;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -16,6 +17,18 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
+        $middleware->append(SanitizeScalarQuery::class);
+        // Di belakang proxy/HTTPS terminator (Hostinger/Cloudflare),
+        // skema+host asli datang dari X-Forwarded-*; tanpa ini signed
+        // URL TTD invoice & cookie secure tidak konsisten (kadang
+        // http, kadang https). Batasi lewat TRUSTED_PROXIES (daftar IP
+        // dipisah koma) bila IP proxy diketahui; default produksi
+        // mempercayai proxy terdekat saja lewat '*'.
+        $trustedProxies = array_filter(array_map('trim',
+            explode(',', (string) env('TRUSTED_PROXIES', ''))));
+        $middleware->trustProxies(at: $trustedProxies !== []
+            ? $trustedProxies
+            : (env('APP_ENV') === 'production' ? '*' : []));
         $middleware->alias([
             'api.token' => AuthenticateApiToken::class,
         ]);

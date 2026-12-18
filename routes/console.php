@@ -59,6 +59,6 @@ Artisan::command('audit:prune', function () {
 
 // Jadwal (butuh cron `php artisan schedule:run` tiap menit di server):
 // backup mingguan Senin 02.00, reminder H-5 tiap pagi, pruning mingguan.
-Schedule::command('backup:database')->weeklyOn(1, '02:00');
-Schedule::command('reminders:sync')->dailyAt('07:00');
-Schedule::command('audit:prune')->weeklyOn(1, '03:00');
+Schedule::command('backup:database')->weeklyOn(1, '02:00')->withoutOverlapping();
+Schedule::command('reminders:sync')->dailyAt('07:00')->withoutOverlapping();
+Schedule::command('audit:prune')->weeklyOn(1, '03:00')->withoutOverlapping();

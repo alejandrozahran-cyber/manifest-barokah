@@ -55,6 +55,7 @@
   body.embed .actions,body.embed .topactions,body.embed .editpanel{display:none}
   body.embed .editwrap{display:block;padding:0;max-width:none}
 </style>
+@include('partials.frontend-guard')
 </head>
 <body class="{{ ($embed ?? false) ? 'embed' : '' }}">
 @unless ($embed ?? false)
@@ -85,21 +86,21 @@
     <form method="POST" action="{{ route('participants.invoice.update', $participant) }}">
       @csrf @method('PUT')
       <label>Dibuat oleh (admin)
-        <input name="invoice_issued_by" value="{{ $participant->invoice_issued_by }}">
+        <input name="invoice_issued_by" value="{{ old('invoice_issued_by', $participant->invoice_issued_by) }}">
       </label>
       <label>Profil penanda tangan
         <select name="invoice_signer_id">
           @foreach ($signers as $signer)
             <option value="{{ $signer->id }}" data-name="{{ $signer->name }}"
                     data-signature="{{ $signer->signatureUrl() ?? '' }}"
-                    @selected($participant->invoice_signer_id === $signer->id)>
+                    @selected((string) old('invoice_signer_id', $participant->invoice_signer_id) === (string) $signer->id)>
               {{ $signer->name }}{{ $signer->is_default ? ' (default)' : '' }}
             </option>
           @endforeach
         </select>
       </label>
       <label>Atau nama manual
-        <input name="invoice_signer_name" value="{{ $participant->invoice_signer_id ? '' : $participant->invoice_signer_name }}"
+        <input name="invoice_signer_name" value="{{ old('invoice_signer_name', $participant->invoice_signer_id ? '' : $participant->invoice_signer_name) }}"
                placeholder="Kosongkan bila pakai profil">
       </label>
       <button class="btn" type="submit">Simpan Custom Invoice</button>

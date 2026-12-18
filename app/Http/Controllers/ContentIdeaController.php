@@ -68,7 +68,7 @@ class ContentIdeaController extends Controller
     {
         $data = $request->validate([
             'platform' => ['nullable', Rule::in(\App\Models\ContentItem::PLATFORMS)],
-            'scheduled_at' => ['nullable', 'date'],
+            'scheduled_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
         ]);
         $item = $idea->convertToContentItem(array_filter([
             'platform' => $data['platform'] ?? null,

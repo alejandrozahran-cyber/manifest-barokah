@@ -138,7 +138,7 @@ class MarketingController extends Controller
     {
         $data = $request->validate([
             'platform' => ['nullable', Rule::in(ContentItem::PLATFORMS)],
-            'scheduled_at' => ['nullable', 'date'],
+            'scheduled_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
         ]);
         $item = $idea->convertToContentItem(array_filter([
             'platform' => $data['platform'] ?? null,
@@ -193,7 +193,7 @@ class MarketingController extends Controller
         $data = $request->validate([
             'platform' => ['required', Rule::in(ContentItem::PLATFORMS)],
             'followers' => ['required', 'integer', 'min:0', 'max:1000000000'],
-            'recorded_at' => ['nullable', 'date', 'before_or_equal:today'],
+            'recorded_at' => ['nullable', 'date_format:Y-m-d', \App\Support\ManifestRules::strictDate(), 'before_or_equal:today'],
         ], [
             'recorded_at.before_or_equal' => 'Tanggal pencatatan follower tidak boleh di masa depan.',
         ]);
@@ -216,8 +216,8 @@ class MarketingController extends Controller
     {
         $data = $request->validate([
             'month' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
-            'new_followers' => ['nullable', 'integer', 'min:0'],
-            'total_followers' => ['nullable', 'integer', 'min:0'],
+            'new_followers' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'total_followers' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
             'notes' => ['nullable', 'string'],
         ]);
         $stat = MarketingMonthlyStat::updateOrCreate(

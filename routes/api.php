@@ -41,10 +41,10 @@ Route::middleware('api.token')->group(function () {
 
     Route::get('/trips', [TripController::class, 'index'])->name('api.trips.index');
     Route::post('/trips', [TripController::class, 'store'])->name('api.trips.store');
-    Route::put('/trips/{trip}', [TripController::class, 'update'])->name('api.trips.update');
-    Route::delete('/trips/{trip}', [TripController::class, 'destroy'])->name('api.trips.destroy');
-    Route::post('/trips/{trip}/photo', [TripController::class, 'storePhoto'])->name('api.trips.photo.store');
-    Route::delete('/trips/{trip}/photo', [TripController::class, 'destroyPhoto'])->name('api.trips.photo.destroy');
+    Route::put('/trips/{trip}', [TripController::class, 'update'])->whereNumber('trip')->name('api.trips.update');
+    Route::delete('/trips/{trip}', [TripController::class, 'destroy'])->whereNumber('trip')->name('api.trips.destroy');
+    Route::post('/trips/{trip}/photo', [TripController::class, 'storePhoto'])->whereNumber('trip')->name('api.trips.photo.store');
+    Route::delete('/trips/{trip}/photo', [TripController::class, 'destroyPhoto'])->whereNumber('trip')->name('api.trips.photo.destroy');
     Route::get('/trips/{trip}/report', [ReportController::class, 'show'])->name('api.trips.report');
     Route::get('/trips/{trip}/manifest.csv', [ReportController::class, 'csv'])->name('api.trips.csv');
     Route::get('/trips/{trip}/manifest.json', [ReportController::class, 'manifestJson'])->name('api.trips.manifestJson');
@@ -53,16 +53,17 @@ Route::middleware('api.token')->group(function () {
     Route::get('/trips/{trip}/participants', [TripController::class, 'participants'])
         ->name('api.trips.participants');
     Route::post('/trips/{trip}/participants', [TripController::class, 'storeParticipant'])
+        ->whereNumber('trip')
         ->name('api.trips.participants.store');
 
     Route::put('/participants/{participant}', [ParticipantController::class, 'update'])
-        ->name('api.participants.update');
+        ->whereNumber('participant')->name('api.participants.update');
     Route::delete('/participants/{participant}', [ParticipantController::class, 'destroy'])
-        ->name('api.participants.destroy');
+        ->whereNumber('participant')->name('api.participants.destroy');
     Route::post('/participants/{participant}/refund', [ParticipantController::class, 'refund'])
-        ->name('api.participants.refund');
+        ->whereNumber('participant')->name('api.participants.refund');
     Route::post('/participants/{participant}/reschedule', [ParticipantController::class, 'reschedule'])
-        ->name('api.participants.reschedule');
+        ->whereNumber('participant')->name('api.participants.reschedule');
     Route::post('/participants/{participant}/pay-off', [PaymentController::class, 'payOff'])
         ->name('api.participants.payOff');
     Route::post('/participants/{participant}/payments', [ParticipantController::class, 'storePayment'])
@@ -117,7 +118,7 @@ Route::middleware('api.token')->group(function () {
     Route::post('/participants/{participant}/seats', [SeatMapController::class, 'pickForParticipant'])->name('api.participants.seats');
     Route::get('/trips/{trip}/seat-map', [SeatMapController::class, 'show'])->name('api.seat-maps.show');
     Route::get('/trips/{trip}/seat-map/share-link', [SeatMapController::class, 'shareLink'])->name('api.seat-maps.shareLink');
-    Route::put('/trips/{trip}/seat-map', [SeatMapController::class, 'update'])->name('api.seat-maps.update');
+    Route::put('/trips/{trip}/seat-map', [SeatMapController::class, 'update'])->whereNumber('trip')->name('api.seat-maps.update');
     Route::put('/trips/{trip}/seat-map/seats/{seat}', [SeatMapController::class, 'assign'])->whereNumber('seat')->name('api.seat-maps.assign');
     Route::delete('/trips/{trip}/seat-map/seats/{seat}', [SeatMapController::class, 'clear'])->whereNumber('seat')->name('api.seat-maps.clear');
     Route::post('/trips/{trip}/seat-map/swap', [SeatMapController::class, 'swap'])->name('api.seat-maps.swap');

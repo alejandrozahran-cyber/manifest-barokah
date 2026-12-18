@@ -16,9 +16,8 @@ use Illuminate\Support\Str;
  * - tabel penting (password user, remember_token, token API TIDAK
  *   ikut; restore mempertahankan password user yang sudah ada);
  * - file foto trip + gambar TTD penanda tangan ikut (base64);
- * - terenkripsi AES-256-GCM dengan kunci turunan APP_KEY bila
- *   APP_KEY tersedia (tanpa sandi baru). Tanpa APP_KEY backup
- *   disimpan polos dan metadata menandainya jujur (encrypted=false);
+ * - terenkripsi AES-256-GCM dengan kunci turunan APP_KEY.
+ *   APP_KEY kosong = backup DITOLAK (tidak pernah plaintext diam-diam);
  * - checksum SHA-256 + metadata pendamping; retensi 12 terakhir;
  * - restore terprogram: DatabaseBackup::restore() / perintah
  *   `php artisan backup:restore` (verifikasi checksum, dekripsi,
@@ -60,8 +59,42 @@ class DatabaseBackup
         return storage_path('app/backups');
     }
 
+    /**
+     * Lock file eksklusif anti-bentrok create/restore bersamaan.
+     * Mengembalikan handle yang harus dilepas releaseLock().
+     *
+     * @return resource
+     */
+    private static function acquireLock()
+    {
+        File::ensureDirectoryExists(self::directory());
+        $handle = fopen(self::directory().'/.backup.lock', 'c');
+        if ($handle === false || ! flock($handle, LOCK_EX | LOCK_NB)) {
+            if ($handle !== false) {
+                fclose($handle);
+            }
+            throw new \RuntimeException(
+                'Backup/restore lain sedang berjalan; coba lagi sebentar.');
+        }
+
+        return $handle;
+    }
+
+    /** @param resource $handle */
+    private static function releaseLock($handle): void
+    {
+        flock($handle, LOCK_UN);
+        fclose($handle);
+    }
+
     public static function create(): string
     {
+        if (self::encryptionKey() === null) {
+            throw new \RuntimeException(
+                'APP_KEY kosong: backup ditolak supaya data peserta '
+                .'tidak tersimpan plaintext. Isi APP_KEY dulu.');
+        }
+        $lock = self::acquireLock();
         try {
             File::ensureDirectoryExists(self::directory());
             $stamp = now()->format('Ymd-His').'-'.Str::lower(Str::random(6));
@@ -118,6 +151,8 @@ class DatabaseBackup
         } catch (\Throwable $e) {
             Log::error('Backup database gagal: '.$e->getMessage(), ['exception' => $e]);
             throw $e;
+        } finally {
+            self::releaseLock($lock);
         }
     }
 
@@ -268,8 +303,10 @@ class DatabaseBackup
         if (! is_file($path)) {
             throw new \RuntimeException('File backup tidak ditemukan: '.$path);
         }
-        if (self::verify($path) === false) {
-            throw new \RuntimeException('Checksum backup TIDAK cocok — file mungkin rusak/diubah.');
+        if (self::verify($path) !== true) {
+            throw new \RuntimeException(
+                'Checksum backup tidak ada/tidak cocok — file mungkin rusak/diubah. '
+                .'Restore ditolak (menghapus file .sha256 tidak melewati verifikasi).');
         }
         $contents = File::get($path);
         $decoded = json_decode($contents, true);
@@ -296,6 +333,16 @@ class DatabaseBackup
      * File foto trip/TTD ditulis kembali. Mengembalikan ringkasan.
      */
     public static function restore(string $path): array
+    {
+        $lock = self::acquireLock();
+        try {
+            return self::restoreLocked($path);
+        } finally {
+            self::releaseLock($lock);
+        }
+    }
+
+    private static function restoreLocked(string $path): array
     {
         $payload = self::read($path);
         $data = $payload['data'];
@@ -327,6 +374,17 @@ class DatabaseBackup
                 }
                 if (Schema::hasTable('idempotency_keys')) {
                     DB::table('idempotency_keys')->delete();
+                }
+                // Semua sesi web + token API dicabut: data hasil
+                // restore tidak boleh diakses sesi/token lama.
+                if (Schema::hasTable('api_tokens')) {
+                    DB::table('api_tokens')->delete();
+                }
+                if (Schema::hasTable('sessions')) {
+                    DB::table('sessions')->delete();
+                }
+                if (Schema::hasTable('password_reset_tokens')) {
+                    DB::table('password_reset_tokens')->delete();
                 }
                 foreach (self::TABLES as $table => $exclude) {
                     if (! array_key_exists($table, $data) || ! Schema::hasTable($table)) {
@@ -366,6 +424,9 @@ class DatabaseBackup
             Schema::enableForeignKeyConstraints();
         }
 
+        if (Schema::hasTable('users') && Schema::hasColumn('users', 'remember_token')) {
+            DB::table('users')->update(['remember_token' => null]);
+        }
         $filesWritten = self::restoreFiles($payload['files'] ?? []);
         AuditLog::record('backup.restored',
             'Backup dipulihkan dari '.basename($path).' ('.array_sum($counts).' baris, '
@@ -396,6 +457,23 @@ class DatabaseBackup
             ->map(fn ($id) => (int) $id)->flip();
         $references = [
             // tabel => [kolom, tabel tujuan]
+            'participants' => [['trip_id', 'trips'], ['invoice_signer_id', 'invoice_signers']],
+            'payments' => [['participant_id', 'participants']],
+            'participant_histories' => [
+                ['participant_id', 'participants'],
+                ['from_trip_id', 'trips'], ['to_trip_id', 'trips'],
+            ],
+            'participant_notes' => [['participant_id', 'participants']],
+            'admin_notifications' => [
+                ['user_id', 'users'], ['trip_id', 'trips'],
+                ['participant_id', 'participants'],
+            ],
+            'seat_maps' => [['trip_id', 'trips']],
+            'seat_assignments' => [
+                ['seat_map_id', 'seat_maps'], ['participant_id', 'participants'],
+            ],
+            'content_items' => [['content_idea_id', 'content_ideas']],
+            'audit_logs' => [['user_id', 'users']],
             'estimates' => [['converted_invoice_id', 'manual_invoices'], ['signer_id', 'invoice_signers']],
             'estimate_items' => [['estimate_id', 'estimates']],
             'manual_invoices' => [['signer_id', 'invoice_signers'], ['source_estimate_id', 'estimates']],
@@ -465,14 +543,25 @@ class DatabaseBackup
     }
 
     /** Verifikasi checksum file backup terhadap file .sha256 pendamping. */
-    public static function verify(string $path): ?bool
+    public static function verify(string $path): bool
     {
         if (! is_file($path) || ! is_file($path.'.sha256')) {
-            return null; // backup lama tanpa checksum
+            return false; // tanpa checksum = tidak terverifikasi
         }
         $expected = trim(explode(' ', trim(File::get($path.'.sha256')))[0] ?? '');
+        if ($expected === '' || ! hash_equals($expected, hash_file('sha256', $path))) {
+            return false;
+        }
+        // Metadata pendamping (bila ada) harus sepakat soal checksum.
+        if (is_file($path.'.meta.json')) {
+            $meta = json_decode(File::get($path.'.meta.json'), true);
+            if (is_array($meta) && ! empty($meta['sha256'])
+                && ! hash_equals((string) $meta['sha256'], $expected)) {
+                return false;
+            }
+        }
 
-        return $expected !== '' && hash_equals($expected, hash_file('sha256', $path));
+        return true;
     }
 
     public static function prune(int $keep = 12): void
@@ -482,7 +571,8 @@ class DatabaseBackup
         }
         $backups = collect(File::files(self::directory()))
             ->reject(fn ($f) => str_ends_with($f->getFilename(), '.sha256')
-                || str_ends_with($f->getFilename(), '.meta.json'))
+                || str_ends_with($f->getFilename(), '.meta.json')
+                || str_starts_with($f->getFilename(), '.'))
             ->sortByDesc(fn ($f) => $f->getMTime())->values();
         foreach ($backups->slice($keep) as $f) {
             File::delete([$f->getPathname(), $f->getPathname().'.sha256', $f->getPathname().'.meta.json']);
@@ -497,7 +587,8 @@ class DatabaseBackup
 
         return collect(File::files(self::directory()))
             ->reject(fn ($f) => str_ends_with($f->getFilename(), '.sha256')
-                || str_ends_with($f->getFilename(), '.meta.json'))
+                || str_ends_with($f->getFilename(), '.meta.json')
+                || str_starts_with($f->getFilename(), '.'))
             ->sortByDesc(fn ($f) => $f->getMTime())
             ->map(function ($f) {
                 $meta = null;

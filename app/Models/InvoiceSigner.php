@@ -68,7 +68,13 @@ class InvoiceSigner extends Model
             || str_starts_with($this->signature_path, 'private-default/')
             || $this->signature_path === 'images/tanda-tangan-syifa.jpg'
             || str_starts_with($this->signature_path, 'images/signatures/')) {
-            return URL::temporarySignedRoute('invoice-signers.signature', now()->addDays(7), ['signer' => $this->id]);
+            // File hilang (mis. TTD bawaan belum terpasang di server)
+            // = null, bukan signed URL yang 404 jadi gambar rusak.
+            if ($this->privateSignatureFile() === null) {
+                return null;
+            }
+
+            return URL::temporarySignedRoute('invoice-signers.signature', now()->addDays(30), ['signer' => $this->id]);
         }
 
         return null;

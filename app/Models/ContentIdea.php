@@ -39,7 +39,16 @@ class ContentIdea extends Model
      */
     public function convertToContentItem(array $overrides = []): ContentItem
     {
-        $item = ContentItem::create(array_merge([
+        // Anti-duplikat: ide yang sudah dipakai mengembalikan item
+        // hasil convert pertama (klik dobel/retry tidak membuat
+        // konten kembar). Baris ide dikunci selama convert.
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($overrides) {
+            $locked = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $existing = $locked->contentItems()->oldest('id')->first();
+            if ($locked->status === 'dipakai' && $existing) {
+                return $existing;
+            }
+            $item = ContentItem::create(array_merge([
             'title' => $this->title,
             'platform' => 'Instagram',
             'idea' => $this->type === 'ide' ? $this->description : null,
@@ -49,11 +58,13 @@ class ContentIdea extends Model
                 : null,
             'status' => 'draft',
             'content_idea_id' => $this->id,
-        ], $overrides));
+            ], $overrides, ['content_idea_id' => $locked->id]));
 
-        $this->update(['status' => 'dipakai']);
+            $locked->update(['status' => 'dipakai']);
+            $this->status = 'dipakai';
 
-        return $item;
+            return $item;
+        });
     }
 
     public function toApiArray(): array

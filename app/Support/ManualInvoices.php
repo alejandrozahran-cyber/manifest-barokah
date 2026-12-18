@@ -64,14 +64,14 @@ class ManualInvoices
             // Qty kolom decimal(12,2): maksimal 2 desimal supaya
             // amount = qty x rate eksak, tidak dibulatkan diam-diam
             // oleh database.
-            'items.*.qty' => ['required', 'numeric', 'gt:0', 'max:1000000', 'decimal:0,2'],
+            'items.*.qty' => ['required', ...ManifestRules::decimalQty()],
             'items.*.rate' => ['required', 'integer', 'min:0', 'max:'.self::MAX_MONEY],
             // Discount & tax: persen diisi -> server hitung nominalnya;
             // persen kosong -> nominal dipakai. Angka amount/subtotal/
             // total/balance dari klien diabaikan (dihitung ulang).
-            'discount_percent' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
+            'discount_percent' => ['nullable', ...ManifestRules::decimalQty('min:0', 100)],
             'discount_amount' => ['nullable', 'integer', 'min:0', 'max:'.self::MAX_MONEY],
-            'tax_percent' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
+            'tax_percent' => ['nullable', ...ManifestRules::decimalQty('min:0', 100)],
             'tax_amount' => ['nullable', 'integer', 'min:0', 'max:'.self::MAX_MONEY],
             'paid' => ['nullable', 'integer', 'min:0', 'max:'.self::MAX_MONEY],
             // Paid saat form edit dibuka (anti form lama menimpa

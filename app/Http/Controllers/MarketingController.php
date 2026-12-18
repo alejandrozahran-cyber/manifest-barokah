@@ -64,7 +64,8 @@ class MarketingController extends Controller
         $item = new ContentItem([
             'platform' => 'Instagram',
             'status' => 'draft',
-            'scheduled_at' => $request->query('date')
+            'scheduled_at' => is_string($request->query('date'))
+                && preg_match('/^\d{4}-\d{2}-\d{2}$/', $request->query('date')) === 1
                 ? Carbon::parse($request->query('date'))->setTime(19, 0)
                 : null,
         ]);
@@ -119,9 +120,9 @@ class MarketingController extends Controller
         return back()->with('success', '"'.$content->title.'" ditandai terposting. Isi views/engagement-nya di Edit Konten setelah insight keluar.');
     }
 
-    public static function validMonth(?string $month): string
+    public static function validMonth(mixed $month): string
     {
-        return $month && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)
+        return is_string($month) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)
             ? $month
             : now()->format('Y-m');
     }
@@ -141,15 +142,15 @@ class MarketingController extends Controller
             'script' => ['nullable', 'string'],
             'caption' => ['nullable', 'string'],
             'status' => ['required', Rule::in(array_keys(ContentItem::STATUSES))],
-            'scheduled_at' => ['nullable', 'date'],
-            'posted_at' => ['nullable', 'date'],
+            'scheduled_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
+            'posted_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
             'post_url' => ['nullable', 'url', 'max:500'],
-            'views' => ['nullable', 'integer', 'min:0'],
-            'likes' => ['nullable', 'integer', 'min:0'],
-            'comments' => ['nullable', 'integer', 'min:0'],
-            'shares' => ['nullable', 'integer', 'min:0'],
-            'saves' => ['nullable', 'integer', 'min:0'],
-            'new_followers' => ['nullable', 'integer', 'min:0'],
+            'views' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'likes' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'comments' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'shares' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'saves' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'new_followers' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
             'notes' => ['nullable', 'string'],
         ];
     }

@@ -135,16 +135,18 @@ class TripController extends Controller
     public function update(Request $request, Trip $trip): RedirectResponse
     {
         $data = $this->validated($request);
-        ParticipantActions::assertTripQuota($trip, (int) $data['seat_quota']);
         if ($request->hasFile('photo')) {
-            $trip->deletePhotoFile();
             $data['photo_path'] = Trip::storePhoto($request->file('photo'));
         } elseif ($request->boolean('remove_photo')) {
-            $trip->deletePhotoFile();
             $data['photo_path'] = null;
         }
-        $trip->update($data);
-        AuditLog::record('trip.updated', 'Trip "'.$trip->name.'" diperbarui.', $trip);
+        $oldPhoto = $trip->photo_path;
+        $trip = ParticipantActions::updateTrip($trip, $data);
+        if (($data['photo_path'] ?? $oldPhoto) !== $oldPhoto && $oldPhoto
+            && str_starts_with($oldPhoto, 'images/trips/')) {
+            // File lama baru dihapus setelah update berhasil.
+            @unlink(public_path($oldPhoto));
+        }
         return redirect()->route('trips.show', $trip)
             ->with('success', 'Trip berhasil diperbarui.');
     }
@@ -160,7 +162,7 @@ class TripController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'departure_date' => ['required', 'date'],
+            'departure_date' => ['required', 'date_format:Y-m-d', \App\Support\ManifestRules::strictDate()],
             'price_per_person' => ['required', 'integer', 'min:0', 'max:100000000'],
             'seat_quota' => ['required', 'integer', 'min:0', 'max:1000'],
             'meeting_points' => ['nullable', 'string'],

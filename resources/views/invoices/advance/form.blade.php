@@ -61,14 +61,17 @@
   @media print{body{background:#fff}.sheet{box-shadow:none;margin:0;max-width:none;min-height:auto}
     .topactions,.editpanel{display:none}.editwrap{display:block;padding:0;max-width:none}}
 </style>
+@include('partials.frontend-guard')
+<style>#print-blocked-msg{display:none}@media print{body.print-blocked .sheet,body.print-blocked .hint{display:none!important}body.print-blocked #print-blocked-msg{display:block!important;font-family:Arial,sans-serif;padding:24px}}</style>
 </head>
 <body>
 <div class="topactions">
   <h1>{{ $isEdit ? 'Edit Invoice Advance' : 'Buat Invoice' }}</h1>
   <a class="btn ghost" href="{{ route('invoices.advance.index') }}">← Invoice Advance</a>
   <a class="btn ghost" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
-  <button class="btn yellow" onclick="window.print()">Cetak / Simpan PDF</button>
+  <button class="btn yellow" type="button" id="print-btn" onclick="window.print()">Cetak / Simpan PDF</button>
 </div>
+<div id="print-blocked-msg">Preview invoice belum valid (diskon/total/pembayaran bermasalah) — perbaiki dulu sebelum mencetak.</div>
 <div class="editwrap">
   <aside class="editpanel">
     @if ($errors->any())
@@ -92,7 +95,7 @@
       </label>
       <div class="grid2">
         <div><label>WhatsApp klien (opsional)
-          <input name="client_whatsapp" value="{{ old('client_whatsapp', $invoice?->client_whatsapp) }}" maxlength="20" placeholder="08xxxxxxxxxx">
+          <input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="\+?[0-9][0-9\s\(\)\.\-]{8,19}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" value="{{ old('client_whatsapp', $invoice?->client_whatsapp) }}" maxlength="20" placeholder="08xxxxxxxxxx">
         </label></div>
         <div><label>Kategori / jenis layanan
           <input name="category" value="{{ old('category', $invoice?->category) }}" maxlength="100" list="category-suggestions" placeholder="cth. Sewa Bus">
@@ -119,7 +122,7 @@
           <label>Qty<input name="items[{{ $i }}][qty]" data-field="qty" type="number" step="0.01" min="0.01" max="1000000" value="{{ $item['qty'] ?? 1 }}" required></label>
           <label>Rate (Rp)<input name="items[{{ $i }}][rate]" data-field="rate" type="number" step="1" min="0" value="{{ $item['rate'] ?? '' }}" required placeholder="0"></label>
           <div class="item-amount" data-amount>Rp0</div>
-          <button class="btn danger" type="button" data-remove title="Hapus baris">×</button>
+          <button class="btn danger" type="button" data-remove title="Hapus baris" aria-label="Hapus baris item" style="min-width:44px;min-height:44px">×</button>
         </div>
         @endforeach
       </div>
@@ -154,6 +157,7 @@
         <div class="paid-warning" id="discount-warning">Diskon melebihi subtotal — kurangi dulu sebelum disimpan.</div>
         <div class="paid-warning" id="paid-warning">Jumlah dibayar melebihi total invoice — kurangi dulu sebelum disimpan.</div>
         <div class="paid-warning" id="total-warning">Total invoice Rp0 tidak bisa disimpan — isi rate item atau kurangi diskon.</div>
+        <div class="paid-warning" id="preview-warning">Isian belum valid (deskripsi/qty/rate/persen) — perbaiki dulu, tombol simpan &amp; cetak nonaktif.</div>
       </div>
 
       <label>Catatan (opsional, tampil di invoice)
@@ -180,7 +184,7 @@
       </label>
       <div class="hint">Upload profil penanda tangan baru di <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>.</div>
 
-      <button class="btn" type="submit" style="width:100%;margin-top:16px;text-align:center">{{ $isEdit ? 'Simpan Perubahan Invoice' : 'Simpan Invoice' }}</button>
+      <button class="btn" type="submit" id="submit-btn" style="width:100%;margin-top:16px;text-align:center">{{ $isEdit ? 'Simpan Perubahan Invoice' : 'Simpan Invoice' }}</button>
     </form>
   </aside>
   <div>
@@ -206,21 +210,43 @@
     }
     var ln = line(name); if (ln) ln.style.display = value.trim() ? '' : 'none';
   }
-  function fmt(v) {
-    return Number(v || 0).toLocaleString('id-ID', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  // Matematika preview PERSIS server (ManualInvoiceItem::amountFor +
+  // ManualInvoices::percentOf): integer per-seratus, round-half-up,
+  // tanpa float — BigInt supaya tidak selisih Rp1.
+  // amount = floor((qtyHundredths*rate + 50)/100)
+  // persen = floor((base*percentHundredths + 5000)/10000)
+  function hundredths(value) {
+    var text = String(value == null ? '' : value).trim().replace(',', '.');
+    var m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text);
+    if (!m) return null;
+    return BigInt(m[1]) * 100n + BigInt((m[2] || '').padEnd(2, '0') || '0');
   }
-  function rp(v) { return 'Rp' + Number(v || 0).toLocaleString('id-ID'); }
+  function intMoney(value) {
+    var text = String(value == null ? '' : value).trim();
+    if (text === '') return 0n;
+    return /^\d+$/.test(text) ? BigInt(text) : null;
+  }
+  function percentOf(base, percentRaw) {
+    var ph = hundredths(percentRaw);
+    if (ph === null || ph > 10000n || base < 0n) return null;
+    return (base * ph + 5000n) / 10000n;
+  }
+  function fmt(v) {
+    var neg = v < 0n; var abs = neg ? -v : v;
+    return (neg ? '-' : '') + abs.toLocaleString('id-ID') + ',00';
+  }
+  function rp(v) {
+    var neg = v < 0n; var abs = neg ? -v : v;
+    return (neg ? '-Rp' : 'Rp') + abs.toLocaleString('id-ID');
+  }
   function tanggalSingkat(value) {
     if (!value) return '';
     var p = value.split('-');
     if (p.length !== 3) return value;
     return p[2] + '-' + bulan[parseInt(p[1], 10) - 1] + '-' + p[0];
   }
-  function num(value) {
-    var n = parseFloat(String(value || '').replace(',', '.'));
-    return isNaN(n) ? 0 : n;
-  }
   function field(name) { return form.querySelector('[name="' + name + '"]'); }
+  var previewValid = false;
 
   function reindex() {
     itemsBox.querySelectorAll('.item-row').forEach(function (row, i) {
@@ -233,25 +259,28 @@
   function setSignature(url) {
     var img = sheet.querySelector('[data-pv-img="signature"]');
     var empty = sheet.querySelector('[data-pv-empty="signature"]');
-    if (img) { if (url) img.src = url; img.style.display = url ? '' : 'none'; }
+    if (img) { delete img.dataset.sigRetried; if (url) img.src = url; img.style.display = url ? '' : 'none'; }
     if (empty) { empty.style.display = url ? 'none' : ''; empty.style.height = '84px'; }
   }
 
   function recalc() {
     reindex();
-    var subtotal = 0;
+    var invalid = false;
+    var subtotal = 0n;
     var tbody = sheet.querySelector('[data-pv-items]');
     if (tbody) tbody.innerHTML = '';
     itemsBox.querySelectorAll('.item-row').forEach(function (row) {
       var desc = row.querySelector('[data-field="description"]').value;
-      var qty = num(row.querySelector('[data-field="qty"]').value);
-      var rate = Math.round(num(row.querySelector('[data-field="rate"]').value));
-      var amount = Math.round(qty * rate);
+      var qtyRaw = row.querySelector('[data-field="qty"]').value;
+      var qtyH = hundredths(qtyRaw);
+      var rate = intMoney(row.querySelector('[data-field="rate"]').value);
+      if (!desc.trim() || qtyH === null || qtyH <= 0n || rate === null) invalid = true;
+      var amount = (qtyH !== null && rate !== null) ? (qtyH * rate + 50n) / 100n : 0n;
       subtotal += amount;
       row.querySelector('[data-amount]').textContent = rp(amount);
       if (tbody) {
         var tr = document.createElement('tr');
-        [desc, String(qty).replace('.', ','), fmt(rate), fmt(amount)].forEach(function (text, i) {
+        [desc, String(qtyRaw).trim().replace('.', ','), fmt(rate || 0n), fmt(amount)].forEach(function (text, i) {
           var td = document.createElement('td');
           if (i > 0) td.className = 'num';
           td.textContent = text;
@@ -260,22 +289,26 @@
         tbody.appendChild(tr);
       }
     });
-    // Matematika InvoiceTemple: discount dari subtotal,
-    // tax dari (subtotal - discount), total = subtotal - discount + tax.
+    // discount dari subtotal, tax dari (subtotal - discount).
     var discountPercentRaw = field('discount_percent').value.trim();
     var taxPercentRaw = field('tax_percent').value.trim();
     var discount = discountPercentRaw !== ''
-      ? Math.round(subtotal * num(discountPercentRaw) / 100)
-      : Math.round(num(field('discount_amount').value));
-    if (discountPercentRaw !== '') field('discount_amount').value = discount;
+      ? percentOf(subtotal, discountPercentRaw)
+      : intMoney(field('discount_amount').value);
+    if (discount === null) { invalid = true; discount = 0n; }
+    if (discountPercentRaw !== '') field('discount_amount').value = discount.toString();
     var taxBase = subtotal - discount;
     var tax = taxPercentRaw !== ''
-      ? Math.round(taxBase * num(taxPercentRaw) / 100)
-      : Math.round(num(field('tax_amount').value));
-    if (taxPercentRaw !== '') field('tax_amount').value = tax;
+      ? percentOf(taxBase, taxPercentRaw)
+      : intMoney(field('tax_amount').value);
+    if (tax === null) { invalid = true; tax = 0n; }
+    if (taxPercentRaw !== '') field('tax_amount').value = tax.toString();
     var total = taxBase + tax;
-    var paid = Math.round(num(field('paid').value));
-    var balance = Math.max(0, total - paid);
+    var paid = intMoney(field('paid').value);
+    if (paid === null) { invalid = true; paid = 0n; }
+    var balance = total > paid ? total - paid : 0n;
+    if (discount > subtotal || total <= 0n || paid > total) invalid = true;
+    previewValid = !invalid;
 
     setText('bill_to', field('client_name').value);
     setText('category', field('category').value);
@@ -284,10 +317,18 @@
     setText('subtotal', fmt(subtotal));
     setText('discount', fmt(discount));
     setText('discount_label', 'Discount' + (discountPercentRaw !== '' ? ' (' + discountPercentRaw.replace('.', ',') + '%)' : ''));
-    if (line('discount')) line('discount').style.display = discount > 0 ? '' : 'none';
+    if (line('discount')) line('discount').style.display = discount > 0n ? '' : 'none';
     setText('tax', fmt(tax));
     setText('tax_label', 'Tax' + (taxPercentRaw !== '' ? ' (' + taxPercentRaw.replace('.', ',') + '%)' : ''));
-    if (line('tax')) line('tax').style.display = tax > 0 ? '' : 'none';
+    if (line('tax')) line('tax').style.display = tax > 0n ? '' : 'none';
+    // Terms "belum termasuk pajak" menyesuaikan pajak yang masuk.
+    var taxTerm = sheet.querySelector('[data-pv-tax-term]');
+    if (taxTerm) {
+      var originalLine = taxTerm.dataset.originalLine || taxTerm.textContent;
+      taxTerm.textContent = tax > 0n
+        ? originalLine.replace(/belum termasuk pajak/i, 'sudah termasuk pajak (lihat baris Tax di atas)')
+        : originalLine;
+    }
     setText('total', fmt(total));
     setText('paid', fmt(paid));
     setText('balance', fmt(balance));
@@ -310,11 +351,11 @@
     }
 
     form.querySelector('[data-sum="subtotal"]').textContent = rp(subtotal);
-    form.querySelector('[data-sum-line="discount"]').style.display = discount > 0 ? '' : 'none';
+    form.querySelector('[data-sum-line="discount"]').style.display = discount > 0n ? '' : 'none';
     form.querySelector('[data-sum="discount_label"]').textContent =
       'Diskon' + (discountPercentRaw !== '' ? ' (' + discountPercentRaw.replace('.', ',') + '%)' : '');
     form.querySelector('[data-sum="discount"]').textContent = '-' + rp(discount);
-    form.querySelector('[data-sum-line="tax"]').style.display = tax > 0 ? '' : 'none';
+    form.querySelector('[data-sum-line="tax"]').style.display = tax > 0n ? '' : 'none';
     form.querySelector('[data-sum="tax_label"]').textContent =
       'Pajak' + (taxPercentRaw !== '' ? ' (' + taxPercentRaw.replace('.', ',') + '%)' : '');
     form.querySelector('[data-sum="tax"]').textContent = rp(tax);
@@ -323,7 +364,19 @@
     form.querySelector('[data-sum="paid"]').textContent = rp(paid);
     form.querySelector('[data-sum="balance"]').textContent = rp(balance);
     document.getElementById('paid-warning').style.display = paid > total ? 'block' : 'none';
-    document.getElementById('total-warning').style.display = total <= 0 ? 'block' : 'none';
+    document.getElementById('total-warning').style.display = total <= 0n ? 'block' : 'none';
+    document.getElementById('preview-warning').style.display =
+      (invalid && discount <= subtotal && total > 0n && paid <= total) ? 'block' : 'none';
+    // Preview invalid: tidak bisa disimpan maupun dicetak/dikirim.
+    ['submit-btn', 'print-btn'].forEach(function (id) {
+      var btn = document.getElementById(id);
+      if (!btn) return;
+      btn.disabled = invalid;
+      if (invalid) btn.setAttribute('data-stay-disabled', '1');
+      else btn.removeAttribute('data-stay-disabled');
+      btn.title = invalid ? 'Perbaiki isian yang belum valid dulu' : '';
+    });
+    document.body.classList.toggle('print-blocked', invalid);
   }
 
   form.addEventListener('input', recalc);
@@ -331,6 +384,8 @@
 
   document.getElementById('add-item').addEventListener('click', function () {
     var row = itemsBox.querySelector('.item-row').cloneNode(true);
+    row.querySelectorAll('[id]').forEach(function (el) { el.removeAttribute('id'); });
+    row.querySelectorAll('label[for]').forEach(function (el) { el.removeAttribute('for'); });
     row.querySelector('[data-field="description"]').value = '';
     row.querySelector('[data-field="qty"]').value = 1;
     row.querySelector('[data-field="rate"]').value = '';
@@ -354,6 +409,14 @@
     recalc();
   });
 
+  form.addEventListener('submit', function (e) {
+    recalc();
+    if (!previewValid) {
+      e.preventDefault();
+      alert('Preview invoice belum valid — perbaiki diskon/total/pembayaran/item dulu sebelum disimpan.');
+    }
+  });
+  window.addEventListener('beforeprint', function () { recalc(); });
   recalc();
 })();
 </script>

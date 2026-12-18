@@ -32,7 +32,8 @@ class Idempotency
         // cadangan (aplikasi Flutter mengirim keduanya).
         $key = trim((string) $request->header('Idempotency-Key', ''));
         if ($key === '') {
-            $key = trim((string) $request->input('idempotency_key', ''));
+            $bodyKey = $request->input('idempotency_key', '');
+            $key = is_scalar($bodyKey) ? trim((string) $bodyKey) : '';
         }
         if ($key === '' || ! Schema::hasTable('idempotency_keys')) {
             return $handler();
@@ -73,6 +74,16 @@ class Idempotency
                 ], 409);
             }
             if ((int) $existing->response_status === 0) {
+                // Klaim macet (proses mati sebelum selesai >10 menit):
+                // rebut atomik lalu jalankan ulang mutasinya, jangan
+                // mengunci kunci ini selamanya.
+                $stuck = $existing->created_at
+                    && $existing->created_at->lt(now()->subMinutes(10));
+                if ($stuck && IdempotencyKey::whereKey($existing->id)
+                    ->where('response_status', 0)->delete() === 1) {
+                    return self::api($request, $scope, $handler);
+                }
+
                 return response()->json([
                     'message' => 'Permintaan dengan Idempotency-Key ini sedang diproses; coba lagi sebentar.',
                 ], 409)->header('Retry-After', '2');
@@ -110,13 +121,60 @@ class Idempotency
      */
     private static function canonicalPayload(Request $request): array
     {
-        $payload = $request->except(['file', 'idempotency_key', '_idem']);
-        if ($request->hasFile('file')) {
-            $file = $request->file('file');
-            $payload['_file'] = [$file->getClientOriginalName(), $file->getSize()];
+        // Semua field file (file import, photo trip, dll) dikeluarkan
+        // dari payload biasa lalu diwakili hash isinya di bawah:
+        // objek UploadedFile tidak ter-encode JSON secara bermakna,
+        // jadi tanpa ini kunci sama + file beda akan replay salah.
+        $fileFields = array_keys($request->allFiles());
+        $payload = $request->except([...$fileFields, 'idempotency_key', '_idem']);
+        // Parameter route (mis. ID peserta) ikut di-hash: kunci sama
+        // untuk peserta lain tidak boleh replay respons peserta pertama.
+        $routeParams = [];
+        foreach ($request->route()?->parameters() ?? [] as $name => $value) {
+            $routeParams[$name] = is_object($value)
+                ? (method_exists($value, 'getKey') ? $value->getKey() : get_class($value))
+                : $value;
+        }
+        if ($routeParams !== []) {
+            $payload['_route'] = $routeParams;
+        }
+        $files = self::fileHashes($request->allFiles());
+        if (array_keys($files) === ['file']) {
+            // Kompatibilitas kunci lama import: field "file" saja
+            // dulu di-hash persis sebagai _file. Pertahankan bentuk
+            // itu supaya kiriman ulang kunci yang masih tersimpan
+            // tetap dikenali sebagai replay, bukan ditolak 409.
+            $payload['_file'] = $files['file'];
+        } elseif ($files !== []) {
+            $payload['_files'] = $files;
         }
 
         return self::sortKeys($payload);
+    }
+
+    /**
+     * Peta field file -> [nama asli, sha256 isi]. Isi di-hash (bukan
+     * nama+ukuran): file beda dengan nama/ukuran sama tidak
+     * dikenali sebagai kiriman ulang. Upload array diratakan
+     * dengan kunci titik (mis. "photos.0").
+     */
+    private static function fileHashes(array $files, string $prefix = ''): array
+    {
+        $hashes = [];
+        foreach ($files as $field => $file) {
+            $key = $prefix === '' ? (string) $field : $prefix.'.'.$field;
+            if (is_array($file)) {
+                $hashes += self::fileHashes($file, $key);
+            } elseif ($file instanceof \Illuminate\Http\UploadedFile) {
+                $realPath = $file->getRealPath();
+                $hashes[$key] = [
+                    $file->getClientOriginalName(),
+                    $realPath && is_file($realPath) ? hash_file('sha256', $realPath) : null,
+                ];
+            }
+        }
+
+        return $hashes;
     }
 
     private static function sortKeys(mixed $value): mixed
@@ -143,7 +201,8 @@ class Idempotency
      */
     public static function webDuplicate(Request $request, string $scope): bool
     {
-        $token = trim((string) $request->input('_idem', ''));
+        $raw = $request->input('_idem', '');
+        $token = is_scalar($raw) ? trim((string) $raw) : '';
         if ($token === '' || mb_strlen($token) > 128) {
             return false;
         }
@@ -154,7 +213,8 @@ class Idempotency
 
     public static function webRelease(Request $request, string $scope): void
     {
-        $token = trim((string) $request->input('_idem', ''));
+        $raw = $request->input('_idem', '');
+        $token = is_scalar($raw) ? trim((string) $raw) : '';
         if ($token !== '') {
             Cache::forget('idem:web:'.$scope.':'.($request->user()?->id ?? 0).':'.hash('sha256', $token));
         }

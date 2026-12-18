@@ -1,5 +1,30 @@
 {{-- CSS lembar invoice contoh asli; dipakai halaman invoice + preview live edit. --}}
+<script>
+// Gambar TTD/logo kadang gagal muat: coba sekali lagi (cache-bust),
+// lalu sembunyikan + tampilkan ruang kosong supaya tidak ada ikon broken.
+window.__sigRetry = function (img) {
+  if (!img || !img.getAttribute('src')) { if (img) img.style.display = 'none'; return; }
+  if (!img.dataset.sigRetried && !/^data:/.test(img.src)) {
+    img.dataset.sigRetried = '1';
+    img.src = img.src + (img.src.indexOf('?') >= 0 ? '&' : '?') + 'retry=' + Date.now();
+    return;
+  }
+  img.style.display = 'none';
+  var box = img.closest('.sign') || img.parentElement;
+  var empty = box ? box.querySelector('[data-pv-empty="signature"]') : null;
+  if (empty) { empty.style.display = ''; empty.style.height = '84px'; }
+  else if (img.dataset.fallbackText && box && !box.querySelector('.sig-fallback')) {
+    var span = document.createElement('span');
+    span.className = 'sig-fallback muted';
+    span.textContent = img.dataset.fallbackText;
+    img.insertAdjacentElement('afterend', span);
+  }
+};
+</script>
 <style>
+  .sheet,.sheet *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .sheet table.items thead{display:table-header-group}
+  .sheet table.items tr{break-inside:avoid;page-break-inside:avoid}
   .sheet{background:#fff;max-width:820px;margin:18px auto;padding:42px 46px 30px;min-height:1060px;position:relative;box-shadow:0 2px 14px rgba(0,0,0,.15);font-family:Arial,Helvetica,sans-serif;color:#111;font-size:15px}
   .sheet .green{color:#0a8a5f}
   .sheet h1{color:#0a8a5f;text-align:center;font-size:32px;margin:0 0 18px;letter-spacing:.5px}

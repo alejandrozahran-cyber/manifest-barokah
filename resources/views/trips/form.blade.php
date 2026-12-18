@@ -3,8 +3,14 @@
 @section('content')
 @php use App\Support\Rupiah; @endphp
 <h1>{{ $trip->exists ? 'Edit Trip' : 'Trip Baru' }}</h1>
+@if (! $trip->exists && ($trip->name || $trip->price_per_person))
+<div class="card highlight" role="alert" style="margin:14px 0">
+    <strong>⚠ Form terisi dari template</strong>
+    <div class="muted">Nama <b>{{ $trip->name }}</b> dan harga <b>{{ Rupiah::format($trip->price_per_person) }}/orang</b> di bawah ini bawaan template — periksa dan ubah dulu bila trip/harganya beda, jangan langsung disimpan.</div>
+</div>
+@endif
 <div class="card">
-    <form method="POST" enctype="multipart/form-data" action="{{ $trip->exists ? route('trips.update', $trip) : route('trips.store') }}">
+    <form method="POST" enctype="multipart/form-data" data-financial @if ($trip->exists) data-confirm-if-changed="price_per_person,seat_quota" data-change-warning="Harga baru mengubah tagihan semua peserta trip ini; kuota baru mengubah sisa kursi." @endif action="{{ $trip->exists ? route('trips.update', $trip) : route('trips.store') }}">
         @csrf
         @if ($trip->exists) @method('PUT') @endif
 
@@ -15,10 +21,10 @@
         <input id="departure_date" type="date" name="departure_date" value="{{ old('departure_date', $trip->departure_date?->format('Y-m-d')) }}" required>
 
         <label for="price_per_person">Harga per orang (Rp)</label>
-        <input id="price_per_person" type="number" name="price_per_person" min="0" step="1000" value="{{ old('price_per_person', $trip->price_per_person) }}" required>
+        <input id="price_per_person" type="number" name="price_per_person" min="0" step="1" value="{{ old('price_per_person', $trip->price_per_person) }}" data-original-value="{{ $trip->price_per_person }}" data-change-label="harga per orang (Rp)" placeholder="cth. 345000" required>
 
         <label for="seat_quota">Kuota kursi</label>
-        <input id="seat_quota" type="number" name="seat_quota" min="0" value="{{ old('seat_quota', $trip->seat_quota) }}" required>
+        <input id="seat_quota" type="number" name="seat_quota" min="0" step="1" value="{{ old('seat_quota', $trip->seat_quota) }}" data-original-value="{{ $trip->seat_quota }}" data-change-label="kuota kursi" placeholder="cth. 50" required>
         <p class="muted">Isi sesuai jumlah kursi bus sebenarnya.</p>
 
         <label for="meeting_points">Meeting points (satu per baris)</label>

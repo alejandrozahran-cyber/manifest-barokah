@@ -5,7 +5,6 @@
 <span class="eyebrow">Keuangan • Advance • Inventory</span>
 <h1 style="margin-bottom:4px">Inventory / Stok</h1>
 <p class="muted" style="margin-top:0">Stok barang ala InvoiceTemple: stok masuk, stok keluar, penyesuaian, dan peringatan stok menipis.</p>
-@include('invoices.advance.modules._tabs', ['activeTab' => 'inventory'])
 <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
     <span class="badge scheduled">{{ $summary['total_items'] }} item</span>
     <span class="badge overdue">Stok menipis {{ $summary['low_stock_count'] }} item</span>
@@ -30,8 +29,8 @@
         <div><label>Satuan</label><input name="unit" maxlength="30" value="{{ old('unit', 'pcs') }}"></div>
         <div><label>Stok awal</label><input name="stock" type="number" step="0.01" min="0" value="{{ old('stock', 0) }}"></div>
         <div><label>Stok minimum</label><input name="min_stock" type="number" step="0.01" min="0" value="{{ old('min_stock', 0) }}"></div>
-        <div><label>Harga beli (Rp)</label><input name="purchase_price" type="number" min="0" value="{{ old('purchase_price', 0) }}"></div>
-        <div><label>Harga jual (Rp)</label><input name="selling_price" type="number" min="0" value="{{ old('selling_price', 0) }}"></div>
+        <div><label>Harga beli (Rp)</label><input name="purchase_price" type="number" min="0" step="1" value="{{ old('purchase_price', 0) }}"></div>
+        <div><label>Harga jual (Rp)</label><input name="selling_price" type="number" min="0" step="1" value="{{ old('selling_price', 0) }}"></div>
     </div>
     <div class="row" style="margin-top:14px"><button class="btn yellow" type="submit">Tambah Item</button></div>
 </form>
@@ -57,28 +56,28 @@
                 <div style="font-size:24px;font-weight:800;color:{{ $item->lowStock() ? '#B4233F' : 'inherit' }}">{{ $item->stockValue() }} {{ $item->unit }}</div>
             </div>
         </div>
-        <form method="POST" action="{{ route('invoices.advance.inventory.movement', $item) }}" class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+        <form method="POST" action="{{ route('invoices.advance.inventory.movement', $item) }}" class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px" data-financial data-confirm-stock data-item-name="{{ $item->name }}" data-unit="{{ $item->unit }}">
             @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
-            <select name="type" style="max-width:190px">
+            <select name="type" aria-label="Jenis mutasi stok {{ $item->name }}" style="max-width:190px">
                 <option value="in">Stok Masuk</option>
                 <option value="out">Stok Keluar</option>
                 <option value="adjust">Penyesuaian (stok jadi)</option>
             </select>
-            <input name="qty" type="number" step="0.01" min="0.01" required placeholder="Qty" style="max-width:130px">
-            <input name="note" maxlength="500" placeholder="Catatan" style="max-width:240px">
+            <input name="qty" type="number" step="0.01" min="0.01" required placeholder="Qty" aria-label="Qty mutasi stok {{ $item->name }}" style="max-width:130px">
+            <input name="note" maxlength="500" placeholder="Catatan" aria-label="Catatan mutasi stok {{ $item->name }}" style="max-width:240px">
             <button class="btn small" type="submit">Catat Stok</button>
         </form>
         <details style="margin-top:10px">
             <summary style="cursor:pointer;font-weight:700">Edit item &amp; riwayat stok</summary>
-            <form method="POST" action="{{ route('invoices.advance.inventory.update', $item) }}" style="margin-top:10px">
+            <form method="POST" action="{{ route('invoices.advance.inventory.update', $item) }}" style="margin-top:10px" data-financial data-confirm-if-changed="purchase_price,selling_price" data-change-warning="Harga baru dipakai untuk nilai stok berikutnya.">
                 @csrf @method('PUT') <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                 <div class="grid">
                     <div><label style="margin-top:0">Nama</label><input name="name" required maxlength="150" value="{{ $item->name }}"></div>
                     <div><label style="margin-top:0">SKU</label><input name="sku" maxlength="50" value="{{ $item->sku }}"></div>
                     <div><label style="margin-top:0">Satuan</label><input name="unit" maxlength="30" value="{{ $item->unit }}"></div>
                     <div><label style="margin-top:0">Stok minimum</label><input name="min_stock" type="number" step="0.01" min="0" value="{{ $item->minStockValue() }}"></div>
-                    <div><label style="margin-top:0">Harga beli</label><input name="purchase_price" type="number" min="0" value="{{ $item->purchase_price }}"></div>
-                    <div><label style="margin-top:0">Harga jual</label><input name="selling_price" type="number" min="0" value="{{ $item->selling_price }}"></div>
+                    <div><label style="margin-top:0">Harga beli</label><input name="purchase_price" type="number" min="0" step="1" value="{{ $item->purchase_price }}" data-original-value="{{ $item->purchase_price }}" data-change-label="harga beli (Rp)"></div>
+                    <div><label style="margin-top:0">Harga jual</label><input name="selling_price" type="number" min="0" step="1" value="{{ $item->selling_price }}" data-original-value="{{ $item->selling_price }}" data-change-label="harga jual (Rp)"></div>
                 </div>
                 <div class="row" style="margin-top:12px">
                     <button class="btn ghost small" type="submit">Simpan Edit</button>

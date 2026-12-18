@@ -52,6 +52,34 @@ class ManifestRules
         ];
     }
 
+    /**
+     * Aturan tanggal ketat: 'date' bawaan menerima 31 Feb (digeser
+     * strtotime ke Maret). Closure ini menolak tanggal kalender yang
+     * tidak ada untuk format Y-m-d (boleh diikuti jam).
+     */
+    public static function strictDate(): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) {
+            if ($value === null || $value === '') {
+                return;
+            }
+            // Hanya format Y-m-d yang dicek kalendernya di sini;
+            // format lain tetap dinilai rule 'date'/'date_format'.
+            if (is_string($value)
+                && preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/', trim($value), $m) === 1
+                && ! checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+                $fail('Tanggal tidak valid (periksa hari/bulan, mis. 31 Februari tidak ada).');
+            }
+        };
+    }
+
+    /** Aturan qty desimal eksak: tolak .5, +5, 1e2 (422, bukan 500). */
+    public static function decimalQty(string $minRule = 'gt:0', int $max = 1000000): array
+    {
+        return ['numeric', $minRule, 'max:'.$max, 'decimal:0,2',
+            'regex:/^\d+(\.\d{1,2})?$/'];
+    }
+
     /** Aturan validasi data peserta (tambah/edit, web + API). */
     public static function participantRules(): array
     {

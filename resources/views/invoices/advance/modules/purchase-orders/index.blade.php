@@ -10,7 +10,6 @@
     </div>
     <a class="btn yellow" href="{{ route('invoices.advance.purchase-orders.create') }}">＋ Buat Purchase Order</a>
 </div>
-@include('invoices.advance.modules._tabs', ['activeTab' => 'purchase-orders'])
 <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
     <span class="badge scheduled">Open {{ $summary['open_count'] }} PO</span>
     <span class="badge lunas">Received {{ $summary['received_count'] }} PO</span>
@@ -44,7 +43,7 @@
         @if ($order->poLink())<a class="btn wa small" target="_blank" rel="noopener" href="{{ $order->poLink() }}">Kirim WA ke Vendor</a>@endif
         @unless ($order->status === 'received' && $order->converted_at)
             <form method="POST" action="{{ route('invoices.advance.purchase-orders.convert', $order) }}" style="display:inline" onsubmit="return confirm('Convert jadi purchase record? Stok inventory terhubung akan bertambah.')">
-                @csrf<button class="btn yellow small" type="submit">Convert Jadi Purchase Record</button></form>
+                @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}"><button class="btn yellow small" type="submit">Convert Jadi Purchase Record</button></form>
         @endunless
         <form method="POST" action="{{ route('invoices.advance.purchase-orders.destroy', $order) }}" style="display:inline" onsubmit="return confirm('Hapus purchase order ini?')">
             @csrf @method('DELETE')<button class="btn danger small" type="submit">Hapus</button></form>

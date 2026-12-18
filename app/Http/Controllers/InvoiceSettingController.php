@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AuditLog;
 use App\Models\InvoiceSetting;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -67,12 +66,7 @@ class InvoiceSettingController extends Controller
             'signer_name' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $setting = InvoiceSetting::current();
-        $setting->update($data);
-        // Ringkasan tanpa nomor rekening penuh.
-        AuditLog::record('invoice_settings.updated',
-            'Pengaturan invoice diperbarui (bank: '.($data['bank_name'] ?? $setting->bank_name ?: '-').').',
-            $setting);
+        InvoiceSetting::current()->updateWithAudit($data);
 
         return redirect()->route('invoice-settings.edit')
             ->with('success', 'Pengaturan invoice tersimpan. Semua invoice berikutnya memakai pengaturan ini.');

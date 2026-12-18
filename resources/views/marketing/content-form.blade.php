@@ -37,6 +37,7 @@
                     <option value="{{ $key }}" @selected(old('status', $item->status) === $key)>{{ $label }}</option>
                 @endforeach
             </select>
+            <p class="muted" style="margin:6px 0 0">Draft = belum masuk KPI (walau ada tanggalnya). Terjadwal = masuk rencana KPI. Terposting = dihitung KPI terposting.</p>
         </div>
     </div>
 

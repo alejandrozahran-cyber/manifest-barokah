@@ -175,13 +175,9 @@ class SeatMapController extends Controller
 
         $confirmShrink = ! empty($data['confirm_shrink']);
         unset($data['confirm_shrink']);
-        $seatMap->assertLayoutShrink((int) $data['total_seats'], $confirmShrink);
-        $seatMap->update($data);
-        $seatMap->extendShareExpiry();
+        $seatMap = $seatMap->updateLayout($data, $confirmShrink);
         AuditLog::record('seat_map.updated',
             'Layout denah trip "'.$trip->name.'" disimpan ('.$seatMap->total_seats.' kursi).', $seatMap);
-        // Kursi di luar jumlah baru dibersihkan supaya denah konsisten.
-        $seatMap->assignments()->where('seat_number', '>', $seatMap->total_seats)->delete();
 
         return back()->with('success', 'Denah duduk tersimpan: '.$seatMap->total_seats.' kursi.');
     }

@@ -22,7 +22,7 @@
       <span data-pv-line="email" @if (empty($inv['email'])) style="display:none" @endif>Email: <span data-pv="email">{{ $inv['email'] ?? '' }}</span><br></span>
       <span data-pv-line="website" @if (empty($inv['website'])) style="display:none" @endif><span data-pv="website">{{ $inv['website'] ?? '' }}</span></span>
     </div>
-    <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel" width="280" height="90" loading="eager" fetchpriority="high" decoding="async">
+    <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel" width="280" height="90" loading="eager" fetchpriority="high" decoding="async" onerror="window.__sigRetry&&window.__sigRetry(this)">
   </div>
   <hr class="line">
   <div class="billrow">
@@ -33,7 +33,7 @@
     </div>
   </div>
   <table class="items">
-    <tr><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr>
+    <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
     <tbody data-pv-items>
     @if (!empty($inv['items']))
       @foreach ($inv['items'] as $item)
@@ -81,10 +81,11 @@
       <div data-pv-line="notes" style="margin-bottom:14px{{ empty($inv['notes']) ? ';display:none' : '' }}"><b>Notes</b><br><span data-pv="notes">{{ $inv['notes'] ?? '' }}</span></div>
       @endif
       <b>Terms</b><br>
-      <span data-pv="terms">@foreach ($inv['terms'] as $line){{ $line }}<br>@endforeach</span>
+      <span data-pv="terms">@foreach ($inv['terms'] as $line)@if (stripos($line, 'belum termasuk pajak') !== false)<span data-pv-tax-term data-original-line="{{ $line }}">{{ !empty($inv['tax_amount']) ? str_ireplace('belum termasuk pajak', 'sudah termasuk pajak (lihat baris Tax di atas)', $line) : $line }}</span>@else{{ $line }}@endif<br>@endforeach</span>
     </div>
     <div class="sign">
-      <img data-pv-img="signature" src="{{ $inv['signature_url'] ?? '' }}" alt="Tanda tangan {{ $inv['signer_name'] ?? '' }}"
+      <img data-pv-img="signature" data-signature-img src="{{ $inv['signature_url'] ?? '' }}" alt="Tanda tangan {{ $inv['signer_name'] ?? '' }}"
+           loading="eager" fetchpriority="high" decoding="async" onerror="window.__sigRetry&&window.__sigRetry(this)"
            @if (empty($inv['signature_url'])) style="display:none" @endif>
       <div data-pv-empty="signature" @if (!empty($inv['signature_url'])) style="display:none" @else style="height:84px" @endif></div>
       <div class="name" data-pv="signer_name">{{ $inv['signer_name'] ?? '' }}</div>

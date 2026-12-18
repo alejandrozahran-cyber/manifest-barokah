@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -43,6 +44,49 @@ class InvoiceSetting extends Model
     public static function current(): static
     {
         return static::firstOrCreate(['id' => 1], static::defaults());
+    }
+
+    /** Nomor rekening termasking untuk audit log (4 digit terakhir). */
+    public static function maskAccount(?string $number): ?string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $number);
+        if ($digits === '') {
+            return null;
+        }
+
+        return str_repeat('*', max(0, strlen($digits) - 4)).substr($digits, -4);
+    }
+
+    /**
+     * Update pengaturan + audit strict dalam satu transaksi.
+     * Perubahan rekening dicatat lama/baru TERMASKING (tidak pernah
+     * nomor penuh di audit log).
+     */
+    public function updateWithAudit(array $data, string $via = ''): static
+    {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($data, $via) {
+            $locked = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+            $before = [
+                'bank_name' => $locked->bank_name,
+                'bank_account_number' => self::maskAccount($locked->bank_account_number),
+                'bank_account_name' => $locked->bank_account_name,
+            ];
+            $locked->update($data);
+            $after = [
+                'bank_name' => $locked->bank_name,
+                'bank_account_number' => self::maskAccount($locked->bank_account_number),
+                'bank_account_name' => $locked->bank_account_name,
+            ];
+            AuditLog::record('invoice_settings.updated',
+                'Pengaturan invoice diperbarui'.$via.' (bank: '.($locked->bank_name ?: '-')
+                .', rekening '.$before['bank_account_number'].' -> '
+                .$after['bank_account_number'].').',
+                $locked, details: ['bank_before' => $before, 'bank_after' => $after],
+                strict: true);
+            $this->forceFill($locked->getAttributes());
+
+            return $locked;
+        });
     }
 
     /** @return string[] baris-baris terms untuk ditampilkan di invoice */

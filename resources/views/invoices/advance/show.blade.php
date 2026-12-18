@@ -21,6 +21,7 @@
   @media print{body{background:#fff}.sheet{box-shadow:none;margin:0;max-width:none;min-height:auto}
     .topactions,.flash{display:none}}
 </style>
+@include('partials.frontend-guard')
 </head>
 <body>
 <div class="topactions">

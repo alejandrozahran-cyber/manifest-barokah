@@ -1,3 +1,4 @@
+import 'dart:typed_data' show Uint8List;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1488,5 +1489,263 @@ void main() {
             .first);
     expect(find.text('Uang masuk dari digital'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  // ---- Audit lanjutan: pagination, desimal, Sampah/Token, PDF ----
+  test('Pagination daftar Advance/Temple terbaca dari meta server', () {
+    final r = {
+      'data': {
+        'summary': {},
+        'invoices': [
+          {'id': 1, 'client_name': 'PT Uji', 'total': 1000},
+        ],
+        'pagination': {
+          'current_page': 2,
+          'per_page': 50,
+          'total': 123,
+          'last_page': 3,
+        },
+      },
+      'meta': {'current_page': 2, 'last_page': 3, 'total': 123},
+    };
+    final hasil = parseDaftarInvoiceManual(r);
+    expect(hasil.daftar.single.clientName, 'PT Uji');
+    expect(hasil.halaman, 2);
+    expect(hasil.halamanTerakhir, 3);
+    expect(hasil.totalServer, 123);
+    // Server lama tanpa meta: tidak mengarang halaman berikutnya.
+    final lama = parseDaftarEstimate({
+      'data': {'summary': {}, 'estimates': []}
+    });
+    expect(lama.halamanTerakhir, 1);
+  });
+
+  test('Desimal >2 & persen invalid ditolak, bukan dibulatkan/0', () {
+    expect(pesanDesimalTidakValid('Qty', '2,555'), isNotNull);
+    expect(pesanDesimalTidakValid('Qty', '2,55'), isNull);
+    expect(pesanDesimalTidakValid('Qty', '2.5'), isNull);
+    expect(pesanDesimalTidakValid('Discount persen', 'abc'), isNotNull);
+    expect(pesanDesimalTidakValid('Discount persen', '10,125'), isNotNull);
+    expect(pesanDesimalTidakValid('Discount persen', ''), isNull);
+    expect(persenDariTeks('abc'), isNull);
+    expect(persenDariTeks('10,5'), 10.5);
+    expect(jumlahDesimalTeks('1.000,5'), 1);
+    expect(jumlahDesimalTeks('1.000'), 0);
+  });
+
+  test('Parse Sampah semua jenis + pagination per jenis', () {
+    final hasil = parseSampah({
+      'data': {
+        'trips': [
+          {'id': 1, 'name': 'Trip Lama', 'departure_date': '2026-12-20',
+           'deleted_at': '2026-12-18T10:00:00+07:00'},
+        ],
+        'participants': [
+          {'id': 2, 'name': 'Peserta Lama', 'trip_name': 'Trip Lama',
+           'pax': 2, 'deleted_at': '2026-12-18T10:00:00+07:00'},
+        ],
+        'manual_invoices': [
+          {'id': 3, 'invoice_no': 'INV-1', 'client_name': 'PT Uji',
+           'total': 500000, 'paid': 100000,
+           'deleted_at': '2026-12-18T10:00:00+07:00'},
+        ],
+        'estimates': [],
+        'purchase_orders': [],
+        'inventory_items': [
+          {'id': 4, 'name': 'Air mineral', 'sku': 'AM-600',
+           'stock': '2.50', 'unit': 'dus',
+           'deleted_at': '2026-12-18T10:00:00+07:00'},
+        ],
+        'receipts': [],
+      },
+      'meta': {
+        'trips_total': 1,
+        'participants_total': 1,
+        'manual_invoices_total': 1,
+        'estimates_total': 0,
+        'purchase_orders_total': 0,
+        'inventory_items_total': 60,
+        'receipts_total': 0,
+        'pagination': {
+          'inventory_items': {'current_page': 1, 'last_page': 2, 'total': 60},
+        },
+      },
+    });
+    expect(hasil.daftar.length, 4);
+    expect(hasil.adaHalamanBerikut, isTrue);
+    expect(hasil.total, 63);
+    final invoice = hasil.daftar.firstWhere((e) => e.jenis == 'manual-invoices');
+    expect(invoice.pathRestore, '/api/trash/manual-invoices/3/restore');
+    expect(invoice.pathPermanen, '/api/trash/manual-invoices/3');
+  });
+
+  test('Parse Token API: HP ini & kedaluwarsa terbaca', () {
+    final daftar = parseDaftarTokenApi({
+      'data': [
+        {'id': 1, 'name': 'HP Admin', 'is_current': true,
+         'is_expired': false, 'created_at': '2026-12-01T08:00:00+07:00',
+         'last_used_at': '2026-12-18T08:00:00+07:00',
+         'expires_at': '2027-01-01T08:00:00+07:00'},
+        {'id': 2, 'name': 'HP Lama', 'is_current': false,
+         'is_expired': true},
+      ],
+    });
+    expect(daftar.length, 2);
+    expect(daftar.first.saatIni, isTrue);
+    expect(daftar.last.sudahKedaluwarsa, isTrue);
+  });
+
+  test('PDF WinAnsi mempertahankan aksen & tanda baca', () {
+    expect(encodePdfWinAnsi('Café — Sukabumi • Rp1.000'),
+        contains(r'Caf\351'));
+    expect(encodePdfWinAnsi('Café — Sukabumi • Rp1.000'),
+        contains(r'\227'));
+    expect(encodePdfWinAnsi('a (b) \\ c'), r'a \(b\) \\ c');
+    final pdf = buatPdfTeks('INVOICE Café', ['Baris — uji • selesai ✓']);
+    final teks = String.fromCharCodes(pdf);
+    expect(teks.startsWith('%PDF-1.4'), isTrue);
+    expect(teks, contains(r'Caf\351'));
+    expect(teks, contains('/WinAnsiEncoding'));
+  });
+
+  test('PDF dengan logo & tanda tangan tertanam sebagai XObject', () {
+    final gambar = GambarPdf(
+        // 1x1 RGB merah terkompresi zlib (data uji).
+        Uint8List.fromList([120, 156, 251, 207, 192, 0, 0, 3, 0, 1, 0]),
+        1, 1, 'FlateDecode');
+    final pdf = buatPdfTeks('INVOICE', ['Isi invoice'],
+        logo: gambar, tandaTangan: gambar);
+    final teks = String.fromCharCodes(pdf);
+    expect(teks, contains('/Subtype /Image'));
+    expect(teks, contains('/Logo'));
+    expect(teks, contains('/Ttd'));
+  });
+
+  test('Tanggal invoice peserta asli, bukan hari ini', () {
+    final p = Peserta('Uji', '6281200000000', 'Titik', 'Instagram', 1,
+        100, 300,
+        invoiceNumber: 'INV-9', invoiceIssuedAt: '2026-11-02');
+    expect(barisInvoicePdf(p).join('\n'),
+        contains('Invoice Date: 2 Nov 2026'));
+    final tanpaTanggal = Peserta(
+        'Uji', '6281200000000', 'Titik', 'Instagram', 1, 100, 300,
+        invoiceNumber: 'INV-10');
+    expect(barisInvoicePdf(tanpaTanggal).join('\n'),
+        isNot(contains('Invoice Date:')));
+  });
+
+  testWidgets('Layar sempit 320: Dashboard, Manifest, Invoice, Sampah, Token, dialog',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    liveTrips
+      ..clear()
+      ..add(Trip('Open Trip Dufan Ancol Keberangkatan Spesial', '20 Des 2026',
+          'Bundaran Sukaraja', 345000, 50, 23, 5000000,
+          id: 1, totalTagihan: 8000000, belumTerbayar: 3000000));
+    livePeserta
+      ..clear()
+      ..add(Peserta('Peserta Dengan Nama Sangat Panjang Sekali',
+          '6281200000000', 'Bundaran Sukaraja', 'Instagram', 2, 200000,
+          690000,
+          id: 1, tripId: 1, tripNama: 'Open Trip Dufan Ancol',
+          tripTanggal: '20 Des 2026', statusServer: 'Sudah DP'));
+    addTearDown(() {
+      liveTrips.clear();
+      livePeserta.clear();
+    });
+
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: DashboardPage())));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: ManifestPage())));
+    await tester.pump();
+    expect(find.text('Manifest Peserta'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(MaterialApp(
+      home: InvoiceAdvancePage(
+        dataAwal: [
+          ManualInvoice(
+            id: 1,
+            invoiceNo: 'INV-2026-001',
+            clientName: 'PT Klien Dengan Nama Perusahaan Panjang',
+            category: 'Sewa Bus',
+            invoiceDate: '2026-12-01',
+            dueDate: '2026-12-15',
+            total: 5000000,
+            paid: 2000000,
+            balanceDue: 3000000,
+            status: 'belum',
+            statusLabel: 'Belum Lunas',
+          ),
+        ],
+        ringkasanAwal: const {},
+      ),
+    ));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: SampahPage(dataAwal: [
+        ItemSampah('trips', 'Trip', 1, 'Trip Lama Sekali',
+            'Berangkat 20 Des 2026', '18 Des 2026'),
+      ]),
+    ));
+    await tester.pump();
+    expect(find.text('Pulihkan'), findsOneWidget);
+    expect(find.text('Hapus Permanen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const MaterialApp(
+      home: TokenApiPage(dataAwal: [
+        TokenApi(1, 'HP Admin Barokah', '18 Des 2026', '1 Jan 2027',
+            '1 Des 2026', true, false),
+      ]),
+    ));
+    await tester.pump();
+    expect(find.text('HP ini'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Dialog konfirmasi di 320px tidak overflow.
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => CupertinoButton(
+            onPressed: () => konfirmasi(context, 'Hapus permanen?',
+                'Data ini akan dihapus PERMANEN dari server dan tidak '
+                    'bisa dipulihkan lagi.',
+                labelYa: 'Hapus Permanen'),
+            child: const Text('Buka Dialog'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Buka Dialog'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hapus permanen?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Tap target chip & tombol aksi minimal 44px', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Column(children: [
+          chipTemple('Semua', true, () {}),
+          Row(children: [aksiTemple(CupertinoIcons.eye_fill, 'Detail', () {})]),
+        ]),
+      ),
+    ));
+    await tester.pump();
+    expect(tester.getSize(find.text('Semua')).height, lessThan(44));
+    final chip = find.ancestor(
+        of: find.text('Semua'), matching: find.byType(GestureDetector));
+    expect(tester.getSize(chip.first).height, greaterThanOrEqualTo(44));
+    expect(tester.getSize(find.byType(CupertinoButton).first).height,
+        greaterThanOrEqualTo(44));
   });
 }

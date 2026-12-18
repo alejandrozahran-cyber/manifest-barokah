@@ -51,12 +51,13 @@ class TempleModules
             'signer_id' => ['nullable', 'integer', 'exists:invoice_signers,id'],
             'signer_name' => ['nullable', 'string', 'max:100'],
         ]);
-        [$items, $totals] = self::itemsAndTotals($data, $estimate);
-
-        $save = fn () => DB::transaction(function () use ($request, $data, $items, $totals, $estimate, $creating, $source) {
+        $save = fn () => DB::transaction(function () use ($request, $data, $estimate, $creating, $source) {
             $doc = $creating
                 ? new Estimate
                 : Estimate::lockForUpdate()->findOrFail($estimate->id);
+            // Totals dihitung SETELAH kunci dari baris terbaru:
+            // update parsial tidak memakai subtotal/persen basi.
+            [$items, $totals] = self::itemsAndTotals($data, $creating ? null : $doc);
             if (! $creating && $doc->converted_invoice_id) {
                 throw ValidationException::withMessages([
                     'estimate' => 'Estimate '.$doc->estimate_no.' sudah diubah jadi invoice '
@@ -293,12 +294,11 @@ class TempleModules
             'items.*.inventory_item_id' => ['nullable', 'integer',
                 Rule::exists('inventory_items', 'id')->whereNull('deleted_at')],
         ]);
-        [$items, $totals] = self::itemsAndTotals($data, $po, true);
-
-        $save = fn () => DB::transaction(function () use ($request, $data, $items, $totals, $po, $creating, $source) {
+        $save = fn () => DB::transaction(function () use ($request, $data, $po, $creating, $source) {
             $doc = $creating
                 ? new PurchaseOrder
                 : PurchaseOrder::lockForUpdate()->findOrFail($po->id);
+            [$items, $totals] = self::itemsAndTotals($data, $creating ? null : $doc, true);
             $before = $creating ? null : [
                 'status' => $doc->status,
                 'total' => (int) $doc->total,
@@ -593,10 +593,11 @@ class TempleModules
         $data = $request->validate([
             'name' => [...$required, 'string', 'max:150'],
             'sku' => ['nullable', 'string', 'max:50',
-                Rule::unique('inventory_items', 'sku')->ignore($item?->id)],
+                Rule::unique('inventory_items', 'sku')->ignore($item?->id)
+                    ->whereNull('deleted_at')],
             'unit' => ['nullable', 'string', 'max:30'],
-            'stock' => ['nullable', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
-            'min_stock' => ['nullable', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
+            'stock' => ['nullable', ...ManifestRules::decimalQty('min:0', 1000000000)],
+            'min_stock' => ['nullable', ...ManifestRules::decimalQty('min:0', 1000000000)],
             'purchase_price' => ['nullable', 'integer', 'min:0', 'max:'.ManualInvoices::MAX_MONEY],
             'selling_price' => ['nullable', 'integer', 'min:0', 'max:'.ManualInvoices::MAX_MONEY],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -608,6 +609,16 @@ class TempleModules
                 : InventoryItem::lockForUpdate()->findOrFail($item->id);
             $oldStock = $creating
                 ? null : ManualInvoiceItem::qtyHundredths((string) $doc->stock);
+            // SKU item Sampah dibebaskan (index unik DB mencakup
+            // trashed): SKU lama diarsipkan dengan sufiks, bukan 500.
+            $newSku = array_key_exists('sku', $data) ? self::trimOrNull($data['sku']) : null;
+            if ($newSku !== null) {
+                foreach (InventoryItem::onlyTrashed()->where('sku', $newSku)
+                    ->lockForUpdate()->get() as $trashedItem) {
+                    $trashedItem->update(['sku' => mb_substr(
+                        $newSku.'-sampah-'.$trashedItem->id, 0, 50)]);
+                }
+            }
             foreach (['name', 'sku', 'unit', 'min_stock', 'purchase_price', 'selling_price', 'notes'] as $field) {
                 if (array_key_exists($field, $data)) {
                     $doc->{$field} = match ($field) {
@@ -659,9 +670,16 @@ class TempleModules
     {
         $data = $request->validate([
             'type' => ['required', Rule::in(['in', 'out', 'adjust'])],
-            'qty' => ['required', 'numeric', 'gt:0', 'max:1000000000', 'decimal:0,2'],
+            // adjust boleh ke 0; in/out wajib > 0 (dicek di bawah).
+            'qty' => ['required', ...ManifestRules::decimalQty('min:0', 1000000000)],
             'note' => ['nullable', 'string', 'max:500'],
         ]);
+        if ($data['type'] !== 'adjust'
+            && ManualInvoiceItem::qtyHundredths($data['qty']) <= 0) {
+            throw ValidationException::withMessages([
+                'qty' => 'Jumlah stok masuk/keluar harus lebih dari 0.',
+            ]);
+        }
 
         $item = DB::transaction(function () use ($request, $data, $item, $source) {
             $locked = InventoryItem::lockForUpdate()->findOrFail($item->id);
@@ -962,6 +980,12 @@ class TempleModules
                 $invoice->paid_amount = $manualPaid + $receiptsAfter;
                 if ($invoice->paid_amount === 0) {
                     $invoice->paid_date = null;
+                } elseif ($manualPaid === 0) {
+                    // Tanpa komponen manual, paid_date = tanggal
+                    // kwitansi aktif terakhir yang tersisa.
+                    $invoice->paid_date = Receipt::query()
+                        ->where('manual_invoice_id', $invoice->id)
+                        ->max('receipt_date');
                 }
                 $invoice->save();
             }
@@ -1092,11 +1116,11 @@ class TempleModules
             'category' => ['nullable', 'string', 'max:100'],
             'items' => [...$required, 'array', 'min:1', 'max:100'],
             'items.*.description' => ['required', 'string', 'max:500'],
-            'items.*.qty' => ['required', 'numeric', 'gt:0', 'max:1000000', 'decimal:0,2'],
+            'items.*.qty' => ['required', ...ManifestRules::decimalQty()],
             'items.*.rate' => ['required', 'integer', 'min:0', 'max:'.ManualInvoices::MAX_MONEY],
-            'discount_percent' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
+            'discount_percent' => ['nullable', ...ManifestRules::decimalQty('min:0', 100)],
             'discount_amount' => ['nullable', 'integer', 'min:0', 'max:'.ManualInvoices::MAX_MONEY],
-            'tax_percent' => ['nullable', 'numeric', 'min:0', 'max:100', 'decimal:0,2'],
+            'tax_percent' => ['nullable', ...ManifestRules::decimalQty('min:0', 100)],
             'tax_amount' => ['nullable', 'integer', 'min:0', 'max:'.ManualInvoices::MAX_MONEY],
             'notes' => ['nullable', 'string', 'max:2000'],
             'issued_by' => ['nullable', 'string', 'max:100'],

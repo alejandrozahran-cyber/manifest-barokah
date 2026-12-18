@@ -18,6 +18,10 @@ class Csv
         if (preg_match('/^[\s]*[=+\-@\t\r]/', $value) === 1) {
             return "'".$value;
         }
+        // Nomor WA 08...: apostrof menjaga nol awal tidak dibuang Excel/Sheets.
+        if (preg_match('/^0\d{8,14}$/', $value) === 1) {
+            return "'".$value;
+        }
 
         return $value;
     }

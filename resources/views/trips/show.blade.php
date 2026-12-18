@@ -116,7 +116,7 @@
                         <span>{{ $payment->paid_at->translatedFormat('d M Y') }} — {{ Rupiah::format($payment->amount) }}{{ $payment->method ? ' ('.$payment->method.')' : '' }}{{ $payment->note ? ' · '.$payment->note : '' }}
                         <form method="POST" action="{{ route('payments.destroy', $payment) }}" style="display:inline" data-confirm="Hapus catatan pembayaran ini?">
                             @csrf @method('DELETE')
-                            <button type="submit" style="border:0;background:none;color:var(--bad);cursor:pointer;font-family:inherit;font-size:12px;padding:0">hapus</button>
+                            <button type="submit" style="border:0;background:none;color:var(--bad);cursor:pointer;font-family:inherit;font-size:13px;padding:0 10px;min-height:44px">hapus</button>
                         </form></span>@if (! $loop->last) • @endif
                     @endforeach
                 </div>
@@ -125,7 +125,7 @@
             <details>
                 <summary>Catat pembayaran / edit peserta</summary>
                 @if ($p->balance() > 0)
-                    <form method="POST" action="{{ route('payments.payOff', $p) }}" style="margin:10px 0">
+                    <form method="POST" action="{{ route('payments.payOff', $p) }}" style="margin:10px 0" data-financial data-confirm="Bayar lunas sekaligus {{ Rupiah::format($p->balance()) }} untuk {{ $p->name }}?">
                         @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                         <button class="btn yellow small" type="submit">Bayar Lunas Sekaligus {{ Rupiah::format($p->balance()) }}</button>
                     </form>
@@ -133,19 +133,19 @@
                 <form method="POST" action="{{ route('payments.store', $p) }}">
                     @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                     <div class="grid">
-                        <div><label>Nominal (Rp)</label><input type="number" name="amount" min="1" step="1000" required placeholder="cth. 200000"></div>
+                        <div><label>Nominal (Rp)</label><input type="number" name="amount" min="1" step="1" required placeholder="cth. 200000"></div>
                         <div><label>Tanggal bayar</label><input type="date" name="paid_at" value="{{ now()->format('Y-m-d') }}" max="{{ now()->format('Y-m-d') }}" required></div>
                         <div><label>Metode</label><input name="method" placeholder="Transfer / tunai"></div>
                         <div><label>Catatan</label><input name="note" placeholder="DP / cicilan"></div>
                     </div>
                     <div style="margin-top:10px"><button class="btn small" type="submit">Simpan Pembayaran</button></div>
                 </form>
-                <form method="POST" action="{{ route('participants.update', $p) }}" style="margin-top:16px">
+                <form method="POST" action="{{ route('participants.update', $p) }}" style="margin-top:16px" data-financial data-confirm-if-changed="pax" data-change-warning="Tagihan peserta (harga x pax) dan sisa pembayaran ikut berubah.">
                     @csrf @method('PUT')
                     <div class="grid">
                         <div><label>Nama</label><input name="name" value="{{ $p->name }}" required></div>
-                        <div><label>No WhatsApp</label><input name="whatsapp" value="{{ $p->whatsapp }}" required></div>
-                        <div><label>Jumlah orang</label><input type="number" name="pax" min="1" max="100" value="{{ $p->pax }}" required></div>
+                        <div><label>No WhatsApp</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="\+?[0-9][0-9\s\(\)\.\-]{8,19}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" value="{{ $p->whatsapp }}" required></div>
+                        <div><label>Jumlah orang</label><input type="number" name="pax" min="1" max="100" step="1" value="{{ $p->pax }}" data-original-value="{{ $p->pax }}" data-change-label="jumlah orang (pax)" required></div>
                         <div><label>Meeting point</label><input name="meeting_point" value="{{ $p->meeting_point }}" list="meeting-points"></div>
                         <div><label>Sumber lead</label><select name="lead_source">@foreach (\App\Models\Participant::LEAD_SOURCES as $s)<option value="{{ $s }}" @selected($p->lead_source===$s)>{{ $s }}</option>@endforeach</select></div>
                     </div>
@@ -160,12 +160,12 @@
                 @if (! $p->isRefunded())
                 <form method="POST" action="{{ route('participants.refund', $p) }}" style="margin-top:14px" data-confirm="Catat refund untuk {{ $p->name }}? Kursi akan dibebaskan.">
                     @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}"><div class="grid">
-                    <div><label>Nominal refund (Rp)</label><input type="number" name="refund_amount" min="0" max="{{ $p->totalPaid() }}" value="{{ $p->totalPaid() }}" required></div>
+                    <div><label>Nominal refund (Rp)</label><input type="number" name="refund_amount" min="0" step="1" max="{{ $p->totalPaid() }}" value="{{ $p->totalPaid() }}" required></div>
                     <div><label>Alasan refund</label><input name="refund_note" placeholder="Batal ikut / sakit"></div></div>
                     <div style="margin-top:8px"><button class="btn danger small" type="submit">Catat Refund</button></div>
                 </form>
                 @if ($otherTrips->isNotEmpty())
-                <form method="POST" action="{{ route('participants.reschedule', $p) }}" style="margin-top:14px">
+                <form method="POST" action="{{ route('participants.reschedule', $p) }}" style="margin-top:14px" data-financial data-confirm-reschedule data-participant-name="{{ $p->name }}">
                     @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}"><div class="grid">
                     <div><label>Reschedule ke trip</label><select name="to_trip_id">@foreach ($otherTrips as $ot)<option value="{{ $ot->id }}">{{ $ot->name }} — {{ $ot->departure_date->translatedFormat('d M Y') }}</option>@endforeach</select></div>
                     <div><label>Catatan</label><input name="note" placeholder="Pindah tanggal"></div></div>
@@ -190,7 +190,7 @@
     <p class="muted">Simpan file Excel sebagai CSV, kolom: nama, whatsapp, jumlah, titik_kumpul, sumber_lead. Ada preview dan cek duplikat nomor WA sebelum masuk.</p>
     <div class="row"><a class="btn ghost small" href="{{ route('participants.import.template', $trip) }}">Download Template CSV</a></div>
     <form method="POST" action="{{ route('participants.import.preview', $trip) }}" enctype="multipart/form-data" style="margin-top:10px">
-        @csrf<input type="file" name="file" accept=".csv,.txt" required>
+        @csrf<label for="import-file">File CSV peserta</label><input id="import-file" type="file" name="file" accept=".csv,.txt" required>
         <div style="margin-top:10px"><button class="btn small" type="submit">Preview Import</button></div>
     </form>
 </div>
@@ -201,7 +201,7 @@
         @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
         <div class="grid">
             <div><label>Nama peserta</label><input name="name" required placeholder="Nama lengkap"></div>
-            <div><label>No WhatsApp</label><input name="whatsapp" required placeholder="08xxxxxxxxxx"></div>
+            <div><label>No WhatsApp</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="\+?[0-9][0-9\s\(\)\.\-]{8,19}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" required placeholder="08xxxxxxxxxx"></div>
             <div><label>Jumlah orang</label><input type="number" name="pax" min="1" max="100" value="1" required></div>
             <div><label>Meeting point</label><input name="meeting_point" list="meeting-points" placeholder="Pilih / ketik"></div>
             <div><label>Sumber lead</label><select name="lead_source">@foreach (\App\Models\Participant::LEAD_SOURCES as $s)<option value="{{ $s }}">{{ $s }}</option>@endforeach</select></div>
@@ -227,13 +227,8 @@
     </div>
 </dialog>
 <script>
-// Konfirmasi aman: teks dari data-attribute (nama peserta tidak
-// pernah diinterpolasi ke kode JS — anti stored XSS).
-document.querySelectorAll('form[data-confirm]').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-        if (!confirm(form.dataset.confirm)) e.preventDefault();
-    });
-});
+// Konfirmasi data-confirm ditangani partials.frontend-guard
+// (teks dari data-attribute, bukan interpolasi JS — anti stored XSS).
 document.querySelectorAll('[data-preview-invoice]').forEach(function (btn) {
     btn.addEventListener('click', function () {
         previewInvoice(btn.dataset.previewUrl, btn.dataset.previewName,

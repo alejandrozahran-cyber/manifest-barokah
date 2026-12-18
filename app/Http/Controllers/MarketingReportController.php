@@ -32,8 +32,8 @@ class MarketingReportController extends Controller
     {
         $data = $request->validate([
             'month' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
-            'new_followers' => ['nullable', 'integer', 'min:0'],
-            'total_followers' => ['nullable', 'integer', 'min:0'],
+            'new_followers' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
+            'total_followers' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
             'notes' => ['nullable', 'string'],
         ]);
 

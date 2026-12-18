@@ -8,10 +8,6 @@
         <h1 style="margin-bottom:4px">Invoice</h1>
         <p class="muted" style="margin-top:0">Satu orang satu invoice, ala InvoiceTemple. Klik nama orangnya untuk lihat invoice-nya.</p>
     </div>
-    <div class="row">
-        <a class="btn yellow" href="{{ route('invoices.advance.index') }}" title="Buat invoice sendiri satu per satu: sewa bus, gathering, study tour, event, jasa lain">⚡ Advance — Buat Invoice Sendiri</a>
-        <a class="btn ghost small" href="{{ route('invoice-settings.edit') }}" title="Kop, bank, terms & penanda tangan">⚙ Pengaturan</a>
-    </div>
 </div>
 
 <div class="card highlight" style="margin-bottom:14px">
@@ -21,12 +17,7 @@
             <div class="muted">Invoice bebas untuk apa saja — open trip, sewa bus, gathering, study tour, event, jasa lain. Satu invoice satu klien, item bebas, bisa dicetak &amp; dikirim WA.</div>
         </div>
         <div class="row">
-            <a class="btn yellow" href="{{ route('invoices.advance.create') }}">＋ Buat Invoice</a>
-            <a class="btn ghost" href="{{ route('invoices.advance.index') }}">Lihat Invoice Advance</a>
-            <a class="btn ghost" href="{{ route('invoices.advance.estimates.index') }}">Estimates</a>
-            <a class="btn ghost" href="{{ route('invoices.advance.purchase-orders.index') }}">Purchase Orders</a>
-            <a class="btn ghost" href="{{ route('invoices.advance.inventory.index') }}">Inventory</a>
-            <a class="btn ghost" href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
+            <a class="btn yellow" href="{{ route('invoices.advance.create') }}">＋ Buat Invoice Advance</a>
         </div>
     </div>
 </div>
@@ -94,14 +85,14 @@
         @if ($row['balance'] > 0)
         <details>
             <summary>Catat pembayaran</summary>
-            <form method="POST" action="{{ route('payments.payOff', $p) }}" style="margin:10px 0">
-                @csrf
+            <form method="POST" action="{{ route('payments.payOff', $p) }}" style="margin:10px 0" data-financial data-confirm="Bayar lunas sekaligus {{ Rupiah::format($row['balance']) }} untuk {{ $p->name }}?">
+                @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                 <button class="btn yellow small" type="submit">Bayar Lunas Sekaligus {{ Rupiah::format($row['balance']) }}</button>
             </form>
-            <form method="POST" action="{{ route('payments.store', $p) }}">
-                @csrf
+            <form method="POST" action="{{ route('payments.store', $p) }}" data-financial>
+                @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                 <div class="grid">
-                    <div><label>Nominal (Rp)</label><input type="number" name="amount" min="1" step="1000" required placeholder="cth. 500000"></div>
+                    <div><label>Nominal (Rp)</label><input type="number" name="amount" min="1" step="1" required placeholder="cth. 500000"></div>
                     <div><label>Tanggal bayar</label><input type="date" name="paid_at" value="{{ now()->format('Y-m-d') }}" required></div>
                     <div><label>Metode</label><input name="method" placeholder="Transfer / tunai"></div>
                     <div><label>Catatan</label><input name="note" placeholder="DP / cicilan / pelunasan"></div>

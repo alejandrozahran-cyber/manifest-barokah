@@ -291,10 +291,9 @@ class Participant extends Model
         $defaultId = InvoiceSigner::where('is_default', true)->value('id')
             ?? InvoiceSigner::where('name', 'Syifa Indah')->value('id');
 
-        return $defaultId
-            ? \Illuminate\Support\Facades\URL::temporarySignedRoute(
-                'invoice-signers.signature', now()->addDays(7), ['signer' => $defaultId])
-            : null;
+        $default = $defaultId ? InvoiceSigner::find($defaultId) : null;
+
+        return $default?->signatureUrl();
     }
 
     /**

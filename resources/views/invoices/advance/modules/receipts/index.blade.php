@@ -5,7 +5,6 @@
 <span class="eyebrow">Keuangan • Advance • Receipts</span>
 <h1 style="margin-bottom:4px">Receipts / Kwitansi</h1>
 <p class="muted" style="margin-top:0">Kwitansi pembayaran ala InvoiceTemple. Terhubung ke invoice Advance, nominalnya langsung mengurangi sisa invoice.</p>
-@include('invoices.advance.modules._tabs', ['activeTab' => 'receipts'])
 <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
     <span class="badge lunas">{{ $summary['total_count'] }} kwitansi</span>
     <span class="muted">Total diterima <strong>{{ Rupiah::format($summary['total_amount']) }}</strong></span>
@@ -32,8 +31,8 @@
                 @endforeach
             </select></div>
         <div><label>Nama klien</label><input name="client_name" maxlength="150" value="{{ old('client_name') }}" placeholder="Wajib bila kwitansi bebas"></div>
-        <div><label>WhatsApp</label><input name="client_whatsapp" maxlength="20" value="{{ old('client_whatsapp') }}"></div>
-        <div><label>Nominal diterima (Rp) *</label><input name="amount" id="receipt-amount" type="number" min="1" required value="{{ old('amount') }}"></div>
+        <div><label>WhatsApp</label><input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="\+?[0-9][0-9\s\(\)\.\-]{8,19}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" value="{{ old('client_whatsapp') }}"></div>
+        <div><label>Nominal diterima (Rp) *</label><input name="amount" id="receipt-amount" type="number" min="1" step="1" required value="{{ old('amount') }}"></div>
         <div><label>Metode</label>
             <select name="method">
                 @foreach (\App\Models\Receipt::METHODS as $method)

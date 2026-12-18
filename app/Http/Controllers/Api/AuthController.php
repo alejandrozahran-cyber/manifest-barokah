@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ApiToken;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Support\Idempotency;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -86,8 +87,11 @@ class AuthController extends Controller
         $user = $request->user();
         $user->update(['password' => Hash::make($data['password'])]);
         $user->apiTokens()->delete();
+        $revoked = $user->revokeOtherWebSessions();
         AuditLog::record('password.changed',
-            'Admin mengganti password sendiri lewat API; token API dicabut.', $user);
+            'Admin mengganti password sendiri lewat API; token API dan '
+            .$revoked.' sesi web dicabut.', $user,
+            details: ['sessions_revoked' => $revoked], strict: true);
 
         return response()->json([
             'data' => $this->userArray($user),
@@ -116,29 +120,35 @@ class AuthController extends Controller
     /** DELETE /api/tokens/{token} — cabut satu token milik sendiri. */
     public function revokeToken(Request $request, int $token): JsonResponse
     {
-        $model = $request->user()->apiTokens()->whereKey($token)->firstOrFail();
-        $name = $model->name;
-        $model->delete();
-        AuditLog::record('api_token.revoked',
-            'Token API "'.$name.'" (#'.$token.') dicabut lewat API.', $request->user());
+        return Idempotency::api($request, 'api_token.revoke.'.$token,
+            function () use ($request, $token) {
+                $model = $request->user()->apiTokens()->whereKey($token)->firstOrFail();
+                $name = $model->name;
+                $model->delete();
+                AuditLog::record('api_token.revoked',
+                    'Token API "'.$name.'" (#'.$token.') dicabut lewat API.', $request->user());
 
-        return response()->json(['message' => 'Token API dicabut. Perangkat itu harus login ulang.']);
+                return response()->json(['message' => 'Token API dicabut. Perangkat itu harus login ulang.']);
+            });
     }
 
     /** POST /api/tokens/revoke-others — cabut semua token kecuali yang dipakai. */
     public function revokeOtherTokens(Request $request): JsonResponse
     {
-        $currentId = $request->attributes->get('api_token')?->id;
-        $count = $request->user()->apiTokens()
-            ->when($currentId, fn ($q) => $q->where('id', '!=', $currentId))
-            ->delete();
-        AuditLog::record('api_token.revoked_others',
-            $count.' token API lain dicabut lewat API.', $request->user());
+        return Idempotency::api($request, 'api_token.revoke_others.'.$request->user()->id,
+            function () use ($request) {
+                $currentId = $request->attributes->get('api_token')?->id;
+                $count = $request->user()->apiTokens()
+                    ->when($currentId, fn ($q) => $q->where('id', '!=', $currentId))
+                    ->delete();
+                AuditLog::record('api_token.revoked_others',
+                    $count.' token API lain dicabut lewat API.', $request->user());
 
-        return response()->json([
-            'data' => ['revoked' => $count],
-            'message' => $count.' token API lain dicabut.',
-        ]);
+                return response()->json([
+                    'data' => ['revoked' => $count],
+                    'message' => $count.' token API lain dicabut.',
+                ]);
+            });
     }
 
     private function userArray(User $user): array

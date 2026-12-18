@@ -79,6 +79,9 @@ trait PresentsManifest
             'invoice_issued' => $participant->invoice_no !== null,
             'price_per_person' => $participant->pricePerPerson(),
             'invoice_issued_by' => $participant->invoice_issued_by,
+            // Tanggal terbit asli (Y-m-d) untuk PDF APK; null bila
+            // invoice belum diterbitkan — jangan diganti tanggal hari ini.
+            'invoice_issued_at' => $participant->invoice_issued_at?->toDateString(),
             'invoice_signer_name' => $participant->invoiceSigner(),
             'invoice_signer_id' => $participant->invoice_signer_id,
             'invoice_signature_url' => $participant->invoiceSignatureUrl(),

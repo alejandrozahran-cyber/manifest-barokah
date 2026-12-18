@@ -30,6 +30,7 @@
     <div class="progress" style="margin:10px 0"><div style="width:{{ $kpi['percent_of_min'] }}%"></div></div>
     <p class="muted" style="margin:0">
         Terjadwal + terposting bulan ini: <b>{{ $kpi['planned'] }} konten</b>.
+        <b>Draft belum dihitung KPI</b> — walau draft sudah punya tanggal jadwal, ubah statusnya ke <b>Terjadwal</b> supaya masuk hitungan rencana KPI; yang dihitung terposting hanya status Terposting.
         @if ($kpi['remaining_to_min'] > 0)
             Kurang <b>{{ $kpi['remaining_to_min'] }} konten lagi</b> buat mencapai target minimal {{ $kpi['target_min'] }}.
         @else
@@ -123,13 +124,13 @@
         <div class="row between">
             <div>
                 <strong>{{ $c->title }}</strong>
-                <span class="badge {{ $c->status }}">{{ $c->statusLabel() }}</span>
+                <span class="badge {{ $c->status }}">{{ $c->status === 'draft' ? ($c->calendarDate() ? 'Draft — ada jadwal, belum masuk KPI' : 'Draft — belum terjadwal, belum masuk KPI') : $c->statusLabel() }}</span>
                 @if ($c->isOverdue()) <span class="badge overdue">Terlewat</span> @endif
                 <div class="muted">
                     {{ $c->platform }}{{ $c->format ? ' • '.$c->format : '' }}
                     @if ($c->scheduled_at) • jadwal {{ $c->scheduled_at->translatedFormat('l, d M Y H:i') }} @endif
                     @if ($c->posted_at) • terposting {{ $c->posted_at->translatedFormat('d M Y H:i') }} @endif
-                    @if (! $c->calendarDate()) • belum dijadwalkan @endif
+                    @if (! $c->calendarDate()) • belum dijadwalkan (tidak masuk KPI bulan ini) @endif
                 </div>
             </div>
             <span class="row">

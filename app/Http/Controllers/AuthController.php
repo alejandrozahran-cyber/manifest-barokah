@@ -71,9 +71,12 @@ class AuthController extends Controller
 
         $user = $request->user();
         $user->update(['password' => Hash::make($data['password'])]);
-        // Semua token API (aplikasi Flutter) user ini dicabut: login ulang.
+        // Semua token API + sesi web lain dicabut: login ulang.
         $user->apiTokens()->delete();
-        AuditLog::record('password.changed', 'Admin mengganti password sendiri; token API dicabut.', $user);
+        $revoked = $user->revokeOtherWebSessions($request->session()->getId());
+        AuditLog::record('password.changed',
+            'Admin mengganti password sendiri; token API dan '.$revoked.' sesi web lain dicabut.',
+            $user, details: ['sessions_revoked' => $revoked], strict: true);
         $request->session()->regenerate();
 
         return redirect()->route('password.edit')

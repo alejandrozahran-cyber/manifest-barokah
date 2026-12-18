@@ -37,11 +37,7 @@ class InvoiceSettingController extends Controller
             'signer_name' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $setting = InvoiceSetting::current();
-        $setting->update($data);
-        AuditLog::record('invoice_settings.updated',
-            'Pengaturan invoice diperbarui lewat API (bank: '.($setting->bank_name ?: '-').').',
-            $setting);
+        $setting = InvoiceSetting::current()->updateWithAudit($data, ' lewat API');
 
         return response()->json(['data' => $this->settingArray($setting->fresh())]);
     }
@@ -89,7 +85,7 @@ class InvoiceSettingController extends Controller
     {
         $data = $request->validate([
             'description' => ['nullable', 'string', 'max:1000'],
-            'due_date' => ['nullable', 'date'],
+            'due_date' => ['nullable', 'date_format:Y-m-d', \App\Support\ManifestRules::strictDate()],
             'terms' => ['nullable', 'string', 'max:2000'],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
