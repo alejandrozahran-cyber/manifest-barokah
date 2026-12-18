@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\ApiIdempotency;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\SanitizeScalarQuery;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
@@ -38,6 +39,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'api.token' => AuthenticateApiToken::class,
             'api.idempotency' => ApiIdempotency::class,
+            'role' => EnsureRole::class,
         ]);
         // Redirect auth eksplisit + relatif (path saja, host yang sama):
         // guest -> GET /login (route 'login'), user yang sudah login
@@ -46,7 +48,10 @@ return Application::configure(basePath: dirname(__DIR__))
         // tidak ada di aplikasi ini (404) bila middleware guest kelak
         // dipakai, dan URL absolut bisa salah host di belakang proxy.
         $middleware->redirectGuestsTo(fn () => route('login', [], false));
-        $middleware->redirectUsersTo(fn () => route('trips.index', [], false));
+        // User yang sudah login diarahkan ke beranda role-nya:
+        // marketing ke Pusat Konten, operasional ke Daftar Trip.
+        $middleware->redirectUsersTo(
+            fn () => route(auth()->user()?->homeRouteName() ?? 'trips.index', [], false));
         // Auth token API jalan sebelum route-model binding: request tanpa
         // token selalu 401, bukan 404 yang membocorkan ada/tidaknya ID.
         $middleware->prependToPriorityList(
@@ -57,6 +62,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
             ApiIdempotency::class,
+        );
+        // Role dicek sebelum binding: akun marketing yang menembak
+        // endpoint operasional selalu 403, bukan 404 dari ID tebakan.
+        $middleware->prependToPriorityList(
+            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            EnsureRole::class,
         );
     })
     ->withExceptions(function (Exceptions $exceptions): void {

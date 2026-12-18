@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
-    /** POST /api/login — role satu-satunya: Admin. */
+    /** POST /api/login — role marketing / operasional. */
     public function login(Request $request): JsonResponse
     {
         // Login memakai username (mis. adminsyifa / adminzahran),
@@ -154,7 +154,8 @@ class AuthController extends Controller
             'name' => $user->name,
             'username' => $user->username,
             'email' => $user->email,
-            'role' => 'Admin',
+            'role' => $user->role ?? 'operasional',
+            'role_label' => $user->roleLabel(),
         ];
     }
 }

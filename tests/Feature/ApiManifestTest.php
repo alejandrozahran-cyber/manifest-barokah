@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
- * Tes API Barokah Manifest untuk aplikasi Flutter (role Admin saja).
+ * Tes API Barokah Manifest untuk aplikasi Flutter (role operasional).
  * Database testing terpisah (:memory:) — data contoh di sini tidak pernah
  * masuk database utama.
  */
@@ -37,7 +37,7 @@ class ApiManifestTest extends TestCase
             'password' => 'password-admin-uji',
         ]);
         $response->assertOk()->assertJsonStructure(['token', 'token_type', 'user' => ['id', 'name', 'email', 'role']]);
-        $this->assertSame('Admin', $response->json('user.role'));
+        $this->assertSame('operasional', $response->json('user.role'));
 
         return $response->json('token');
     }

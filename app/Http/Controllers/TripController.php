@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
-use App\Models\ContentItem;
 use App\Support\ParticipantActions;
 use App\Models\Trip;
 use Illuminate\Http\RedirectResponse;
@@ -44,10 +43,6 @@ class TripController extends Controller
                 .' else 0 end),0) as total from participants p join trips t on t.id = p.trip_id'
                 .' where p.deleted_at is null and t.deleted_at is null'
             )->total,
-            // Pengingat posting digital marketing di dashboard utama.
-            'contentDueToday' => ContentItem::dueToday()->get(),
-            'contentOverdue' => ContentItem::overdue()->get(),
-            'contentKpi' => ContentItem::kpiProgress(),
         ]);
     }
 

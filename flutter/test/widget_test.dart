@@ -1979,4 +1979,41 @@ void main() {
     expect(find.text('Reminder'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Role marketing: tab & menu hanya Digital Marketing',
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    peranPengguna = 'marketing';
+    addTearDown(() => peranPengguna = 'operasional');
+    await tester.pumpWidget(const MaterialApp(home: Shell()));
+    await tester.pump();
+    expect(find.text('Marketing'), findsWidgets);
+    expect(find.text('Beranda'), findsNothing);
+    expect(find.text('Trip'), findsNothing);
+    expect(find.text('Peserta'), findsNothing);
+    expect(find.text('Reminder'), findsNothing);
+    await tester.tap(find.text('Lainnya'));
+    await tester.pump();
+    expect(find.text('Digital Marketing'), findsOneWidget);
+    expect(find.text('Invoice'), findsNothing);
+    expect(find.text('Backup'), findsNothing);
+    expect(find.text('Ganti Password'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Role operasional: menu Lainnya tanpa Digital Marketing',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    peranPengguna = 'operasional';
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: LainnyaPage())));
+    await tester.scrollUntilVisible(find.text('Logout'), 300);
+    expect(find.text('Digital Marketing'), findsNothing);
+    expect(find.text('Invoice'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

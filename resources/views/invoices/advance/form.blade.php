@@ -86,7 +86,6 @@
   <a href="{{ route('invoices.advance.purchase-orders.index') }}">Purchase Orders</a>
   <a href="{{ route('invoices.advance.inventory.index') }}">Inventory</a>
   <a href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
-  <a href="{{ route('marketing.index') }}">Digital Marketing</a>
   <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
   <a href="{{ route('trash.index') }}">Sampah</a>
 </nav>

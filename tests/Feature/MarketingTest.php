@@ -35,7 +35,7 @@ class MarketingTest extends TestCase
 
     public function test_pusat_konten_kalender_dan_kpi(): void
     {
-        $admin = User::factory()->create();
+        $admin = User::factory()->marketing()->create();
 
         $this->actingAs($admin)->post(route('marketing.contents.store'), [
             'title' => 'Kerja Terus Carousel', 'platform' => 'Instagram', 'format' => 'Carousel',
@@ -69,7 +69,7 @@ class MarketingTest extends TestCase
 
     public function test_pengingat_hari_ini_terlewat_dan_tandai_terposting(): void
     {
-        $admin = User::factory()->create();
+        $admin = User::factory()->marketing()->create();
         $today = ContentItem::create([
             'title' => 'Posting Malam Ini', 'platform' => 'Instagram',
             'status' => 'scheduled', 'scheduled_at' => '2026-12-16 20:00',
@@ -87,11 +87,13 @@ class MarketingTest extends TestCase
         $this->assertSame([$today->id], ContentItem::dueToday()->pluck('id')->all());
         $this->assertSame([$overdue->id], ContentItem::overdue()->pluck('id')->all());
 
-        // Pengingat muncul di pusat konten dan dashboard utama.
+        // Pengingat muncul di pusat konten (role marketing).
+        // Dashboard trip operasional BUKAN hak akun marketing lagi:
+        // diarahkan pulang ke Pusat Konten.
         $this->actingAs($admin)->get(route('marketing.index'))
             ->assertOk()->assertSee('Pengingat Posting')->assertSee('Terlewat');
         $this->actingAs($admin)->get(route('trips.index'))
-            ->assertOk()->assertSee('Pengingat Posting Hari Ini')->assertSee('Posting Malam Ini');
+            ->assertRedirect(route('marketing.index'));
 
         $this->actingAs($admin)->post(route('marketing.contents.markPosted', $today), [
             'post_url' => 'https://www.instagram.com/p/contoh/',
@@ -105,7 +107,7 @@ class MarketingTest extends TestCase
 
     public function test_bank_ide_hook_audio_jadi_konten(): void
     {
-        $admin = User::factory()->create();
+        $admin = User::factory()->marketing()->create();
 
         $this->actingAs($admin)->post(route('marketing.ideas.store'), [
             'title' => 'POV gaji masuk', 'type' => 'hook', 'category' => 'Relatable / Lucu',
@@ -136,7 +138,7 @@ class MarketingTest extends TestCase
 
     public function test_laporan_bulanan_dari_konten_dan_manifest_digital(): void
     {
-        $admin = User::factory()->create();
+        $admin = User::factory()->marketing()->create();
         ContentItem::create([
             'title' => 'Reels Dufan', 'platform' => 'Instagram', 'format' => 'Reels',
             'status' => 'posted', 'posted_at' => '2026-12-10 19:00',
@@ -195,7 +197,7 @@ class MarketingTest extends TestCase
 
     public function test_api_marketing_untuk_flutter(): void
     {
-        $admin = User::factory()->create();
+        $admin = User::factory()->marketing()->create();
         [, $token] = ApiToken::issue($admin);
         $headers = ['Authorization' => 'Bearer '.$token];
 

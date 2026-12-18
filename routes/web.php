@@ -41,6 +41,10 @@ Route::get('/tanda-tangan/{signer}', [InvoiceSignerController::class, 'signature
 Route::middleware('auth')->group(function () {
     Route::get('/ganti-password', [AuthController::class, 'showChangePassword'])->name('password.edit');
     Route::put('/ganti-password', [AuthController::class, 'changePassword'])->name('password.update');
+
+    // Role operasional (adminsyifa): semua operasional, TANPA
+    // Digital Marketing. Akun marketing ditolak middleware role.
+    Route::middleware('role:operasional')->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index');
     Route::get('/', [TripController::class, 'index'])->name('trips.index');
     Route::get('/trips/create', [TripController::class, 'create'])->name('trips.create');
@@ -131,7 +135,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/trips/{trip}/denah-duduk/isi-otomatis', [SeatMapController::class, 'autoFill'])->name('seat-maps.autoFill');
     Route::post('/trips/{trip}/denah-duduk/kosongkan-semua', [SeatMapController::class, 'clearAll'])->name('seat-maps.clearAll');
     Route::post('/trips/{trip}/denah-duduk/link-baru', [SeatMapController::class, 'resetShare'])->name('seat-maps.resetShare');
-    // Digital marketing: pusat konten, pengingat posting, bank ide, laporan bulanan.
+    }); // akhir role operasional
+
+    // Role marketing (adminzahran): HANYA Digital Marketing —
+    // pusat konten, pengingat posting, bank ide, laporan bulanan.
+    Route::middleware('role:marketing')->group(function () {
     Route::get('/marketing', [MarketingController::class, 'index'])->name('marketing.index');
     Route::get('/marketing/konten/baru', [MarketingController::class, 'create'])->name('marketing.contents.create');
     Route::post('/marketing/konten', [MarketingController::class, 'store'])->name('marketing.contents.store');
@@ -147,6 +155,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/marketing/laporan', [MarketingReportController::class, 'show'])->name('marketing.report');
     Route::put('/marketing/laporan/follower', [MarketingReportController::class, 'updateStat'])->name('marketing.report.stat');
     Route::get('/marketing/laporan.csv', [MarketingReportController::class, 'csv'])->name('marketing.report.csv');
+    }); // akhir role marketing
+
+    Route::middleware('role:operasional')->group(function () {
     // Sampah: pulihkan / hapus permanen trip & peserta soft-deleted.
     Route::get('/sampah', [TrashController::class, 'index'])->name('trash.index');
     Route::post('/sampah/trips/{trip}/pulihkan', [TrashController::class, 'restoreTrip'])->whereNumber('trip')->name('trash.trips.restore');
@@ -163,10 +174,15 @@ Route::middleware('auth')->group(function () {
     Route::delete('/sampah/inventory-items/{inventoryItem}', [TrashController::class, 'forceDeleteInventoryItem'])->whereNumber('inventoryItem')->name('trash.inventory-items.forceDelete');
     Route::post('/sampah/receipts/{receipt}/pulihkan', [TrashController::class, 'restoreReceipt'])->whereNumber('receipt')->name('trash.receipts.restore');
     Route::delete('/sampah/receipts/{receipt}', [TrashController::class, 'forceDeleteReceipt'])->whereNumber('receipt')->name('trash.receipts.forceDelete');
-    // Token API aplikasi Flutter milik admin login: daftar + cabut.
+    }); // akhir role operasional (sampah)
+
+    // Token API milik akun yang login (kedua role): daftar + cabut.
     Route::get('/token-api', [ApiTokenController::class, 'index'])->name('api-tokens.index');
     Route::delete('/token-api/{token}', [ApiTokenController::class, 'destroy'])->whereNumber('token')->name('api-tokens.destroy');
     Route::post('/token-api/cabut-semua', [ApiTokenController::class, 'revokeAll'])->name('api-tokens.revokeAll');
+
+    Route::middleware('role:operasional')->group(function () {
     Route::get('/trips/{trip}/report', [ReportController::class, 'show'])->name('trips.report');
     Route::get('/trips/{trip}/manifest.csv', [ReportController::class, 'csv'])->name('trips.csv');
+    }); // akhir role operasional (laporan)
 });

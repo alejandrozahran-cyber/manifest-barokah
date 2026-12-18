@@ -221,7 +221,8 @@ class AuditBackendFixesTest extends TestCase
         $this->withHeaders($this->headers())
             ->getJson('/api/estimates?q[]=x&status[]=open')
             ->assertOk();
-        $this->actingAs($this->admin)
+        // Halaman marketing hanya untuk role marketing.
+        $this->actingAs(User::factory()->marketing()->create())
             ->get('/marketing?month[]=2026-12&status[]=draft')
             ->assertOk();
     }

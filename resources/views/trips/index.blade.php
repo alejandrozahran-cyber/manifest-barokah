@@ -13,28 +13,6 @@
 </div>
 
 
-@if (($contentDueToday ?? collect())->isNotEmpty() || ($contentOverdue ?? collect())->isNotEmpty())
-<div class="card highlight">
-    <div class="row between">
-        <span class="card-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 11 14-5.5v13L3.5 13Z"/><path d="M7 13.2V18a2 2 0 0 0 4 0v-3.4"/></svg>Pengingat Posting Hari Ini</span>
-        <a class="btn small yellow" href="{{ route('marketing.index') }}">Pusat Konten</a>
-    </div>
-    <p class="muted">KPI konten bulan ini: {{ $contentKpi['posted'] }} terposting dari target {{ $contentKpi['target_min'] }}–{{ $contentKpi['target_max'] }}.</p>
-    @foreach ($contentOverdue as $c)
-        <div class="row between list-row">
-            <span><span class="badge overdue">Terlewat</span> <strong>{{ $c->title }}</strong> <span class="muted">{{ $c->platform }} • jadwal {{ $c->scheduled_at->translatedFormat('d M H:i') }}</span></span>
-            <form method="POST" action="{{ route('marketing.contents.markPosted', $c) }}">@csrf<button class="btn small" type="submit">Tandai Terposting</button></form>
-        </div>
-    @endforeach
-    @foreach ($contentDueToday as $c)
-        <div class="row between list-row">
-            <span><span class="badge scheduled">Hari ini {{ $c->scheduled_at->format('H:i') }}</span> <strong>{{ $c->title }}</strong> <span class="muted">{{ $c->platform }}{{ $c->format ? ' • '.$c->format : '' }}</span></span>
-            <form method="POST" action="{{ route('marketing.contents.markPosted', $c) }}">@csrf<button class="btn small" type="submit">Tandai Terposting</button></form>
-        </div>
-    @endforeach
-</div>
-@endif
-
 <div class="grid">
     <div class="stat"><div class="label">Total uang masuk</div><div class="value">{{ Rupiah::format($totalMoneyIn) }}</div></div>
     <div class="stat"><div class="label">Total belum lunas</div><div class="value">{{ Rupiah::format($totalOutstanding) }}</div></div>

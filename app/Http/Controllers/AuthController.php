@@ -14,7 +14,7 @@ class AuthController extends Controller
     public function showLogin(): View|RedirectResponse
     {
         if (Auth::check()) {
-            return redirect()->route('trips.index');
+            return redirect()->route(Auth::user()->homeRouteName());
         }
         return view('auth.login');
     }
@@ -43,7 +43,9 @@ class AuthController extends Controller
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
         AuditLog::record('auth.login', 'Admin login ke web.', $user);
-        return redirect()->intended(route('trips.index'));
+        // Intended URL dari role lain akan ditolak middleware role
+        // dan diarahkan ke beranda sendiri; fallback-nya beranda role.
+        return redirect()->intended(route($user->homeRouteName()));
     }
 
     /** Halaman ganti password admin yang sedang login. */

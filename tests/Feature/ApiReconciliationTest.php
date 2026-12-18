@@ -127,7 +127,9 @@ class ApiReconciliationTest extends TestCase
 
     public function test_catat_follower_per_platform(): void
     {
-        $headers = $this->headers();
+        // Follower adalah Digital Marketing: token role marketing.
+        [, $plain] = \App\Models\ApiToken::issue(User::factory()->marketing()->create());
+        $headers = ['Authorization' => 'Bearer '.$plain];
 
         $this->withHeaders($headers)->postJson('/api/marketing/followers', [
             'platform' => 'Instagram', 'followers' => 12500, 'recorded_at' => now()->toDateString(),

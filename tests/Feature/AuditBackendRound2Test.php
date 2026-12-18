@@ -391,7 +391,8 @@ class AuditBackendRound2Test extends TestCase
 
     public function test_marketing_partial_update_tidak_mengosongkan_metrik(): void
     {
-        $headers = $this->headers();
+        [, $plain] = ApiToken::issue(User::factory()->marketing()->create());
+        $headers = ['Authorization' => 'Bearer '.$plain];
         $id = $this->withHeaders($headers)->postJson('/api/marketing/contents', [
             'title' => 'Konten Uji', 'platform' => 'Instagram', 'status' => 'posted',
             'views' => 1000, 'likes' => 100,

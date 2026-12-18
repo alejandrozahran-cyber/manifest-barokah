@@ -11,14 +11,41 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'username', 'email', 'password'])]
+#[Fillable(['name', 'username', 'email', 'password', 'role'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
-    /** Token API aplikasi Flutter Barokah Manifest (role: Admin). */
+    /** Hanya Digital Marketing (adminzahran). */
+    public const ROLE_MARKETING = 'marketing';
+
+    /** Semua operasional, tanpa Digital Marketing (adminsyifa). */
+    public const ROLE_OPERASIONAL = 'operasional';
+
+    public function isMarketing(): bool
+    {
+        return $this->role === self::ROLE_MARKETING;
+    }
+
+    public function isOperasional(): bool
+    {
+        return ! $this->isMarketing();
+    }
+
+    /** Beranda sesuai role: marketing tidak mendarat di Daftar Trip. */
+    public function homeRouteName(): string
+    {
+        return $this->isMarketing() ? 'marketing.index' : 'trips.index';
+    }
+
+    public function roleLabel(): string
+    {
+        return $this->isMarketing() ? 'Digital Marketing' : 'Operasional';
+    }
+
+    /** Token API aplikasi Flutter Barokah Manifest. */
     public function apiTokens(): HasMany
     {
         return $this->hasMany(ApiToken::class);

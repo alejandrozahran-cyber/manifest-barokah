@@ -22,7 +22,10 @@ use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| API Barokah Manifest (aplikasi Flutter, role Admin saja)
+| API Barokah Manifest (aplikasi Flutter)
+| Role: marketing = hanya Digital Marketing (adminzahran);
+| operasional = semua operasional tanpa marketing (adminsyifa).
+| Me/logout/ganti password/token sendiri boleh kedua role.
 |--------------------------------------------------------------------------
 | Login mengembalikan token Bearer; semua endpoint lain wajib mengirim
 | header "Authorization: Bearer <token>". Kontrak JSON lengkap ada di
@@ -37,6 +40,8 @@ Route::middleware(['api.token', 'api.idempotency'])->group(function () {
     Route::get('/me', [AuthController::class, 'me'])->name('api.me');
     Route::post('/logout', [AuthController::class, 'logout'])->name('api.logout');
     Route::post('/change-password', [AuthController::class, 'changePassword'])->name('api.changePassword');
+
+    Route::middleware('role:operasional')->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('api.audit-log.index');
 
     Route::get('/trips', [TripController::class, 'index'])->name('api.trips.index');
@@ -139,7 +144,10 @@ Route::middleware(['api.token', 'api.idempotency'])->group(function () {
     Route::get('/reports/lead-sources', [ReportController::class, 'leadSources'])
         ->name('api.reports.leadSources');
 
-    // Digital marketing: pusat konten, pengingat, bank ide, laporan bulanan.
+    }); // akhir role operasional
+
+    // Digital marketing saja (role marketing).
+    Route::middleware('role:marketing')->group(function () {
     Route::get('/marketing/dashboard', [MarketingController::class, 'dashboard'])->name('api.marketing.dashboard');
     Route::get('/marketing/contents', [MarketingController::class, 'contents'])->name('api.marketing.contents.index');
     Route::post('/marketing/contents', [MarketingController::class, 'storeContent'])->name('api.marketing.contents.store');
@@ -154,7 +162,9 @@ Route::middleware(['api.token', 'api.idempotency'])->group(function () {
     Route::get('/marketing/report', [MarketingController::class, 'report'])->name('api.marketing.report');
     Route::put('/marketing/monthly-stat', [MarketingController::class, 'updateMonthlyStat'])->name('api.marketing.monthlyStat');
     Route::post('/marketing/followers', [MarketingController::class, 'storeFollowers'])->name('api.marketing.followers.store');
+    }); // akhir role marketing
 
+    Route::middleware('role:operasional')->group(function () {
     // Sampah: daftar, pulihkan, hapus permanen (soft-delete).
     Route::get('/trash', [TrashController::class, 'index'])->name('api.trash.index');
     Route::post('/trash/trips/{trip}/restore', [TrashController::class, 'restoreTrip'])->whereNumber('trip')->name('api.trash.trips.restore');
@@ -172,14 +182,18 @@ Route::middleware(['api.token', 'api.idempotency'])->group(function () {
     Route::post('/trash/receipts/{receipt}/restore', [TrashController::class, 'restoreReceipt'])->whereNumber('receipt')->name('api.trash.receipts.restore');
     Route::delete('/trash/receipts/{receipt}', [TrashController::class, 'forceDeleteReceipt'])->whereNumber('receipt')->name('api.trash.receipts.forceDelete');
 
-    // Token API aktif milik admin login: daftar + cabut.
+    }); // akhir role operasional (sampah)
+
+    // Token API aktif milik akun yang login (kedua role).
     Route::get('/tokens', [AuthController::class, 'tokens'])->name('api.tokens.index');
     Route::post('/tokens/revoke-others', [AuthController::class, 'revokeOtherTokens'])->name('api.tokens.revokeOthers');
     Route::delete('/tokens/{token}', [AuthController::class, 'revokeToken'])->whereNumber('token')->name('api.tokens.destroy');
 
+    Route::middleware('role:operasional')->group(function () {
     Route::post('/import', [ImportController::class, 'store'])->name('api.import.store');
     Route::post('/backup', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('api.backup.store');
     Route::get('/backups', [BackupController::class, 'index'])->name('api.backups.index');
     Route::post('/backups', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('api.backups.store');
     Route::get('/backups/{name}/download', [BackupController::class, 'download'])->name('api.backups.download');
+    }); // akhir role operasional (import/backup)
 });

@@ -30,12 +30,29 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
+            'role' => User::ROLE_OPERASIONAL,
         ];
     }
 
     /**
      * Indicate that the model's email address should be unverified.
      */
+    /** Akun khusus Digital Marketing (seperti adminzahran). */
+    public function marketing(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => User::ROLE_MARKETING,
+        ]);
+    }
+
+    /** Akun operasional tanpa Digital Marketing (seperti adminsyifa). */
+    public function operasional(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => User::ROLE_OPERASIONAL,
+        ]);
+    }
+
     public function unverified(): static
     {
         return $this->state(fn (array $attributes) => [

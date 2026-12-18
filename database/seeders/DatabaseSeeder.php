@@ -9,9 +9,12 @@ use Illuminate\Support\Facades\Hash;
 class DatabaseSeeder extends Seeder
 {
     /**
-     * Membuat dua akun admin Barokah Manifest:
-     * - Teh Syifa: username adminsyifa
-     * - Zahran:    username adminzahran
+     * Membuat dua akun Barokah Manifest (BUKAN dua adminzahran;
+     * username unik di database):
+     * - Teh Syifa: username adminsyifa, role operasional
+     *   (semua operasional, TANPA Digital Marketing)
+     * - Zahran:    username adminzahran, role marketing
+     *   (HANYA Digital Marketing, bukan akses penuh)
      *
      * Username dan password bisa diganti lewat .env
      * (ADMIN_SYIFA_USERNAME / ADMIN_SYIFA_PASSWORD dan
@@ -27,11 +30,13 @@ class DatabaseSeeder extends Seeder
                 'name' => env('ADMIN_SYIFA_NAME', 'Teh Syifa'),
                 'username' => env('ADMIN_SYIFA_USERNAME', 'adminsyifa'),
                 'password' => env('ADMIN_SYIFA_PASSWORD', 'adminsyifa'),
+                'role' => 'operasional',
             ],
             [
                 'name' => env('ADMIN_ZAHRAN_NAME', 'Zahran'),
                 'username' => env('ADMIN_ZAHRAN_USERNAME', 'adminzahran'),
                 'password' => env('ADMIN_ZAHRAN_PASSWORD', 'adminzahran'),
+                'role' => 'marketing',
             ],
         ];
 
@@ -41,7 +46,12 @@ class DatabaseSeeder extends Seeder
             // admin lewat halaman Ganti Password.
             $user = User::where('username', $admin['username'])->first();
             if ($user) {
-                $user->update(['name' => $admin['name']]);
+                // Nama + role selalu disamakan; password TIDAK ditimpa.
+                $update = ['name' => $admin['name']];
+                if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'role')) {
+                    $update['role'] = $admin['role'];
+                }
+                $user->update($update);
                 continue;
             }
             User::create([
@@ -51,6 +61,7 @@ class DatabaseSeeder extends Seeder
                 // login memakai username di atas.
                 'email' => $admin['username'].'@barokahtour.local',
                 'password' => Hash::make($admin['password']),
+                'role' => $admin['role'],
             ]);
         }
     }

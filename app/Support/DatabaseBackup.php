@@ -422,6 +422,23 @@ class DatabaseBackup
                             unset($row[$excluded]);
                         }
                         if ($table === 'users') {
+                            // Role tidak pernah dipercaya mentah dari
+                            // payload: backup lama tanpa role dan
+                            // payload yang diubah tidak boleh membuat
+                            // adminzahran kembali akses penuh atau
+                            // adminsyifa dapat Digital Marketing.
+                            $username = mb_strtolower((string) ($row['username'] ?? ''));
+                            $row['role'] = match (true) {
+                                $username === 'adminzahran'
+                                    || ($row['email'] ?? null) === 'adminzahran@barokahtour.local'
+                                    => 'marketing',
+                                $username === 'adminsyifa'
+                                    || ($row['email'] ?? null) === 'adminsyifa@barokahtour.local'
+                                    => 'operasional',
+                                in_array($row['role'] ?? null, ['marketing', 'operasional'], true)
+                                    => $row['role'],
+                                default => 'operasional',
+                            };
                             $row['password'] = $existingPasswords['id:'.($row['id'] ?? '')]
                                 ?? $existingPasswords['username:'.($row['username'] ?? '')]
                                 ?? $existingPasswords['email:'.($row['email'] ?? '')]

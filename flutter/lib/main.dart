@@ -308,6 +308,19 @@ class BarokahManifestApp extends StatelessWidget {
 /// saat server menjawab 401 (token kedaluwarsa/dicabut) dari layar mana pun.
 final navigatorKey = GlobalKey<NavigatorState>();
 
+/// Role akun yang login (dari server, login + GET /api/me):
+/// 'marketing' = HANYA Digital Marketing (adminzahran);
+/// 'operasional' = semua operasional tanpa marketing (adminsyifa).
+/// Server tetap menegakkan role di API; ini hanya tampilan/muat data.
+String peranPengguna = 'operasional';
+bool get hanyaMarketing => peranPengguna == 'marketing';
+void terapkanPeran(dynamic user) {
+  if (user is Map) {
+    final r = '${user['role'] ?? ''}';
+    if (r == 'marketing' || r == 'operasional') peranPengguna = r;
+  }
+}
+
 /// Peringatan degradasi: endpoint non-kritis yang gagal dimuat.
 /// Ditampilkan sebagai banner jujur, bukan menggagalkan seluruh aplikasi.
 final livePeringatan = <String>[];
@@ -389,6 +402,7 @@ bool _sedangKeLogin = false;
 /// banner, dan registry idempotency) agar tidak terbawa antar-sesi/
 /// antar-akun. Dipakai logout, 401 global, dan ganti password.
 void bersihkanStateSesi() {
+  peranPengguna = 'operasional';
   liveTrips.clear(); livePeserta.clear(); liveReminder.clear();
   liveNotifikasi.clear(); liveKonten.clear(); liveIde.clear();
   liveMarketingReport = {};
@@ -940,6 +954,10 @@ List<dynamic> _daftar(dynamic v) => v is List ? v : const [];
 
 /// Terapkan snapshot JSON (dari server atau cache terakhir) ke state live.
 void _terapkanSnapshot(Map<String, dynamic> snap) {
+  final peranSnap = '${snap['role'] ?? ''}';
+  if (peranSnap == 'marketing' || peranSnap == 'operasional') {
+    peranPengguna = peranSnap;
+  }
   final trips = <Trip>[];
   final peserta = <Peserta>[];
   final pesertaPerTrip = _peta(snap['peserta']);
@@ -1241,6 +1259,36 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
     return;
   }
   livePeringatan.clear();
+  if (hanyaMarketing) {
+    // Akun marketing: HANYA data Digital Marketing yang dimuat.
+    // Endpoint operasional tidak disentuh sama sekali (server 403).
+    Future<dynamic> amanM(String label, Future<dynamic> f) async {
+      try {
+        return await f;
+      } on ApiException catch (e) {
+        if (e.unauthorized) rethrow;
+        tambahPeringatan('$label gagal dimuat: ${e.message}');
+        return null;
+      }
+    }
+    final hasilM = await Future.wait<dynamic>([
+      amanM('Konten marketing', ApiClient.get('/api/marketing/contents')),
+      amanM('Bank ide', ApiClient.get('/api/marketing/ideas')),
+      amanM('Laporan marketing', ApiClient.get('/api/marketing/report')),
+    ]);
+    if (await TokenStore.read() != tokenAwal) return;
+    final snapM = <String, dynamic>{
+      'waktu': _tanggalId(DateTime.now().toIso8601String()),
+      'role': peranPengguna,
+      'trips': null, 'peserta': <String, dynamic>{},
+      'notif': null, 'reminder': null,
+      'konten': hasilM[0], 'ide': hasilM[1], 'report': hasilM[2],
+      'invoice': null,
+    };
+    _terapkanSnapshot(snapM);
+    await _simpanCache(snapM);
+    return;
+  }
   dynamic tripsJson;
   try {
     tripsJson = await _getSemuaHalaman('/api/trips');
@@ -1267,14 +1315,16 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
     aman('Notifikasi',
         _getSemuaHalaman('/api/notifications', maksHalaman: 3)),
     aman('Reminder', ApiClient.get('/api/reminders')),
-    aman('Konten marketing', ApiClient.get('/api/marketing/contents')),
-    aman('Bank ide', ApiClient.get('/api/marketing/ideas')),
-    aman('Laporan marketing', ApiClient.get('/api/marketing/report')),
+    // Akun operasional TIDAK memuat Digital Marketing (server 403).
+    Future<dynamic>.value(null),
+    Future<dynamic>.value(null),
+    Future<dynamic>.value(null),
     aman('Pengaturan invoice', ApiClient.get('/api/invoice-settings')),
   ]);
   final pesertaHasil = hasil[0] as List<dynamic>;
   final snap = <String, dynamic>{
     'waktu': _tanggalId(DateTime.now().toIso8601String()),
+    'role': peranPengguna,
     'trips': tripsJson,
     'peserta': {
       for (var i = 0; i < tripIds.length; i++)
@@ -1299,6 +1349,11 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
 /// bagian: 'peserta' (trip+peserta), 'notifikasi', 'reminder',
 /// 'marketing', 'invoiceSettings'.
 Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
+  // Bagian di luar role tidak pernah diminta ke server.
+  bagian = hanyaMarketing
+      ? bagian.intersection({'marketing'})
+      : bagian.difference({'marketing'});
+  if (bagian.isEmpty) return;
   Map<String, dynamic>? dariCache;
   if (_snapTerakhir == null) {
     dariCache = await _bacaCache();
@@ -1357,6 +1412,7 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
     if (hasil[i] != null) snap[kunci[i]] = hasil[i];
   }
   snap['waktu'] = _tanggalId(DateTime.now().toIso8601String());
+  snap['role'] = peranPengguna;
   if (tokenAwal.isNotEmpty && await TokenStore.read() != tokenAwal) return;
   _terapkanSnapshot(snap);
   await _simpanCache(snap);
@@ -1530,8 +1586,9 @@ class _LoginScreenState extends State<LoginScreen>
       final token = await TokenStore.read();
       if (token.isEmpty || !masihBerlaku(token)) return;
       try {
-        await ApiClient.get('/api/me',
+        final me = await ApiClient.get('/api/me',
             timeout: const Duration(seconds: 8));
+        terapkanPeran(_peta(me)['data']);
       } on ApiException catch (e) {
         if (e.unauthorized || !masihBerlaku(token)) return;
         if (await TokenStore.read() != token) return;
@@ -1610,6 +1667,7 @@ class _LoginScreenState extends State<LoginScreen>
       if (token.isEmpty) throw const ApiException('Server tidak memberi token login.');
       await TokenStore.write(token);
       tokenTersimpan = true;
+      terapkanPeran(r['user']);
       // Cache milik token/sesi lain tidak boleh terbawa ke sesi ini.
       final cacheLama = await _bacaCache();
       if (cacheLama != null &&
@@ -1890,14 +1948,23 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int idx = 0;
   final _pernahDibuka = <int>{0};
-  static const pages = [DashboardPage(), TripPage(), ManifestPage(), ReminderPage(), LainnyaPage()];
-  static const items = [
-    (CupertinoIcons.square_grid_2x2_fill, 'Beranda'),
-    (CupertinoIcons.bus, 'Trip'),
-    (CupertinoIcons.person_2_fill, 'Peserta'),
-    (CupertinoIcons.bell_fill, 'Reminder'),
-    (CupertinoIcons.ellipsis_circle_fill, 'Lainnya'),
-  ];
+  // Tab sesuai role: marketing hanya Digital Marketing + Lainnya
+  // (akun/pengaturan); operasional tanpa tab marketing.
+  List<Widget> get pages => hanyaMarketing
+      ? const [MarketingPage(), LainnyaPage()]
+      : const [DashboardPage(), TripPage(), ManifestPage(), ReminderPage(), LainnyaPage()];
+  List<(IconData, String)> get items => hanyaMarketing
+      ? const [
+          (CupertinoIcons.speaker_2_fill, 'Marketing'),
+          (CupertinoIcons.ellipsis_circle_fill, 'Lainnya'),
+        ]
+      : const [
+          (CupertinoIcons.square_grid_2x2_fill, 'Beranda'),
+          (CupertinoIcons.bus, 'Trip'),
+          (CupertinoIcons.person_2_fill, 'Peserta'),
+          (CupertinoIcons.bell_fill, 'Reminder'),
+          (CupertinoIcons.ellipsis_circle_fill, 'Lainnya'),
+        ];
   @override
   Widget build(BuildContext context) => Scaffold(
         body: GlassBg(child: Column(children: [
@@ -1961,7 +2028,7 @@ Widget brandHeader(BuildContext context) => Padding(
       child: Row(children: [
         logoBarokah(height: 26),
         const Spacer(),
-        const _LoncengNotifikasi(),
+        if (!hanyaMarketing) const _LoncengNotifikasi(),
       ]),
     );
 /// Lonceng notifikasi admin + badge belum dibaca di header.
@@ -2073,20 +2140,6 @@ class _DashboardPageState extends State<DashboardPage> {
           const SizedBox(width: 12),
           _stat('Sisa kursi', '$sisa', CupertinoIcons.ticket_fill),
         ])),
-      Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
-        child: GestureDetector(
-          onTap: () => Navigator.push(context,
-              CupertinoPageRoute(builder: (_) => const MarketingPage())),
-          child: Glass(child: Row(children: [
-            const Icon(CupertinoIcons.speaker_2_fill, color: goldText, size: 26),
-            const SizedBox(width: 14),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Pengingat Posting', style: cardTitle),
-              Text('Jadwal konten hari ini & yang terlewat ada di Digital Marketing. '
-                  'KPI bulan ini target 20–25 konten.', style: sub),
-            ])),
-            const Icon(CupertinoIcons.chevron_right, color: inkSoft, size: 18),
-          ])))),
       Padding(padding: const EdgeInsets.fromLTRB(22, 22, 22, 8),
           child: Text('Keberangkatan terdekat', style: cardTitle)),
       if (liveTrips.isEmpty)
@@ -13822,77 +13875,79 @@ class _LainnyaPageState extends State<LainnyaPage> {
     return refreshable(context, ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 120), children: [
-      pageHeader(context, 'Lainnya', 'Laporan, operasional & pengaturan'),
+      pageHeader(context, 'Lainnya', hanyaMarketing
+          ? 'Digital Marketing & pengaturan akun'
+          : 'Laporan, operasional & pengaturan'),
       const SizedBox(height: 10),
-      _menu(context, CupertinoIcons.bell_fill, 'Notifikasi',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.bell_fill, 'Notifikasi',
           notifikasiBelumDibaca > 0
               ? '$notifikasiBelumDibaca belum dibaca • peserta baru, pembayaran, reminder H-5'
               : 'Peserta baru, pembayaran masuk & reminder H-5',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const NotifikasiPage()))),
-      _menu(context, CupertinoIcons.chart_bar_fill, 'Laporan',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.chart_bar_fill, 'Laporan',
           'Laporan lengkap per trip & sumber lead, bisa dibagikan sebagai teks',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const LaporanPage()))),
-      _menu(context, CupertinoIcons.arrow_down_doc_fill, 'Import Peserta',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.arrow_down_doc_fill, 'Import Peserta',
           'Tempel CSV peserta, anti duplikat nomor WA, ada template siap salin',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const ImportPesertaPage()))),
-      _menu(context, CupertinoIcons.arrow_uturn_left_circle_fill, 'Refund & Reschedule',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.arrow_uturn_left_circle_fill, 'Refund & Reschedule',
           'Proses refund dan pindah trip peserta langsung dari aplikasi',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const RefundReschedulePage()))),
-      _menu(context, CupertinoIcons.cloud_upload_fill, 'Backup',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.cloud_upload_fill, 'Backup',
           'Lihat daftar backup, buat backup baru, unduh/bagikan file backup',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const BackupPage()))),
-      _menu(context, CupertinoIcons.trash_fill, 'Sampah',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.trash_fill, 'Sampah',
           'Data terhapus (soft-delete): pulihkan atau hapus permanen',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const SampahPage()))),
       _menu(context, CupertinoIcons.lock_shield_fill, 'Token API',
           'Perangkat yang login: lihat & cabut token yang tidak dikenal',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const TokenApiPage()))),
-      _menu(context, CupertinoIcons.person_crop_circle_badge_checkmark, 'Penanda Tangan Invoice',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.person_crop_circle_badge_checkmark, 'Penanda Tangan Invoice',
           'Tambah, edit, jadikan default, dan hapus profil penanda tangan',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const InvoiceSignersPage()))),
-      _menu(context, CupertinoIcons.list_bullet_below_rectangle, 'Audit Log',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.list_bullet_below_rectangle, 'Audit Log',
           'Riwayat aktivitas admin di server: pembayaran, refund, backup, dan lainnya',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const AuditLogPage()))),
       _menu(context, CupertinoIcons.lock_rotation, 'Ganti Password',
           'Ganti password akun admin yang sedang login',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const GantiPasswordPage()))),
-      _menu(context, CupertinoIcons.bus, 'Denah Duduk',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.bus, 'Denah Duduk',
           'Pilih trip asli: preset bus/Hiace/custom 1-100, kursi terisi terlihat, bagikan link/WA',
           onTap: () => _pilihTripDenah(context)),
-      _menu(context, CupertinoIcons.speaker_2_fill, 'Digital Marketing',
+      if (hanyaMarketing) _menu(context, CupertinoIcons.speaker_2_fill, 'Digital Marketing',
           'Pusat konten & KPI 20–25, pengingat posting, bank ide/hook, laporan bulanan',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const MarketingPage()))),
-      _menu(context, CupertinoIcons.doc_text_fill, 'Invoice',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.doc_text_fill, 'Invoice',
           'Satu orang satu invoice: nama, sudah bayar berapa, sisa, lunas/belum lunas/overdue',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceDashboardPage()))),
       // Modul InvoiceTemple dibuka langsung dari sini (tab hub), tidak
       // perlu masuk Invoice dulu lalu mencari tombol Advance kecil.
-      _menu(context, CupertinoIcons.bolt_fill, 'Invoice Advance',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.bolt_fill, 'Invoice Advance',
           'Buat invoice bebas satu per satu: sewa bus, gathering, study tour, event, jasa lain',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceTempleHubPage()))),
-      _menu(context, CupertinoIcons.doc_on_doc_fill, 'Estimates',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.doc_on_doc_fill, 'Estimates',
           'Penawaran harga untuk klien, bisa diubah jadi Invoice Advance',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(
                   builder: (_) => const InvoiceTempleHubPage(tabAwal: 1)))),
-      _menu(context, CupertinoIcons.cart_fill, 'Purchase Orders',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.cart_fill, 'Purchase Orders',
           'Pesanan pembelian ke vendor, bisa diubah jadi invoice',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(
                   builder: (_) => const InvoiceTempleHubPage(tabAwal: 2)))),
-      _menu(context, CupertinoIcons.cube_box_fill, 'Inventory',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.cube_box_fill, 'Inventory',
           'Stok barang: tambah item, stok masuk/keluar, riwayat pergerakan',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(
                   builder: (_) => const InvoiceTempleHubPage(tabAwal: 3)))),
-      _menu(context, CupertinoIcons.creditcard_fill, 'Receipts',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.creditcard_fill, 'Receipts',
           'Bukti pembayaran yang diterima dari klien',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(
                   builder: (_) => const InvoiceTempleHubPage(tabAwal: 4)))),
-      _menu(context, CupertinoIcons.gear_alt_fill, 'Pengaturan Invoice',
+      if (!hanyaMarketing) _menu(context, CupertinoIcons.gear_alt_fill, 'Pengaturan Invoice',
           'Kop perusahaan, rekening bank, terms, dan penanda tangan invoice',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceSettingsPage()))),

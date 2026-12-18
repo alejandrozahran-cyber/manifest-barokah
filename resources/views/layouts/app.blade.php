@@ -347,15 +347,20 @@
         @php
             // syncReminders tidak lagi jalan tiap page load: cukup lewat
             // polling badge / halaman notifikasi (di-throttle 15 menit).
-            $unreadNotifications = \App\Models\AdminNotification::unreadCount();
+            // Notifikasi peserta/pembayaran khusus operasional;
+            // akun marketing tidak melihat loncengnya sama sekali.
+            $unreadNotifications = auth()->user()->isOperasional()
+                ? \App\Models\AdminNotification::unreadCount() : 0;
         @endphp
         <div class="header-actions">
+        @if (auth()->user()->isOperasional())
         <a class="bell" href="{{ route('notifications.index') }}" aria-label="Notifikasi admin{{ $unreadNotifications ? ', '.$unreadNotifications.' belum dibaca' : '' }}" title="Notifikasi admin">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
             @if ($unreadNotifications > 0)
                 <span class="bell-badge" id="bell-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>
             @endif
         </a>
+        @endif
         <form method="POST" action="{{ route('logout') }}">
             @csrf
             <button class="logout" type="submit" title="Keluar ({{ auth()->user()->name }})" aria-label="Keluar ({{ auth()->user()->name }})">
@@ -369,6 +374,9 @@
 <main>
     @if (session('success'))
         <div class="flash">{{ session('success') }}</div>
+    @endif
+    @if (session('error'))
+        <div class="errors"><div>{{ session('error') }}</div></div>
     @endif
     @if ($errors->any())
         <div class="errors">
@@ -384,6 +392,7 @@
     @endphp
     <nav class="mainnav" aria-label="Navigasi utama">
         <div class="nav-scroll">
+        @if (auth()->user()->isOperasional())
         <a href="{{ route('trips.index') }}" class="{{ request()->routeIs('trips.*', 'seat-maps.*', 'participants.seats.*') ? 'active' : '' }}" title="Peserta &amp; Denah Duduk ada di dalam tiap trip: buka trip, lalu Manifest Peserta / Denah Duduk">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.5 5.6 7.8A2 2 0 0 1 7.6 6.2h8.8a2 2 0 0 1 2 1.6L20 16.5"/><path d="M3.5 16.5h17v2.2a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3Z"/><circle cx="7.4" cy="13.2" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.6" cy="13.2" r="1.1" fill="currentColor" stroke="none"/></svg>
             Daftar Trip
@@ -401,14 +410,18 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12V21l-2-1.4-2 1.4-2-1.4L10 21l-2-1.4L6 21Z"/><path d="m9 12.5 2 2 4-4.5"/></svg>
             Invoice <span class="chev" aria-hidden="true">▾</span>
         </button>
+        @endif
+        @if (auth()->user()->isMarketing())
         <a href="{{ route('marketing.index') }}" class="{{ request()->routeIs('marketing.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 11 14-5.5v13L3.5 13Z"/><path d="M7 13.2V18a2 2 0 0 0 4 0v-3.4"/><path d="M20.5 9.5a4.4 4.4 0 0 1 0 5"/></svg>
             Digital Marketing
         </a>
+        @endif
         <button type="button" class="nav-toggle {{ $otherRoutes ? 'active' : '' }}" data-nav-toggle="nav-lainnya" aria-expanded="{{ $otherRoutes ? 'true' : 'false' }}" aria-controls="nav-lainnya">
             Lainnya <span class="chev" aria-hidden="true">▾</span>
         </button>
         </div>
+        @if (auth()->user()->isOperasional())
         <div class="nav-sub {{ $invoiceRoutes ? 'open' : '' }}" id="nav-invoice" aria-label="Submenu Invoice">
             <a href="{{ route('invoices.dashboard') }}" class="{{ request()->routeIs('invoices.dashboard', 'participants.invoice*') ? 'active' : '' }}">Invoice Peserta</a>
             <a href="{{ route('invoices.advance.index') }}" class="{{ request()->routeIs('invoices.advance.index', 'invoices.advance.show', 'invoices.advance.create', 'invoices.advance.edit') ? 'active' : '' }}">Advance</a>
@@ -419,14 +432,21 @@
             <a href="{{ route('invoices.advance.receipts.index') }}" class="{{ request()->routeIs('invoices.advance.receipts.*') ? 'active' : '' }}">Receipts</a>
             <a href="{{ route('invoice-settings.edit') }}" class="{{ request()->routeIs('invoice-settings.*', 'invoice-signers.*') ? 'active' : '' }}">Pengaturan Invoice</a>
         </div>
+        @endif
         <div class="nav-sub {{ $otherRoutes ? 'open' : '' }}" id="nav-lainnya" aria-label="Submenu lainnya">
+            @if (auth()->user()->isOperasional())
             <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">Backup</a>
             <a href="{{ route('audit-log.index') }}" class="{{ request()->routeIs('audit-log.*') ? 'active' : '' }}">Audit Log</a>
+            @endif
             <a href="{{ route('password.edit') }}" class="{{ request()->routeIs('password.*') ? 'active' : '' }}">Ganti Password</a>
+            @if (auth()->user()->isOperasional())
             <a href="{{ route('trash.index') }}" class="{{ request()->routeIs('trash.*') ? 'active' : '' }}">Sampah</a>
+            @endif
             <a href="{{ route('api-tokens.index') }}" class="{{ request()->routeIs('api-tokens.*') ? 'active' : '' }}">Token API</a>
+            @if (auth()->user()->isOperasional())
             <span class="nav-hint">Peserta &amp; Denah Duduk ada di dalam tiap trip:</span>
             <a href="{{ route('trips.index') }}">Daftar Trip → pilih trip → Manifest Peserta / Denah Duduk</a>
+            @endif
         </div>
         <noscript><style>.nav-sub{display:flex}</style></noscript>
     </nav>
@@ -446,6 +466,7 @@ document.querySelectorAll('[data-nav-toggle]').forEach(function (btn) {
     });
 });
 </script>
+@if (auth()->user()->isOperasional())
 <script>
 // Badge lonceng diperbarui berkala; notifikasi browser muncul bila admin
 // sudah memberi izin dan tab aplikasi sedang terbuka. Push HP saat
@@ -489,6 +510,7 @@ document.querySelectorAll('[data-nav-toggle]').forEach(function (btn) {
     setInterval(poll, 60000);
 })();
 </script>
+@endif
 @endauth
 </body>
 </html>
