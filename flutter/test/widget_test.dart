@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:barokah_manifest/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets('Login Barokah Manifest tampil', (tester) async {
@@ -150,6 +151,9 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
+    // Menu Laporan/operasional hanya untuk role operasional.
+    peranPengguna = 'operasional';
+    addTearDown(() => peranPengguna = null);
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LainnyaPage())));
     expect(find.text('Laporan'), findsOneWidget);
     expect(find.text('Check-in Hari H'), findsNothing);
@@ -1388,6 +1392,9 @@ void main() {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
+    // Menu modul InvoiceTemple di Lainnya hanya role operasional.
+    peranPengguna = 'operasional';
+    addTearDown(() => peranPengguna = null);
 
     await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: LainnyaPage())));
@@ -2091,6 +2098,10 @@ void main() {
     expect(idxShellAman(2, 5), 2);
     expect(idxShellAman(0, 0), 0);
 
+    // SharedPreferences asli menggantung di test() polos tanpa mock
+    // platform channel (timeout 30 dtk di CI).
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({});
     logErrorMemori.add('catatan sesi lama');
     bersihkanStateSesi();
     expect(logErrorMemori, isEmpty);
