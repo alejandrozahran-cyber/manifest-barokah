@@ -15,7 +15,12 @@
             <a class="btn ghost" href="{{ route('notifications.index') }}">Ke Notifikasi</a>
             <a class="btn ghost" href="{{ route('trash.index') }}">Cek Sampah</a>
         @else
-            <a class="btn" href="{{ route('login') }}">Login Admin</a>
+            {{-- URL relatif (path saja): tombol selalu menuju /login di
+                 host yang sama dengan halaman ini, tidak bergantung pada
+                 APP_URL/proxy yang bisa membuat URL absolut salah host
+                 lalu 404 lagi. Route-nya GET /login bernama 'login'
+                 (routes/web.php); tidak ada route /admin/login. --}}
+            <a class="btn" href="{{ route('login', [], false) }}">Login Admin</a>
         @endauth
     </div>
 </div>

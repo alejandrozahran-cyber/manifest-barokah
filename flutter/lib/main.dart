@@ -2170,7 +2170,7 @@ class TripCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 14),
               onPressed: () => Navigator.push(context,
                 CupertinoPageRoute(builder: (_) => DenahPage(trip: t))),
-              child: const Text('Denah Duduk', style: TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13)))),
+              child: const Text('Denah Duduk', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: navy, fontWeight: FontWeight.w700, fontSize: 13)))),
             const SizedBox(width: 8),
             _tombolKecil(CupertinoIcons.pencil, 'Edit', () async {
               await Navigator.push(context,
@@ -2208,20 +2208,23 @@ class TripCard extends StatelessWidget {
                   style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 12.5)))),
           ]),
         ]));
+  // Expanded + label ellipsis: di layar 320px font besar, lebar intrinsik
+  // Edit/Laporan/Hapus membuat Row aksi overflow (202px).
   Widget _tombolKecil(IconData icon, String label, VoidCallback onTap,
           {bool merah = false}) =>
-      CupertinoButton(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 13),
+      Expanded(child: CupertinoButton(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
         color: merah
             ? const Color(0xFFD63A55).withValues(alpha: 0.85)
             : azure.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(14),
         onPressed: onTap,
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           Icon(icon, size: 14, color: merah ? Colors.white : ink), const SizedBox(width: 4),
-          Text(label, style: TextStyle(
-              fontSize: 12, color: merah ? Colors.white : ink, fontWeight: FontWeight.w700)),
-        ]));
+          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+              fontSize: 12, color: merah ? Colors.white : ink, fontWeight: FontWeight.w700))),
+        ])));
 }
 
 /// Banner aurora artistik pengganti foto event yang belum di-upload.

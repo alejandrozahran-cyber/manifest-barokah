@@ -39,6 +39,14 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.token' => AuthenticateApiToken::class,
             'api.idempotency' => ApiIdempotency::class,
         ]);
+        // Redirect auth eksplisit + relatif (path saja, host yang sama):
+        // guest -> GET /login (route 'login'), user yang sudah login
+        // -> daftar trip '/'. Tanpa ini default Laravel mengandalkan
+        // route 'login' untuk guest dan '/home' untuk user — '/home'
+        // tidak ada di aplikasi ini (404) bila middleware guest kelak
+        // dipakai, dan URL absolut bisa salah host di belakang proxy.
+        $middleware->redirectGuestsTo(fn () => route('login', [], false));
+        $middleware->redirectUsersTo(fn () => route('trips.index', [], false));
         // Auth token API jalan sebelum route-model binding: request tanpa
         // token selalu 401, bukan 404 yang membocorkan ada/tidaknya ID.
         $middleware->prependToPriorityList(

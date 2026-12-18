@@ -1886,7 +1886,10 @@ void main() {
     await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: ManifestPage())));
     await tester.pump();
-    await tester.scrollUntilVisible(find.text('Preview Invoice'), 200);
+    // ManifestPage punya 2 Scrollable (daftar vertikal + bar horizontal);
+    // tanpa scrollable eksplisit scrollUntilVisible ambigu (too many elements).
+    await tester.scrollUntilVisible(find.text('Preview Invoice'), 200,
+        scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Preview Invoice'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Invoice Date : 2 Nov 2026'), findsOneWidget);

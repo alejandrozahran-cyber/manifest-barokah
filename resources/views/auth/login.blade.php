@@ -201,7 +201,8 @@
     <span class="eyebrow">Admin Barokah</span>
     <h1>Log in</h1>
     <p class="muted">Masuk untuk mengelola manifest peserta Barokah Tour Indonesia.</p>
-    <form id="login-form" method="POST" action="{{ route('login') }}">
+    {{-- Action relatif: POST selalu ke /login host yang sama. --}}
+    <form id="login-form" method="POST" action="{{ route('login', [], false) }}">
         @csrf
         <label for="username">Username</label>
         <input id="username" type="text" name="username" value="{{ old('username') }}" placeholder="Username admin" autocomplete="username" required autofocus>
@@ -254,6 +255,7 @@
   var form = document.getElementById('login-form');
   var errorBox = document.getElementById('login-error');
   var overlay = document.getElementById('login-overlay');
+  var dashboardUrl = @json(route('trips.index', [], false));
 
   /* ---------- Keadaan pegas maskot + cahaya ---------- */
   var target = { x: 0, y: 0 }, pos = { x: 0, y: 0 }, vel = { x: 0, y: 0 };
@@ -420,7 +422,12 @@
       }).then(function (res) {
         var url = new URL(res.url);
         var gagal = url.pathname.endsWith('/login');
-        if (!res.ok || gagal) {
+        // Login DITERIMA tetapi halaman tujuan (intended, mis. trip
+        // yang sudah dihapus) 404: fetch mengikuti redirect ke sana.
+        // Itu bukan login gagal — antar ke dashboard, jangan tampilkan
+        // "Login gagal (404)" padahal sesi sudah masuk.
+        var tujuanHilang = res.status === 404 && !gagal;
+        if ((!res.ok || gagal) && !tujuanHilang) {
           btn.disabled = false; btn.textContent = 'Masuk sebagai Admin';
           // Bedakan penyebab: jangan semua disamarkan "password salah".
           if (res.status === 419) {
@@ -429,6 +436,10 @@
             tampilTerkunci('Terlalu banyak percobaan login. Tunggu sebentar, lalu coba lagi.', 'Terlalu Banyak Percobaan');
           } else if (res.status >= 500) {
             tampilTerkunci('Server sedang bermasalah (' + res.status + '). Coba lagi sebentar lagi; ini bukan salah password.', 'Server Bermasalah');
+          } else if (res.status === 404) {
+            // POST /login sendiri 404 (route/deploy bermasalah),
+            // bukan password salah.
+            tampilTerkunci('Halaman login tidak ditemukan (404). Muat ulang halaman ini; bila tetap muncul, hubungi admin.', 'Login Tidak Ditemukan');
           } else if (gagal) {
             // Ambil pesan error asli dari halaman login (mis. rate limit).
             if ((res.headers.get('content-type') || '').indexOf('application/json') >= 0) {
@@ -454,13 +465,17 @@
         }
         bunyiBerangkat();
         document.getElementById('overlay-title').textContent = 'Berangkat!';
-        document.getElementById('overlay-text').textContent = 'Login berhasil, menuju dashboard…';
+        document.getElementById('overlay-text').textContent = tujuanHilang
+          ? 'Login berhasil, halaman tujuan sudah tidak ada — menuju dashboard…'
+          : 'Login berhasil, menuju dashboard…';
         setTimeout(function () {
           taburJejak();
           overlay.className = 'login-overlay show journey';
           overlay.setAttribute('aria-hidden', 'false');
         }, reduced ? 60 : 80);
-        setTimeout(function () { window.location.href = res.url; }, reduced ? 240 : 2250);
+        setTimeout(function () {
+          window.location.href = tujuanHilang ? dashboardUrl : res.url;
+        }, reduced ? 240 : 2250);
       }).catch(function () {
         btn.disabled = false; btn.textContent = 'Masuk sebagai Admin';
         form.submit();
