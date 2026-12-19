@@ -33,7 +33,7 @@
 
         <label for="photo">Foto event / trip</label>
         @if ($trip->photoUrl())
-            <img class="photo-preview" src="{{ $trip->photoUrl() }}" alt="Foto {{ $trip->name }}">
+            <img class="photo-preview" src="{{ $trip->photoUrl() }}" alt="Foto {{ $trip->name }}" onerror="this.style.display='none'">
             <label style="display:flex;align-items:center;gap:9px;font-weight:500">
                 <input type="checkbox" name="remove_photo" value="1" style="width:auto"> Hapus foto ini
             </label>

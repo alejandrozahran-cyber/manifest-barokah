@@ -38,11 +38,51 @@ class MarketingController extends Controller
         return response()->json(\App\Support\WeeklyStrategy::build());
     }
 
-    /** GET /api/marketing/contents?month=YYYY-MM&platform=&status= */
+    /**
+     * GET /api/marketing/contents?month=YYYY-MM&platform=&status=
+     * Untuk APK: selain konten bulan terpilih, ikut disertakan
+     * draft tanpa jadwal, overdue sebelum awal bulan yang belum
+     * terposting, dan terjadwal s.d. 7 hari setelah akhir bulan —
+     * supaya draft/overdue tidak "hilang" dari HP. Satu query OR
+     * terkurung, jadi tidak ada baris dobel; bentuk respons sama.
+     * (Kalender web tetap murni sebulan, tidak diubah.)
+     */
     public function contents(Request $request): JsonResponse
     {
         $month = WebMarketingController::validMonth($request->query('month'));
-        $items = ContentItem::forMonth($month)
+        [$year, $mon] = array_map('intval', explode('-', $month));
+        $start = \Illuminate\Support\Carbon::create($year, $mon, 1)->startOfMonth();
+        $end = $start->copy()->endOfMonth();
+        $plusWeek = $end->copy()->addDays(7);
+        $items = ContentItem::query()
+            ->where(function ($q) use ($start, $end, $plusWeek) {
+                // Bulan terpilih (semantik forMonth yang lama).
+                $q->where(function ($bulan) use ($start, $end) {
+                    $bulan->whereBetween('scheduled_at', [$start, $end])
+                        ->orWhere(function ($tanpaJadwal) use ($start, $end) {
+                            $tanpaJadwal->whereNull('scheduled_at')
+                                ->whereBetween('posted_at', [$start, $end]);
+                        });
+                })
+                    // Draft tanpa jadwal & belum terposting.
+                    ->orWhere(function ($draft) {
+                        $draft->where('status', 'draft')
+                            ->whereNull('scheduled_at')
+                            ->whereNull('posted_at');
+                    })
+                    // Overdue: terjadwal sebelum awal bulan, belum posted.
+                    ->orWhere(function ($overdue) use ($start) {
+                        $overdue->where('status', '!=', 'posted')
+                            ->whereNull('posted_at')
+                            ->whereNotNull('scheduled_at')
+                            ->where('scheduled_at', '<', $start);
+                    })
+                    // Terjadwal s.d. 7 hari setelah akhir bulan.
+                    ->orWhere(function ($depan) use ($end, $plusWeek) {
+                        $depan->where('scheduled_at', '>', $end)
+                            ->where('scheduled_at', '<=', $plusWeek);
+                    });
+            })
             ->when(in_array($request->query('platform'), ContentItem::PLATFORMS, true),
                 fn ($q) => $q->where('platform', $request->query('platform')))
             ->when(array_key_exists((string) $request->query('status'), ContentItem::STATUSES),

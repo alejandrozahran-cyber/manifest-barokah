@@ -18,7 +18,7 @@
 </div>
 
 <form method="POST" action="{{ route('marketing.ideas.store') }}" class="card">
-    @csrf
+    @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
     <strong>Tambah ke Bank</strong>
     <div class="grid">
         <div>
@@ -81,7 +81,7 @@
 </form>
 
 @forelse ($ideas as $idea)
-    <div class="card">
+    <div class="card" id="ide-{{ $idea->id }}">
         <div class="row between">
             <div>
                 <strong>{{ $idea->title }}</strong>

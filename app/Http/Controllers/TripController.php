@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Support\ParticipantActions;
+use App\Support\Idempotency;
 use App\Models\Trip;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -58,6 +59,12 @@ class TripController extends Controller
     }
 
     public function store(Request $request): RedirectResponse
+    {
+        return $this->guarded($request, 'trip.store',
+            fn () => $this->storeOnce($request));
+    }
+
+    private function storeOnce(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
         if ($request->hasFile('photo')) {
@@ -129,6 +136,12 @@ class TripController extends Controller
 
     public function update(Request $request, Trip $trip): RedirectResponse
     {
+        return $this->guarded($request, 'trip.update.'.$trip->id,
+            fn () => $this->updateOnce($request, $trip));
+    }
+
+    private function updateOnce(Request $request, Trip $trip): RedirectResponse
+    {
         $data = $this->validated($request);
         if ($request->hasFile('photo')) {
             $data['photo_path'] = Trip::storePhoto($request->file('photo'));
@@ -167,5 +180,24 @@ class TripController extends Controller
         ]);
         unset($data['photo'], $data['remove_photo']);
         return $data;
+    }
+
+    /**
+     * Submit dobel form web (klik dua kali/refresh POST) diabaikan
+     * lewat token _idem; token kosong tidak memblokir (form lama).
+     * Mutasi/validasi gagal melepas token supaya form bisa
+     * diperbaiki dan dikirim ulang. Pola ManualInvoiceController.
+     */
+    private function guarded(Request $request, string $scope, callable $action): RedirectResponse
+    {
+        if (Idempotency::webDuplicate($request, $scope)) {
+            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
+        }
+        try {
+            return $action();
+        } catch (\Throwable $e) {
+            Idempotency::webRelease($request, $scope);
+            throw $e;
+        }
     }
 }

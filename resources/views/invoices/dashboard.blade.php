@@ -95,7 +95,7 @@
                 @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                 <div class="grid">
                     <div><label>Nominal (Rp)</label><input type="number" name="amount" min="1" step="1" required placeholder="cth. 500000"></div>
-                    <div><label>Tanggal bayar</label><input type="date" name="paid_at" value="{{ now()->format('Y-m-d') }}" required></div>
+                    <div><label>Tanggal bayar</label><input type="date" name="paid_at" max="{{ now()->format('Y-m-d') }}" value="{{ now()->format('Y-m-d') }}" required></div>
                     <div><label>Metode</label><input name="method" placeholder="Transfer / tunai"></div>
                     <div><label>Catatan</label><input name="note" placeholder="DP / cicilan / pelunasan"></div>
                 </div>

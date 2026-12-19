@@ -79,10 +79,10 @@
     <table class="totals">
       <tr><td class="lbl">Subtotal</td><td><b>Rp <span data-pv="subtotal">{{ $fmt($inv['subtotal'] ?? $inv['total']) }}</span></b></td></tr>
       @if (array_key_exists('discount_amount', $inv))
-      <tr data-pv-line="discount" @if (empty($inv['discount_amount'])) style="display:none" @endif><td data-pv="discount_label">Discount{{ isset($inv['discount_percent']) && $inv['discount_percent'] !== null ? ' ('.str_replace('.', ',', rtrim(rtrim((string) $inv['discount_percent'], '0'), '.')).'%)' : '' }}</td><td>- Rp <span data-pv="discount">{{ $fmt($inv['discount_amount'] ?? 0) }}</span></td></tr>
+      <tr data-pv-line="discount" @if (empty($inv['discount_amount'])) style="display:none" @endif><td data-pv="discount_label">Discount{{ isset($inv['discount_percent']) && $inv['discount_percent'] !== null ? ' ('.$fmtQty($inv['discount_percent']).'%)' : '' }}</td><td>- Rp <span data-pv="discount">{{ $fmt($inv['discount_amount'] ?? 0) }}</span></td></tr>
       @endif
       @if (array_key_exists('tax_amount', $inv))
-      <tr data-pv-line="tax" @if (empty($inv['tax_amount'])) style="display:none" @endif><td data-pv="tax_label">Tax{{ isset($inv['tax_percent']) && $inv['tax_percent'] !== null ? ' ('.str_replace('.', ',', rtrim(rtrim((string) $inv['tax_percent'], '0'), '.')).'%)' : '' }}</td><td>Rp <span data-pv="tax">{{ $fmt($inv['tax_amount'] ?? 0) }}</span></td></tr>
+      <tr data-pv-line="tax" @if (empty($inv['tax_amount'])) style="display:none" @endif><td data-pv="tax_label">Tax{{ isset($inv['tax_percent']) && $inv['tax_percent'] !== null ? ' ('.$fmtQty($inv['tax_percent']).'%)' : '' }}</td><td>Rp <span data-pv="tax">{{ $fmt($inv['tax_amount'] ?? 0) }}</span></td></tr>
       @endif
       <tr class="rule"><td class="lbl">Total</td><td><b>Rp <span data-pv="total">{{ $fmt($inv['total']) }}</span></b></td></tr>
       <tr><td data-pv="paid_label">Paid{{ !empty($inv['paid_date']) ? ' ('.$inv['paid_date'].')' : '' }}</td><td>Rp <span data-pv="paid">{{ $fmt($inv['paid']) }}</span></td></tr>

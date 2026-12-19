@@ -260,7 +260,7 @@
   <div class="deco bl"></div><div class="deco bl2"></div>
   <div class="sheet-inner">
     <div class="head">
-      <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel" width="280" height="90" loading="eager" decoding="async">
+      <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel" width="280" height="90" loading="eager" decoding="async" onerror="this.style.display='none'">
       <div class="title">
         <h1>{{ $seatMap->custom_title ?: 'DENAH DUDUK' }}</h1>
         <div class="divider"></div>

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\InvoiceSigner;
+use App\Support\Idempotency;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -12,6 +13,12 @@ class InvoiceSignerController extends Controller
 {
     /** Tambah profil penanda tangan: nama + upload gambar TTD (PNG transparan disarankan). */
     public function store(Request $request): RedirectResponse
+    {
+        return $this->guarded($request, 'invoice_signer.store',
+            fn () => $this->storeOnce($request));
+    }
+
+    private function storeOnce(Request $request): RedirectResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -37,6 +44,12 @@ class InvoiceSignerController extends Controller
 
     /** Ganti nama dan/atau gambar TTD profil yang sudah ada. */
     public function update(Request $request, InvoiceSigner $signer): RedirectResponse
+    {
+        return $this->guarded($request, 'invoice_signer.update.'.$signer->id,
+            fn () => $this->updateOnce($request, $signer));
+    }
+
+    private function updateOnce(Request $request, InvoiceSigner $signer): RedirectResponse
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
@@ -109,7 +122,13 @@ class InvoiceSignerController extends Controller
         ]);
     }
 
-    public function makeDefault(InvoiceSigner $signer): RedirectResponse
+    public function makeDefault(Request $request, InvoiceSigner $signer): RedirectResponse
+    {
+        return $this->guarded($request, 'invoice_signer.default.'.$signer->id,
+            fn () => $this->makeDefaultOnce($signer));
+    }
+
+    private function makeDefaultOnce(InvoiceSigner $signer): RedirectResponse
     {
         $signer->makeDefault();
         AuditLog::record('invoice_signer.default',
@@ -119,7 +138,13 @@ class InvoiceSignerController extends Controller
             ->with('success', '"'.$signer->name.'" sekarang penanda tangan default invoice baru.');
     }
 
-    public function destroy(InvoiceSigner $signer): RedirectResponse
+    public function destroy(Request $request, InvoiceSigner $signer): RedirectResponse
+    {
+        return $this->guarded($request, 'invoice_signer.destroy.'.$signer->id,
+            fn () => $this->destroyOnce($signer));
+    }
+
+    private function destroyOnce(InvoiceSigner $signer): RedirectResponse
     {
         $wasDefault = $signer->is_default;
         $name = $signer->name;
@@ -133,5 +158,24 @@ class InvoiceSignerController extends Controller
 
         return redirect()->route('invoice-settings.edit')
             ->with('success', 'Profil penanda tangan "'.$name.'" dihapus.');
+    }
+
+    /**
+     * Submit dobel form web (klik dua kali/refresh POST) diabaikan
+     * lewat token _idem; token kosong tidak memblokir (form lama).
+     * Mutasi/validasi gagal melepas token supaya form bisa
+     * diperbaiki dan dikirim ulang. Pola ManualInvoiceController.
+     */
+    private function guarded(Request $request, string $scope, callable $action): RedirectResponse
+    {
+        if (Idempotency::webDuplicate($request, $scope)) {
+            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
+        }
+        try {
+            return $action();
+        } catch (\Throwable $e) {
+            Idempotency::webRelease($request, $scope);
+            throw $e;
+        }
     }
 }

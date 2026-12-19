@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\ContentIdea;
+use App\Support\Idempotency;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -40,6 +41,12 @@ class ContentIdeaController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        return $this->guarded($request, 'marketing.idea.store',
+            fn () => $this->storeOnce($request));
+    }
+
+    private function storeOnce(Request $request): RedirectResponse
+    {
         $idea = ContentIdea::create($this->validated($request));
         AuditLog::record('marketing.idea_created', 'Ide marketing "'.$idea->title.'" ditambahkan.', $idea, strict: true);
 
@@ -65,6 +72,12 @@ class ContentIdeaController extends Controller
 
     /** Jadikan item kalender konten (draft), lalu buka form editnya. */
     public function convert(Request $request, ContentIdea $idea): RedirectResponse
+    {
+        return $this->guarded($request, 'marketing.idea.convert.'.$idea->id,
+            fn () => $this->convertOnce($request, $idea));
+    }
+
+    private function convertOnce(Request $request, ContentIdea $idea): RedirectResponse
     {
         $data = $request->validate([
             'platform' => ['nullable', Rule::in(\App\Models\ContentItem::PLATFORMS)],
@@ -100,5 +113,24 @@ class ContentIdeaController extends Controller
         $data['status'] ??= 'baru';
 
         return $data;
+    }
+
+    /**
+     * Submit dobel form web (klik dua kali/refresh POST) diabaikan
+     * lewat token _idem; token kosong tidak memblokir (form lama).
+     * Mutasi/validasi gagal melepas token supaya form bisa
+     * diperbaiki dan dikirim ulang. Pola ManualInvoiceController.
+     */
+    private function guarded(Request $request, string $scope, callable $action): RedirectResponse
+    {
+        if (Idempotency::webDuplicate($request, $scope)) {
+            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
+        }
+        try {
+            return $action();
+        } catch (\Throwable $e) {
+            Idempotency::webRelease($request, $scope);
+            throw $e;
+        }
     }
 }

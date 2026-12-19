@@ -221,7 +221,50 @@ class AdminNotification extends Model
         // Sudah lunas: reminder H-5 peserta ini tidak relevan lagi.
         if ($participant->balance() <= 0) {
             static::clearRemindersForParticipant($participant->id);
+        } else {
+            // Bayar sebagian: sisa di reminder aktif ikut diperbarui,
+            // jangan menampilkan sisa lama sampai sync berikutnya.
+            static::refreshReminderForParticipant($participant);
         }
+    }
+
+    /**
+     * Perbarui judul/isi reminder H-5 aktif peserta ini (semua
+     * salinan per-admin) dengan sisa & hitungan hari terbaru.
+     * Hanya memperbarui yang sudah ada; membuat reminder baru
+     * tetap tugas syncReminders(). Status baca tidak direset.
+     */
+    public static function refreshReminderForParticipant(Participant $participant): void
+    {
+        if (! static::ready()) {
+            return;
+        }
+        $participant->loadMissing('trip');
+        // Paksa muat ulang: relasi payments bisa basi bila dimuat
+        // sebelum pembayaran terbaru dibuat di request yang sama.
+        $participant->load('payments');
+        $trip = $participant->trip;
+        if (! $trip || $trip->trashed() || $participant->isRefunded()
+            || $participant->balance() <= 0) {
+            static::clearRemindersForParticipant($participant->id);
+
+            return;
+        }
+        $days = (int) (($trip->departure_date->copy()->startOfDay()->timestamp
+            - now()->startOfDay()->timestamp) / 86400);
+        if ($days < 0 || $days > 5) {
+            static::clearRemindersForParticipant($participant->id);
+
+            return;
+        }
+        static::where('type', 'reminder_h5')
+            ->where('participant_id', $participant->id)
+            ->update([
+                'title' => 'Belum lunas H-'.$days.': '.$participant->name,
+                'body' => $trip->name.' berangkat '.$trip->departure_date->translatedFormat('d F Y')
+                    .' • Sisa '.Rupiah::format($participant->balance()),
+                'trip_id' => $trip->id,
+            ]);
     }
 
     /** Hapus reminder H-5 peserta (lunas/refund/hapus/reschedule). */
@@ -243,9 +286,12 @@ class AdminNotification extends Model
 
     /**
      * Buat notifikasi reminder H-5 per-admin untuk peserta belum lunas
-     * yang berangkat 5 hari ke depan (satu per peserta per hari), dan
-     * bersihkan reminder basi (peserta lunas/refund/terhapus, trip
-     * lewat/terhapus). Dipanggil terjadwal harian (reminders:sync)
+     * yang berangkat 5 hari ke depan — satu reminder AKTIF per
+     * peserta per admin: reminder tanggal sebelumnya dihapus dan
+     * reminder hari ini diperbarui isinya (sisa/H- terbaru), bukan
+     * menumpuk basi tiap hari. Reminder basi lain dibersihkan
+     * (peserta lunas/refund/terhapus, trip lewat/terhapus/bergeser
+     * ke luar jendela H-5). Dipanggil terjadwal harian (reminders:sync)
      * dan sebagai jaring pengaman saat badge/halaman dibuka
      * (di-throttle cache 15 menit).
      */
@@ -272,7 +318,13 @@ class AdminNotification extends Model
                         ->from('trips')
                         ->whereColumn('trips.id', 'admin_notifications.trip_id')
                         ->whereNull('trips.deleted_at')
-                        ->whereDate('trips.departure_date', '>=', $today));
+                        ->whereDate('trips.departure_date', '>=', $today))
+                    // Trip bergeser ke luar jendela H-5 (reschedule
+                    // tanggal): reminder belum waktunya, hapus.
+                    ->orWhereExists(fn ($sub) => $sub->selectRaw('1')
+                        ->from('trips')
+                        ->whereColumn('trips.id', 'admin_notifications.trip_id')
+                        ->whereDate('trips.departure_date', '>', $today->copy()->addDays(5)));
             })
             ->delete();
 
@@ -291,18 +343,34 @@ class AdminNotification extends Model
                 }
                 $dedupePrefix = LikePattern::escape(
                     'reminder_h5:'.$participant->id.':'.$today->toDateString()).'%';
+                // Satu reminder aktif per peserta: hapus reminder
+                // tanggal sebelumnya (dan baris legacy tanpa
+                // dedupe_key) sebelum membuat/memperbarui hari ini.
+                static::where('type', 'reminder_h5')
+                    ->where('participant_id', $participant->id)
+                    ->where(fn ($q) => $q->whereNull('dedupe_key')
+                        ->orWhereRaw('dedupe_key not like ? escape ?', [$dedupePrefix, '\\']))
+                    ->delete();
+                $title = 'Belum lunas H-'.$days.': '.$participant->name;
+                $body = $trip->name.' berangkat '.$trip->departure_date->translatedFormat('d F Y')
+                    .' • Sisa '.Rupiah::format($participant->balance());
                 $before = LikePattern::whereLike(
                     static::query(), 'dedupe_key', $dedupePrefix)->count();
                 static::fanOut([
                     'type' => 'reminder_h5',
-                    'title' => 'Belum lunas H-'.$days.': '.$participant->name,
-                    'body' => $trip->name.' berangkat '.$trip->departure_date->translatedFormat('d F Y')
-                        .' • Sisa '.Rupiah::format($participant->balance()),
+                    'title' => $title,
+                    'body' => $body,
                     'url' => route('reminders.index'),
                     'trip_id' => $trip->id,
                     'participant_id' => $participant->id,
                     'dedupe_key' => 'reminder_h5:'.$participant->id.':'.$today->toDateString(),
                 ]);
+                // Reminder hari ini yang sudah ada (mis. sisa berubah
+                // karena pembayaran parsial) diperbarui isinya.
+                LikePattern::whereLike(static::query(), 'dedupe_key', $dedupePrefix)
+                    ->where('type', 'reminder_h5')
+                    ->where('participant_id', $participant->id)
+                    ->update(['title' => $title, 'body' => $body, 'trip_id' => $trip->id]);
                 $after = LikePattern::whereLike(
                     static::query(), 'dedupe_key', $dedupePrefix)->count();
                 $created += max(0, $after - $before);

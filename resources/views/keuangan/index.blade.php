@@ -20,7 +20,23 @@
     .fin-row:last-child{border-bottom:0}
     .fin-track{flex:1;height:10px;border-radius:99px;background:rgba(0,170,255,.12);overflow:hidden;min-width:60px}
     .fin-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#00AAFF,#0077C8)}
-    @media (max-width:640px){.fin-val{display:none}.fin-chart{height:130px}}
+    .fin-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12px;color:var(--muted)}
+    .fin-swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+    @media (max-width:640px){
+        .fin-chart{height:150px;gap:3px}
+        /* Nilai bulan tetap tampil di mobile, teks kecil & boleh
+           membungkus (mis. "12,5" / "jt") biar muat 320-360px. */
+        .fin-val{font-size:8px;line-height:1.15;white-space:normal;text-align:center;word-break:break-word}
+        .fin-lbl{font-size:9px}
+    }
+    @media (max-width:480px){
+        /* Baris metode bayar jadi dua baris: nama + nominal di atas,
+           track bar full-width di bawah. */
+        .fin-method{flex-wrap:wrap;row-gap:6px}
+        .fin-method-name{flex:1 1 auto;width:auto !important;order:1}
+        .fin-method-total{order:2;margin-left:auto}
+        .fin-method .fin-track{order:3;flex:1 1 100%}
+    }
 </style>
 
 <div class="page-head">
@@ -52,6 +68,10 @@
             </div>
         @endforeach
     </div>
+    <div class="fin-legend">
+        <span><span class="fin-swatch" style="background:linear-gradient(180deg,#00AAFF,#0077C8)"></span>Uang masuk bersih</span>
+        <span><span class="fin-swatch" style="background:linear-gradient(180deg,#FFBC11,#E09A00)"></span>Kuning = refund lebih besar dari pembayaran bulan itu (bersihnya negatif)</span>
+    </div>
 </div>
 
 <div class="card">
@@ -74,10 +94,10 @@
     <div class="card-title">Rekap per Metode Bayar</div>
     <p class="muted">Dari metode yang tercatat pada tiap pembayaran peserta. Refund tidak masuk rekap ini karena metode refund tidak tercatat.</p>
     @forelse ($data['metode'] as $m)
-        <div class="fin-row">
-            <div style="width:130px;min-width:0"><strong>{{ $m['metode'] }}</strong><div class="muted">{{ $m['transaksi'] }} transaksi</div></div>
+        <div class="fin-row fin-method">
+            <div class="fin-method-name" style="width:130px;min-width:0"><strong>{{ $m['metode'] }}</strong><div class="muted">{{ $m['transaksi'] }} transaksi</div></div>
             <div class="fin-track"><div class="fin-fill" style="width:{{ max(2, round($m['total'] / $maksMetode * 100)) }}%"></div></div>
-            <strong style="white-space:nowrap">{{ Rupiah::format($m['total']) }}</strong>
+            <strong class="fin-method-total" style="white-space:nowrap">{{ Rupiah::format($m['total']) }}</strong>
         </div>
     @empty
         <p class="muted">Belum ada pembayaran peserta yang tercatat.</p>

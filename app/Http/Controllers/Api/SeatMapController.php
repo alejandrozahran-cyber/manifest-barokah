@@ -213,6 +213,9 @@ class SeatMapController extends Controller
             'seat_numbers' => ['nullable', 'array'],
             'seat_numbers.*' => ['integer', 'min:1', 'max:'.SeatMap::MAX_SEATS],
         ]);
+        // Sama seperti web (storePick): trip di Sampah = 404,
+        // kursi peserta trip terhapus tidak bisa dipilih/diubah.
+        abort_if($participant->tripIsTrashed(), 404);
         $participant->load('trip', 'payments');
         SeatMap::forTrip($participant->trip)
             ->pickSeatsForParticipant($participant, $data['seat_numbers'] ?? []);

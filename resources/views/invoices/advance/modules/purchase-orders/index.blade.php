@@ -31,7 +31,7 @@
             <a href="{{ route('invoices.advance.purchase-orders.show', $order) }}" style="font-size:19px;font-weight:800;color:inherit;text-decoration:none">{{ $order->vendor_name }}</a>
             <span class="badge {{ $order->status === 'received' ? 'lunas' : ($order->status === 'sent' ? 'scheduled' : 'draft') }}">{{ $order->statusLabel() }}</span>
             <div class="muted">{{ $order->po_no }} • {{ $order->order_date->translatedFormat('d F Y') }}@if ($order->expected_date) • diharapkan {{ $order->expected_date->translatedFormat('d F Y') }}@endif</div>
-            <div class="muted">@foreach ($order->items as $item){{ $item->description }} ({{ str_replace('.', ',', rtrim(rtrim((string) $item->qtyValue(), '0'), '.')) }} × {{ Rupiah::format($item->rate) }})@if (! $loop->last) • @endif @endforeach</div>
+            <div class="muted">@foreach ($order->items as $item){{ $item->description }} ({{ Rupiah::formatQty($item->qtyValue()) }} × {{ Rupiah::format($item->rate) }})@if (! $loop->last) • @endif @endforeach</div>
         </div>
         <div style="text-align:right"><div class="muted">Sudah bayar {{ Rupiah::format($order->paid()) }}</div>
             <div style="font-size:22px;font-weight:800">{{ Rupiah::format($order->total) }}</div>

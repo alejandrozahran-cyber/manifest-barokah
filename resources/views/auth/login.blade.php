@@ -190,7 +190,7 @@
       </svg>
     </div>
     <div class="mascot-stage">
-      <img id="login-maskot" src="{{ asset('images/maskot-barokah.png') }}" alt="Maskot Barokah">
+      <img id="login-maskot" src="{{ asset('images/maskot-barokah.png') }}" alt="Maskot Barokah" onerror="this.style.display='none';var s=document.getElementById('mascot-shadow');if(s)s.style.display='none'">
       <div class="mascot-shadow" id="mascot-shadow"></div>
     </div>
     <h2>Manifest, kursi, dan invoice <span class="grad">dalam satu tempat.</span></h2>
@@ -231,7 +231,7 @@
         <path d="M306 38l26-28 28 30-16 12-12-8-12 8Z" fill="rgba(255,255,255,.92)"/>
       </svg>
       <div class="sea"></div>
-      <img class="traveler" src="{{ asset('images/maskot-barokah.png') }}" alt="">
+      <img class="traveler" src="{{ asset('images/maskot-barokah.png') }}" alt="" onerror="this.style.display='none'">
     </div>
     <div class="lock-stage" id="lock-stage" style="display:none">
       <div class="lock-ring"></div><div class="lock-ring r2"></div>

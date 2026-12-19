@@ -7,7 +7,7 @@
 <p class="muted no-print" style="margin-top:0">{{ $receipt->receipt_no }} • Barokah Tour Indonesia</p>
 <div class="card" style="max-width:720px">
     <div class="doc-kop">
-        <div><img src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90">
+        <div><img src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90" onerror="this.style.display='none'">
         <div class="muted">Barokah Tour Indonesia</div></div>
         <div class="doc-title">KWITANSI<br><span class="muted" style="font-size:13px;letter-spacing:0">{{ $receipt->receipt_no }}</span></div>
     </div>

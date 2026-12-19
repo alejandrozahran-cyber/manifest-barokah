@@ -19,6 +19,12 @@ void main() {
     expect(kursiDariApi(null), isEmpty);
     expect(kursiDariApi('VIP'), isEmpty);
     expect(kursiDariApi([3, 3, 0, -1]), [3]);
+    // Elemen list label "3A" ditangani; di luar 1-100 dibuang
+    // (bukan di-clamp jadi kursi 100).
+    expect(kursiDariApi(['3A', '4B', 100, 101, 0]), [3, 4, 100]);
+    expect(kursiDariApi('3A, 4B'), [3, 4]);
+    expect(kursiDariApi(101), isEmpty);
+    expect(kursiDariApi(100), [100]);
   });
 
   test('teks widget layar utama menghormati role', () {
@@ -85,7 +91,10 @@ void main() {
     );
     expect(operasional, hasLength(3));
     expect(operasional.first.judul, contains('Reminder H-5'));
-    expect(operasional.first.isi, contains('Sinta'));
+    // Notifikasi terjadwal tanpa nama peserta: jumlah + sisa saja.
+    expect(operasional.first.isi, isNot(contains('Sinta')));
+    expect(operasional.first.isi, contains('1 peserta belum lunas'));
+    expect(operasional.first.isi, contains('Rp335.000'));
     // 08.00 WIB = 01.00 UTC hari yang sama.
     expect(DateTime.fromMillisecondsSinceEpoch(operasional.first.epochMillis,
         isUtc: true), DateTime.utc(2026, 12, 18, 1));
@@ -105,6 +114,30 @@ void main() {
 
     expect(jadwalNotifDariData(peran: null, reminder: const [],
         konten: const [], sekarangUtc: sekarang), isEmpty);
+
+    // Pengingat posting hanya 7 hari ke depan (umur maks batch
+    // Kotlin): konten 6 hari lagi ikut, 8 hari lagi tidak —
+    // akan dijadwalkan saat app dibuka lagi. Reminder operasional
+    // 3 pagi ke depan tetap utuh meski batch berumur >24 jam
+    // saat pagi ke-2/ke-3 bunyi.
+    final postingJauh = jadwalNotifDariData(
+      peran: 'marketing',
+      reminder: const [],
+      konten: [
+        KontenLive('Dalam 6 hari', 'Instagram', 'Reels', 'Terjadwal',
+            null, scheduledAt: DateTime(2026, 12, 24, 19)),
+        KontenLive('Dalam 8 hari', 'Instagram', 'Reels', 'Terjadwal',
+            null, scheduledAt: DateTime(2026, 12, 26, 19)),
+      ],
+      sekarangUtc: sekarang,
+    );
+    expect(postingJauh.any((j) => j.isi.contains('Dalam 6 hari')), isTrue);
+    expect(postingJauh.any((j) => j.isi.contains('Dalam 8 hari')), isFalse);
+    expect(operasional, hasLength(3));
+    expect(
+        DateTime.fromMillisecondsSinceEpoch(operasional.last.epochMillis,
+            isUtc: true),
+        DateTime.utc(2026, 12, 20, 1));
   });
 
   test('pencarian global APK menghormati role', () {
@@ -1453,6 +1486,27 @@ void main() {
         isFalse); // kedaluwarsa > 3 hari
     expect(cacheOfflineValid({'waktu': 'lama'}, 'token-a',
         sekarang: kini), isFalse); // cache lama tanpa metadata
+    // Sidik kosong/hilang ditolak walau role + umur segar:
+    // snapshot memori/cache tak terikat token tidak pernah lolos.
+    expect(
+        cacheOfflineValid(
+            {
+              '_cache_disimpan_pada': kini.millisecondsSinceEpoch,
+              '_cache_token_sidiki': '',
+              'role': 'operasional',
+            },
+            'token-a',
+            sekarang: kini),
+        isFalse);
+    expect(
+        cacheOfflineValid(
+            {
+              '_cache_disimpan_pada': kini.millisecondsSinceEpoch,
+              'role': 'operasional',
+            },
+            'token-a',
+            sekarang: kini),
+        isFalse);
     expect(cacheOfflineValid(null, 'token-a', sekarang: kini), isFalse);
     // Cache TANPA role / role tidak dikenal tidak boleh fail-open
     // jadi operasional; role marketing yang sah tetap valid.
@@ -2293,6 +2347,187 @@ void main() {
     expect(find.text('Beranda'), findsNothing);
     expect(find.text('Marketing'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  test('Audit 19 Des M7: angkaDariApi desimal & ribuan aman', () {
+    expect(angkaDariApi(345000), 345000);
+    expect(angkaDariApi(345000.0), 345000);
+    expect(angkaDariApi('345000'), 345000);
+    expect(angkaDariApi('345000.00'), 345000); // desimal server
+    expect(angkaDariApi('345000,00'), 345000);
+    expect(angkaDariApi('345.000'), 345000); // ribuan Indonesia
+    expect(angkaDariApi('1.500.000'), 1500000);
+    expect(angkaDariApi('1.500.000,00'), 1500000);
+    expect(angkaDariApi('Rp 345.000'), 345000);
+    expect(angkaDariApi('-5000'), -5000);
+    expect(angkaDariApi('1e3'), 0); // eksponen tidak ditebak
+    expect(angkaDariApi('abc'), 0);
+    expect(angkaDariApi(null), 0);
+    expect(angkaDariApi(''), 0);
+    expect(angkaDariApi(double.nan), 0);
+    expect(angkaDariApi(double.infinity), 0);
+  });
+
+  test('Audit 19 Des M7: boolDariApi terima true/1/"1"', () {
+    expect(boolDariApi(true), isTrue);
+    expect(boolDariApi(1), isTrue);
+    expect(boolDariApi('1'), isTrue);
+    expect(boolDariApi('true'), isTrue);
+    expect(boolDariApi(false), isFalse);
+    expect(boolDariApi(0), isFalse);
+    expect(boolDariApi('0'), isFalse);
+    expect(boolDariApi(null), isFalse);
+    expect(boolDariApi('ya'), isFalse);
+  });
+
+  test('Audit 19 Des H1: muat operasional gagal tidak bolong', () {
+    final lama = <String, dynamic>{
+      'role': 'operasional',
+      'peserta': {
+        '1': {'data': [{'id': 11, 'name': 'Lama Satu'}]},
+        '2': {'data': [{'id': 22, 'name': 'Lama Dua'}]},
+      },
+      'notif': {'data': []},
+      'reminder': {'data': []},
+      'invoice': {'data': {'company': 'Barokah'}},
+    };
+    // Peserta trip 2 gagal, notif gagal: data lama dipertahankan
+    // dan adaGagalInti=true (pemanggil tidak menimpa cache bagus).
+    final sebagian = gabungHasilOperasional(
+      tripsJson: {'data': []},
+      tripIds: [1, 2],
+      pesertaHasil: [{'data': []}, null],
+      notif: null,
+      reminder: {'data': []},
+      invoice: {'data': {}},
+      snapLama: lama,
+      peran: 'operasional',
+      waktu: 'kini',
+    );
+    expect(sebagian.adaGagalInti, isTrue);
+    expect((sebagian.snap['peserta'] as Map)['2'],
+        (lama['peserta'] as Map)['2']);
+    expect(sebagian.snap['notif'], lama['notif']);
+
+    final bersih = gabungHasilOperasional(
+      tripsJson: {'data': []},
+      tripIds: [1],
+      pesertaHasil: [{'data': []}],
+      notif: {'data': []},
+      reminder: {'data': []},
+      invoice: {'data': {}},
+      snapLama: lama,
+      peran: 'operasional',
+      waktu: 'kini',
+    );
+    expect(bersih.adaGagalInti, isFalse);
+    // Trip 2 yang sudah tidak ada tidak dibawa lagi.
+    expect((bersih.snap['peserta'] as Map).containsKey('2'), isFalse);
+
+    // Snapshot lama role lain tidak dipakai sebagai bahan gabungan.
+    final bedaRole = gabungHasilOperasional(
+      tripsJson: {'data': []},
+      tripIds: [1],
+      pesertaHasil: [null],
+      notif: null,
+      reminder: null,
+      invoice: null,
+      snapLama: {'role': 'marketing', 'peserta': {'1': {'data': [1]}}},
+      peran: 'operasional',
+      waktu: 'kini',
+    );
+    expect(bedaRole.adaGagalInti, isTrue);
+    expect((bedaRole.snap['peserta'] as Map), isEmpty);
+  });
+
+  test('Audit 19 Des M5: cache role harus sama dengan role /api/me', () {
+    final kini = DateTime(2026, 12, 19, 9);
+    final cache = <String, dynamic>{
+      '_cache_disimpan_pada': kini.millisecondsSinceEpoch,
+      '_cache_token_sidiki': sidikToken('token-a'),
+      'role': 'marketing',
+    };
+    expect(
+        cacheOfflineValid(cache, 'token-a',
+            sekarang: kini, peranDiharapkan: 'operasional'),
+        isFalse);
+    expect(
+        cacheOfflineValid(cache, 'token-a',
+            sekarang: kini, peranDiharapkan: 'marketing'),
+        isTrue);
+    // Peran belum diketahui (server tak terjangkau): role cache sah.
+    expect(cacheOfflineValid(cache, 'token-a', sekarang: kini), isTrue);
+  });
+
+  test('Audit 19 Des M3: pencarian saring template, WA 0/62, total', () {
+    final trips = [
+      Trip('Open Trip Dufan', '20 Des 2026', 'Sukabumi', 335000, 50, 0, 0,
+          id: 1),
+      Trip('Template Dufan', '20 Des 2026', 'Sukabumi', 335000, 50, 0, 0,
+          id: 2, isTemplate: true),
+    ];
+    final peserta = [
+      Peserta('Sinta', '0859-3000-5544', 'Sukabumi', 'Instagram', 1, 0,
+          335000, id: 7, tripId: 1),
+    ];
+    final dufan = hasilPencarianGlobalLengkap(
+        peran: 'operasional', q: 'dufan', trips: trips,
+        peserta: peserta, konten: const [], ide: const []);
+    expect(dufan.hasil.map((h) => h.judul), ['Open Trip Dufan']);
+    // WA dicari dengan awalan 62 / tanpa awalan tetap ketemu.
+    for (final q in ['628593000', '08593000', '8593000', '0859-3000']) {
+      final wa = hasilPencarianGlobalLengkap(
+          peran: 'operasional', q: q, trips: trips,
+          peserta: peserta, konten: const [], ide: const []);
+      expect(wa.hasil.single.judul, 'Sinta', reason: q);
+      expect(wa.hasil.single.pesertaId, 7);
+    }
+    // Total sebelum potong 60 dilaporkan untuk label UI.
+    final banyak = [
+      for (var i = 0; i < 65; i++)
+        Peserta('Peserta $i', '08$i', 'Sukabumi', 'Instagram', 1, 0, 1),
+    ];
+    final terpotong = hasilPencarianGlobalLengkap(
+        peran: 'operasional', q: 'peserta', trips: const [],
+        peserta: banyak, konten: const [], ide: const []);
+    expect(terpotong.hasil, hasLength(60));
+    expect(terpotong.total, 65);
+  });
+
+  test('Audit 19 Des M1/M7: KPI server menang, strategi kosong', () {
+    final kpi = ringkasanKpiMarketing(
+      {
+        'contents_posted': 7,
+        'kpi': {'posted': 7, 'target_min': 20, 'target_max': 25,
+            'remaining_to_min': 13},
+        'views': 12345,
+        'engagement': 678,
+        'new_followers': 90,
+      },
+      terpostingLokal: 3,
+      viewsLokal: 10,
+      engagementLokal: 1,
+      followerLokal: 0,
+    );
+    expect(kpi.terposting, 7); // bukan hitungan lokal 3
+    expect(kpi.targetMin, 20);
+    expect(kpi.targetMaks, 25);
+    expect(kpi.kurang, 13);
+    expect(kpi.views, 12345);
+    expect(kpi.dariServer, isTrue);
+
+    final cadangan = ringkasanKpiMarketing({},
+        terpostingLokal: 3, viewsLokal: 10,
+        engagementLokal: 1, followerLokal: 0);
+    expect(cadangan.terposting, 3);
+    expect(cadangan.targetMin, 20);
+    expect(cadangan.kurang, 17);
+
+    expect(strategiAdaIsi({}), isFalse);
+    expect(strategiAdaIsi({'aneh': 1}), isFalse);
+    expect(strategiAdaIsi({'this_week': {}}), isFalse);
+    expect(strategiAdaIsi({'this_week': {'posted': 1}}), isTrue);
+    expect(strategiAdaIsi({'hooks': [{'hook': 'x'}]}), isTrue);
   });
 
   testWidgets('Badge live sembunyi saat offline / ada kegagalan muat',

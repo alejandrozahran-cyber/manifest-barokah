@@ -457,6 +457,9 @@ void bersihkanStateSesi() {
   // Jadwal notifikasi lokal akun lama juga dibatalkan.
   unawaited(perbaruiWidgetLayarUtama());
   unawaited(jadwalkanNotifikasiLokal());
+  // Baseline notifikasi pembayaran akun lama ikut dibersihkan agar
+  // akun berikutnya tidak mewarisi penanda "sudah ditampilkan".
+  unawaited(hapusBaselineNotif());
 }
 
 /// Teks ringkasan widget layar utama Android, murni dari data yang
@@ -552,7 +555,8 @@ typedef JadwalNotif = ({int id, String judul, String isi, int epochMillis});
 /// Jadwal notifikasi lokal dari data yang dimuat app, ketat per
 /// role. Operasional: ringkasan reminder H-5 tiap 08.00 WIB selama
 /// 3 pagi ke depan (diperbarui tiap app dibuka/data dimuat).
-/// Marketing: pengingat 1 jam sebelum konten terjadwal (maks 20)
+/// Marketing: pengingat 1 jam sebelum konten terjadwal (maks 20,
+/// hanya 7 hari ke depan — sejalan umur maks batch di Kotlin)
 /// + ringkasan konten hari ini tiap 08.00 WIB 3 pagi ke depan.
 /// Tanpa Firebase/server push: jadwal dibuat dari data terakhir
 /// yang dimuat, jadi pembayaran yang masuk saat app tertutup lama
@@ -572,13 +576,16 @@ List<JadwalNotif> jadwalNotifDariData({
     return d;
   }
   if (peran == 'operasional' && reminder.isNotEmpty) {
-    final nama = reminder.take(3).map((r) => r.peserta.nama).join(', ');
+    // Tanpa nama peserta di notifikasi terjadwal (bisa terbaca di
+    // lock screen / sudah basi saat bunyi): cukup jumlah + sisa.
+    final totalSisa =
+        reminder.fold<int>(0, (a, r) => a + r.peserta.sisaBayar);
     for (var i = 0; i < 3; i++) {
       hasil.add((
         id: 1000 + i,
         judul: '⏰ Reminder H-5 Manifest',
         isi: '${reminder.length} peserta belum lunas menjelang '
-            'keberangkatan: $nama${reminder.length > 3 ? ', …' : ''}. '
+            'keberangkatan • total sisa ${rp(totalSisa)}. '
             'Ketuk untuk menagih via WA.',
         epochMillis: pagiBerikutnya(i).millisecondsSinceEpoch,
       ));
@@ -599,6 +606,16 @@ List<JadwalNotif> jadwalNotifDariData({
               waktuWib.day, waktuWib.hour, waktuWib.minute)
           .subtract(const Duration(hours: 8)); // -7 WIB, -1 jam ingat
       if (!ingatUtc.isAfter(sekarangUtc)) continue;
+      // Batas 7 hari ke depan (kurang toleransi 1 jam Kotlin):
+      // batch jadwal kedaluwarsa bila dibuat >7 hari lalu, jadi
+      // pengingat lebih jauh dari itu tidak akan pernah bunyi —
+      // jangan dijadwalkan; akan ikut saat app dibuka lagi dan
+      // jadwal dibuat ulang. Konten urut naik, sisanya lebih jauh.
+      if (ingatUtc.isAfter(sekarangUtc
+          .add(const Duration(days: 7))
+          .subtract(const Duration(hours: 1)))) {
+        break;
+      }
       hasil.add((
         id: 2000 + n,
         judul: '🎯 Waktunya posting sebentar lagi',
@@ -637,17 +654,57 @@ DateTime hariIniWibDari(DateTime sekarangUtc) {
   return DateTime(w.year, w.month, w.day);
 }
 
+/// Antrian serial update widget + notifikasi (audit 19 Des H3):
+/// reload/logout/login beruntun tidak saling menimpa di tengah jalan;
+/// tiap tugas membaca state saat gilirannya tiba, jadi hasil akhir
+/// selalu state paling baru.
+Future<void> _antrianWidgetNotif = Future<void>.value();
+Future<void> _antreWidgetNotif(Future<void> Function() tugas) {
+  final hasil = _antrianWidgetNotif.then((_) => tugas());
+  _antrianWidgetNotif = hasil.then((_) {}, onError: (_) {});
+  return hasil;
+}
+
+const _awalanBaselineNotif = 'notif_terakhir_ditampilkan';
+
+/// Hapus semua baseline notifikasi pembayaran (semua akun) + kunci
+/// lama tanpa ikatan akun. Dipanggil saat logout/401/ganti akun.
+Future<void> hapusBaselineNotif() => _antreWidgetNotif(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        for (final kunci in prefs.getKeys()) {
+          if (kunci.startsWith(_awalanBaselineNotif)) {
+            await prefs.remove(kunci);
+          }
+        }
+      } catch (_) {}
+    });
+
+bool _izinNotifDimintaSesiIni = false;
+
 /// Jadwalkan ulang semua notifikasi lokal + tampilkan notifikasi
 /// pembayaran/peserta baru yang belum pernah ditampilkan di HP ini
 /// (dari notifikasi admin server yang baru dimuat). Kegagalan
 /// notifikasi tidak pernah menggagalkan aplikasi.
-Future<void> jadwalkanNotifikasiLokal() async {
+Future<void> jadwalkanNotifikasiLokal() =>
+    _antreWidgetNotif(_jadwalkanNotifikasiLokalInternal);
+
+Future<void> _jadwalkanNotifikasiLokalInternal() async {
   try {
     if (!peranValid) {
       await _kanalNotif.invokeMethod<void>('batalkanSemua');
       return;
     }
-    await _kanalNotif.invokeMethod<void>('mintaIzin');
+    // Izin notifikasi diminta SEKALI per instalasi (flag tersimpan),
+    // bukan tiap reload: penolakan user tidak diganggu berulang.
+    if (!_izinNotifDimintaSesiIni) {
+      _izinNotifDimintaSesiIni = true;
+      final prefsIzin = await SharedPreferences.getInstance();
+      if (prefsIzin.getBool('izin_notif_diminta_v1') != true) {
+        await prefsIzin.setBool('izin_notif_diminta_v1', true);
+        await _kanalNotif.invokeMethod<void>('mintaIzin');
+      }
+    }
     final jadwal = jadwalNotifDariData(
       peran: peranPengguna,
       reminder: liveReminder,
@@ -662,8 +719,15 @@ Future<void> jadwalkanNotifikasiLokal() async {
     // Pembayaran/peserta baru (operasional saja): bandingkan id
     // notifikasi server terakhir yang sudah ditampilkan di HP ini.
     if (hanyaOperasional && liveNotifikasi.isNotEmpty) {
+      final token = await TokenStore.read();
+      if (token.isEmpty) return;
       final prefs = await SharedPreferences.getInstance();
-      final terakhir = prefs.getInt('notif_terakhir_ditampilkan') ?? -1;
+      // Baseline terikat akun/token ini (audit 19 Des M4): akun lain
+      // di HP yang sama mulai dari baseline sendiri, bukan warisan.
+      // Kunci lama tanpa ikatan akun dibuang.
+      await prefs.remove(_awalanBaselineNotif);
+      final kunciBaseline = '${_awalanBaselineNotif}_${sidikToken(token)}';
+      final terakhir = prefs.getInt(kunciBaseline) ?? -1;
       final maks = liveNotifikasi.map((n) => n.id).fold(0, math.max);
       if (terakhir >= 0 && maks > terakhir) {
         for (final n in liveNotifikasi
@@ -678,8 +742,8 @@ Future<void> jadwalkanNotifikasiLokal() async {
           });
         }
       }
-      // Pertama kali: jadikan baseline saja, jangan spam lama.
-      await prefs.setInt('notif_terakhir_ditampilkan', maks);
+      // Pertama kali untuk akun ini: baseline saja, jangan spam lama.
+      await prefs.setInt(kunciBaseline, maks);
     }
   } catch (_) {
     // Notifikasi opsional (mis. unit test / izin ditolak).
@@ -689,7 +753,10 @@ Future<void> jadwalkanNotifikasiLokal() async {
 /// Tulis ringkasan widget ke SharedPreferences (dibaca
 /// ManifestWidgetProvider native) lalu minta widget menggambar
 /// ulang. Kegagalan widget tidak pernah menggagalkan aplikasi.
-Future<void> perbaruiWidgetLayarUtama() async {
+Future<void> perbaruiWidgetLayarUtama() =>
+    _antreWidgetNotif(_perbaruiWidgetLayarUtamaInternal);
+
+Future<void> _perbaruiWidgetLayarUtamaInternal() async {
   try {
     final teks = teksWidgetDariData(
       peran: peranPengguna,
@@ -707,6 +774,10 @@ Future<void> perbaruiWidgetLayarUtama() async {
     await prefs.setString('widget_baris3', teks.baris3);
     await prefs.setString('widget_kaki',
         'Diperbarui ${waktuIdWib(DateTime.now().toUtc().toIso8601String())}');
+    // Timestamp epoch untuk native: widget >24 jam tanpa update
+    // menampilkan ajakan buka aplikasi, bukan angka basi (H3).
+    await prefs.setInt(
+        'widget_diperbarui_pada', DateTime.now().millisecondsSinceEpoch);
     await _kanalWidget.invokeMethod<void>('refresh');
   } catch (_) {
     // Widget opsional (mis. unit test / platform tanpa widget).
@@ -1131,12 +1202,54 @@ final liveReminder = <ReminderItem>[];
 Map<String, dynamic> liveMarketingReport = {};
 Map<String, dynamic> liveStrategi = {};
 
+/// Angka utuh dari respons API, toleran bentuk server yang beda-beda
+/// (audit 19 Des M7): num, string polos "345000", desimal server
+/// "345000.00" / "345000,00", dan ribuan Indonesia "345.000" /
+/// "1.500.000" semua jadi 345000/1500000. Desimal bukan-nol dipotong
+/// ke bawah (sama seperti num.toInt). Eksponen/teks sampah = 0,
+/// tidak pernah ditebak jadi angka lain.
 int _angka(dynamic v) {
+  if (v is bool) return v ? 1 : 0;
   if (v is num) {
     if (!v.isFinite) return 0;
     return v.clamp(-9007199254740991, 9007199254740991).toInt();
   }
-  return int.tryParse('${v ?? ''}') ?? 0;
+  if (v is! String) return 0;
+  var t = v.trim().replaceAll(' ', '');
+  if (t.toLowerCase().startsWith('rp')) t = t.substring(2);
+  if (t.isEmpty) return 0;
+  final negatif = t.startsWith('-');
+  if (negatif || t.startsWith('+')) t = t.substring(1);
+  int? hasil;
+  if (RegExp(r'^\d+$').hasMatch(t)) {
+    hasil = int.tryParse(t);
+  } else if (RegExp(r'^\d{1,3}(\.\d{3})+([,]\d+)?$').hasMatch(t)) {
+    // Ribuan Indonesia: 345.000 / 1.500.000,50 -> bagian utuhnya.
+    hasil = int.tryParse(t.split(',').first.replaceAll('.', ''));
+  } else if (RegExp(r'^\d+[.,]\d+$').hasMatch(t)) {
+    // Desimal server: 345000.00 / 345000,50 -> 345000.
+    hasil = int.tryParse(RegExp(r'^(\d+)[.,]').firstMatch(t)!.group(1)!);
+  }
+  if (hasil == null) return 0;
+  final dibatasi = hasil.clamp(0, 9007199254740991);
+  return negatif ? -dibatasi : dibatasi;
+}
+
+/// Versi publik [_angka] agar bisa dites unit (nama privat tidak
+/// bisa diakses dari test).
+int angkaDariApi(dynamic v) => _angka(v);
+
+/// Bool dari respons API: true, 1, "1", dan "true" dianggap benar;
+/// sisanya (false, 0, "0", null, teks lain) salah. Server/MySQL
+/// kadang mengirim tinyint 1/0, bukan bool JSON.
+bool boolDariApi(dynamic v) {
+  if (v is bool) return v;
+  if (v is num) return v == 1;
+  if (v is String) {
+    final t = v.trim().toLowerCase();
+    return t == '1' || t == 'true';
+  }
+  return false;
 }
 String _teks(dynamic v) => (v ?? '').toString();
 const _bulanId = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
@@ -1191,20 +1304,32 @@ DateTime hariIniWib() {
 /// Label custom tanpa angka di depan dilewati, bukan crash.
 List<int> kursiDariApi(dynamic v) {
   final hasil = <int>[];
-  void tambah(int n) {
-    if (n > 0 && !hasil.contains(n)) hasil.add(n);
+  void tambah(int? n) {
+    // Denah hanya 1-100: di luar itu dibuang, BUKAN di-clamp jadi
+    // kursi 100 (itu mengarang kursi orang lain).
+    if (n != null && n >= 1 && n <= 100 && !hasil.contains(n)) {
+      hasil.add(n);
+    }
+  }
+  void tambahTeks(String teks) {
+    for (final bagian in teks.split(RegExp(r'[,;]'))) {
+      // Label "3A" -> 3; int.tryParse agar label aneh tidak crash.
+      final cocok = RegExp(r'^\s*(\d+)').firstMatch(bagian);
+      if (cocok != null) tambah(int.tryParse(cocok.group(1)!));
+    }
   }
   if (v is List) {
     for (final k in v) {
-      tambah(_angka(k));
+      if (k is num) {
+        if (k.isFinite) tambah(k.toInt());
+      } else if (k is String) {
+        tambahTeks(k);
+      }
     }
   } else if (v is num) {
-    tambah(v.toInt());
+    if (v.isFinite) tambah(v.toInt());
   } else if (v is String) {
-    for (final bagian in v.split(',')) {
-      final cocok = RegExp(r'^\s*(\d+)').firstMatch(bagian);
-      if (cocok != null) tambah(int.parse(cocok.group(1)!));
-    }
+    tambahTeks(v);
   }
   return hasil;
 }
@@ -1213,7 +1338,7 @@ Peserta _pesertaDariApi(Map<String, dynamic> j,
     {String tripNama = '', String tripTanggal = '', DateTime? berangkat}) {
   final catatan = <CatatanPeserta>[
     for (final n in _daftar(j['notes']))
-      if (n is Map) CatatanPeserta(_teks(n['body']), id: _angka(n['id']), penting: n['is_important'] == true),
+      if (n is Map) CatatanPeserta(_teks(n['body']), id: _angka(n['id']), penting: boolDariApi(n['is_important'])),
   ]..sort((a, b) => (b.penting ? 1 : 0).compareTo(a.penting ? 1 : 0));
   final statusServer = _teks(j['status']);
   return Peserta(
@@ -1317,7 +1442,7 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
       totalTagihan: _angka(j['total_bill']),
       belumTerbayar: _angka(j['money_outstanding']),
       destination: _teks(j['destination'] ?? j['tujuan']),
-      isTemplate: j['is_template'] == true || _teks(j['status']) == 'template',
+      isTemplate: boolDariApi(j['is_template']) || _teks(j['status']) == 'template',
     );
     trips.add(trip);
     for (final pr in _daftar(_peta(pesertaPerTrip['${trip.id}'])['data'])) {
@@ -1332,7 +1457,9 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
       if (raw is Map) NotifikasiAdmin(
         _teks(raw['type']), _teks(raw['title']), _teks(raw['body']),
         _tanggalId(raw['created_at']), id: _angka(raw['id']),
-        dibaca: raw['is_unread'] != true,
+        dibaca: raw.containsKey('is_unread')
+            ? !boolDariApi(raw['is_unread'])
+            : boolDariApi(raw['is_read'] ?? true),
         participantId: _angka(raw['participant_id'] ??
             _peta(raw['data'])['participant_id']),
         tripId: _angka(raw['trip_id'] ?? _peta(raw['data'])['trip_id']),
@@ -1391,8 +1518,16 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
         id: _angka(raw['id']), dipakai: _teks(raw['status']) == 'dipakai',
       ),
   ];
-  final inv = _peta(_peta(snap['invoice'])['data']);
-  if (inv.isNotEmpty) {
+  // Ketat per role (audit 19 Des M5): bagian di luar role snapshot
+  // TIDAK pernah diterapkan walau snapshot/cache kebetulan berisi
+  // data role lain (cache lama, snapshot gabungan, dsb).
+  final operasionalSnap = peranSnap == 'operasional';
+  final marketingSnap = peranSnap == 'marketing';
+  final inv = operasionalSnap ? _peta(_peta(snap['invoice'])['data']) : <String, dynamic>{};
+  if (!operasionalSnap) {
+    liveInvoiceSettings = {};
+    invoiceSettingsDimuat = false;
+  } else if (inv.isNotEmpty) {
     liveInvoiceSettings = {
       for (final e in inv.entries) e.key: _teks(e.value),
     };
@@ -1404,14 +1539,15 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
     liveInvoiceSettings = {};
     invoiceSettingsDimuat = false;
   }
-  liveTrips..clear()..addAll(trips);
-  livePeserta..clear()..addAll(peserta);
-  liveReminder..clear()..addAll(reminder);
-  liveNotifikasi..clear()..addAll(notifikasi);
-  liveKonten..clear()..addAll(konten);
-  liveIde..clear()..addAll(ide);
-  liveMarketingReport = _peta(snap['report']);
-  liveStrategi = _peta(snap['strategi']);
+  liveTrips..clear()..addAll(operasionalSnap ? trips : const <Trip>[]);
+  livePeserta..clear()..addAll(operasionalSnap ? peserta : const <Peserta>[]);
+  liveReminder..clear()..addAll(operasionalSnap ? reminder : const <ReminderItem>[]);
+  liveNotifikasi..clear()
+    ..addAll(operasionalSnap ? notifikasi : const <NotifikasiAdmin>[]);
+  liveKonten..clear()..addAll(marketingSnap ? konten : const <KontenLive>[]);
+  liveIde..clear()..addAll(marketingSnap ? ide : const <IdeLive>[]);
+  liveMarketingReport = marketingSnap ? _peta(snap['report']) : {};
+  liveStrategi = marketingSnap ? _peta(snap['strategi']) : {};
   // Snapshot baru = ringkasan widget layar utama ikut segar,
   // selalu sesuai role snapshot ini. Notifikasi lokal dijadwalkan
   // ulang dari data segar ini juga.
@@ -1447,12 +1583,23 @@ String sidikToken(String token) {
 }
 
 bool cacheOfflineValid(Map<String, dynamic>? cache, String token,
-    {DateTime? sekarang}) {
+    {DateTime? sekarang, String? peranDiharapkan}) {
   if (cache == null || token.isEmpty) return false;
   // Role valid WAJIB ada di snapshot: cache tanpa role / role tidak
   // dikenal tidak boleh dibuka offline (dulu fail-open operasional).
   if (parsePeran(cache['role']) == null) return false;
-  if ('${cache['_cache_token_sidiki'] ?? ''}' != sidikToken(token)) {
+  // Bila role akun sudah diketahui dari /api/me atau respons login,
+  // role cache WAJIB sama persis (audit 19 Des M5): cache role lain
+  // (mis. role akun diganti admin di server) tidak boleh dibuka.
+  final diharapkan = parsePeran(peranDiharapkan);
+  if (diharapkan != null && parsePeran(cache['role']) != diharapkan) {
+    return false;
+  }
+  // Sidik kosong/hilang DITOLAK eksplisit: snapshot tanpa ikatan
+  // token (cache migrasi lama, snapshot memori tak terikat) tidak
+  // pernah lolos hanya karena sidiknya kosong.
+  final sidik = '${cache['_cache_token_sidiki'] ?? ''}';
+  if (sidik.isEmpty || sidik != sidikToken(token)) {
     return false;
   }
   final disimpan = cache['_cache_disimpan_pada'];
@@ -1484,6 +1631,91 @@ bool cacheOfflineValid(Map<String, dynamic>? cache, String token,
   );
 }
 
+/// Gabungkan hasil muat penuh operasional dengan snapshot bagus
+/// terakhir (audit 19 Des H1, pola sama seperti marketing): peserta
+/// trip yang gagal dimuat memakai data lama trip itu, bukan bolong.
+/// adaGagalInti=true berarti pemanggil TIDAK boleh menimpa cache
+/// bagus dengan snapshot ini. Trip yang sudah tidak ada di server
+/// tidak dibawa lagi (hanya tripIds saat ini yang diiterasi).
+({Map<String, dynamic> snap, bool adaGagalInti}) gabungHasilOperasional({
+  required dynamic tripsJson,
+  required List<int> tripIds,
+  required List<dynamic> pesertaHasil,
+  required dynamic notif,
+  required dynamic reminder,
+  required dynamic invoice,
+  required Map<String, dynamic>? snapLama,
+  required String? peran,
+  required String waktu,
+}) {
+  final lamaOperasional =
+      snapLama != null && parsePeran(snapLama['role']) == 'operasional'
+          ? snapLama
+          : null;
+  final pesertaLama = _peta(lamaOperasional?['peserta']);
+  var adaGagalInti = notif == null || reminder == null || invoice == null;
+  final peserta = <String, dynamic>{};
+  for (var i = 0; i < tripIds.length; i++) {
+    final hasilTrip = i < pesertaHasil.length ? pesertaHasil[i] : null;
+    if (hasilTrip == null) adaGagalInti = true;
+    final dipakai = hasilTrip ?? pesertaLama['${tripIds[i]}'];
+    if (dipakai != null) peserta['${tripIds[i]}'] = dipakai;
+  }
+  return (
+    snap: <String, dynamic>{
+      'waktu': waktu,
+      'role': peran,
+      'trips': tripsJson,
+      'peserta': peserta,
+      'notif': notif ?? lamaOperasional?['notif'],
+      'reminder': reminder ?? lamaOperasional?['reminder'],
+      'konten': null,
+      'ide': null,
+      'report': null,
+      'strategi': null,
+      'invoice': invoice ?? lamaOperasional?['invoice'],
+    },
+    adaGagalInti: adaGagalInti,
+  );
+}
+
+/// Promosikan [snap] jadi snapshot memori HANYA bila lolos
+/// validasi yang sama persis dengan cache offline (role sah,
+/// sidik token sama & tidak kosong, umur <= batas). Snapshot
+/// yang belum/tidak lolos tidak pernah masuk [_snapTerakhir],
+/// jadi tidak bisa hidup lagi lewat jalur memori.
+Map<String, dynamic>? _snapTervalidasi(
+    Map<String, dynamic>? snap, String token,
+    {String? peranDiharapkan}) {
+  if (!cacheOfflineValid(snap, token, peranDiharapkan: peranDiharapkan)) {
+    return null;
+  }
+  _snapTerakhir = snap;
+  return snap;
+}
+
+/// Snapshot bagus terakhir untuk [peran] (memori dulu, lalu cache
+/// valid terikat token ini). Snapshot memori divalidasi sidik +
+/// umur + role sama seperti cache: sidik kosong/beda, kedaluwarsa,
+/// atau role lain tidak dipakai sebagai bahan gabungan.
+Future<Map<String, dynamic>?> _snapLamaUntuk(
+    String peran, String token) async {
+  final memori = _snapTerakhir;
+  if (memori != null) {
+    if (cacheOfflineValid(memori, token, peranDiharapkan: peran)) {
+      return memori;
+    }
+    // Valid untuk token ini tapi role lain: bukan bahan gabungan
+    // role ini, dan cache tersimpan isinya snapshot yang sama.
+    if (cacheOfflineValid(memori, token)) return null;
+    // Basi / sidik kosong / milik token lain: buang dari memori
+    // agar tidak menutupi cache tersimpan yang mungkin valid.
+    _snapTerakhir = null;
+  }
+  final dariCache = await _bacaCache();
+  return _snapTervalidasi(dariCache, token, peranDiharapkan: peran);
+}
+
 Future<void> hapusCache() async {
   _snapTerakhir = null;
   try { await TokenStore._storage.delete(key: _cacheKeyV2); } catch (_) {}
@@ -1500,11 +1732,21 @@ Future<void> _simpanCache(Map<String, dynamic> snap,
       segar ? DateTime.now().millisecondsSinceEpoch : 0;
   if (segar) {
     final token = await TokenStore.read();
-    if (token.isNotEmpty) snap['_cache_token_sidiki'] = sidikToken(token);
+    if (token.isNotEmpty) {
+      snap['_cache_token_sidiki'] = sidikToken(token);
+    } else {
+      // Tanpa token tidak ada ikatan sesi: sidik lama (dari basis
+      // reload parsial) tidak boleh terbawa seolah masih terikat.
+      snap.remove('_cache_token_sidiki');
+    }
+    // Masuk memori hanya bila lolos validasi cache yang sama
+    // (role sah + sidik terikat token ini + umur segar).
+    _snapTerakhir = cacheOfflineValid(snap, token) ? snap : null;
   } else {
     snap.remove('_cache_token_sidiki');
+    // Cache migrasi kedaluwarsa TIDAK masuk memori: belum
+    // tervalidasi, tidak boleh hidup lagi lewat jalur memori.
   }
-  _snapTerakhir = snap;
   try {
     final padat = base64Encode(gzip.encode(utf8.encode(jsonEncode(snap))));
     await TokenStore._storage.write(key: _cacheKeyV2, value: 'gz:$padat');
@@ -1514,6 +1756,10 @@ Future<void> _simpanCache(Map<String, dynamic> snap,
     // Secure storage tak tersedia: jangan jatuh ke plaintext.
   }
 }
+/// Baca snapshot mentah (memori / secure storage / migrasi lama)
+/// TANPA mempromosikannya ke [_snapTerakhir]: pemanggil WAJIB
+/// memvalidasi dengan [cacheOfflineValid] / [_snapTervalidasi]
+/// terhadap token + role saat ini sebelum memakai isinya.
 Future<Map<String, dynamic>?> _bacaCache() async {
   if (_snapTerakhir != null) return _snapTerakhir;
   try {
@@ -1521,8 +1767,8 @@ Future<Map<String, dynamic>?> _bacaCache() async {
     if (raw != null && raw.startsWith('gz:')) {
       final decoded = jsonDecode(utf8.decode(gzip.decode(base64Decode(raw.substring(3)))));
       if (decoded is Map) {
-        _snapTerakhir = Map<String, dynamic>.from(decoded);
-        return _snapTerakhir;
+        // Belum divalidasi: jangan set _snapTerakhir di sini.
+        return Map<String, dynamic>.from(decoded);
       }
     }
   } catch (_) {}
@@ -1548,12 +1794,18 @@ Future<Map<String, dynamic>?> _bacaCache() async {
 /// gagal karena jaringan/server (bukan 401).
 Future<bool> bukaCacheOffline() async {
   final token = await TokenStore.read();
-  final cache = await _bacaCache();
-  if (!cacheOfflineValid(cache, token)) {
-    if (cache != null) await hapusCache();
+  final cacheMentah = await _bacaCache();
+  // peranPengguna terisi bila /api/me atau login sudah menjawab:
+  // cache role lain ditolak + dihapus. Bila peran belum diketahui
+  // (server tak terjangkau sejak awal), role cache yang sah dipakai.
+  // Promosi ke memori hanya sesudah validasi lolos.
+  final cache = _snapTervalidasi(cacheMentah, token,
+      peranDiharapkan: peranPengguna);
+  if (cache == null) {
+    if (cacheMentah != null) await hapusCache();
     return false;
   }
-  _terapkanSnapshot(cache!);
+  _terapkanSnapshot(cache);
   if (!peranValid) {
     await hapusCache();
     return false;
@@ -1653,14 +1905,7 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
     // Snapshot marketing terakhir yang bagus (memori/cache valid):
     // bagian yang gagal dimuat TIDAK mengosongkan data yang sedang
     // tampil dan TIDAK menimpa cache bagus dengan data kosong.
-    var snapLama = _snapTerakhir;
-    if (snapLama == null || parsePeran(snapLama['role']) != 'marketing') {
-      final dariCache = await _bacaCache();
-      snapLama = cacheOfflineValid(dariCache, tokenAwal) &&
-              parsePeran(dariCache?['role']) == 'marketing'
-          ? dariCache
-          : null;
-    }
+    final snapLama = await _snapLamaUntuk('marketing', tokenAwal);
     final hasilM = await Future.wait<dynamic>([
       amanM('Konten marketing', ApiClient.get('/api/marketing/contents')),
       amanM('Bank ide', ApiClient.get('/api/marketing/ideas')),
@@ -1714,28 +1959,30 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
     aman('Pengaturan invoice', ApiClient.get('/api/invoice-settings')),
   ]);
   final pesertaHasil = hasil[0] as List<dynamic>;
-  final snap = <String, dynamic>{
-    'waktu': _tanggalId(DateTime.now().toIso8601String()),
-    'role': peranPengguna,
-    'trips': tripsJson,
-    'peserta': {
-      for (var i = 0; i < tripIds.length; i++)
-        if (pesertaHasil[i] != null) '${tripIds[i]}': pesertaHasil[i],
-    },
-    'notif': hasil[1],
-    'reminder': hasil[2],
-    'konten': hasil[3],
-    'ide': hasil[4],
-    'report': hasil[5],
-    'strategi': null,
-    'invoice': hasil[6],
-  };
+  // H1: peserta trip yang gagal dimuat digabung dari snapshot bagus
+  // terakhir per trip; snapshot bolong TIDAK menimpa cache bagus.
+  final snapLama = await _snapLamaUntuk('operasional', tokenAwal);
+  final gabungan = gabungHasilOperasional(
+    tripsJson: tripsJson,
+    tripIds: tripIds,
+    pesertaHasil: pesertaHasil,
+    notif: hasil[1],
+    reminder: hasil[2],
+    invoice: hasil[6],
+    snapLama: snapLama,
+    peran: peranPengguna,
+    waktu: _tanggalId(DateTime.now().toIso8601String()),
+  );
   // Sesi berubah di tengah muat (logout/login lain): hasil sesi lama
   // dibuang, tidak menimpa state/cache sesi baru.
   if (await TokenStore.read() != tokenAwal) return;
-  _terapkanSnapshot(snap);
-  dataDariCacheOffline = false;
-  await _simpanCache(snap);
+  _terapkanSnapshot(gabungan.snap);
+  if (!gabungan.adaGagalInti) {
+    dataDariCacheOffline = false;
+    await _simpanCache(gabungan.snap);
+  }
+  // Ada bagian inti gagal: data gabungan tampil + banner peringatan,
+  // cache bagus dibiarkan utuh (umur offline-nya tidak diperpanjang).
 }
 
 /// Reload PARSIAL (RAM 4GB / hemat kuota): hanya bagian yang berubah yang
@@ -1752,19 +1999,33 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
       ? bagian.intersection({'marketing'})
       : bagian.difference({'marketing'});
   if (bagian.isEmpty) return;
-  Map<String, dynamic>? dariCache;
-  if (_snapTerakhir == null) {
-    dariCache = await _bacaCache();
-    // Cache kedaluwarsa / milik token lain tidak dipakai sebagai dasar
-    // reload parsial; muat penuh dari server.
-    if (!cacheOfflineValid(dariCache, await TokenStore.read())) {
-      await _muatDataLiveInternal();
-      return;
+  // Basis reload parsial (memori MAUPUN cache) divalidasi sidik +
+  // umur + role yang sama: snapshot memori tidak lagi melewati
+  // validasi hanya karena sudah ada di memori. Basis tidak valid
+  // (kedaluwarsa / sidik kosong / token atau role lain) tidak
+  // dipakai; muat penuh dari server.
+  final tokenBasis =
+      tokenAwal.isNotEmpty ? tokenAwal : await TokenStore.read();
+  var basis = _snapTervalidasi(_snapTerakhir, tokenBasis,
+      peranDiharapkan: peranPengguna);
+  if (basis == null) {
+    if (_snapTerakhir != null &&
+        !cacheOfflineValid(_snapTerakhir, tokenBasis)) {
+      // Memori basi/tak terikat dibuang agar cache tersimpan
+      // yang mungkin valid tidak tertutup snapshot memori itu.
+      _snapTerakhir = null;
     }
+    basis = _snapTervalidasi(await _bacaCache(), tokenBasis,
+        peranDiharapkan: peranPengguna);
   }
-  final snap = Map<String, dynamic>.from(
-      _snapTerakhir ?? dariCache ?? const <String, dynamic>{});
-  if (snap.isEmpty) {
+  if (basis == null) {
+    await _muatDataLiveInternal();
+    return;
+  }
+  final snap = Map<String, dynamic>.from(basis);
+  // Basis snapshot role lain tidak boleh jadi dasar reload parsial
+  // role ini (bagian role lain bisa terbawa ke cache baru).
+  if (snap.isEmpty || parsePeran(snap['role']) != peranPengguna) {
     await _muatDataLiveInternal();
     return;
   }
@@ -1777,6 +2038,7 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
       return null;
     }
   }
+  var pesertaGagal = false;
   if (bagian.contains('peserta') || bagian.contains('trip')) {
     final tripsJson = await _getSemuaHalaman('/api/trips');
     final tripIds = <int>[
@@ -1784,10 +2046,15 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
         if (raw is Map) _angka(raw['id']),
     ];
     final pesertaHasil = await _muatPesertaSemuaTrip(tripIds, aman);
+    pesertaGagal = pesertaHasil.any((h) => h == null);
+    final pesertaLama = _peta(snap['peserta']);
     snap['trips'] = tripsJson;
+    // Trip yang peserta-nya gagal: pakai data lama trip itu, bukan
+    // bolong; cache tidak disimpan selama ada yang gagal (di bawah).
     snap['peserta'] = {
       for (var i = 0; i < tripIds.length; i++)
-        if (pesertaHasil[i] != null) '${tripIds[i]}': pesertaHasil[i],
+        if ((pesertaHasil[i] ?? pesertaLama['${tripIds[i]}']) != null)
+          '${tripIds[i]}': pesertaHasil[i] ?? pesertaLama['${tripIds[i]}'],
     };
   }
   final tugas = <String, Future<dynamic>>{
@@ -1816,10 +2083,11 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
   _terapkanSnapshot(snap);
   // Deteksi gagal dari hasil langsung (peringatan ter-dedupe bisa
   // menyembunyikan kegagalan berulang); strategi non-kritis dikecualikan.
-  final adaGagalInti = [
-    for (var i = 0; i < kunci.length; i++)
-      if (kunci[i] != 'strategi' && hasil[i] == null) kunci[i],
-  ].isNotEmpty;
+  final adaGagalInti = pesertaGagal ||
+      [
+        for (var i = 0; i < kunci.length; i++)
+          if (kunci[i] != 'strategi' && hasil[i] == null) kunci[i],
+      ].isNotEmpty;
   if (!adaGagalInti) {
     if (kunci.contains('strategi') &&
         hasil[kunci.indexOf('strategi')] != null) {
@@ -2082,13 +2350,23 @@ class _LoginScreenState extends State<LoginScreen>
       return;
     }
     // Login manual mengambil alih: auto-login yang masih jalan batal.
-    // State/peran/log akun sebelumnya dibersihkan dulu (ganti akun).
+    // Token + cache sesi lama DIHAPUS di awal (audit 19 Des M6),
+    // konsisten dengan widget/notifikasi/state yang juga dibersihkan:
+    // bila login ini gagal (password salah/offline), sesi lama tidak
+    // hidup lagi diam-diam di restart berikutnya, dan request login
+    // tidak lagi membawa token lama. Konsekuensinya disengaja:
+    // salah ketik password = harus login benar, cache offline lama
+    // tidak bisa dipakai lagi. Pilihan ini lebih aman daripada
+    // menunda pembersihan sampai login sukses (risiko data akun
+    // lama tampil untuk akun baru bila ada jalur yang terlewat).
     _generasiLogin++;
-    bersihkanStateSesi();
     setState(() {
       sibuk = true;
       _cekSesi = false;
     });
+    await TokenStore.clear();
+    await hapusCache();
+    bersihkanStateSesi();
     var tokenTersimpan = false;
     String? pesanKhusus;
     try {
@@ -2836,7 +3114,10 @@ class _TripPageState extends State<TripPage> {
 
 // ---------- Manifest peserta ----------
 class ManifestPage extends StatefulWidget {
-  const ManifestPage({super.key});
+  /// Awal pencarian/filter dari Pencarian Global (ketuk hasil).
+  final String cariAwal;
+  final int tripFilterIdAwal;
+  const ManifestPage({super.key, this.cariAwal = '', this.tripFilterIdAwal = 0});
   @override
   State<ManifestPage> createState() => _ManifestPageState();
 }
@@ -2844,6 +3125,19 @@ class _ManifestPageState extends State<ManifestPage> {
   String filter = 'Semua';
   String cari = '';
   int tripFilterId = 0; // 0 = semua trip
+  late final TextEditingController _cariC =
+      TextEditingController(text: widget.cariAwal);
+  @override
+  void initState() {
+    super.initState();
+    cari = widget.cariAwal;
+    tripFilterId = widget.tripFilterIdAwal;
+  }
+  @override
+  void dispose() {
+    _cariC.dispose();
+    super.dispose();
+  }
   @override
   Widget build(BuildContext context) {
     // Refund tidak tampil sebagai peserta aktif; hanya di filter Refund.
@@ -2853,7 +3147,9 @@ class _ManifestPageState extends State<ManifestPage> {
         (q.isEmpty ||
             p.nama.toLowerCase().contains(q) ||
             p.wa.contains(q) ||
-            normalisasiWa(p.wa).contains(q) ||
+            // WA: "0859…" dan "62859…" sama-sama ketemu.
+            (q.replaceAll(RegExp(r'\D'), '').length >= 3 &&
+                normalisasiWa(p.wa).contains(normalisasiWa(q))) ||
             p.tripNama.toLowerCase().contains(q)) &&
         (filter == 'Refund'
             ? p.refund
@@ -2901,6 +3197,7 @@ class _ManifestPageState extends State<ManifestPage> {
         ])),
       Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
         child: CupertinoSearchTextField(
+          controller: _cariC,
           placeholder: 'Cari nama, nomor WA, atau nama trip',
           style: const TextStyle(color: ink),
           backgroundColor: azure.withValues(alpha: 0.10),
@@ -5995,7 +6292,7 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
     }
     if (_signerId == null && !_edit) {
       for (final s in _signers) {
-        if (s['is_default'] == true) {
+        if (boolDariApi(s['is_default'])) {
           _signerId = _angka(s['id']);
           _signerName = _teks(s['name']);
           _signatureUrl = _teks(s['signature_url']);
@@ -6250,7 +6547,7 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                       Center(
                         child: Text(
                           '${_teks(s['name'])}'
-                          '${s['is_default'] == true ? ' (default)' : ''}',
+                          '${boolDariApi(s['is_default']) ? ' (default)' : ''}',
                           style: const TextStyle(color: ink, fontSize: 15),
                         ),
                       ),
@@ -13440,6 +13737,65 @@ class IdeLive {
 final liveKonten = <KontenLive>[];
 final liveIde = <IdeLive>[];
 
+/// Angka KPI/laporan marketing: UTAMAKAN respons report server
+/// (GET /api/marketing/report: contents_posted, kpi{posted,
+/// target_min, target_max, remaining_to_min}, views, engagement,
+/// new_followers) bila tersedia; hitungan lokal dari daftar konten
+/// bulan ini hanya cadangan bila report belum termuat (audit 19 Des
+/// M1). Daftar lokal bisa tidak lengkap (filter/bulan), server yang
+/// menghitung resmi.
+({int terposting, int targetMin, int targetMaks, int kurang,
+    int views, int engagement, int followerBaru, bool dariServer})
+    ringkasanKpiMarketing(
+  Map<String, dynamic> report, {
+  required int terpostingLokal,
+  required int viewsLokal,
+  required int engagementLokal,
+  required int followerLokal,
+}) {
+  final kpi = report['kpi'] is Map
+      ? Map<String, dynamic>.from(report['kpi'] as Map)
+      : const <String, dynamic>{};
+  int? angkaAda(Map<String, dynamic> m, String kunci) =>
+      m.containsKey(kunci) && m[kunci] != null ? _angka(m[kunci]) : null;
+  final terposting = angkaAda(report, 'contents_posted') ??
+      angkaAda(kpi, 'posted') ??
+      terpostingLokal;
+  final targetMin = angkaAda(kpi, 'target_min') ??
+      angkaAda(report, 'target_contents') ??
+      angkaAda(report, 'kpi_target') ??
+      angkaAda(report, 'target') ??
+      20;
+  var targetMaks = angkaAda(kpi, 'target_max') ?? 25;
+  if (targetMaks < targetMin) targetMaks = targetMin;
+  final kurang = angkaAda(kpi, 'remaining_to_min') ??
+      (targetMin - terposting > 0 ? targetMin - terposting : 0);
+  return (
+    terposting: terposting,
+    targetMin: targetMin > 0 ? targetMin : 20,
+    targetMaks: targetMaks,
+    kurang: kurang,
+    views: angkaAda(report, 'views') ?? viewsLokal,
+    engagement: angkaAda(report, 'engagement') ?? engagementLokal,
+    followerBaru: angkaAda(report, 'new_followers') ?? followerLokal,
+    dariServer: report.isNotEmpty,
+  );
+}
+
+/// Strategi mingguan benar-benar ada isinya? Respons kosong / bentuk
+/// tak dikenal (tanpa this_week dan tanpa daftar apa pun) dianggap
+/// BELUM TERMUAT, bukan angka 0 seolah asli (audit 19 Des M7).
+bool strategiAdaIsi(Map<String, dynamic> s) {
+  if (s.isEmpty) return false;
+  final mingguIni = s['this_week'];
+  if (mingguIni is Map && mingguIni.isNotEmpty) return true;
+  for (final kunci in ['recommendations', 'best_times', 'formats', 'hooks']) {
+    final v = s[kunci];
+    if (v is List && v.isNotEmpty) return true;
+  }
+  return false;
+}
+
 class MarketingPage extends StatefulWidget {
   const MarketingPage({super.key});
   @override
@@ -13458,18 +13814,26 @@ class _MarketingPageState extends State<MarketingPage> {
       k.jadwal != null &&
       (_keWib(k.jadwal!.toIso8601String()) ?? k.jadwal!)
           .isBefore(hariIniWib());
-  int get _targetKpi {
-    final t = _angka(liveMarketingReport['target_contents'] ??
-        liveMarketingReport['kpi_target'] ?? liveMarketingReport['target']);
-    return t > 0 ? t : 20;
+  ({int terposting, int targetMin, int targetMaks, int kurang,
+      int views, int engagement, int followerBaru, bool dariServer})
+      get _kpi {
+    final posted = liveKonten.where((k) => k.status == 'Terposting');
+    return ringkasanKpiMarketing(
+      liveMarketingReport,
+      terpostingLokal: posted.length,
+      viewsLokal: posted.fold(0, (a, k) => a + k.views),
+      engagementLokal: posted.fold(0, (a, k) => a + k.engagement),
+      followerLokal: posted.fold(0, (a, k) => a + k.followerBaru),
+    );
   }
+  int get _targetKpi => _kpi.targetMin;
   int get _followerTotal => _angka(liveMarketingReport['followers'] ??
       liveMarketingReport['total_followers'] ??
       liveMarketingReport['instagram_followers']);
 
   @override
   Widget build(BuildContext context) {
-    final terposting = liveKonten.where((k) => k.status == 'Terposting').length;
+    final terposting = _kpi.terposting;
     final hariIni = liveKonten.where((k) => k.status != 'Terposting' && _hariIni(k.jadwal)).toList();
     final terlewat = liveKonten.where(_terlewat).toList();
     final jumlahItem = tab == 'Konten'
@@ -13534,7 +13898,7 @@ class _MarketingPageState extends State<MarketingPage> {
             Row(children: [
               const Expanded(child: Text('KPI Konten Bulan Ini', style: cardTitle)),
               const SizedBox(width: 12),
-              Text('$terposting / $_targetKpi–25',
+              Text('$terposting / $_targetKpi–${_kpi.targetMaks}',
                   style: const TextStyle(color: goldText, fontWeight: FontWeight.w800)),
             ]),
             const SizedBox(height: 10),
@@ -13546,7 +13910,7 @@ class _MarketingPageState extends State<MarketingPage> {
             const SizedBox(height: 8),
             Text(terposting >= _targetKpi
                 ? 'Target minimal tercapai 🎉'
-                : 'Kurang ${_targetKpi - terposting} konten lagi ke target minimal $_targetKpi.',
+                : 'Kurang ${_kpi.kurang} konten lagi ke target minimal $_targetKpi.',
                 style: sub),
             if (_followerTotal > 0)
               Padding(padding: const EdgeInsets.only(top: 6),
@@ -13729,7 +14093,7 @@ class _MarketingPageState extends State<MarketingPage> {
   /// berlabel), aplikasi tidak mengarang.
   Widget _tabStrategi() {
     final s = liveStrategi;
-    if (s.isEmpty) {
+    if (!strategiAdaIsi(s)) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
         child: Glass(child: Column(
@@ -13766,11 +14130,13 @@ class _MarketingPageState extends State<MarketingPage> {
             '${_angka(mingguIni['posted'])} terposting • '
             'hari ini ${_angka(mingguIni['due_today'])} • '
             'terlewat ${_angka(mingguIni['overdue'])}',
-            'KPI bulan ini ${_angka(mingguIni['kpi_posted'])}/'
-            '${_angka(mingguIni['kpi_target_min'])}–'
-            '${_angka(mingguIni['kpi_target_max'])}'
-            '${_angka(mingguIni['kpi_remaining']) > 0 ? ' (kurang ${_angka(mingguIni['kpi_remaining'])} ke target minimal)' : ' (target minimal tercapai 🎉)'}'
-            ' • ${_angka(mingguIni['ideas_new'])} ide baru di Bank Ide'),
+            mingguIni.containsKey('kpi_posted')
+                ? 'KPI bulan ini ${_angka(mingguIni['kpi_posted'])}/'
+                    '${_angka(mingguIni['kpi_target_min'])}–'
+                    '${_angka(mingguIni['kpi_target_max'])}'
+                    '${_angka(mingguIni['kpi_remaining']) > 0 ? ' (kurang ${_angka(mingguIni['kpi_remaining'])} ke target minimal)' : ' (target minimal tercapai 🎉)'}'
+                    ' • ${_angka(mingguIni['ideas_new'])} ide baru di Bank Ide'
+                : 'KPI bulan ini belum termuat dari server.'),
         baris('', '${_teks(s['data_basis'])}${_teks(s['generated_at']).isEmpty ? '' : ' Data per ${waktuIdWib(s['generated_at'])}.'} Tarik layar untuk refresh.'),
       ]),
       kartu('📌 Rekomendasi Konten Minggu Ini', [
@@ -13805,10 +14171,12 @@ class _MarketingPageState extends State<MarketingPage> {
   }
 
   Widget _tabLaporan(int terposting) {
-    final posted = liveKonten.where((k) => k.status == 'Terposting').toList();
-    final views = posted.fold(0, (a, k) => a + k.views);
-    final engagement = posted.fold(0, (a, k) => a + k.engagement);
-    final follower = posted.fold(0, (a, k) => a + k.followerBaru);
+    // Angka laporan dari report server bila ada (M1), bukan hitung
+    // ulang daftar lokal yang bisa tidak lengkap.
+    final kpi = _kpi;
+    final views = kpi.views;
+    final engagement = kpi.engagement;
+    final follower = kpi.followerBaru;
     Widget baris(String label, String nilai) => Padding(
           padding: const EdgeInsets.only(top: 10),
           // Label Expanded + jarak tetap: nilai besar tidak nempel label
@@ -13827,7 +14195,7 @@ class _MarketingPageState extends State<MarketingPage> {
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
       child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('Laporan Bulan Ini', style: cardTitle),
-        baris('Konten terposting', '$terposting / $_targetKpi–25'),
+        baris('Konten terposting', '$terposting / $_targetKpi–${kpi.targetMaks}'),
         baris('Total views', '$views'),
         baris('Engagement', '$engagement'),
         baris('Follower baru dari konten', '$follower'),
@@ -13856,7 +14224,7 @@ class _MarketingPageState extends State<MarketingPage> {
           const SizedBox(width: 8),
           _tombolKecilM('Export PDF', () => bagikanPdf(
               'laporan-marketing.pdf', 'LAPORAN DIGITAL MARKETING', [
-                'Konten terposting: $terposting / $_targetKpi-25',
+                'Konten terposting: $terposting / $_targetKpi-${kpi.targetMaks}',
                 'Total views: $views',
                 'Engagement: $engagement',
                 'Follower baru dari konten: $follower',
@@ -14445,7 +14813,17 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
 /// Hasil pencarian dari data yang sudah dimuat aplikasi (ringan,
 /// tanpa request baru). Marketing hanya konten/ide; operasional
 /// trip/peserta/invoice peserta. Data role lain tidak dibaca.
-List<({String grup, String judul, String ket})> hasilPencarianGlobal({
+typedef HasilCariGlobal = ({
+  String grup,
+  String judul,
+  String ket,
+  int tripId,
+  int pesertaId
+});
+
+/// Hasil pencarian + total sebelum dipotong 60, agar UI bisa
+/// memberi label jujur "menampilkan 60 dari X" (audit 19 Des M3).
+({List<HasilCariGlobal> hasil, int total}) hasilPencarianGlobalLengkap({
   required String? peran,
   required String q,
   required List<Trip> trips,
@@ -14454,36 +14832,62 @@ List<({String grup, String judul, String ket})> hasilPencarianGlobal({
   required List<IdeLive> ide,
 }) {
   final kata = q.trim().toLowerCase();
-  if (kata.length < 2) return const [];
+  if (kata.length < 2) return (hasil: const [], total: 0);
   bool cocok(String s) => s.toLowerCase().contains(kata);
-  final hasil = <({String grup, String judul, String ket})>[];
+  // Nomor WA dibandingkan sesudah normalisasi 0/62 + digit saja:
+  // cari "0859-3000", "628593000", atau "8593000" sama-sama ketemu.
+  final digitQ = kata.replaceAll(RegExp(r'\D'), '');
+  bool cocokWa(String wa) =>
+      cocok(wa) ||
+      (digitQ.length >= 3 &&
+          normalisasiWa(wa).contains(normalisasiWa(kata)));
+  final hasil = <HasilCariGlobal>[];
   if (peran == 'operasional') {
-    for (final t in trips.where((t) => cocok(t.nama) || cocok(t.tujuan))) {
+    // Trip template bukan trip asli: tidak ditampilkan di pencarian.
+    for (final t in trips.where(
+        (t) => !t.isTemplate && (cocok(t.nama) || cocok(t.tujuan)))) {
       hasil.add((grup: 'Trip', judul: t.nama,
-          ket: '${t.tanggal} • sisa ${t.sisa} kursi'));
+          ket: '${t.tanggal} • sisa ${t.sisa} kursi',
+          tripId: t.id, pesertaId: 0));
     }
     for (final p in peserta.where((p) =>
-        cocok(p.nama) || cocok(p.wa) || cocok(p.invoiceNumber))) {
+        cocok(p.nama) || cocokWa(p.wa) || cocok(p.invoiceNumber))) {
       hasil.add((grup: p.invoiceNumber.isNotEmpty && cocok(p.invoiceNumber)
               ? 'Invoice' : 'Peserta',
           judul: p.nama,
           ket: '${p.tripNama} • ${p.wa} • ${p.status}'
-              '${p.invoiceNumber.isEmpty ? '' : ' • Invoice ${p.invoiceNumber}'}'));
+              '${p.invoiceNumber.isEmpty ? '' : ' • Invoice ${p.invoiceNumber}'}',
+          tripId: p.tripId, pesertaId: p.id));
     }
   } else if (peran == 'marketing') {
     for (final k in konten.where((k) =>
         cocok(k.judul) || cocok(k.platform) || cocok(k.format) ||
         cocok(k.caption))) {
       hasil.add((grup: 'Konten', judul: k.judul,
-          ket: '${k.platform} • ${k.format} • ${k.status}'));
+          ket: '${k.platform} • ${k.format} • ${k.status}',
+          tripId: 0, pesertaId: 0));
     }
     for (final i in ide.where((i) =>
         cocok(i.judul) || cocok(i.kategori) || cocok(i.isi))) {
-      hasil.add((grup: 'Bank Ide', judul: i.judul, ket: i.kategori));
+      hasil.add((grup: 'Bank Ide', judul: i.judul, ket: i.kategori,
+          tripId: 0, pesertaId: 0));
     }
   }
-  return hasil.take(60).toList();
+  return (hasil: hasil.take(60).toList(), total: hasil.length);
 }
+
+List<HasilCariGlobal> hasilPencarianGlobal({
+  required String? peran,
+  required String q,
+  required List<Trip> trips,
+  required List<Peserta> peserta,
+  required List<KontenLive> konten,
+  required List<IdeLive> ide,
+}) =>
+    hasilPencarianGlobalLengkap(
+            peran: peran, q: q, trips: trips, peserta: peserta,
+            konten: konten, ide: ide)
+        .hasil;
 
 class PencarianGlobalPage extends StatefulWidget {
   const PencarianGlobalPage({super.key});
@@ -14492,12 +14896,29 @@ class PencarianGlobalPage extends StatefulWidget {
 }
 class _PencarianGlobalPageState extends State<PencarianGlobalPage> {
   String _q = '';
+  void _bukaHasil(HasilCariGlobal h) {
+    // Tujuan ketuk yang jelas & aman per grup; tidak ada halaman
+    // detail per item, jadi diarahkan ke daftar terkait yang sudah
+    // tersaring ke hasil itu.
+    final Widget tujuan = switch (h.grup) {
+      'Trip' => Scaffold(
+          body: GlassBg(child: ManifestPage(tripFilterIdAwal: h.tripId))),
+      'Peserta' => Scaffold(
+          body: GlassBg(child: ManifestPage(cariAwal: h.judul))),
+      'Invoice' => const InvoiceDashboardPage(),
+      _ => const MarketingPage(),
+    };
+    Navigator.push(
+        context, CupertinoPageRoute(builder: (_) => tujuan));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final hasil = hasilPencarianGlobal(
+    final lengkap = hasilPencarianGlobalLengkap(
       peran: peranPengguna, q: _q, trips: liveTrips,
       peserta: livePeserta, konten: liveKonten, ide: liveIde,
     );
+    final hasil = lengkap.hasil;
     return halamanTurunan(context, 'Pencarian Global',
         hanyaMarketing
             ? 'Cari konten atau ide dalam satu kolom'
@@ -14518,20 +14939,38 @@ class _PencarianGlobalPageState extends State<PencarianGlobalPage> {
           else if (hasil.isEmpty)
             Padding(padding: const EdgeInsets.all(18),
                 child: Text('Tidak ada hasil untuk “$_q”.', style: sub))
-          else
+          else ...[
+            if (lengkap.total > hasil.length)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                child: Text(
+                    'Menampilkan ${hasil.length} dari ${lengkap.total} '
+                    'hasil — persempit kata pencarian untuk sisanya.',
+                    style: sub),
+              ),
             for (final h in hasil)
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-                child: Glass(child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(h.grup.toUpperCase(),
-                      style: const TextStyle(fontSize: 11,
-                          fontWeight: FontWeight.w800, color: azureDeep)),
-                  const SizedBox(height: 3),
-                  Text(h.judul, style: cardTitle),
-                  Text(h.ket, style: sub),
-                ])),
+                child: GestureDetector(
+                  onTap: () => _bukaHasil(h),
+                  child: Glass(child: Row(children: [
+                    Expanded(child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(h.grup.toUpperCase(),
+                              style: const TextStyle(fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: azureDeep)),
+                          const SizedBox(height: 3),
+                          Text(h.judul, style: cardTitle),
+                          Text(h.ket, style: sub),
+                        ])),
+                    const Icon(CupertinoIcons.chevron_right,
+                        color: inkSoft, size: 18),
+                  ])),
+                ),
               ),
+          ],
         ]));
   }
 }
@@ -14776,13 +15215,19 @@ class _KeuanganPageState extends State<KeuanganPage> {
     _muat();
   }
   Future<void> _muat() async {
+    if (mounted && !_memuat) setState(() => _memuat = true);
     try {
       final hasil = await ApiClient.get('/api/keuangan');
       if (!mounted) return;
+      final data = _peta(_peta(hasil)['data']);
       setState(() {
-        _data = _peta(_peta(hasil)['data']);
+        // Respons kosong/bentuk tak dikenal = belum termuat, bukan
+        // keuangan Rp0. Data lama yang bagus tidak ditimpa kosong.
+        if (data.isNotEmpty) _data = data;
         _memuat = false;
-        _galat = '';
+        _galat = data.isEmpty
+            ? 'Respons keuangan server kosong, data belum termuat.'
+            : '';
       });
     } catch (e) {
       if (!mounted) return;
@@ -14823,11 +15268,58 @@ class _KeuanganPageState extends State<KeuanganPage> {
       final p = _peta(peserta[kunci]);
       return 'nama • ${_angka(p['orang'])} org';
     }
+    // Galat + belum ada data sama sekali: tampilkan error SAJA.
+    // Statistik Rp0 + "semua lunas" dari data kosong itu bohong
+    // (audit 19 Des M2). Bila data lama ada, statistik tetap tampil
+    // dengan banner galat di atasnya (data terakhir, bukan live).
+    if (!_memuat && _galat.isNotEmpty && _data.isEmpty) {
+      return halamanTurunan(
+        context,
+        'Keuangan',
+        'Uang peserta trip, dihitung server dari data asli',
+        RefreshIndicator(
+          color: azure,
+          onRefresh: _muat,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
+            children: [
+              Glass(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Keuangan belum termuat', style: cardTitle),
+                      const SizedBox(height: 6),
+                      Text('Gagal memuat keuangan: $_galat\n'
+                          'Angka tidak ditampilkan supaya tidak terbaca '
+                          'Rp0 seolah asli. Periksa koneksi, lalu coba lagi.',
+                          style: sub),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        width: double.infinity,
+                        child: CupertinoButton(
+                          color: azure,
+                          borderRadius: BorderRadius.circular(14),
+                          onPressed: _muat,
+                          child: const Text('Coba Lagi',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                    ]),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return halamanTurunan(
       context,
       'Keuangan',
       'Uang peserta trip, dihitung server dari data asli',
-      _memuat
+      _memuat && _data.isEmpty
           ? const Center(child: CupertinoActivityIndicator())
           : RefreshIndicator(
               color: azure,
@@ -14839,7 +15331,7 @@ class _KeuanganPageState extends State<KeuanganPage> {
                   if (_galat.isNotEmpty) ...[
                     Glass(
                         padding: const EdgeInsets.all(15),
-                        child: Text('Gagal memuat keuangan: $_galat\nTarik ke bawah untuk coba lagi.',
+                        child: Text('Gagal memuat ulang keuangan: $_galat\nAngka di bawah adalah data terakhir yang berhasil dimuat, belum tentu terbaru. Tarik ke bawah untuk coba lagi.',
                             style: sub)),
                     const SizedBox(height: 12),
                   ],
@@ -18617,8 +19109,8 @@ class TokenApi {
         waktuIdWib(j['last_used_at']),
         waktuIdWib(j['expires_at']),
         waktuIdWib(j['created_at']),
-        j['is_current'] == true,
-        j['is_expired'] == true,
+        boolDariApi(j['is_current']),
+        boolDariApi(j['is_expired']),
       );
 }
 
@@ -19119,7 +19611,7 @@ class _InvoiceSignersPageState extends State<InvoiceSignersPage> {
 
   Future<void> _form([Map<String, dynamic>? s]) async {
     final nama = TextEditingController(text: _teks(s?['name']));
-    var jadikanDefault = s?['is_default'] == true;
+    var jadikanDefault = boolDariApi(s?['is_default']);
     Uint8List? ttdBytes;
     var ttdNama = 'tanda-tangan.png';
     var hapusTtd = false;
@@ -19334,7 +19826,7 @@ class _InvoiceSignersPageState extends State<InvoiceSignersPage> {
           filename: ttdNama,
           idempotencyKey: kunciIdem,
         );
-        if (jadikanDefault && s['is_default'] != true) {
+        if (jadikanDefault && !boolDariApi(s['is_default'])) {
           await jadikanDefaultSigner(_angka(s['id']));
         }
       } else {
@@ -19348,7 +19840,7 @@ class _InvoiceSignersPageState extends State<InvoiceSignersPage> {
               'idempotency_key': kunciIdem,
             },
             idempotencyKey: kunciIdem);
-        if (jadikanDefault && s['is_default'] != true) {
+        if (jadikanDefault && !boolDariApi(s['is_default'])) {
           await jadikanDefaultSigner(_angka(s['id']));
         }
       }
@@ -19450,7 +19942,7 @@ class _InvoiceSignersPageState extends State<InvoiceSignersPage> {
                 style: sub);
           }
           final s = signers[i - 1];
-          final isDefault = s['is_default'] == true;
+          final isDefault = boolDariApi(s['is_default']);
           final ttd = _teks(s['signature_url']);
           return RepaintBoundary(
             child: Padding(

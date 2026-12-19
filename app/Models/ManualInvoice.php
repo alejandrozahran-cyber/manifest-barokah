@@ -220,16 +220,24 @@ class ManualInvoice extends Model
     /** Cari berdasarkan nama klien, nomor invoice, kategori, atau WA. */
     public function scopeSearch(Builder $query, ?string $search): Builder
     {
-        $query = LikePattern::search($query,
-            ['client_name', 'invoice_no', 'category'], $search);
-        $digits = preg_replace('/\D+/', '', (string) $search);
-        if ($digits !== '' && trim((string) $search) !== '') {
-            // WA tersimpan 08..., dicari +62.../62... tetap ketemu.
-            $normalized = str_starts_with($digits, '62') ? '0'.substr($digits, 2) : $digits;
-            $query->orWhere('client_whatsapp', 'like', '%'.$normalized.'%');
+        $search = trim((string) $search);
+        if ($search === '') {
+            return $query;
         }
-
-        return $query;
+        $digits = preg_replace('/\D+/', '', $search);
+        // Semua cabang OR dibungkus satu grup: orWhere WA di level
+        // atas akan membocorkan baris soft-deleted (deleted_at is
+        // null OR client_whatsapp LIKE ...) ke hasil pencarian.
+        return $query->where(function (Builder $q) use ($search, $digits) {
+            LikePattern::search($q,
+                ['client_name', 'invoice_no', 'category'], $search);
+            if ($digits !== '') {
+                // WA tersimpan 08..., dicari +62.../62... tetap ketemu.
+                $normalized = str_starts_with($digits, '62') ? '0'.substr($digits, 2) : $digits;
+                $q->orWhereRaw('client_whatsapp like ? escape ?',
+                    ['%'.LikePattern::escape($normalized).'%', '\\']);
+            }
+        });
     }
 
     public function scopeCategory(Builder $query, ?string $category): Builder

@@ -182,7 +182,10 @@
         var dueEl = form.querySelector('[name="{{ $dueField }}"]');
         if (dateEl && dueEl && dateEl.value && dueEl.value && dueEl.value < dateEl.value) invalid = true;
         var paidDateEl = form.querySelector('[name="paid_date"]');
-        if (paidDateEl && paidDateEl.value && paidDateEl.value > new Date().toISOString().slice(0, 10)) invalid = true;
+        // Bandingkan ke atribut max dari server (tanggal WIB), bukan
+        // toISOString() yang UTC — pagi WIB tanggal hari ini bisa
+        // salah dianggap masa depan.
+        if (paidDateEl && paidDateEl.value && paidDateEl.max && paidDateEl.value > paidDateEl.max) invalid = true;
         items.querySelectorAll('.item-row').forEach(function (row) {
             var desc = row.querySelector('input[name$="[description]"]');
             var qtyH = hundredths(row.querySelector('.qty').value);

@@ -32,7 +32,7 @@
             <span class="badge {{ $expired ? 'expired' : ($estimate->status === 'open' ? 'open' : 'closed') }}">{{ $expired ? 'Kedaluwarsa' : $estimate->statusLabel() }}</span>
             @if ($estimate->category)<span class="badge scheduled">{{ $estimate->category }}</span>@endif
             <div class="muted">{{ $estimate->estimate_no }} • {{ $estimate->estimate_date->translatedFormat('d F Y') }}@if ($estimate->expiry_date) • berlaku sampai {{ $estimate->expiry_date->translatedFormat('d F Y') }}@endif</div>
-            <div class="muted">@foreach ($estimate->items as $item){{ $item->description }} ({{ str_replace('.', ',', rtrim(rtrim((string) $item->qtyValue(), '0'), '.')) }} × {{ Rupiah::format($item->rate) }})@if (! $loop->last) • @endif @endforeach</div>
+            <div class="muted">@foreach ($estimate->items as $item){{ $item->description }} ({{ Rupiah::formatQty($item->qtyValue()) }} × {{ Rupiah::format($item->rate) }})@if (! $loop->last) • @endif @endforeach</div>
         </div>
         <div style="text-align:right"><div class="muted">Total penawaran</div>
             <div style="font-size:22px;font-weight:800">{{ Rupiah::format($estimate->total) }}</div></div>

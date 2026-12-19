@@ -78,7 +78,7 @@
         <div class="card">
             <h2>Konten</h2>
             @foreach ($hasil['contents'] as $c)
-                <p><a href="{{ route('marketing.index') }}">{{ $c->title }}</a>
+                <p><a href="{{ route('marketing.contents.edit', $c) }}">{{ $c->title }}</a>
                    <span class="muted">• {{ $c->platform }} • {{ $c->format }} • {{ $c->status }}</span></p>
             @endforeach
         </div>
@@ -88,7 +88,9 @@
         <div class="card">
             <h2>Bank Ide</h2>
             @foreach ($hasil['ideas'] as $idea)
-                <p><a href="{{ route('marketing.ideas.index') }}">{{ $idea->title }}</a>
+                {{-- status=semua: default Bank Ide cuma status "baru",
+                     ide yang sudah dipakai harus tetap ketemu anchor-nya. --}}
+                <p><a href="{{ route('marketing.ideas.index', ['status' => 'semua']) }}#ide-{{ $idea->id }}">{{ $idea->title }}</a>
                    <span class="muted">• {{ $idea->category }}</span></p>
             @endforeach
         </div>

@@ -13,7 +13,7 @@
 @if ($trip->notes) <br>{{ $trip->notes }} @endif</p>
 @if ($trip->photoUrl())
 <div class="trip-hero">
-    <img src="{{ $trip->photoUrl() }}" alt="Foto {{ $trip->name }}">
+    <img src="{{ $trip->photoUrl() }}" alt="Foto {{ $trip->name }}" onerror="this.closest('.trip-hero').style.display='none'">
     <span class="hero-caption">{{ $trip->name }}</span>
 </div>
 @endif
@@ -103,7 +103,7 @@
                     <div class="muted">Belum ada catatan. Contoh: alergi udang, minta kursi depan, janji pelunasan tanggal 10.</div>
                 @endforelse
                 <form method="POST" action="{{ route('participants.notes.store', $p) }}" style="margin-top:10px">
-                    @csrf
+                    @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                     <div><label>Tambah catatan untuk {{ $p->name }}</label>
                     <textarea name="body" rows="2" required maxlength="2000" placeholder="Permintaan khusus / alergi / janji pelunasan tanggal berapa"></textarea></div>
                     <label class="checkline" style="margin-top:8px"><input type="checkbox" name="is_important" value="1"> Tandai penting</label>

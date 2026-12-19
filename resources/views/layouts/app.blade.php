@@ -340,7 +340,7 @@
 <body>
 <header class="glass-surface">
     <div class="brand">
-        <img class="brand-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" width="744" height="194" loading="eager" fetchpriority="high" decoding="async">
+        <img class="brand-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" width="744" height="194" loading="eager" fetchpriority="high" decoding="async" onerror="this.style.display='none'">
         <span class="brand-text">Barokah Manifest<span class="dot">.</span><small>Barokah Tour Indonesia</small></span>
     </div>
     @auth

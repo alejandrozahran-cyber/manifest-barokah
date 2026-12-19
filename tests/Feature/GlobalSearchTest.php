@@ -64,4 +64,31 @@ class GlobalSearchTest extends TestCase
             ->assertDontSee('Sinta Dufan')
             ->assertDontSee('Open Trip Dufan Spesial');
     }
+
+    public function test_peserta_trip_sampah_tidak_tampil_di_pencarian(): void
+    {
+        $tripAktif = Trip::create([
+            'name' => 'Open Trip Aktif', 'departure_date' => '2026-12-20',
+            'price_per_person' => 335000, 'seat_quota' => 50,
+        ]);
+        $tripAktif->participants()->create([
+            'name' => 'Rina Aktif', 'whatsapp' => '081299988871', 'pax' => 1,
+            'lead_source' => 'Instagram',
+        ]);
+        $tripSampah = Trip::create([
+            'name' => 'Open Trip Sampah', 'departure_date' => '2026-12-21',
+            'price_per_person' => 335000, 'seat_quota' => 50,
+        ]);
+        $tripSampah->participants()->create([
+            'name' => 'Rina Sampah', 'whatsapp' => '081299988872', 'pax' => 1,
+            'lead_source' => 'Instagram',
+        ]);
+        $tripSampah->delete();
+
+        $operasional = User::factory()->operasional()->create();
+        $this->actingAs($operasional)->get(route('search.index', ['q' => 'Rina']))
+            ->assertOk()
+            ->assertSee('Rina Aktif')
+            ->assertDontSee('Rina Sampah');
+    }
 }

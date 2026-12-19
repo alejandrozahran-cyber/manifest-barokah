@@ -103,7 +103,7 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
             @endunless
             <form method="POST" action="{{ route('invoice-signers.destroy', $signer) }}"
                   data-confirm="Hapus profil penanda tangan {{ $signer->name }}?">
-                @csrf @method('DELETE')
+                @csrf @method('DELETE')<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
                 <button class="btn danger small" type="submit">Hapus Profil</button>
             </form>
         </div>

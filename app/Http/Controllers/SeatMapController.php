@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\Participant;
 use App\Models\SeatMap;
 use App\Models\Trip;
+use App\Support\Idempotency;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -92,6 +93,12 @@ class SeatMapController extends Controller
     /** Simpan pilihan kursi peserta (ganti/lepas sekaligus). */
     public function storePick(Request $request, Participant $participant): RedirectResponse
     {
+        return $this->guarded($request, 'seat_map.pick.'.$participant->id,
+            fn () => $this->storePickOnce($request, $participant));
+    }
+
+    private function storePickOnce(Request $request, Participant $participant): RedirectResponse
+    {
         $data = $request->validate([
             'seats' => ['nullable', 'array'],
             'seats.*' => ['integer', 'min:1', 'max:'.SeatMap::MAX_SEATS],
@@ -117,6 +124,12 @@ class SeatMapController extends Controller
 
     /** Simpan layout/fasilitas. Preset mengisi susunan, custom bebas. */
     public function update(Request $request, Trip $trip): RedirectResponse
+    {
+        return $this->guarded($request, 'seat_map.update.'.$trip->id,
+            fn () => $this->updateOnce($request, $trip));
+    }
+
+    private function updateOnce(Request $request, Trip $trip): RedirectResponse
     {
         $seatMap = SeatMap::forTrip($trip);
         $data = $request->validate([
@@ -154,6 +167,8 @@ class SeatMapController extends Controller
             $data['seats_right'] = $data['seats_right'] ?? $seatMap->seats_right;
             $data['back_row_seats'] = $data['back_row_seats'] ?? $seatMap->back_row_seats;
             if ($data['seats_left'] + $data['seats_right'] < 1) {
+                Idempotency::webRelease($request, 'seat_map.update.'.$trip->id);
+
                 return back()->withErrors(['seats_left' => 'Kursi kiri + kanan lorong minimal 1.'])->withInput();
             }
             $data['back_row_seats'] = min($data['back_row_seats'], $data['total_seats']);
@@ -191,6 +206,12 @@ class SeatMapController extends Controller
     /** Atur penghuni satu kursi (klik kursi di editor). */
     public function assign(Request $request, Trip $trip, int $seat): RedirectResponse
     {
+        return $this->guarded($request, 'seat_map.assign.'.$trip->id.'.'.$seat,
+            fn () => $this->assignOnce($request, $trip, $seat));
+    }
+
+    private function assignOnce(Request $request, Trip $trip, int $seat): RedirectResponse
+    {
         $seatMap = SeatMap::forTrip($trip);
         abort_if($seat < 1 || $seat > $seatMap->total_seats, 404);
         $data = $request->validate([
@@ -214,7 +235,13 @@ class SeatMapController extends Controller
         return back()->with('success', 'Kursi '.$seat.' tersimpan.');
     }
 
-    public function clear(Trip $trip, int $seat): RedirectResponse
+    public function clear(Request $request, Trip $trip, int $seat): RedirectResponse
+    {
+        return $this->guarded($request, 'seat_map.clear.'.$trip->id.'.'.$seat,
+            fn () => $this->clearOnce($trip, $seat));
+    }
+
+    private function clearOnce(Trip $trip, int $seat): RedirectResponse
     {
         $seatMap = SeatMap::forTrip($trip);
         $seatMap->clearSeat($seat);
@@ -226,6 +253,12 @@ class SeatMapController extends Controller
 
     /** Tukar/pindah penghuni antar kursi. */
     public function swap(Request $request, Trip $trip): RedirectResponse
+    {
+        return $this->guarded($request, 'seat_map.swap.'.$trip->id,
+            fn () => $this->swapOnce($request, $trip));
+    }
+
+    private function swapOnce(Request $request, Trip $trip): RedirectResponse
     {
         $seatMap = SeatMap::forTrip($trip);
         $data = $request->validate([
@@ -240,7 +273,13 @@ class SeatMapController extends Controller
     }
 
     /** Isi kursi kosong otomatis dari manifest. */
-    public function autoFill(Trip $trip): RedirectResponse
+    public function autoFill(Request $request, Trip $trip): RedirectResponse
+    {
+        return $this->guarded($request, 'seat_map.auto_fill.'.$trip->id,
+            fn () => $this->autoFillOnce($trip));
+    }
+
+    private function autoFillOnce(Trip $trip): RedirectResponse
     {
         $seatMap = SeatMap::forTrip($trip);
         $filled = $seatMap->autoFill();
@@ -253,7 +292,13 @@ class SeatMapController extends Controller
     }
 
     /** Kosongkan semua penempatan (layout & label nomor tetap). */
-    public function clearAll(Trip $trip): RedirectResponse
+    public function clearAll(Request $request, Trip $trip): RedirectResponse
+    {
+        return $this->guarded($request, 'seat_map.clear_all.'.$trip->id,
+            fn () => $this->clearAllOnce($trip));
+    }
+
+    private function clearAllOnce(Trip $trip): RedirectResponse
     {
         $seatMap = SeatMap::forTrip($trip);
         \Illuminate\Support\Facades\DB::transaction(function () use ($seatMap, $trip) {
@@ -267,7 +312,13 @@ class SeatMapController extends Controller
     }
 
     /** Ganti token link publik (link lama tidak berlaku lagi). */
-    public function resetShare(Trip $trip): RedirectResponse
+    public function resetShare(Request $request, Trip $trip): RedirectResponse
+    {
+        return $this->guarded($request, 'seat_map.reset_share.'.$trip->id,
+            fn () => $this->resetShareOnce($trip));
+    }
+
+    private function resetShareOnce(Trip $trip): RedirectResponse
     {
         $seatMap = SeatMap::forTrip($trip);
         $seatMap->update([
@@ -278,5 +329,24 @@ class SeatMapController extends Controller
             'Link bagikan denah trip "'.$trip->name.'" diganti (berlaku '.SeatMap::SHARE_DAYS.' hari).', $seatMap, strict: true);
 
         return back()->with('success', 'Link bagikan denah diganti yang baru.');
+    }
+
+    /**
+     * Submit dobel form web (klik dua kali/refresh POST) diabaikan
+     * lewat token _idem; token kosong tidak memblokir (form lama).
+     * Mutasi/validasi gagal melepas token supaya form bisa
+     * diperbaiki dan dikirim ulang. Pola ManualInvoiceController.
+     */
+    private function guarded(Request $request, string $scope, callable $action): RedirectResponse
+    {
+        if (Idempotency::webDuplicate($request, $scope)) {
+            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
+        }
+        try {
+            return $action();
+        } catch (\Throwable $e) {
+            Idempotency::webRelease($request, $scope);
+            throw $e;
+        }
     }
 }

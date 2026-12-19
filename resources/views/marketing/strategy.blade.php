@@ -31,29 +31,33 @@
 
 <div class="card">
     <span class="card-title">📌 Rekomendasi Konten Minggu Ini</span>
-    @foreach ($s['recommendations'] as $r)
+    @forelse ($s['recommendations'] as $r)
         <div class="list-row" style="padding:10px 0">
-            <span class="badge {{ $r['priority'] === 'tinggi' ? 'overdue' : ($r['priority'] === 'sedang' ? 'scheduled' : 'posted') }}">{{ ucfirst($r['priority']) }}</span>
+            <span class="badge {{ $r['priority'] === 'tinggi' ? 'overdue' : ($r['priority'] === 'sedang' ? 'scheduled' : 'draft') }}">{{ ucfirst($r['priority']) }}</span>
             <strong>{{ $r['title'] }}</strong>
             <div class="muted" style="margin-top:3px">{{ $r['detail'] }}</div>
         </div>
-    @endforeach
+    @empty
+        <p class="muted" style="margin:8px 0 0">Belum ada rekomendasi minggu ini. Isi kalender konten dulu, nanti rekomendasinya muncul di sini.</p>
+    @endforelse
 </div>
 
 <div class="card">
     <span class="card-title">⏰ Jam Posting Terbaik (WIB)</span>
-    @foreach ($s['best_times'] as $j)
+    @forelse ($s['best_times'] as $j)
         <div class="row between list-row" style="padding:10px 0">
             <span><strong>{{ $j['platform'] }}</strong>
                 <span class="muted">• {{ $j['basis'] }}</span></span>
             <span class="badge scheduled">{{ implode(' & ', $j['windows']) }}</span>
         </div>
-    @endforeach
+    @empty
+        <p class="muted" style="margin:8px 0 0">Belum ada data jam posting. Setelah ada konten terposting, jam terbaiknya dihitung dari performa aslinya.</p>
+    @endforelse
 </div>
 
 <div class="card">
     <span class="card-title">📈 Format yang Lagi Jalan</span>
-    @foreach ($s['formats'] as $f)
+    @forelse ($s['formats'] as $f)
         <div class="list-row" style="padding:10px 0">
             <strong>{{ $f['format'] }}</strong>
             @if ($f['posts'] > 0)
@@ -63,19 +67,26 @@
             @endif
             <div class="muted" style="margin-top:3px">{{ $f['verdict'] }}</div>
         </div>
-    @endforeach
+    @empty
+        <p class="muted" style="margin:8px 0 0">Belum ada data format. Posting beberapa konten dulu, format yang lagi jalan bakal kelihatan di sini.</p>
+    @endforelse
 </div>
 
 <div class="card">
     <span class="card-title">🪝 Ide Hook Tren Wisata Minggu Ini</span>
-    @foreach ($s['hooks'] as $h)
+    @forelse ($s['hooks'] as $h)
         <div class="list-row" style="padding:10px 0">
             <strong>“{{ $h['hook'] }}”</strong>
             <span class="badge scheduled">{{ $h['format'] }}</span>
             <span class="muted">{{ $h['source'] }}</span>
             <div class="muted" style="margin-top:3px">{{ $h['angle'] }}</div>
+            <div style="margin-top:8px">
+                <a class="btn small" href="{{ route('marketing.contents.create', ['title' => $h['hook'], 'idea' => 'Hook: '.$h['hook']."\n".'Angle: '.$h['angle'].' (format: '.$h['format'].')']) }}">Jadikan Konten</a>
+            </div>
         </div>
-    @endforeach
+    @empty
+        <p class="muted" style="margin:8px 0 0">Belum ada ide hook minggu ini. Cek lagi minggu depan, atau simpan hook sendiri di Bank Ide.</p>
+    @endforelse
     <div class="row" style="margin-top:12px">
         <a class="btn small" href="{{ route('marketing.contents.create') }}">+ Jadikan Konten</a>
         <a class="btn small yellow" href="{{ route('marketing.ideas.index') }}">Bank Ide &amp; Hook</a>

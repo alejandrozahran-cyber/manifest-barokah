@@ -29,7 +29,11 @@ class ReportController extends Controller
         ]);
 
         // Agregat SQL per sumber lead (tanpa memuat semua pembayaran).
+        // Peserta trip soft-deleted tidak dihitung (relasi trip
+        // withTrashed, jadi deleted_at disaring eksplisit); subquery
+        // pembayaran di bawah ikut tersaring lewat peserta ini.
         $aggregates = Participant::query()
+            ->whereHas('trip', fn ($q) => $q->whereNull('trips.deleted_at'))
             ->when($data['trip_id'] ?? null, fn ($q, $tripId) => $q->where('trip_id', $tripId))
             ->groupBy('lead_source')
             ->selectRaw('lead_source, count(*) as participants_count')

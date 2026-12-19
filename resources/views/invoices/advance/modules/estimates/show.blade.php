@@ -12,16 +12,20 @@
 <p class="muted no-print" style="margin-top:0">{{ $estimate->estimate_no }} • {{ $estimate->estimate_date->translatedFormat('d F Y') }}@if ($estimate->expiry_date) • berlaku sampai {{ $estimate->expiry_date->translatedFormat('d F Y') }}@endif</p>
 <div class="card">
     <div class="doc-kop">
-        <div><img src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90">
+        <div><img src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90" onerror="this.style.display='none'">
         <div class="muted">Barokah Tour Indonesia</div></div>
         <div class="doc-title">ESTIMATE<br><span class="muted" style="font-size:13px;letter-spacing:0">{{ $estimate->estimate_no }}</span></div>
     </div>
     @if ($expired)<div class="status-banner bad">KEDALUWARSA — penawaran ini sudah lewat tanggal berlaku ({{ $estimate->expiry_date->translatedFormat('d F Y') }}). Edit tanggal berlaku sebelum convert/kirim ulang.</div>
     @elseif ($estimate->status === 'closed')<div class="status-banner">CLOSED — estimate ini sudah ditutup dan tidak bisa di-convert jadi invoice.</div>
     @else<div class="status-banner ok">OPEN — penawaran masih berlaku{{ $estimate->expiry_date ? ' sampai '.$estimate->expiry_date->translatedFormat('d F Y') : '' }}.</div>@endif
+    <div class="row between"><span>Kepada</span><strong>{{ $estimate->client_name }}</strong></div>
+    @if ($estimate->client_whatsapp)<div class="row between"><span>WhatsApp klien</span><strong>{{ $estimate->client_whatsapp }}</strong></div>@endif
+    <div class="row between"><span>Tanggal terbit</span><strong>{{ $estimate->estimate_date->translatedFormat('d F Y') }}</strong></div>
+    @if ($estimate->expiry_date)<div class="row between"><span>Berlaku sampai</span><strong>{{ $estimate->expiry_date->translatedFormat('d F Y') }}</strong></div>@endif
     <div class="row between"><strong>Status</strong><span class="badge {{ $expired ? 'expired' : ($estimate->status === 'open' ? 'open' : 'closed') }}">{{ $expired ? 'Kedaluwarsa' : $estimate->statusLabel() }}</span></div>
     @foreach ($estimate->items as $item)
-    <div class="row between"><span>{{ $item->description }} — {{ str_replace('.', ',', rtrim(rtrim((string) $item->qtyValue(), '0'), '.')) }} × {{ Rupiah::format($item->rate) }}</span><strong>{{ Rupiah::format($item->amount) }}</strong></div>
+    <div class="row between"><span>{{ $item->description }} — {{ Rupiah::formatQty($item->qtyValue()) }} × {{ Rupiah::format($item->rate) }}</span><strong>{{ Rupiah::format($item->amount) }}</strong></div>
     @endforeach
     <hr>
     <div class="row between"><span>Subtotal</span><strong>{{ Rupiah::format($estimate->subtotal) }}</strong></div>

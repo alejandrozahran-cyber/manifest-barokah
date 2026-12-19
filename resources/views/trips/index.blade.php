@@ -22,7 +22,7 @@
 @forelse ($trips as $trip)
     <div class="card trip-card">
         @if ($trip->photoUrl())
-            <img class="trip-photo" src="{{ $trip->photoUrl() }}" alt="Foto {{ $trip->name }}" loading="lazy">
+            <img class="trip-photo" src="{{ $trip->photoUrl() }}" alt="Foto {{ $trip->name }}" loading="lazy" onerror="this.style.display='none'">
         @endif
         <div class="row between">
             <div>

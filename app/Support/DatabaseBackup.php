@@ -371,26 +371,28 @@ class DatabaseBackup
         $stagedFiles = self::stageRestoreFiles($payload['files'] ?? []);
 
         // Password user saat ini dipertahankan (tidak ada di backup).
-        // Kunci username/email dinormalisasi trim + huruf kecil
-        // supaya beda kapitalisasi di backup tidak membuat password
-        // akun yang sama gagal ditemukan (lalu terganti acak).
-        $existingPasswords = [];
+        // Pencocokan identitas dulu: username/email ternormalisasi
+        // (trim + huruf kecil). ID TIDAK pernah jadi kunci utama —
+        // urutan ID bisa beda antar instalasi, dan memprioritaskan
+        // ID menukar password antar akun. ID hanya dipakai bila
+        // identitas baris backup memang cocok dengan user ber-ID
+        // itu (lihat preservedPassword()).
+        $existingUsers = [];
         if (Schema::hasTable('users')) {
             foreach (DB::table('users')->get(['id', 'username', 'email', 'password']) as $user) {
-                $existingPasswords['id:'.$user->id] = $user->password;
-                if ($user->username) {
-                    $existingPasswords['username:'.mb_strtolower(trim((string) $user->username))] = $user->password;
-                }
-                if ($user->email) {
-                    $existingPasswords['email:'.mb_strtolower(trim((string) $user->email))] = $user->password;
-                }
+                $existingUsers[] = [
+                    'id' => (int) $user->id,
+                    'username' => self::normalizeIdentity($user->username ?? null),
+                    'email' => self::normalizeIdentity($user->email ?? null),
+                    'password' => $user->password,
+                ];
             }
         }
 
         $counts = [];
         Schema::disableForeignKeyConstraints();
         try {
-            DB::transaction(function () use ($data, $existingPasswords, &$counts) {
+            DB::transaction(function () use ($data, $existingUsers, &$counts) {
                 foreach (array_reverse(array_keys(self::TABLES)) as $table) {
                     if (Schema::hasTable($table)) {
                         DB::table($table)->delete();
@@ -465,11 +467,16 @@ class DatabaseBackup
                                     => 'operasional',
                                 in_array($rolePayload, ['marketing', 'operasional'], true)
                                     => $rolePayload,
-                                default => 'operasional',
+                                // Fail-safe: user tak dikenal dengan
+                                // role kosong/tidak valid TIDAK dapat
+                                // akses apa pun (bukan operasional)
+                                // sampai role-nya diperbaiki admin.
+                                // Kolom role string(20) non-nullable,
+                                // jadi kosong '' yang dipakai.
+                                default => '',
                             };
-                            $row['password'] = $existingPasswords['id:'.($row['id'] ?? '')]
-                                ?? $existingPasswords['username:'.$username]
-                                ?? $existingPasswords['email:'.$email]
+                            $row['password'] = self::preservedPassword(
+                                $existingUsers, $username, $email, $row['id'] ?? null)
                                 ?? Hash::make(Str::random(32));
                         }
                         // Samakan kunci semua baris supaya insert
@@ -523,6 +530,59 @@ class DatabaseBackup
             strict: true);
 
         return ['tables' => $counts, 'files' => $filesWritten];
+    }
+
+    /** Normalisasi identitas user: trim + huruf kecil ('' bila kosong). */
+    private static function normalizeIdentity(mixed $value): string
+    {
+        return mb_strtolower(trim((string) ($value ?? '')));
+    }
+
+    /**
+     * Password user saat ini yang dipertahankan untuk satu baris
+     * user backup, atau null (password acak) bila tidak ada yang
+     * cocok. Urutan: username ternormalisasi, lalu email
+     * ternormalisasi, terakhir ID — dan ID hanya bila identitas
+     * baris backup cocok dengan username/email user ber-ID itu.
+     * ID semata tidak cukup: urutan ID antar instalasi bisa beda
+     * dan password akan tertukar antar akun. Bila username dan
+     * email menunjuk dua akun berbeda (identitas silang), tidak
+     * ada password yang dipertahankan — ambigu, jangan menebak.
+     *
+     * @param  array<int,array{id:int,username:string,email:string,password:string}>  $existingUsers
+     */
+    private static function preservedPassword(
+        array $existingUsers, string $username, string $email, mixed $id): ?string
+    {
+        $byUsername = null;
+        $byEmail = null;
+        foreach ($existingUsers as $existing) {
+            if ($username !== '' && $existing['username'] === $username) {
+                $byUsername = $existing;
+            }
+            if ($email !== '' && $existing['email'] === $email) {
+                $byEmail = $existing;
+            }
+        }
+        if ($byUsername !== null && $byEmail !== null
+            && $byUsername['id'] !== $byEmail['id']) {
+            return null;
+        }
+        $match = $byUsername ?? $byEmail;
+        if ($match !== null) {
+            return $match['password'];
+        }
+        if ($id !== null && $id !== '') {
+            foreach ($existingUsers as $existing) {
+                if ($existing['id'] === (int) $id
+                    && (($username !== '' && $existing['username'] === $username)
+                        || ($email !== '' && $existing['email'] === $email))) {
+                    return $existing['password'];
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -658,7 +718,7 @@ class DatabaseBackup
                 if ($value === null || $value === '') {
                     continue;
                 }
-                $normalized = $key === 'id' ? (string) (int) $value : mb_strtolower((string) $value);
+                $normalized = $key === 'id' ? (string) (int) $value : self::normalizeIdentity($value);
                 if (isset($seen[$key][$normalized])) {
                     throw new \RuntimeException('Backup tidak konsisten: '.$key.' user duplikat.');
                 }
@@ -668,17 +728,24 @@ class DatabaseBackup
         if (Schema::hasTable('users')) {
             $existing = DB::table('users')->get(['id', 'username', 'email']);
             if ($existing->isNotEmpty()) {
+                // Anti-lockout harus sejalan dengan preservedPassword():
+                // cocok ID semata tidak mempertahankan password apa
+                // pun, jadi tidak dihitung sebagai kecocokan.
+                $existingUsers = $existing->map(fn ($current) => [
+                    'id' => (int) $current->id,
+                    'username' => self::normalizeIdentity($current->username ?? null),
+                    'email' => self::normalizeIdentity($current->email ?? null),
+                    'password' => 'x',
+                ])->all();
                 $matches = false;
                 foreach ($users as $row) {
-                    foreach ($existing as $current) {
-                        if ((isset($row['id']) && (int) $row['id'] === (int) $current->id)
-                            || (! empty($row['username']) && $current->username
-                                && mb_strtolower((string) $row['username']) === mb_strtolower($current->username))
-                            || (! empty($row['email']) && $current->email
-                                && mb_strtolower((string) $row['email']) === mb_strtolower($current->email))) {
-                            $matches = true;
-                            break 2;
-                        }
+                    if (self::preservedPassword(
+                        $existingUsers,
+                        self::normalizeIdentity($row['username'] ?? null),
+                        self::normalizeIdentity($row['email'] ?? null),
+                        $row['id'] ?? null) !== null) {
+                        $matches = true;
+                        break;
                     }
                 }
                 if (! $matches) {

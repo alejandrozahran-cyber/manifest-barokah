@@ -5,12 +5,18 @@
 <h1>{{ $item->exists ? 'Edit Konten' : 'Konten Baru' }}</h1>
 <p class="muted">Ide, script, caption, jadwal, dan performa insight dalam satu tempat.</p>
 
+@php
+    // Prefill dari Strategi Mingguan (?title=&idea=) — hanya form buat
+    // baru, tidak pernah menimpa konten yang sedang diedit.
+    $prefillTitle = ! $item->exists && is_string(request('title')) ? mb_substr(trim(request('title')), 0, 200) : null;
+    $prefillIdea = ! $item->exists && is_string(request('idea')) ? mb_substr(trim(request('idea')), 0, 2000) : null;
+@endphp
 <form method="POST" action="{{ $item->exists ? route('marketing.contents.update', $item) : route('marketing.contents.store') }}" class="card">
-    @csrf
+    @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
     @if ($item->exists) @method('PUT') @endif
 
     <label>Judul konten *</label>
-    <input name="title" required value="{{ old('title', $item->title) }}" placeholder="Mis. Kerja Terus biar bisa jalan-jalan">
+    <input name="title" required value="{{ old('title', $item->title ?: $prefillTitle) }}" placeholder="Mis. Kerja Terus biar bisa jalan-jalan">
 
     <div class="grid">
         <div>
@@ -59,7 +65,7 @@
     <input name="post_url" type="url" value="{{ old('post_url', $item->post_url) }}" placeholder="https://www.instagram.com/p/...">
 
     <label>Ide / konsep</label>
-    <textarea name="idea" rows="3">{{ old('idea', $item->idea) }}</textarea>
+    <textarea name="idea" rows="3">{{ old('idea', $item->idea ?: $prefillIdea) }}</textarea>
 
     <label>Script</label>
     <textarea name="script" rows="6">{{ old('script', $item->script) }}</textarea>

@@ -7,16 +7,20 @@
 <p class="muted no-print" style="margin-top:0">{{ $order->po_no }} • {{ $order->order_date->translatedFormat('d F Y') }}</p>
 <div class="card">
     <div class="doc-kop">
-        <div><img src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90">
+        <div><img src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90" onerror="this.style.display='none'">
         <div class="muted">Barokah Tour Indonesia</div></div>
         <div class="doc-title">PURCHASE ORDER<br><span class="muted" style="font-size:13px;letter-spacing:0">{{ $order->po_no }}</span></div>
     </div>
     @if ($order->status === 'draft')<div class="status-banner">DRAFT — purchase order ini belum final. Ubah status ke Sent sebelum dikirim resmi ke vendor.</div>
     @elseif ($order->status === 'received')<div class="status-banner ok">RECEIVED — barang sudah diterima (purchase record), stok inventory terhubung sudah bertambah.</div>
     @else<div class="status-banner ok">SENT — purchase order sudah dikirim ke vendor, menunggu barang diterima.</div>@endif
+    <div class="row between"><span>Kepada vendor</span><strong>{{ $order->vendor_name }}</strong></div>
+    @if ($order->vendor_whatsapp)<div class="row between"><span>WhatsApp vendor</span><strong>{{ $order->vendor_whatsapp }}</strong></div>@endif
+    <div class="row between"><span>Tanggal terbit</span><strong>{{ $order->order_date->translatedFormat('d F Y') }}</strong></div>
+    @if ($order->expected_date)<div class="row between"><span>Diharapkan tiba</span><strong>{{ $order->expected_date->translatedFormat('d F Y') }}</strong></div>@endif
     <div class="row between"><strong>Status</strong><span class="badge {{ $order->status === 'received' ? 'received' : ($order->status === 'sent' ? 'sent' : 'draft') }}">{{ $order->statusLabel() }}</span></div>
     @foreach ($order->items as $item)
-    <div class="row between"><span>{{ $item->description }} — {{ str_replace('.', ',', rtrim(rtrim((string) $item->qtyValue(), '0'), '.')) }} × {{ Rupiah::format($item->rate) }}</span><strong>{{ Rupiah::format($item->amount) }}</strong></div>
+    <div class="row between"><span>{{ $item->description }} — {{ Rupiah::formatQty($item->qtyValue()) }} × {{ Rupiah::format($item->rate) }}</span><strong>{{ Rupiah::format($item->amount) }}</strong></div>
     @endforeach
     <hr>
     <div class="row between"><span>Subtotal</span><strong>{{ Rupiah::format($order->subtotal) }}</strong></div>

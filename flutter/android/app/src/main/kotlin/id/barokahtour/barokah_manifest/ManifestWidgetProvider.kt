@@ -53,10 +53,27 @@ class ManifestWidgetProvider : AppWidgetProvider() {
 
             val views = RemoteViews(context.packageName, R.layout.widget_manifest)
             views.setTextViewText(R.id.widget_judul, teks("widget_judul", "Barokah Manifest"))
-            val baris1 = teks("widget_baris1", "Ketuk untuk login")
-            val baris2 = teks("widget_baris2", "")
-            val baris3 = teks("widget_baris3", "")
+            var baris1 = teks("widget_baris1", "Ketuk untuk login")
+            var baris2 = teks("widget_baris2", "")
+            var baris3 = teks("widget_baris3", "")
             val kaki = teks("widget_kaki", "")
+            // Data basi >24 jam (atau tanpa timestamp dari versi lama):
+            // jangan tampilkan angka/nama lama seolah masih berlaku,
+            // ajak buka aplikasi untuk memperbarui (audit 19 Des H3).
+            val diperbaruiPada = try {
+                prefs.getLong("flutter.widget_diperbarui_pada", 0L)
+            } catch (_: ClassCastException) {
+                prefs.getInt("flutter.widget_diperbarui_pada", 0).toLong()
+            }
+            val basi = baris1 != "Ketuk untuk login" &&
+                (diperbaruiPada <= 0L ||
+                    System.currentTimeMillis() - diperbaruiPada >
+                        24L * 60L * 60L * 1000L)
+            if (basi) {
+                baris1 = "Data widget sudah lama"
+                baris2 = "Buka aplikasi untuk memperbarui"
+                baris3 = ""
+            }
             views.setTextViewText(R.id.widget_baris1, baris1)
             views.setTextViewText(R.id.widget_baris2, baris2)
             views.setTextViewText(R.id.widget_baris3, baris3)

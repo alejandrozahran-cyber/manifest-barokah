@@ -21,7 +21,12 @@ class Trip extends Model
 
     public function photoUrl(): ?string
     {
-        return $this->photo_path ? asset($this->photo_path) : null;
+        // File bisa hilang dari disk (deploy/backup parsial) padahal
+        // photo_path masih tercatat — jangan kasih URL gambar rusak.
+        if (! $this->photo_path || str_contains($this->photo_path, '..')) {
+            return null;
+        }
+        return is_file(public_path($this->photo_path)) ? asset($this->photo_path) : null;
     }
 
     /**

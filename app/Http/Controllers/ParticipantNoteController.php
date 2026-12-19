@@ -5,12 +5,19 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\Participant;
 use App\Models\ParticipantNote;
+use App\Support\Idempotency;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class ParticipantNoteController extends Controller
 {
     public function store(Request $request, Participant $participant): RedirectResponse
+    {
+        return $this->guarded($request, 'participant_note.store.'.$participant->id,
+            fn () => $this->storeOnce($request, $participant));
+    }
+
+    private function storeOnce(Request $request, Participant $participant): RedirectResponse
     {
         $data = $this->validated($request);
         $note = $participant->notes()->create($data + ['author_name' => $request->user()?->name]);
@@ -44,5 +51,24 @@ class ParticipantNoteController extends Controller
         $data['is_important'] = $request->boolean('is_important');
 
         return $data;
+    }
+
+    /**
+     * Submit dobel form web (klik dua kali/refresh POST) diabaikan
+     * lewat token _idem; token kosong tidak memblokir (form lama).
+     * Mutasi/validasi gagal melepas token supaya form bisa
+     * diperbaiki dan dikirim ulang. Pola ManualInvoiceController.
+     */
+    private function guarded(Request $request, string $scope, callable $action): RedirectResponse
+    {
+        if (Idempotency::webDuplicate($request, $scope)) {
+            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
+        }
+        try {
+            return $action();
+        } catch (\Throwable $e) {
+            Idempotency::webRelease($request, $scope);
+            throw $e;
+        }
     }
 }

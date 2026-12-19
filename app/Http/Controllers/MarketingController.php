@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\ContentIdea;
 use App\Models\ContentItem;
+use App\Support\Idempotency;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -80,6 +81,12 @@ class MarketingController extends Controller
     }
 
     public function store(Request $request): RedirectResponse
+    {
+        return $this->guarded($request, 'marketing.content.store',
+            fn () => $this->storeOnce($request));
+    }
+
+    private function storeOnce(Request $request): RedirectResponse
     {
         $item = ContentItem::create($this->validated($request));
         AuditLog::record('marketing.content_created', 'Konten marketing "'.$item->title.'" ditambahkan.', $item, strict: true);
@@ -185,5 +192,24 @@ class MarketingController extends Controller
     {
         return self::normalizeContent(
             $request->validate(self::contentRules($updating)), ! $updating);
+    }
+
+    /**
+     * Submit dobel form web (klik dua kali/refresh POST) diabaikan
+     * lewat token _idem; token kosong tidak memblokir (form lama).
+     * Mutasi/validasi gagal melepas token supaya form bisa
+     * diperbaiki dan dikirim ulang. Pola ManualInvoiceController.
+     */
+    private function guarded(Request $request, string $scope, callable $action): RedirectResponse
+    {
+        if (Idempotency::webDuplicate($request, $scope)) {
+            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
+        }
+        try {
+            return $action();
+        } catch (\Throwable $e) {
+            Idempotency::webRelease($request, $scope);
+            throw $e;
+        }
     }
 }

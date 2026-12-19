@@ -7,6 +7,7 @@ use App\Models\ContentItem;
 use App\Models\ManualInvoice;
 use App\Models\Participant;
 use App\Models\Trip;
+use App\Support\LikePattern;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -33,45 +34,37 @@ class SearchController extends Controller
         ];
 
         if (mb_strlen($q) >= 2) {
-            // Escape wildcard LIKE supaya "%" dari user tidak jadi
-            // pola cocok-semua.
-            $pola = '%'.addcslashes($q, '%_\\').'%';
-
+            // LikePattern: wildcard LIKE dari user (%, _) jadi
+            // karakter biasa + klausa ESCAPE eksplisit (sama di
+            // MySQL & SQLite), grup OR terkurung aman.
             if ($user->isOperasional()) {
-                $hasil['trips'] = Trip::query()
-                    ->where(fn ($w) => $w->where('name', 'like', $pola)
-                        ->orWhere('meeting_points', 'like', $pola))
+                $hasil['trips'] = LikePattern::search(Trip::query(),
+                        ['name', 'meeting_points'], $q)
                     ->orderByDesc('departure_date')
                     ->limit(20)
                     ->get();
-                $hasil['participants'] = Participant::query()
-                    ->with('trip')
-                    ->where(fn ($w) => $w->where('name', 'like', $pola)
-                        ->orWhere('whatsapp', 'like', $pola)
-                        ->orWhere('invoice_no', 'like', $pola))
+                // Peserta yang trip-nya di Sampah (soft-deleted)
+                // tidak ditampilkan: link trip-nya 404. whereHas
+                // menghormati scope SoftDeletes relasi trip.
+                $hasil['participants'] = LikePattern::search(
+                        Participant::query()->with('trip')->whereHas('trip'),
+                        ['name', 'whatsapp', 'invoice_no'], $q)
                     ->latest()
                     ->limit(20)
                     ->get();
-                $hasil['invoices'] = ManualInvoice::query()
-                    ->where(fn ($w) => $w->where('invoice_no', 'like', $pola)
-                        ->orWhere('client_name', 'like', $pola)
-                        ->orWhere('category', 'like', $pola))
+                $hasil['invoices'] = LikePattern::search(ManualInvoice::query(),
+                        ['invoice_no', 'client_name', 'category'], $q)
                     ->latest()
                     ->limit(20)
                     ->get();
             } else {
-                $hasil['contents'] = ContentItem::query()
-                    ->where(fn ($w) => $w->where('title', 'like', $pola)
-                        ->orWhere('platform', 'like', $pola)
-                        ->orWhere('format', 'like', $pola)
-                        ->orWhere('caption', 'like', $pola))
+                $hasil['contents'] = LikePattern::search(ContentItem::query(),
+                        ['title', 'platform', 'format', 'caption'], $q)
                     ->latest()
                     ->limit(20)
                     ->get();
-                $hasil['ideas'] = ContentIdea::query()
-                    ->where(fn ($w) => $w->where('title', 'like', $pola)
-                        ->orWhere('category', 'like', $pola)
-                        ->orWhere('description', 'like', $pola))
+                $hasil['ideas'] = LikePattern::search(ContentIdea::query(),
+                        ['title', 'category', 'description'], $q)
                     ->latest()
                     ->limit(20)
                     ->get();

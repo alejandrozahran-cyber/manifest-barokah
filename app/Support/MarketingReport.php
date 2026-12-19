@@ -47,25 +47,36 @@ class MarketingReport
         // Total bulanan manual (bila diisi) menang atas jumlah per konten.
         $newFollowers = $stat?->new_followers ?? $followersFromContents;
 
+        // Trip soft-deleted tidak ikut laporan: peserta/pembayaran/
+        // refund dari trip di Sampah bukan hasil marketing bulan ini.
+        // Relasi Participant::trip() memakai withTrashed, jadi
+        // deleted_at trip harus disaring eksplisit di sini.
+        $tripAktif = fn ($q) => $q->whereNull('trips.deleted_at');
+
         // Peserta baru dari sumber digital yang masuk manifest bulan ini.
         $participants = Participant::with('payments')
             ->whereIn('lead_source', self::DIGITAL_SOURCES)
+            ->whereHas('trip', $tripAktif)
             ->whereBetween('created_at', [$start, $end])
             ->get();
 
         // Uang masuk bulan ini dari peserta sumber digital (kapan pun daftarnya).
         $payments = Payment::with('participant')
             ->whereBetween('paid_at', [$start->toDateString(), $end->toDateString()])
-            ->whereHas('participant', fn ($q) => $q->whereIn('lead_source', self::DIGITAL_SOURCES))
+            ->whereHas('participant', fn ($q) => $q
+                ->whereIn('lead_source', self::DIGITAL_SOURCES)
+                ->whereHas('trip', $tripAktif))
             ->get();
         $moneyIn = (int) $payments->sum('amount');
         // Refund peserta digital yang terjadi bulan ini mengurangi uang masuk.
         $refunds = (int) Participant::whereIn('lead_source', self::DIGITAL_SOURCES)
+            ->whereHas('trip', $tripAktif)
             ->whereBetween('refunded_at', [$start, $end])
             ->sum('refund_amount');
         $moneyInNet = $moneyIn - $refunds;
 
         $refundsBySource = Participant::whereIn('lead_source', self::DIGITAL_SOURCES)
+            ->whereHas('trip', $tripAktif)
             ->whereBetween('refunded_at', [$start, $end])
             ->selectRaw('lead_source, coalesce(sum(refund_amount),0) as total')
             ->groupBy('lead_source')->pluck('total', 'lead_source');

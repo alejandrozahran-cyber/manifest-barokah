@@ -56,7 +56,7 @@
                 @if ($invoice->category)<span class="badge scheduled">{{ $invoice->category }}</span>@endif
                 <div class="muted">Invoice No. {{ $invoice->invoice_no }} • {{ $invoice->invoice_date->translatedFormat('d F Y') }}@if ($invoice->due_date) • jatuh tempo {{ $invoice->due_date->translatedFormat('d F Y') }}@endif</div>
                 <div class="muted">
-                    @foreach ($invoice->items as $item){{ $item->description }} ({{ str_replace('.', ',', rtrim(rtrim((string) $item->qtyValue(), '0'), '.')) }} × {{ Rupiah::format($item->rate) }})@if (! $loop->last) • @endif @endforeach
+                    @foreach ($invoice->items as $item){{ $item->description }} ({{ Rupiah::formatQty($item->qtyValue()) }} × {{ Rupiah::format($item->rate) }})@if (! $loop->last) • @endif @endforeach
                 </div>
                 @if ($invoice->status() === 'overdue')<div style="color:#B4233F;font-weight:700">Overdue — lewat jatuh tempo {{ $invoice->due_date->translatedFormat('d F Y') }}</div>@endif
             </div>

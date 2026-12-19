@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\InvoiceSetting;
 use App\Models\InvoiceSigner;
 use App\Models\Participant;
+use App\Support\Idempotency;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,6 +32,12 @@ class InvoiceController extends Controller
     /** Terbitkan nomor invoice (aksi POST eksplisit). */
     public function issue(Request $request, Participant $participant): RedirectResponse
     {
+        return $this->guarded($request, 'invoice.issue.'.$participant->id,
+            fn () => $this->issueOnce($request, $participant));
+    }
+
+    private function issueOnce(Request $request, Participant $participant): RedirectResponse
+    {
         $participant->issueInvoice($request->user()?->name);
 
         return redirect()->route('participants.invoice', $participant)
@@ -40,6 +47,12 @@ class InvoiceController extends Controller
 
     /** Custom per invoice: ganti admin pembuat dan/atau nama penanda tangan. */
     public function update(Request $request, Participant $participant): RedirectResponse
+    {
+        return $this->guarded($request, 'invoice.custom.'.$participant->id,
+            fn () => $this->updateOnce($request, $participant));
+    }
+
+    private function updateOnce(Request $request, Participant $participant): RedirectResponse
     {
         $data = $request->validate([
             'invoice_issued_by' => ['nullable', 'string', 'max:100'],
@@ -62,5 +75,24 @@ class InvoiceController extends Controller
         return redirect()->route('participants.invoice', $participant)
             ->with('success', 'Invoice ini diperbarui: dibuat oleh '.$participant->invoice_issued_by
                 .', ditandatangani '.$participant->invoiceSigner().'.');
+    }
+
+    /**
+     * Submit dobel form web (klik dua kali/refresh POST) diabaikan
+     * lewat token _idem; token kosong tidak memblokir (form lama).
+     * Mutasi/validasi gagal melepas token supaya form bisa
+     * diperbaiki dan dikirim ulang. Pola ManualInvoiceController.
+     */
+    private function guarded(Request $request, string $scope, callable $action): RedirectResponse
+    {
+        if (Idempotency::webDuplicate($request, $scope)) {
+            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
+        }
+        try {
+            return $action();
+        } catch (\Throwable $e) {
+            Idempotency::webRelease($request, $scope);
+            throw $e;
+        }
     }
 }

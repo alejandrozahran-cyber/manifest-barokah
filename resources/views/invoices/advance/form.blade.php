@@ -303,8 +303,11 @@
     if (itemsBox.querySelectorAll('.item-row').length > 100) invalid = true;
     var invDate = field('invoice_date').value, dueDate = field('due_date').value;
     if (invDate && dueDate && dueDate < invDate) invalid = true;
-    var paidDateVal = field('paid_date').value;
-    if (paidDateVal && paidDateVal > new Date().toISOString().slice(0, 10)) invalid = true;
+    var paidDateEl = field('paid_date');
+    // Bandingkan ke atribut max dari server (tanggal WIB), bukan
+    // toISOString() yang UTC — pagi WIB tanggal lokal sudah maju
+    // duluan dan tanggal hari ini jadi salah dianggap masa depan.
+    if (paidDateEl.value && paidDateEl.max && paidDateEl.value > paidDateEl.max) invalid = true;
     var subtotal = 0n;
     var tbody = sheet.querySelector('[data-pv-items]');
     if (tbody) tbody.innerHTML = '';
