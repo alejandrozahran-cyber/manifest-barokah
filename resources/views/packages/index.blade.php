@@ -5,7 +5,8 @@
 <h1>Buat Paket</h1>
 <p class="muted">Susun paket wisata bareng <strong>Masbro AI</strong>, harga selalu dari database Harga Vendor dan dihitung server. Paket dengan harga belum terverifikasi tidak bisa diexport PDF.</p>
 <p class="row"><a class="btn" href="{{ route('packages.create') }}">＋ Buat Paket</a>
-<a class="btn ghost" href="{{ route('vendor-prices.index') }}">Harga Vendor</a></p>
+<a class="btn ghost" href="{{ route('vendor-prices.index') }}">Harga Vendor</a>
+<a class="btn ghost" href="{{ route('ai-memories.index') }}">Memori Masbro AI</a></p>
 <div class="card">
 @forelse($packages as $p)
 @php($calc = \App\Support\PackageCalculator::forPackage($p))

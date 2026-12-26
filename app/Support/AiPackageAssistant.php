@@ -46,13 +46,17 @@ class AiPackageAssistant
             .'dari daftar itu. Jika kebutuhan tidak ada di daftar, tetap tulis itemnya dengan vendor_price_id null '
             .'agar ditandai perlu cek vendor. Jangan pernah menulis angka harga. Hitungan uang dihitung server. '
             .'Jawab HANYA JSON valid tanpa markdown: {"reply":"...","itinerary":"...","includes":"...",'
-            .'"excludes":"...","notes":"...","items":[{"name":"...","category":"tiket|hotel|kendaraan|kapal|makan|guide|dokumentasi|asuransi|lainnya",'
+            .'"excludes":"...","notes":"...","memories":[{"category":"preference|destination|style|correction|deal_history","scope":"organization|user","content":"..."}],'
+            .'"items":[{"name":"...","category":"tiket|hotel|kendaraan|kapal|makan|guide|dokumentasi|asuransi|lainnya",'
             .'"vendor_price_id":123,"unit":"per_pax|per_group|per_room_night|per_vehicle_day|per_unit","multiplier":1,"capacity":50,"occupancy":2,"quantity":1}]}. '
-            .'Itinerary per hari dengan jam, format "DAY 1: ...". Includes/excludes satu baris per poin.';
+            .'Itinerary per hari dengan jam, format "DAY 1: ...". Includes/excludes satu baris per poin. '
+            .'Pakai Memori Masbro AI yang diberikan (preferensi, destinasi favorit, gaya penawaran, koreksi, riwayat deal) sebagai acuan, koreksi user mengalahkan kebiasaan lama. '
+            .'Isi "memories" hanya bila user menyatakan preferensi/koreksi/gaya baru yang layak diingat jangka panjang, maksimal 3, singkat. '
+            .'DILARANG mengusulkan memori berisi data peserta, nama pelanggan, nomor WA/telepon, email, pembayaran/rekening, password, atau API key.';
     }
 
     /** @return array{provider:string,data:array} */
-    public static function chat(array $messages, array $packageContext): array
+    public static function chat(array $messages, array $packageContext, array $memories = []): array
     {
         $vendors = VendorPrice::where('is_active', true)->orderBy('category')->orderBy('name')
             ->get(['id', 'category', 'name', 'destination', 'vendor_name', 'unit', 'price', 'verified_at'])
@@ -62,6 +66,7 @@ class AiPackageAssistant
                 'stale' => $v->isStale()])->all();
 
         $context = 'Konteks paket: '.json_encode($packageContext, JSON_UNESCAPED_UNICODE)
+            ."\nMemori Masbro AI (preferensi/gaya/koreksi/riwayat deal): ".json_encode($memories, JSON_UNESCAPED_UNICODE)
             ."\nDaftar Harga Vendor (satu-satunya sumber harga): ".json_encode($vendors, JSON_UNESCAPED_UNICODE);
 
         $errors = [];

@@ -3,6 +3,7 @@ namespace App\Http\Controllers;
 
 use App\Models\TourPackage;
 use App\Models\VendorPrice;
+use App\Support\AiMemoryService;
 use App\Support\AiPackageAssistant;
 use App\Support\PackageAdvisor;
 use App\Support\PackageCalculator;
@@ -38,6 +39,7 @@ class TourPackageController extends Controller
         $data['created_by'] = $request->user()->id;
         $package = TourPackage::create($data);
         $this->syncItems($package, $items);
+        AiMemoryService::recordDeal($package);
 
         return redirect()->route('packages.show', $package)->with('success', 'Paket tersimpan, harga dihitung server.');
     }
@@ -70,6 +72,7 @@ class TourPackageController extends Controller
         unset($data['items']);
         $package->update($data);
         $this->syncItems($package, $items);
+        AiMemoryService::recordDeal($package);
 
         return redirect()->route('packages.show', $package)->with('success', 'Paket diperbarui, harga dihitung ulang server.');
     }
@@ -135,10 +138,12 @@ class TourPackageController extends Controller
         $messages[] = ['role' => 'user', 'content' => $request->message];
 
         try {
-            $result = AiPackageAssistant::chat($messages, $package->only([
+            $context = $package->only([
                 'title', 'destination', 'departure_city', 'duration_text', 'participants',
                 'foc', 'crew', 'days', 'nights', 'itinerary', 'includes', 'excludes', 'notes',
-            ]));
+            ]);
+            $result = AiPackageAssistant::chat($messages, $context,
+                AiMemoryService::relevantFor($request->user(), $context));
         } catch (\RuntimeException $e) {
             return response()->json(['error' => $e->getMessage()], 422);
         }
@@ -155,10 +160,12 @@ class TourPackageController extends Controller
         if (! empty($data['items']) && is_array($data['items'])) {
             $this->syncItems($package, $data['items']);
         }
+        $memoriesSaved = AiMemoryService::captureFromAi($request->user(), $data['memories'] ?? null, $package->id);
         $package->load('items');
 
         return response()->json([
             'provider' => $result['provider'],
+            'memories_saved' => $memoriesSaved,
             'reply' => $data['reply'] ?? '',
             'calc' => PackageCalculator::forPackage($package),
             'blocking' => $package->blockingItems()->map(fn ($i) => $i->name.': '.$i->problem())->values(),

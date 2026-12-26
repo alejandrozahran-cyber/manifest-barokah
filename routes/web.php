@@ -27,6 +27,7 @@ use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\TrashController;
 use App\Http\Controllers\TripController;
 use App\Http\Controllers\TourPackageController;
+use App\Http\Controllers\AiMemoryController;
 use App\Http\Controllers\VendorPriceController;
 use Illuminate\Support\Facades\Route;
 
@@ -71,6 +72,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/buat-paket/{package}/ai-video-prompt', [TourPackageController::class, 'aiVideoPrompt'])->name('packages.ai-video-prompt');
     Route::get('/buat-paket/{package}/promo-image', [TourPackageController::class, 'promoImage'])->name('packages.promo-image');
     Route::post('/buat-paket/{package}/ai-chat', [TourPackageController::class, 'aiChat'])->middleware('throttle:20,1')->name('packages.ai-chat');
+    // Memori Masbro AI: preferensi/gaya/koreksi/riwayat deal, bisa dilihat & dihapus user.
+    Route::get('/memori-masbro', [AiMemoryController::class, 'index'])->name('ai-memories.index');
+    Route::post('/memori-masbro', [AiMemoryController::class, 'store'])->name('ai-memories.store');
+    Route::post('/memori-masbro/{memory}/toggle', [AiMemoryController::class, 'toggle'])->name('ai-memories.toggle');
+    Route::delete('/memori-masbro/{memory}', [AiMemoryController::class, 'destroy'])->name('ai-memories.destroy');
     Route::get('/harga-vendor', [VendorPriceController::class, 'index'])->name('vendor-prices.index');
     Route::post('/harga-vendor', [VendorPriceController::class, 'store'])->name('vendor-prices.store');
     Route::put('/harga-vendor/{vendorPrice}', [VendorPriceController::class, 'update'])->name('vendor-prices.update');

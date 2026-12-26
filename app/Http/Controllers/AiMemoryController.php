@@ -1,0 +1,56 @@
+<?php
+namespace App\Http\Controllers;
+
+use App\Models\AiMemory;
+use App\Support\AiMemoryService;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+/** Memori Masbro AI: user bisa lihat, tambah, aktif/nonaktif, hapus. */
+class AiMemoryController extends Controller
+{
+    public function index(Request $request)
+    {
+        return view('packages.memories', [
+            'memories' => AiMemoryService::visibleTo($request->user())->latest()->get(),
+            'categories' => AiMemory::CATEGORIES,
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            'category' => ['required', Rule::in(AiMemory::CATEGORIES)],
+            'scope' => ['required', Rule::in(AiMemory::SCOPES)],
+            'content' => 'required|string|max:1000',
+        ]);
+        $memory = AiMemoryService::remember($request->user(), $data['category'], $data['content'], $data['scope']);
+        if (! $memory) {
+            return back()->withErrors(['content' => 'Memori ditolak: jangan simpan data peserta, nomor WA/telepon, email, pembayaran/rekening, password, atau API key di memori Masbro AI.']);
+        }
+
+        return back()->with('success', 'Memori Masbro AI tersimpan.');
+    }
+
+    public function toggle(Request $request, AiMemory $memory)
+    {
+        $this->authorizeMemory($request, $memory);
+        $memory->update(['is_active' => ! $memory->is_active]);
+
+        return back()->with('success', $memory->is_active ? 'Memori diaktifkan.' : 'Memori dinonaktifkan, tidak dipakai Masbro AI.');
+    }
+
+    public function destroy(Request $request, AiMemory $memory)
+    {
+        $this->authorizeMemory($request, $memory);
+        $memory->delete();
+
+        return back()->with('success', 'Memori dihapus.');
+    }
+
+    /** Memori user lain tidak boleh disentuh; memori organisasi boleh dikelola operasional. */
+    private function authorizeMemory(Request $request, AiMemory $memory): void
+    {
+        abort_unless($memory->scope === 'organization' || $memory->user_id === $request->user()->id, 403);
+    }
+}
