@@ -24,7 +24,12 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('berkedip', false)
             ->assertSee('lirikKetik', false)
             ->assertSee('login-sea', false)
-            ->assertSee('LOGIN EAGLE v9', false);
+            ->assertSee('LOGIN EAGLE v9', false)
+            ->assertSee('LOGIN EAGLE v10', false)
+            ->assertSee('eagle-camera-flash', false)
+            ->assertSee('jepretKamera', false)
+            ->assertSee('bunyiKamera', false)
+            ->assertSee('userSudahInteraksi', false);
     }
 
     public function test_halaman_app_punya_toggle_mode_gelap_tersimpan(): void

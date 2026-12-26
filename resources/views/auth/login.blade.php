@@ -399,6 +399,36 @@
   @media (prefers-reduced-motion:reduce){
     .login-sea .wave,.login-sea .bubble{animation:none!important}
   }
+
+  /* LOGIN EAGLE v10 — kamera Eagle jepret: flash + suara foto
+     realistis saat maskot/kamera diklik & saat login berhasil.
+     Suara hanya setelah interaksi user; reduced-motion tanpa flash. */
+  .eagle-stage{cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .eagle-stage:focus-visible{outline:3px solid #FFBC11;outline-offset:4px}
+  .eagle-camera-flash{position:absolute;left:52%;top:90%;z-index:6;width:46%;aspect-ratio:1;
+    transform:translate(-50%,-50%) scale(.25);border-radius:50%;pointer-events:none;opacity:0;
+    background:radial-gradient(circle,#fff 0 12%,rgba(255,246,200,.95) 26%,rgba(170,225,255,.55) 48%,transparent 72%);
+    filter:blur(2px);mix-blend-mode:screen}
+  .eagle-camera-flash::before,.eagle-camera-flash::after{content:"";position:absolute;inset:8%;
+    background:conic-gradient(from 0deg,transparent 0 10deg,rgba(255,255,255,.95) 14deg 18deg,transparent 22deg 80deg,rgba(255,255,255,.9) 84deg 88deg,transparent 92deg 170deg,rgba(255,255,255,.95) 174deg 178deg,transparent 182deg 260deg,rgba(255,255,255,.9) 264deg 268deg,transparent 272deg 350deg,rgba(255,255,255,.95) 354deg 358deg,transparent 360deg);
+    border-radius:50%;-webkit-mask-image:radial-gradient(circle,#000 0 18%,transparent 68%);
+    mask-image:radial-gradient(circle,#000 0 18%,transparent 68%)}
+  .eagle-camera-flash::after{transform:rotate(45deg) scale(.72)}
+  .login-camera-flash{position:fixed;inset:0;z-index:95;pointer-events:none;opacity:0;
+    background:radial-gradient(720px 520px at 38% 72%,rgba(255,255,255,.98),rgba(210,240,255,.72) 42%,rgba(255,255,255,.18) 72%,transparent)}
+  .camera-shot .eagle-camera-flash{animation:eagleFlash .52s cubic-bezier(.16,1,.3,1) both}
+  .login-camera-flash.camera-shot{animation:loginFlash .58s ease-out both}
+  .camera-shot #login-maskot{animation:eagleJepret .52s cubic-bezier(.22,1,.36,1) both}
+  @keyframes eagleFlash{0%{opacity:0;transform:translate(-50%,-50%) scale(.25) rotate(0deg)}
+    12%{opacity:1;transform:translate(-50%,-50%) scale(1.15) rotate(6deg)}
+    38%{opacity:.72;transform:translate(-50%,-50%) scale(1.55) rotate(12deg)}
+    100%{opacity:0;transform:translate(-50%,-50%) scale(2.05) rotate(18deg)}}
+  @keyframes loginFlash{0%{opacity:0}10%{opacity:.92}34%{opacity:.38}100%{opacity:0}}
+  @keyframes eagleJepret{0%,100%{transform:scale(1)}18%{transform:scale(1.018)}42%{transform:scale(.996)}}
+  @media (prefers-reduced-motion:reduce){
+    .camera-shot .eagle-camera-flash,.login-camera-flash.camera-shot,
+    .camera-shot #login-maskot{animation:none!important}
+  }
 </style>
 
 <div class="login-shell" id="login-shell">
@@ -419,16 +449,17 @@
       </svg>
     </div>
     <div class="mascot-stage">
-      <div class="eagle-stage" id="eagle-stage">
+      <div class="eagle-stage" id="eagle-stage" role="button" tabindex="0" title="Klik Eagle — kameranya jepret!" aria-label="Klik maskot Eagle untuk memotret dengan kameranya">
         <img id="login-maskot" src="{{ asset('images/eagle-login.svg') }}" alt="Maskot Eagle Barokah berjaket biru, bulu putih bersih" width="510" height="460" loading="eager" decoding="async" onerror="this.style.display='none'">
         <span class="eagle-fur eagle-fur--left" aria-hidden="true"></span>
         <span class="eagle-fur eagle-fur--right" aria-hidden="true"></span>
         <span class="eagle-eye eagle-eye--left" aria-hidden="true"><span class="eagle-pupil"></span><span class="eagle-lid"></span></span>
         <span class="eagle-eye eagle-eye--right" aria-hidden="true"><span class="eagle-pupil"></span><span class="eagle-lid"></span></span>
+        <span class="eagle-camera-flash" aria-hidden="true"></span>
       </div>
     </div>
     <h2>Manifest, kursi, dan invoice <span class="grad">dalam satu tempat.</span></h2>
-    <p>Geser kursornya — mata Eagle ngikutin kamu. Masuk sebagai admin untuk mengelola peserta Barokah Tour Indonesia.</p>
+    <p>Geser kursornya — mata Eagle ngikutin kamu. Klik Eagle-nya, kameranya jepret! Masuk sebagai admin untuk mengelola peserta Barokah Tour Indonesia.</p>
   </section>
 
   <section class="login-form">
@@ -451,6 +482,8 @@
     <p class="muted" style="margin-top:16px;font-size:12.5px">Ingat Liburan, Ingat Barokah Tour Indonesia! Barokah Tour? Barokallah!</p>
   </section>
 </div>
+
+<div class="login-camera-flash" id="login-camera-flash" aria-hidden="true"></div>
 
 {{-- Overlay animasi: berangkat (berhasil) / terkunci (salah) --}}
 <div class="login-overlay" id="login-overlay" aria-hidden="true">
@@ -638,6 +671,87 @@
     } catch (e) {}
   }
 
+  /* ---------- Kamera Eagle: flash + suara foto realistis ----------
+     Jepret saat maskot/kamera diklik dan saat login berhasil.
+     Suara HANYA setelah interaksi user (klik/ketik/submit),
+     flash dimatikan untuk prefers-reduced-motion. */
+  var userSudahInteraksi = false;
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+    window.addEventListener(ev, function () { userSudahInteraksi = true; },
+      { passive: true, once: true });
+  });
+  // Shutter kamera realistis: klik cermin + clack shutter + thunk
+  // mekanik, disintesis WebAudio (tanpa file berhak cipta).
+  function bunyiKamera() {
+    if (!userSudahInteraksi) return;
+    try {
+      var ac = ctxAudio(), t = ac.currentTime + .01;
+      function letupan(mulai, dur, freq, vol, q) {
+        var len = Math.max(1, Math.floor(ac.sampleRate * dur));
+        var buf = ac.createBuffer(1, len, ac.sampleRate);
+        var d = buf.getChannelData(0);
+        for (var i = 0; i < len; i++) {
+          d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.6);
+        }
+        var src = ac.createBufferSource(); src.buffer = buf;
+        var bp = ac.createBiquadFilter(); bp.type = 'bandpass';
+        bp.frequency.value = freq; bp.Q.value = q;
+        var hp = ac.createBiquadFilter(); hp.type = 'highpass';
+        hp.frequency.value = 900;
+        var g = ac.createGain();
+        g.gain.setValueAtTime(vol, mulai);
+        g.gain.exponentialRampToValueAtTime(.001, mulai + dur);
+        src.connect(bp); bp.connect(hp); hp.connect(g);
+        g.connect(ac.destination); src.start(mulai);
+      }
+      letupan(t, .045, 3400, .55, .8);        // klik cermin naik
+      letupan(t + .075, .07, 2100, .8, .7);   // clack shutter utama
+      letupan(t + .155, .05, 1500, .38, .9);  // shutter menutup
+      // Thunk mekanik badan kamera.
+      var osc = ac.createOscillator(), og = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(210, t + .075);
+      osc.frequency.exponentialRampToValueAtTime(82, t + .19);
+      og.gain.setValueAtTime(0, t + .075);
+      og.gain.linearRampToValueAtTime(.22, t + .085);
+      og.gain.exponentialRampToValueAtTime(.001, t + .22);
+      osc.connect(og); og.connect(ac.destination);
+      osc.start(t + .075); osc.stop(t + .24);
+    } catch (e) { /* audio diblokir: flash tetap jalan */ }
+  }
+  var jepretTerakhir = 0;
+  function jepretKamera() {
+    var kini = Date.now();
+    if (kini - jepretTerakhir < 650) return;
+    jepretTerakhir = kini;
+    bunyiKamera();
+    if (reduced || !eagle) return;
+    var flash = document.getElementById('login-camera-flash');
+    eagle.classList.remove('camera-shot'); void eagle.offsetWidth;
+    eagle.classList.add('camera-shot');
+    if (flash) {
+      flash.classList.remove('camera-shot'); void flash.offsetWidth;
+      flash.classList.add('camera-shot');
+    }
+    setTimeout(function () {
+      eagle.classList.remove('camera-shot');
+      if (flash) flash.classList.remove('camera-shot');
+    }, 620);
+  }
+  if (eagle) {
+    eagle.addEventListener('click', function () {
+      userSudahInteraksi = true;
+      jepretKamera();
+    });
+    eagle.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        userSudahInteraksi = true;
+        jepretKamera();
+      }
+    });
+  }
+
   function tampilTerkunci(pesan, judul) {
     if (!judul) bunyiMemeTerkunci();
     shell.classList.remove('shake'); void shell.offsetWidth; shell.classList.add('shake');
@@ -727,7 +841,9 @@
           }
           return;
         }
-        bunyiBerangkat();
+        userSudahInteraksi = true;
+        jepretKamera();
+        setTimeout(bunyiBerangkat, reduced ? 0 : 260);
         document.getElementById('overlay-title').textContent = 'Berangkat!';
         document.getElementById('overlay-text').textContent = tujuanHilang
           ? 'Login berhasil, halaman tujuan sudah tidak ada — menuju dashboard…'
