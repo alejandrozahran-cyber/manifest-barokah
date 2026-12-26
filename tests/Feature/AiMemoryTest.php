@@ -22,17 +22,17 @@ class AiMemoryTest extends TestCase
     public function test_memori_manual_terlihat_dan_bisa_dihapus(): void
     {
         $user = $this->user('syifa');
-        $this->actingAs($user)->post('/memori-masbro', [
+        $this->actingAs($user)->post('/memori-elena', [
             'category' => 'style', 'scope' => 'organization',
             'content' => 'Gaya penawaran Barokah hangat, awali salam, tutup yel-yel.',
         ])->assertRedirect();
         $memory = AiMemory::first();
         $this->assertNotNull($memory);
-        $this->actingAs($user)->get('/memori-masbro')->assertOk()
-            ->assertSee('Memori Masbro AI')->assertSee('yel-yel');
-        $this->actingAs($user)->post("/memori-masbro/{$memory->id}/toggle")->assertRedirect();
+        $this->actingAs($user)->get('/memori-elena')->assertOk()
+            ->assertSee('Memori Elena Travel ✈️')->assertSee('yel-yel');
+        $this->actingAs($user)->post("/memori-elena/{$memory->id}/toggle")->assertRedirect();
         $this->assertFalse($memory->fresh()->is_active);
-        $this->actingAs($user)->delete("/memori-masbro/{$memory->id}")->assertRedirect();
+        $this->actingAs($user)->delete("/memori-elena/{$memory->id}")->assertRedirect();
         $this->assertSame(0, AiMemory::count());
     }
 
@@ -45,7 +45,7 @@ class AiMemoryTest extends TestCase
             'API key gemini AIzaSyContohKunciRahasia123',
             'Password admin jangan lupa',
         ] as $content) {
-            $this->actingAs($user)->post('/memori-masbro', [
+            $this->actingAs($user)->post('/memori-elena', [
                 'category' => 'preference', 'scope' => 'organization', 'content' => $content,
             ])->assertSessionHasErrors('content');
         }
@@ -60,11 +60,11 @@ class AiMemoryTest extends TestCase
         AiMemoryService::remember($syifa, 'preference', 'Preferensi pribadi Syifa soal bus.', 'user');
         AiMemoryService::remember($syifa, 'destination', 'Destinasi favorit organisasi Pangalengan.', 'organization');
 
-        $this->actingAs($lain)->get('/memori-masbro')->assertOk()
+        $this->actingAs($lain)->get('/memori-elena')->assertOk()
             ->assertSee('Pangalengan')->assertDontSee('Preferensi pribadi Syifa');
         $pribadi = AiMemory::where('scope', 'user')->first();
-        $this->actingAs($lain)->delete("/memori-masbro/{$pribadi->id}")->assertForbidden();
-        $this->actingAs($this->user('zahran', 'marketing'))->get('/memori-masbro')->assertForbidden();
+        $this->actingAs($lain)->delete("/memori-elena/{$pribadi->id}")->assertForbidden();
+        $this->actingAs($this->user('zahran', 'marketing'))->get('/memori-elena')->assertForbidden();
     }
 
     public function test_paket_deal_jadi_memori_tanpa_data_pelanggan(): void

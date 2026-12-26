@@ -1,9 +1,12 @@
 @extends('layouts.app')
-@section('title','Memori Masbro AI')
+@section('title','Memori Elena Travel ✈️')
 @section('content')
 <span class="eyebrow">Operasional</span>
-<h1>Memori Masbro AI</h1>
-<p class="muted">Masbro AI mengingat preferensi paket, destinasi favorit, gaya penawaran Barokah, koreksi kamu, dan riwayat paket yang deal. Memori aktif dipakai saat menyusun paket. <strong>Jangan simpan data peserta, nomor WA, pembayaran, password, atau API key di sini</strong> — sistem menolaknya.</p>
+<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+<img src="{{ asset('images/elena-travel.svg') }}" alt="Elena Travel ✈️" width="72" height="72" loading="lazy" decoding="async" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:3px solid #fff;box-shadow:0 8px 20px rgba(0,110,180,.25)">
+<h1 style="margin:0">Memori Elena Travel ✈️</h1>
+</div>
+<p class="muted">Elena Travel ✈️ mengingat preferensi paket, destinasi favorit, gaya penawaran Barokah, koreksi kamu, dan riwayat paket yang deal. Memori aktif dipakai saat menyusun paket. <strong>Jangan simpan data peserta, nomor WA, pembayaran, password, atau API key di sini</strong> — sistem menolaknya.</p>
 <p class="row"><a class="btn ghost" href="{{ route('packages.index') }}">← Buat Paket</a></p>
 
 <div class="card">
@@ -40,6 +43,6 @@
 <form method="post" action="{{ route('ai-memories.toggle',$m) }}">@csrf<button class="btn ghost small" type="submit">{{ $m->is_active ? 'Nonaktifkan' : 'Aktifkan' }}</button></form>
 <form method="post" action="{{ route('ai-memories.destroy',$m) }}" onsubmit="return confirm('Hapus memori ini?')">@csrf @method('DELETE')<button class="btn ghost small" type="submit">Hapus</button></form>
 </div></div></div>
-@empty<div class="empty" style="padding:34px 20px"><strong>Belum ada memori</strong><p class="muted">Tambah memori pertama, atau biarkan Masbro AI belajar dari chat dan paket yang deal.</p></div>@endforelse
+@empty<div class="empty" style="padding:34px 20px"><strong>Belum ada memori</strong><p class="muted">Tambah memori pertama, atau biarkan Elena Travel ✈️ belajar dari chat dan paket yang deal.</p></div>@endforelse
 </div>
 @endsection

@@ -4,7 +4,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Memori Masbro AI: preferensi paket, destinasi favorit, gaya penawaran
+ * Memori Elena Travel ✈️: preferensi paket, destinasi favorit, gaya penawaran
  * Barokah, koreksi user, riwayat paket deal. Per user atau organisasi.
  * DILARANG menyimpan data peserta, nomor WA/telepon, pembayaran, secrets
  * (disaring AiMemory::sanitize sebelum simpan).

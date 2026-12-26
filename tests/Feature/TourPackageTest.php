@@ -74,7 +74,7 @@ class TourPackageTest extends TestCase
         $this->assertSame(300000, $package->items->first()->unit_price);
         $this->assertSame('Andreas Resort', $package->items->first()->source_vendor);
         $this->assertTrue($package->canExport());
-        $this->actingAs($user)->get("/buat-paket/{$package->id}")->assertOk()->assertSee('Masbro AI');
+        $this->actingAs($user)->get("/buat-paket/{$package->id}")->assertOk()->assertSee('Elena Travel ✈️');
         $this->actingAs($user)->get("/buat-paket/{$package->id}/cetak")->assertOk()->assertSee('Penawaran Paket');
     }
 
@@ -191,14 +191,15 @@ class TourPackageTest extends TestCase
         $this->assertStringContainsString('DILARANG menampilkan harga', $prompt);
     }
 
-    public function test_panel_chat_masbro_tampil_di_daftar_baru_dan_edit(): void
+    public function test_panel_chat_elena_tampil_di_daftar_baru_dan_edit(): void
     {
         $user = $this->operasional();
         $package = TourPackage::create(['title' => 'Pahawang', 'participants' => 38, 'days' => 3, 'nights' => 1]);
         foreach (['/buat-paket', '/buat-paket/baru', "/buat-paket/{$package->id}/edit", "/buat-paket/{$package->id}"] as $url) {
             $this->actingAs($user)->get($url)->assertOk()
-                ->assertSee('Chat Masbro AI')->assertSee('id="chat-input"', false)
-                ->assertSee('Kirim ke Masbro AI');
+                ->assertSee('Chat Elena Travel ✈️')->assertSee('id="chat-input"', false)
+                ->assertSee('images/elena-travel.svg', false)->assertSee('elena-avatar', false)
+                ->assertSee('Kirim ke Elena Travel ✈️')->assertDontSee('Masbro');
         }
         // Halaman baru mengarah ke endpoint draft (paket belum ada), edit ke endpoint paketnya.
         $this->actingAs($user)->get('/buat-paket/baru')->assertSee('/buat-paket/ai-chat', false);

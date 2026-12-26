@@ -6,7 +6,7 @@ use App\Models\TourPackage;
 use App\Models\User;
 
 /**
- * Memori Masbro AI.
+ * Memori Elena Travel ✈️.
  *
  * Yang diingat: preferensi paket, destinasi favorit, gaya penawaran
  * Barokah, koreksi user, riwayat paket yang deal.

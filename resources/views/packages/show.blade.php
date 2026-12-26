@@ -38,7 +38,7 @@
 </div>
 
 @if($advisor['warnings'] || $advisor['schedule'] || $advisor['savings'])
-<div class="card highlight"><h2 style="margin-top:0">Peringatan & Saran Masbro AI</h2>
+<div class="card highlight"><h2 style="margin-top:0">Peringatan & Saran Elena Travel ✈️</h2>
 @foreach($advisor['warnings'] as $w)<p>⚠ {{ $w }}</p>@endforeach
 @foreach($advisor['schedule'] as $w)<p>🕐 {{ $w }}</p>@endforeach
 @foreach($advisor['savings'] as $w)<p>💡 {{ $w }}</p>@endforeach
@@ -52,7 +52,7 @@
 @if($item->problem())<span class="badge belum">{{ $item->problem() }}</span>@else<span class="badge lunas">terverifikasi</span>@endif
 <div class="muted">{{ \App\Support\Rupiah::format($item->unit_price) }} • sumber: {{ $item->source_vendor ?? 'belum jelas' }}{{ $item->source_date ? ', '.$item->source_date->format('d M Y') : '' }}</div>
 </div><strong>{{ \App\Support\Rupiah::format($calc['item_costs'][$i] ?? 0) }}</strong></div></div>
-@empty<p class="muted">Belum ada item biaya. Tambah lewat Ubah Manual atau minta Masbro AI menyusun.</p>@endforelse
+@empty<p class="muted">Belum ada item biaya. Tambah lewat Ubah Manual atau minta Elena Travel ✈️ menyusun.</p>@endforelse
 </div>
 
 <div class="card"><h2 style="margin-top:0">Itinerary</h2><p style="white-space:pre-line">{{ $package->itinerary }}</p>
@@ -61,7 +61,7 @@
 @if($package->notes)<h3>Catatan</h3><p style="white-space:pre-line">{{ $package->notes }}</p>@endif
 </div>
 
-<div class="card"><h2 style="margin-top:0">Media Promosi Masbro AI</h2>
+<div class="card"><h2 style="margin-top:0">Media Promosi Elena Travel ✈️</h2>
 <p class="muted">Gambar promosi digenerate Gemini (stacking key), tanpa harga/fasilitas karangan. Video: prompt siap pakai untuk Google Flow/Veo; generate video otomatis belum aktif karena provider video gratis via API belum terbukti tersedia.</p>
 @if($errors->has('media'))<p class="badge belum">{{ $errors->first('media') }}</p>@endif
 <p class="row">

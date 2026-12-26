@@ -3,7 +3,7 @@
 @section('content')
 <span class="eyebrow">Buat Paket</span>
 <h1>Harga Vendor</h1>
-<p class="muted">Satu-satunya sumber harga Masbro AI dan kalkulator paket. Setiap harga wajib ada nama vendor dan tanggal verifikasi. Harga &gt;30 hari ditandai basi dan memblokir export PDF.</p>
+<p class="muted">Satu-satunya sumber harga Elena Travel ✈️ dan kalkulator paket. Setiap harga wajib ada nama vendor dan tanggal verifikasi. Harga &gt;30 hari ditandai basi dan memblokir export PDF.</p>
 <form method="GET" class="card"><div class="grid">
 <div><label>Cari</label><input name="q" value="{{ request('q') }}" placeholder="Pahawang, hotel, bus..."></div>
 <div><label>Kategori</label><select name="category"><option value="">Semua</option>
@@ -47,6 +47,6 @@ Sumber: {{ $v->vendor_name }}, verifikasi {{ $v->verified_at?->format('d M Y') }
 <div><label>Catatan sumber</label><input name="source_note" value="{{ $v->source_note }}"></div>
 </div><p><button class="btn small">Update</button></p></form></details>
 </div>
-@empty<div class="empty" style="padding:34px 20px"><strong>Belum ada harga vendor</strong><p class="muted">Isi harga tiket, hotel, bus, kapal, makan dari vendor dulu. Masbro AI tidak akan mengarang harga.</p></div>@endforelse
+@empty<div class="empty" style="padding:34px 20px"><strong>Belum ada harga vendor</strong><p class="muted">Isi harga tiket, hotel, bus, kapal, makan dari vendor dulu. Elena Travel ✈️ tidak akan mengarang harga.</p></div>@endforelse
 </div>
 @endsection

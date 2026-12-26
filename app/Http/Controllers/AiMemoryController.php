@@ -6,7 +6,7 @@ use App\Support\AiMemoryService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
-/** Memori Masbro AI: user bisa lihat, tambah, aktif/nonaktif, hapus. */
+/** Memori Elena Travel ✈️: user bisa lihat, tambah, aktif/nonaktif, hapus. */
 class AiMemoryController extends Controller
 {
     public function index(Request $request)
@@ -26,10 +26,10 @@ class AiMemoryController extends Controller
         ]);
         $memory = AiMemoryService::remember($request->user(), $data['category'], $data['content'], $data['scope']);
         if (! $memory) {
-            return back()->withErrors(['content' => 'Memori ditolak: jangan simpan data peserta, nomor WA/telepon, email, pembayaran/rekening, password, atau API key di memori Masbro AI.']);
+            return back()->withErrors(['content' => 'Memori ditolak: jangan simpan data peserta, nomor WA/telepon, email, pembayaran/rekening, password, atau API key di memori Elena Travel ✈️.']);
         }
 
-        return back()->with('success', 'Memori Masbro AI tersimpan.');
+        return back()->with('success', 'Memori Elena Travel ✈️ tersimpan.');
     }
 
     public function toggle(Request $request, AiMemory $memory)
@@ -37,7 +37,7 @@ class AiMemoryController extends Controller
         $this->authorizeMemory($request, $memory);
         $memory->update(['is_active' => ! $memory->is_active]);
 
-        return back()->with('success', $memory->is_active ? 'Memori diaktifkan.' : 'Memori dinonaktifkan, tidak dipakai Masbro AI.');
+        return back()->with('success', $memory->is_active ? 'Memori diaktifkan.' : 'Memori dinonaktifkan, tidak dipakai Elena Travel ✈️.');
     }
 
     public function destroy(Request $request, AiMemory $memory)

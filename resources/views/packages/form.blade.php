@@ -9,7 +9,7 @@
     'chatHint' => 'Chat untuk merevisi paket ini, misalnya ganti hotel lebih murah atau tambah hari. Hasil revisi langsung tersimpan, kolom form di bawah ikut berubah.'])
 @else
 @include('packages._masbro-chat', ['chatUrl' => route('packages.ai-chat-draft'), 'aiConfigured' => $aiConfigured ?? false,
-    'chatHint' => 'Mulai dari chat saja: ceritakan destinasi, durasi, peserta, dan kota berangkat. Masbro menyusun paketnya dan menyimpannya sebagai draft. Atau isi kolom form manual di bawah.'])
+    'chatHint' => 'Mulai dari chat saja: ceritakan destinasi, durasi, peserta, dan kota berangkat. Elena menyusun paketnya dan menyimpannya sebagai draft. Atau isi kolom form manual di bawah.'])
 @endif
 @if(!empty($templates))
 <div class="card"><strong>Template destinasi</strong> <span class="muted">(kerangka itinerary saja, tanpa harga)</span>

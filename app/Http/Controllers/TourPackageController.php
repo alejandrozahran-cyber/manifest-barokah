@@ -135,7 +135,7 @@ class TourPackageController extends Controller
     }
 
     /**
-     * Chat Masbro AI dari halaman daftar / buat paket baru: paket belum ada,
+     * Chat Elena Travel ✈️ dari halaman daftar / buat paket baru: paket belum ada,
      * jadi hasil chat langsung disimpan sebagai draft paket baru lalu
      * pengguna diarahkan ke halaman paketnya untuk lanjut revisi.
      * Harga snapshot selalu dari Harga Vendor, bukan angka karangan AI.
@@ -165,7 +165,7 @@ class TourPackageController extends Controller
 
         $data = $result['data'];
         $package = TourPackage::create($this->aiMeta($data, $context) + [
-            'title' => $this->aiText($data, 'title') ?? ($context['title'] ?? 'Paket Baru Masbro AI'),
+            'title' => $this->aiText($data, 'title') ?? ($context['title'] ?? 'Paket Baru Elena Travel ✈️'),
             'participants' => $this->aiInt($data, 'participants', 1, 1000) ?? (int) ($context['participants'] ?? 30),
             'days' => $this->aiInt($data, 'days', 1, 60) ?? (int) ($context['days'] ?? 1),
             'nights' => $this->aiInt($data, 'nights', 0, 60) ?? (int) ($context['nights'] ?? 0),
@@ -284,7 +284,7 @@ class TourPackageController extends Controller
         Storage::disk('public')->put($path, $img['bytes']);
         $package->update(['promo_image_path' => $path]);
 
-        return back()->with('success', 'Gambar promosi Masbro AI jadi, bisa diunduh dan ikut di PDF.');
+        return back()->with('success', 'Gambar promosi Elena Travel ✈️ jadi, bisa diunduh dan ikut di PDF.');
     }
 
     public function promoImage(TourPackage $package)

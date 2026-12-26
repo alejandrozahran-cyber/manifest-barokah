@@ -3,10 +3,10 @@
 @section('content')
 <span class="eyebrow">Operasional</span>
 <h1>Buat Paket</h1>
-<p class="muted">Susun paket wisata bareng <strong>Masbro AI</strong>, harga selalu dari database Harga Vendor dan dihitung server. Paket dengan harga belum terverifikasi tidak bisa diexport PDF.</p>
+<p class="muted">Susun paket wisata bareng <strong>Elena Travel ✈️</strong>, harga selalu dari database Harga Vendor dan dihitung server. Paket dengan harga belum terverifikasi tidak bisa diexport PDF.</p>
 <p class="row"><a class="btn" href="{{ route('packages.create') }}">＋ Buat Paket</a>
 <a class="btn ghost" href="{{ route('vendor-prices.index') }}">Harga Vendor</a>
-<a class="btn ghost" href="{{ route('ai-memories.index') }}">Memori Masbro AI</a></p>
+<a class="btn ghost" href="{{ route('ai-memories.index') }}">Memori Elena Travel ✈️</a></p>
 @include('packages._masbro-chat', ['chatUrl' => route('packages.ai-chat-draft'), 'aiConfigured' => $aiConfigured ?? false,
     'chatHint' => 'Langsung chat di sini untuk membuat paket baru, tanpa isi form dulu. Contoh: “Buatkan paket Pahawang 3H1M 38 orang dari Jakarta”. Hasilnya tersimpan sebagai draft dan bisa diedit manual.'])
 <div class="card">

@@ -61,7 +61,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/buat-paket', [TourPackageController::class, 'index'])->name('packages.index');
     Route::get('/buat-paket/baru', [TourPackageController::class, 'create'])->name('packages.create');
     Route::post('/buat-paket', [TourPackageController::class, 'store'])->name('packages.store');
-    // Chat Masbro AI sebelum paket ada (daftar & halaman baru): hasil chat jadi draft paket.
+    // Chat Elena Travel ✈️ sebelum paket ada (daftar & halaman baru): hasil chat jadi draft paket.
     Route::post('/buat-paket/ai-chat', [TourPackageController::class, 'aiChatDraft'])->middleware('throttle:20,1')->name('packages.ai-chat-draft');
     Route::get('/buat-paket/{package}', [TourPackageController::class, 'show'])->name('packages.show');
     Route::get('/buat-paket/{package}/edit', [TourPackageController::class, 'edit'])->name('packages.edit');
@@ -74,11 +74,16 @@ Route::middleware('auth')->group(function () {
     Route::post('/buat-paket/{package}/ai-video-prompt', [TourPackageController::class, 'aiVideoPrompt'])->name('packages.ai-video-prompt');
     Route::get('/buat-paket/{package}/promo-image', [TourPackageController::class, 'promoImage'])->name('packages.promo-image');
     Route::post('/buat-paket/{package}/ai-chat', [TourPackageController::class, 'aiChat'])->middleware('throttle:20,1')->name('packages.ai-chat');
-    // Memori Masbro AI: preferensi/gaya/koreksi/riwayat deal, bisa dilihat & dihapus user.
-    Route::get('/memori-masbro', [AiMemoryController::class, 'index'])->name('ai-memories.index');
-    Route::post('/memori-masbro', [AiMemoryController::class, 'store'])->name('ai-memories.store');
-    Route::post('/memori-masbro/{memory}/toggle', [AiMemoryController::class, 'toggle'])->name('ai-memories.toggle');
-    Route::delete('/memori-masbro/{memory}', [AiMemoryController::class, 'destroy'])->name('ai-memories.destroy');
+    // Memori Elena Travel ✈️: preferensi/gaya/koreksi/riwayat deal, bisa dilihat & dihapus user.
+    Route::get('/memori-elena', [AiMemoryController::class, 'index'])->name('ai-memories.index');
+    Route::post('/memori-elena', [AiMemoryController::class, 'store'])->name('ai-memories.store');
+    Route::post('/memori-elena/{memory}/toggle', [AiMemoryController::class, 'toggle'])->name('ai-memories.toggle');
+    Route::delete('/memori-elena/{memory}', [AiMemoryController::class, 'destroy'])->name('ai-memories.destroy');
+    // Alias lama agar tautan/bookmark sebelumnya tetap berfungsi.
+    Route::get('/memori-masbro', [AiMemoryController::class, 'index']);
+    Route::post('/memori-masbro', [AiMemoryController::class, 'store']);
+    Route::post('/memori-masbro/{memory}/toggle', [AiMemoryController::class, 'toggle']);
+    Route::delete('/memori-masbro/{memory}', [AiMemoryController::class, 'destroy']);
     Route::get('/harga-vendor', [VendorPriceController::class, 'index'])->name('vendor-prices.index');
     Route::post('/harga-vendor', [VendorPriceController::class, 'store'])->name('vendor-prices.store');
     Route::put('/harga-vendor/{vendorPrice}', [VendorPriceController::class, 'update'])->name('vendor-prices.update');
