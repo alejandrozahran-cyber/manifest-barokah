@@ -2226,7 +2226,7 @@ Widget liveBadge() => Builder(
         border: Border.all(color: const Color(0xFFE0A800)),
         boxShadow: [BoxShadow(color: gold.withValues(alpha: 0.35), blurRadius: 16, offset: const Offset(0, 6))],
       ),
-              child: const Text('Data server live', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: navy)),
+              child: const Text('Data terbaru', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: navy)),
             ),
     );
 
@@ -2919,7 +2919,7 @@ class _DashboardPageState extends State<DashboardPage> {
       if (liveTrips.isEmpty)
         Padding(padding: const EdgeInsets.symmetric(horizontal: 18),
           child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Belum ada trip di server. Buat trip pertama langsung dari aplikasi ini.', style: sub),
+            Text('Belum ada trip. Buat trip pertama langsung dari aplikasi ini.', style: sub),
             const SizedBox(height: 12),
             SizedBox(width: double.infinity, child: CupertinoButton(
               color: azure, borderRadius: BorderRadius.circular(14),
@@ -4387,7 +4387,7 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
                       child: const Row(mainAxisSize: MainAxisSize.min, children: [
                         Icon(CupertinoIcons.bolt_fill, color: navy, size: 15),
                         SizedBox(width: 4),
-                        Text('Advance', style: TextStyle(color: navy, fontSize: 13, fontWeight: FontWeight.w800)),
+                        Text('Invoice Lanjutan', style: TextStyle(color: navy, fontSize: 13, fontWeight: FontWeight.w800)),
                       ]),
                     ),
                     const SizedBox(width: 4),
@@ -5461,7 +5461,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
     );
     if (tersimpan == true && mounted) {
       await _muat();
-      if (mounted) _info(context, 'Invoice Advance tersimpan di server.');
+      if (mounted) _info(context, 'Invoice Lanjutan tersimpan di server.');
     }
   }
 
@@ -5559,7 +5559,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
                             ),
                           ),
                           Text(
-                            '${inv.category.isEmpty ? 'Invoice Advance' : inv.category}'
+                            '${inv.category.isEmpty ? 'Invoice Lanjutan' : inv.category}'
                             '${inv.invoiceNo.isEmpty ? '' : ' • ${inv.invoiceNo}'}'
                             ' • ${inv.statusLabel}',
                             style: sub,
@@ -5782,7 +5782,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        '${inv.invoiceNo.isEmpty ? 'Invoice Advance' : 'Invoice No. ${inv.invoiceNo}'}'
+                        '${inv.invoiceNo.isEmpty ? 'Invoice Lanjutan' : 'Invoice No. ${inv.invoiceNo}'}'
                         '${inv.invoiceDate.isEmpty ? '' : ' • ${_tanggalId(inv.invoiceDate)}'}'
                         '${inv.dueDate.isEmpty ? '' : ' • Jatuh tempo ${_tanggalId(inv.dueDate)}'}',
                         style: sub,
@@ -5980,7 +5980,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
                       padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
                       child: Glass(
                         child: Text(
-                          'Gagal memuat invoice Advance: $_error\n'
+                          'Gagal memuat invoice lanjutan: $_error\n'
                           'Tarik layar untuk mencoba lagi.',
                           style: sub,
                         ),
@@ -6062,11 +6062,11 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
                       child: Glass(
                         child: Text(
                           _daftar.isEmpty && _error.isEmpty
-                              ? 'Belum ada invoice Advance. Ketuk Buat Invoice '
+                              ? 'Belum ada invoice lanjutan. Ketuk Buat Invoice '
                                     'untuk membuat invoice pertama — bebas untuk '
                                     'sewa bus, gathering, study tour, event, '
                                     'atau jasa lain.'
-                              : 'Tidak ada invoice Advance yang cocok dengan '
+                              : 'Tidak ada invoice lanjutan yang cocok dengan '
                                     'pencarian/filter ini.',
                           style: sub,
                         ),
@@ -6081,7 +6081,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
     if (widget.tertanam) return isi;
     return halamanTurunan(
       context,
-      'Invoice Advance',
+      'Invoice Lanjutan',
       'Buat invoice satu per satu untuk layanan apa saja: open trip, '
           'sewa bus, gathering, study tour, event, dan jasa lain.',
       isi,
@@ -6889,7 +6889,7 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
   Widget build(BuildContext context) {
     return halamanTurunan(
       context,
-      _edit ? 'Edit Invoice Advance' : 'Buat Invoice',
+      _edit ? 'Edit Invoice Lanjutan' : 'Buat Invoice',
       'Invoice satu per satu, bebas untuk layanan apa saja. '
       'Preview di bawah berubah langsung mengikuti isian.',
       ListView(
@@ -8631,7 +8631,7 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Pilih Barang Inventory',
+                          Text('Pilih Barang Stok',
                               style: TextStyle(
                                   fontSize: 17,
                                   fontWeight: FontWeight.w800,
@@ -9262,7 +9262,7 @@ class EstimateFormPage extends StatelessWidget {
       judul: _edit ? 'Edit Estimate' : 'Buat Estimate',
       keterangan:
           'Penawaran harga untuk klien. Estimate yang disetujui bisa '
-          'diubah jadi Invoice Advance lewat tombol Convert.',
+          'diubah jadi Invoice Lanjutan lewat tombol Convert.',
       labelPihak: 'Nama klien',
       placeholderPihak: 'Contoh: PT Maju Bersama / Bapak Andi',
       labelWa: 'WhatsApp klien (opsional)',
@@ -9617,7 +9617,7 @@ class _EstimatesPageState extends State<EstimatesPage> {
       'Ubah jadi Invoice?',
       'Estimate ${est.estimateNo.isEmpty ? '' : '${est.estimateNo} '}'
           'untuk ${est.clientName} (${rp(est.total)}) akan diubah '
-          'menjadi Invoice Advance baru. Estimate tetap tersimpan '
+          'menjadi Invoice Lanjutan baru. Estimate tetap tersimpan '
           'sebagai riwayat penawaran.',
       labelYa: 'Ya, Buat Invoice',
       merusak: false,
@@ -9649,9 +9649,9 @@ class _EstimatesPageState extends State<EstimatesPage> {
         _info(
           context,
           hasil.isEmpty
-              ? 'Estimate berhasil diubah jadi Invoice Advance. '
+              ? 'Estimate berhasil diubah jadi Invoice Lanjutan. '
                   'Lihat di tab Invoice.'
-              : 'Estimate berhasil diubah jadi Invoice Advance $hasil. '
+              : 'Estimate berhasil diubah jadi Invoice Lanjutan $hasil. '
                   'Lihat di tab Invoice.',
         );
       }
@@ -9944,7 +9944,7 @@ class _EstimatesPageState extends State<EstimatesPage> {
     return halamanTurunan(
       context,
       'Estimates',
-      'Penawaran harga untuk klien, bisa diubah jadi Invoice Advance.',
+      'Penawaran harga untuk klien, bisa diubah jadi Invoice Lanjutan.',
       isi,
     );
   }
@@ -11556,7 +11556,7 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Pilih Invoice Advance',
+                                'Pilih Invoice Lanjutan',
                                 style: TextStyle(
                                     fontSize: 17,
                                     fontWeight: FontWeight.w800,
@@ -11596,10 +11596,10 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
                       padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
                       children: [
                         if (error.isNotEmpty)
-                          pesanTemple('Gagal memuat invoice Advance: $error'),
+                          pesanTemple('Gagal memuat invoice lanjutan: $error'),
                         if (belumLunas.isEmpty && error.isEmpty)
                           pesanTemple(
-                              'Tidak ada Invoice Advance yang masih ada sisa '
+                              'Tidak ada Invoice Lanjutan yang masih ada sisa '
                               'di halaman ini. Receipt tetap bisa dibuat '
                               'bebas tanpa invoice.'),
                         for (final inv in belumLunas)
@@ -11624,7 +11624,7 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
                                                 fontWeight: FontWeight.w800),
                                           ),
                                           Text(
-                                            '${inv.invoiceNo.isEmpty ? 'Invoice Advance' : inv.invoiceNo}'
+                                            '${inv.invoiceNo.isEmpty ? 'Invoice Lanjutan' : inv.invoiceNo}'
                                             '${inv.category.isEmpty ? '' : ' • ${inv.category}'}'
                                             ' • Total ${rp(inv.total)}',
                                             style: sub,
@@ -11652,7 +11652,7 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
                                 'Menampilkan ${belumLunas.length} invoice '
                                 'belum lunas dari ${daftar.length} invoice '
                                 'termuat'
-                                '${totalServer > daftar.length ? ' (total server $totalServer, termasuk yang sudah lunas)' : ''}.',
+                                '${totalServer > daftar.length ? ' (total keseluruhan $totalServer, termasuk yang sudah lunas)' : ''}.',
                                 style: sub,
                                 textAlign: TextAlign.center,
                               ),
@@ -11774,7 +11774,7 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
     return halamanTurunan(
       context,
       'Buat Receipt',
-      'Bukti terima pembayaran: dari Invoice Advance (nominal sisa) '
+      'Bukti terima pembayaran: dari Invoice Lanjutan (nominal sisa) '
           'atau bebas untuk pembayaran lain.',
       ListView(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
@@ -11798,7 +11798,7 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Dari Invoice Advance'
+                          'Dari Invoice Lanjutan'
                           '${inv.invoiceNo.isEmpty ? '' : ' ${inv.invoiceNo}'}',
                           style: const TextStyle(
                               color: ink,
@@ -11846,7 +11846,7 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
                         borderRadius: BorderRadius.circular(14),
                         onPressed: _pilihInvoice,
                         child: const Text(
-                          'Pilih Invoice Advance',
+                          'Pilih Invoice Lanjutan',
                           style: TextStyle(
                               color: ink, fontWeight: FontWeight.w800),
                         ),
@@ -12307,7 +12307,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
                     _daftar.isEmpty && _error.isEmpty
                         ? 'Belum ada receipt. Ketuk Buat Receipt untuk '
                             'mencatat bukti terima pembayaran pertama — '
-                            'dari Invoice Advance atau bebas.'
+                            'dari Invoice Lanjutan atau bebas.'
                         : 'Tidak ada receipt yang cocok dengan '
                             'pencarian ini.',
                   ),
@@ -12321,7 +12321,7 @@ class _ReceiptsPageState extends State<ReceiptsPage> {
     return halamanTurunan(
       context,
       'Receipts',
-      'Bukti terima pembayaran dari klien, terhubung ke Invoice Advance.',
+      'Bukti terima pembayaran dari klien, terhubung ke Invoice Lanjutan.',
       isi,
     );
   }
@@ -12461,7 +12461,7 @@ class _InvoiceTempleHubPageState extends State<InvoiceTempleHubPage> {
   Widget build(BuildContext context) {
     return halamanTurunan(
       context,
-      'Invoice Advance',
+      'Invoice Lanjutan',
       'Invoice, estimate, purchase order, inventory, dan receipt '
           'dalam satu tempat ala InvoiceTemple.',
       Column(
@@ -12827,7 +12827,7 @@ class _DenahPageState extends State<DenahPage> {
       setState(() => _layoutBelumTersimpan = true);
       if (!diam) {
         _info(context,
-            'Denah ini belum terikat trip server, layout hanya tampil '
+            'Denah ini belum terhubung ke trip, tampilan hanya '
             'lokal dan BELUM tersimpan. Buka denah dari kartu trip '
             'untuk menyimpan ke server.');
       }
@@ -12916,7 +12916,7 @@ class _DenahPageState extends State<DenahPage> {
       }
     }
     setState(() {});
-    _info(context, terisi > 0 ? '$terisi kursi terisi otomatis dari manifest server.' : 'Tidak ada kursi kosong.');
+    _info(context, terisi > 0 ? '$terisi kursi terisi otomatis dari data manifest.' : 'Tidak ada kursi kosong.');
     } finally {
       _aksiBerjalan.remove('denah-autofill-${widget.trip.id}');
     }
@@ -13189,7 +13189,7 @@ class _DenahPageState extends State<DenahPage> {
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: lineSoft))),
           const SizedBox(height: 10),
-          CupertinoTextField(controller: labelC, placeholder: 'Nomor tampil custom (kosong = $no)',
+          CupertinoTextField(controller: labelC, placeholder: 'Nomor tampil khusus (kosong = $no)',
             style: const TextStyle(color: ink),
             placeholderStyle: TextStyle(color: ink.withValues(alpha: 0.55)),
             padding: const EdgeInsets.all(13),
@@ -13494,7 +13494,7 @@ class _DenahPageState extends State<DenahPage> {
             ]),
             if (widget.trip.id <= 0)
               Padding(padding: const EdgeInsets.only(top: 10),
-                child: Text('Denah ini belum terikat trip server. Buka denah dari '
+                child: Text('Denah ini belum terhubung ke trip. Buka denah dari '
                     'kartu trip / menu Lainnya dan pilih trip asli agar kursi '
                     'terisi terlihat dan tersimpan.', style: sub)),
             if (tukarDari != null) Padding(padding: const EdgeInsets.only(top: 10),
@@ -13914,7 +13914,7 @@ class _MarketingPageState extends State<MarketingPage> {
                 style: sub),
             if (_followerTotal > 0)
               Padding(padding: const EdgeInsets.only(top: 6),
-                child: Text('Follower tercatat di server: $_followerTotal', style: sub)),
+                child: Text('Follower tercatat: $_followerTotal', style: sub)),
           ]))),
         Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
           child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -14204,7 +14204,7 @@ class _MarketingPageState extends State<MarketingPage> {
         baris('Peserta dari digital', '${_angka(liveMarketingReport['digital_pax'])} orang'),
         baris('Uang masuk dari digital', rp(_angka(liveMarketingReport['digital_money_in']))),
         const SizedBox(height: 12),
-        Text('Angka peserta & uang masuk dihitung server dari manifest sumber '
+        Text('Angka peserta & uang masuk dihitung dari data manifest '
             'Instagram/TikTok/Facebook. Insight per konten diisi dari tombol '
             'Edit pada kartu konten; total follower dicatat manual di bawah '
             '(tidak dikarang aplikasi).', style: sub),
@@ -14776,7 +14776,7 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
               child: const Text('Tandai Semua Sudah Dibaca',
                   style: TextStyle(color: Color(0xFF4A3500), fontWeight: FontWeight.w800)))),
         Padding(padding: const EdgeInsets.fromLTRB(22, 8, 22, 10),
-          child: Text('Ketuk notifikasi untuk membuka tujuannya (peserta/invoice/reminder/denah) sekaligus menandai sudah dibaca. Push ke HP saat aplikasi tertutup butuh server online + FCM, belum termasuk.',
+          child: Text('Ketuk notifikasi untuk membuka tujuannya (peserta/invoice/reminder/denah) sekaligus menandai sudah dibaca. Notifikasi muncul selama aplikasi terbuka dan izin diberikan.',
               style: sub)),
         for (final n in liveNotifikasi)
           Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
@@ -15043,12 +15043,12 @@ class _LainnyaPageState extends State<LainnyaPage> {
               CupertinoPageRoute(builder: (_) => const InvoiceDashboardPage()))),
       // Modul InvoiceTemple dibuka langsung dari sini (tab hub), tidak
       // perlu masuk Invoice dulu lalu mencari tombol Advance kecil.
-      if (hanyaOperasional) _menu(context, CupertinoIcons.bolt_fill, 'Invoice Advance',
+      if (hanyaOperasional) _menu(context, CupertinoIcons.bolt_fill, 'Invoice Lanjutan',
           'Buat invoice bebas satu per satu: sewa bus, gathering, study tour, event, jasa lain',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceTempleHubPage()))),
       if (hanyaOperasional) _menu(context, CupertinoIcons.doc_on_doc_fill, 'Estimates',
-          'Penawaran harga untuk klien, bisa diubah jadi Invoice Advance',
+          'Penawaran harga untuk klien, bisa diubah jadi Invoice Lanjutan',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(
                   builder: (_) => const InvoiceTempleHubPage(tabAwal: 1)))),
@@ -15072,7 +15072,7 @@ class _LainnyaPageState extends State<LainnyaPage> {
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceSettingsPage()))),
       _menu(context, CupertinoIcons.exclamationmark_triangle_fill, 'Log Error Aplikasi',
-          'Catatan error lokal di HP ini (tanpa layanan eksternal), bisa dibagikan ke developer',
+          'Catatan gangguan di HP ini. Bagikan hanya bila diminta pengelola aplikasi.',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const LogErrorPage()))),
       _menu(context, CupertinoIcons.lock_fill, 'Server (Terkunci)',
@@ -15091,7 +15091,7 @@ class _LainnyaPageState extends State<LainnyaPage> {
   }
   Future<void> _pilihTripDenah(BuildContext context) async {
     if (liveTrips.isEmpty) {
-      _info(context, 'Belum ada trip di server. Buat trip dulu dari tab Trip, '
+      _info(context, 'Belum ada trip. Buat trip dulu dari tab Trip, '
           'lalu buka denahnya agar kursi terisi terlihat.');
       return;
     }
@@ -15276,7 +15276,7 @@ class _KeuanganPageState extends State<KeuanganPage> {
       return halamanTurunan(
         context,
         'Keuangan',
-        'Uang peserta trip, dihitung server dari data asli',
+        'Uang peserta trip dari data manifest',
         RefreshIndicator(
           color: azure,
           onRefresh: _muat,
@@ -15318,7 +15318,7 @@ class _KeuanganPageState extends State<KeuanganPage> {
     return halamanTurunan(
       context,
       'Keuangan',
-      'Uang peserta trip, dihitung server dari data asli',
+      'Uang peserta trip dari data manifest',
       _memuat && _data.isEmpty
           ? const Center(child: CupertinoActivityIndicator())
           : RefreshIndicator(
@@ -18520,7 +18520,7 @@ class _LaporanPageState extends State<LaporanPage> {
                   if (memuat)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: Text('Memuat laporan dari server…', style: sub),
+                      child: Text('Memuat laporan…', style: sub),
                     ),
                   if (errorServer != null)
                     Container(
@@ -18789,7 +18789,7 @@ class ItemSampah {
   tambah(
       'manual_invoices',
       'manual-invoices',
-      'Invoice Advance',
+      'Invoice Lanjutan',
       (j) => _teks(j['client_name']),
       (j) =>
           '${_teks(j['invoice_no'])} • Total ${rp(_angka(j['total']))} • '
