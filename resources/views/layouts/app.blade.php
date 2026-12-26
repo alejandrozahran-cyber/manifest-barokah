@@ -777,6 +777,83 @@
             header .brand-text{font-size:16px}
             header .brand-text small{letter-spacing:.07em}
         }
+
+        /* ============================================================
+           NAV v5 — Dashboard beranda + Settings.
+           Menu Lainnya terlihat jelas (grid pill wrap, bukan scroll
+           menyamping); Audit/Cadangan/Sesi/Reminder/Password hanya
+           di Settings. Kartu menu Dashboard & Settings premium.
+           ============================================================ */
+        .menu-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:14px;margin:14px 0}
+        .menu-card{display:flex;align-items:center;gap:14px;padding:18px 20px;border-radius:26px;
+            text-decoration:none;color:var(--ink);
+            background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(255,255,255,.70));
+            border:1px solid rgba(255,255,255,.95);
+            box-shadow:0 14px 34px rgba(0,92,155,.11),inset 0 1px 0 #fff;
+            transition:transform .25s var(--ease),box-shadow .25s var(--ease)}
+        .menu-card:hover{transform:translateY(-3px);color:var(--ink);
+            box-shadow:0 20px 42px rgba(0,92,155,.17),inset 0 1px 0 #fff}
+        .menu-icon{flex:0 0 auto;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;
+            color:#fff;background:linear-gradient(145deg,#2EBDFF,#0086D6);
+            box-shadow:0 10px 22px rgba(0,140,220,.34),inset 0 1px 0 rgba(255,255,255,.55)}
+        .menu-icon svg{width:25px;height:25px}
+        .menu-text{flex:1 1 auto;min-width:0}
+        .menu-text strong{display:block;font-size:15.5px;font-weight:700;color:var(--navy);letter-spacing:-.01em}
+        .menu-text small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.4}
+        .menu-arrow{flex:0 0 auto;font-size:24px;font-weight:600;color:var(--azure-deep);line-height:1}
+        .dash-stats{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+        html[data-theme="dark"] .menu-card{
+            background:linear-gradient(155deg,rgba(58,98,128,.80),rgba(40,74,100,.66));
+            border-color:rgba(190,228,250,.36);color:#EFF7FC}
+        html[data-theme="dark"] .menu-card:hover{color:#fff}
+        html[data-theme="dark"] .menu-text strong{color:#fff}
+        html[data-theme="dark"] .menu-text small{color:#C9DEEA}
+        html[data-theme="dark"] .menu-arrow{color:#BDE9FF}
+        @media (max-width:1099px){
+            /* Panel Lainnya: semua menu terlihat, pill wrap rapi */
+            body.app-shell .nav-sub{flex-wrap:wrap;overflow-y:auto;gap:8px;padding:16px}
+            body.app-shell .nav-sub a{flex:1 1 calc(50% - 4px);justify-content:center;text-align:center;
+                padding:12px 10px;font-size:13px;font-weight:600;border-radius:999px;
+                background:rgba(255,255,255,.92);border:1px solid rgba(0,105,170,.14);color:var(--navy)}
+            body.app-shell .nav-sub a.active{background:linear-gradient(145deg,#2EBDFF,#0086D6);color:#fff;border-color:transparent}
+            body.app-shell .nav-sub .nav-hint{flex:1 1 100%;justify-content:center;text-align:center;white-space:normal}
+            .dash-stats{grid-template-columns:repeat(2,1fr);gap:10px}
+            .dash-stats .stat{padding:16px 14px;border-radius:22px}
+            .dash-stats .stat .label{font-size:9.5px;letter-spacing:.08em}
+            .dash-stats .stat .value{font-size:19px;overflow-wrap:anywhere}
+            .menu-card{padding:16px}
+            .menu-icon{width:48px;height:48px}
+        }
+        @media (max-width:1099px){
+            html[data-theme="dark"] body.app-shell .nav-sub a{
+                background:rgba(255,255,255,.20);border-color:rgba(255,255,255,.36);color:#fff}
+            html[data-theme="dark"] body.app-shell .nav-sub a.active{
+                background:linear-gradient(145deg,#2EBDFF,#0086D6);color:#fff}
+        }
+
+        /* Spacing kiri profesional: header, eyebrow, judul,
+           deskripsi, stat & kartu sejajar satu garis kiri dengan
+           padding konsisten, tidak mepet tepi. */
+        .page-head-text{min-width:0}
+        .page-head .eyebrow{margin-left:2px}
+        @media (min-width:1100px){
+            body.app-shell main{padding:44px 48px 84px}
+            body.app-shell .nav-sub .nav-hint{white-space:normal;line-height:1.45;padding:8px 14px}
+            body.app-shell .nav-sub a{white-space:normal;line-height:1.4}
+        }
+        @media (max-width:1099px){
+            body.app-shell header{width:calc(100% - 36px);padding:12px 16px}
+            body.app-shell main{padding:24px 18px calc(128px + env(safe-area-inset-bottom))}
+            body.app-shell nav.mainnav{left:18px;right:18px}
+            body.app-shell .nav-sub{left:18px;right:18px}
+            .page-head{margin-bottom:18px}
+        }
+        @media (max-width:400px){
+            body.app-shell header{width:calc(100% - 32px)}
+            body.app-shell main{padding-left:16px;padding-right:16px}
+            body.app-shell nav.mainnav{left:16px;right:16px}
+            body.app-shell .nav-sub{left:16px;right:16px}
+        }
     </style>
     @include('partials.frontend-guard')
 </head>
@@ -831,11 +908,15 @@
     @auth
     @php
         $invoiceRoutes = request()->routeIs('invoices.*', 'invoice-settings.*', 'invoice-signers.*', 'participants.invoice*');
-        $otherRoutes = request()->routeIs('backups.*', 'audit-log.*', 'password.*', 'trash.*', 'api-tokens.*');
+        $otherRoutes = request()->routeIs('settings.*', 'backups.*', 'audit-log.*', 'password.*', 'trash.*', 'api-tokens.*', 'reminders.*');
     @endphp
     <nav class="mainnav" aria-label="Navigasi utama">
         <div class="nav-scroll">
         @if (auth()->user()->isOperasional())
+        <a href="{{ route('dashboard') }}" class="dock-primary {{ request()->routeIs('dashboard') ? 'active' : '' }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2.2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2.2"/></svg>
+            <span class="nav-label nav-label-full">Dashboard</span><span class="nav-label nav-label-short">Beranda</span>
+        </a>
         <a href="{{ route('trips.index') }}" class="dock-primary {{ request()->routeIs('trips.*', 'seat-maps.*', 'participants.seats.*') ? 'active' : '' }}" title="Peserta &amp; Denah Duduk ada di dalam tiap trip: buka trip, lalu Manifest Peserta / Denah Duduk">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.5 5.6 7.8A2 2 0 0 1 7.6 6.2h8.8a2 2 0 0 1 2 1.6L20 16.5"/><path d="M3.5 16.5h17v2.2a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3Z"/><circle cx="7.4" cy="13.2" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.6" cy="13.2" r="1.1" fill="currentColor" stroke="none"/></svg>
             <span class="nav-label nav-label-full">Daftar Trip</span><span class="nav-label nav-label-short">Trip</span>
@@ -848,13 +929,9 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><rect x="7" y="7" width="10" height="10" rx="3"/><circle cx="10" cy="11" r=".6" fill="currentColor"/><circle cx="14" cy="11" r=".6" fill="currentColor"/><path d="M10 14.5c.6.5 1.3.8 2 .8s1.4-.3 2-.8"/></svg>
             <span class="nav-label nav-label-full">Buat Paket</span><span class="nav-label nav-label-short">Paket</span>
         </a>
-        <a href="{{ route('keuangan.index') }}" class="dock-primary {{ request()->routeIs('keuangan.*') ? 'active' : '' }}">
+        <a href="{{ route('keuangan.index') }}" class="dock-secondary {{ request()->routeIs('keuangan.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
             <span class="nav-label nav-label-full">Keuangan</span><span class="nav-label nav-label-short">Keuangan</span>
-        </a>
-        <a href="{{ route('reminders.index') }}" class="dock-secondary {{ request()->routeIs('reminders.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M9.5 2.8h5"/></svg>
-            Reminder H-5
         </a>
         <a href="{{ route('notifications.index') }}" class="dock-secondary {{ request()->routeIs('notifications.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
@@ -872,7 +949,7 @@
             <span class="nav-label nav-label-full">Digital Marketing</span><span class="nav-label nav-label-short">Marketing</span>
         </a>
         @endif
-        <button type="button" class="nav-toggle dock-primary {{ ($otherRoutes || $invoiceRoutes || request()->routeIs('reminders.*', 'notifications.*')) ? 'active' : '' }}" data-nav-toggle="nav-lainnya" aria-expanded="{{ $otherRoutes ? 'true' : 'false' }}" aria-controls="nav-lainnya">
+        <button type="button" class="nav-toggle dock-primary {{ ($otherRoutes || $invoiceRoutes || request()->routeIs('keuangan.*', 'notifications.*')) ? 'active' : '' }}" data-nav-toggle="nav-lainnya" aria-expanded="{{ $otherRoutes ? 'true' : 'false' }}" aria-controls="nav-lainnya">
             <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
             <span class="nav-label">Lainnya</span> <span class="chev" aria-hidden="true">▾</span>
         </button>
@@ -892,22 +969,15 @@
         <div class="nav-sub {{ $otherRoutes ? 'open' : '' }}" id="nav-lainnya" aria-label="Submenu lainnya">
             @if (auth()->user()->isOperasional())
             <span class="dock-more-links">
-                <a href="{{ route('reminders.index') }}" class="{{ request()->routeIs('reminders.*') ? 'active' : '' }}">Reminder H-5</a>
+                <a href="{{ route('keuangan.index') }}" class="{{ request()->routeIs('keuangan.*') ? 'active' : '' }}">Keuangan</a>
                 <a href="{{ route('notifications.index') }}" class="{{ request()->routeIs('notifications.*') ? 'active' : '' }}">Notifikasi</a>
                 <a href="{{ route('invoices.dashboard') }}" class="{{ request()->routeIs('invoices.dashboard', 'participants.invoice*') ? 'active' : '' }}">Invoice Peserta</a>
-                <a href="{{ route('invoices.advance.index') }}" class="{{ request()->routeIs('invoices.advance.*') ? 'active' : '' }}">Invoice Lanjutan</a>
-                <a href="{{ route('invoices.advance.estimates.index') }}">Penawaran</a>
+                <a href="{{ route('invoices.advance.index') }}" class="{{ request()->routeIs('invoices.advance.index', 'invoices.advance.show', 'invoices.advance.create', 'invoices.advance.edit') ? 'active' : '' }}">Invoice Lanjutan</a>
+                <a href="{{ route('invoices.advance.estimates.index') }}" class="{{ request()->routeIs('invoices.advance.estimates.*') ? 'active' : '' }}">Penawaran</a>
             </span>
-            @endif
-            @if (auth()->user()->isOperasional())
-            <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">Cadangan Data</a>
-            <a href="{{ route('audit-log.index') }}" class="{{ request()->routeIs('audit-log.*') ? 'active' : '' }}">Audit Log</a>
-            @endif
-            <a href="{{ route('password.edit') }}" class="{{ request()->routeIs('password.*') ? 'active' : '' }}">Ganti Password</a>
-            @if (auth()->user()->isOperasional())
             <a href="{{ route('trash.index') }}" class="{{ request()->routeIs('trash.*') ? 'active' : '' }}">Sampah</a>
             @endif
-            <a href="{{ route('api-tokens.index') }}" class="{{ request()->routeIs('api-tokens.*') ? 'active' : '' }}">Sesi Perangkat</a>
+            <a href="{{ route('settings.index') }}" class="{{ request()->routeIs('settings.*', 'backups.*', 'audit-log.*', 'password.*', 'api-tokens.*', 'reminders.*') ? 'active' : '' }}">Settings</a>
             @if (auth()->user()->isOperasional())
             <span class="nav-hint">Peserta &amp; Denah Duduk ada di dalam tiap trip:</span>
             <a href="{{ route('trips.index') }}">Daftar Trip → pilih trip → Manifest Peserta / Denah Duduk</a>

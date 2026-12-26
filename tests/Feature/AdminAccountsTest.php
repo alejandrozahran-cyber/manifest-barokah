@@ -41,7 +41,7 @@ class AdminAccountsTest extends TestCase
         $this->post('/login', [
             'username' => 'adminsyifa',
             'password' => 'adminsyifa',
-        ])->assertRedirect(route('trips.index'));
+        ])->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs(User::where('username', 'adminsyifa')->first());
 
         $this->post('/logout');
@@ -49,7 +49,7 @@ class AdminAccountsTest extends TestCase
         $this->post('/login', [
             'username' => 'adminzahran',
             'password' => 'adminzahran',
-        ])->assertRedirect(route('trips.index'));
+        ])->assertRedirect(route('marketing.index'));
         $this->assertAuthenticatedAs(User::where('username', 'adminzahran')->first());
     }
 

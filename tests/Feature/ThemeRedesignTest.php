@@ -27,14 +27,17 @@ class ThemeRedesignTest extends TestCase
         $this->actingAs($user)->get('/')->assertOk()
             ->assertSee('data-theme-toggle', false)
             ->assertSee('html[data-theme="dark"]', false)
-            ->assertSee('Daftar Trip')
+            ->assertSee('Dashboard')
             ->assertSee('app-shell', false)
             ->assertSee('tailwind-utilities.css', false)
-            ->assertSee('react-trip-dashboard', false)
-            ->assertSee('react-manifest.js', false)
             ->assertSee('header-search', false)
             ->assertSee('dock-primary', false)
             ->assertSee('dock-secondary', false)
             ->assertSee('dock-more-links', false);
+
+        $this->actingAs($user)->get('/daftar-trip')->assertOk()
+            ->assertSee('Daftar Trip')
+            ->assertSee('react-trip-dashboard', false)
+            ->assertSee('react-manifest.js', false);
     }
 }

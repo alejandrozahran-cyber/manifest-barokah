@@ -79,7 +79,7 @@ class RoleAccessTest extends TestCase
 
         foreach (['marketing.index', 'marketing.ideas.index', 'marketing.report'] as $name) {
             $this->actingAs($syifa)->get(route($name))
-                ->assertRedirect(route('trips.index'));
+                ->assertRedirect(route('dashboard'));
         }
         $this->actingAs($syifa)->post(route('marketing.contents.store'), [
             'title' => 'Konten Ilegal', 'platform' => 'Instagram',
@@ -102,7 +102,7 @@ class RoleAccessTest extends TestCase
 
         $this->post('/login', [
             'username' => 'adminsyifa', 'password' => 'adminsyifa',
-        ])->assertRedirect(route('trips.index'));
+        ])->assertRedirect(route('dashboard'));
     }
 
     public function test_api_role_ditegakkan(): void

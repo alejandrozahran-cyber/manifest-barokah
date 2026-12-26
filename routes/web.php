@@ -17,6 +17,8 @@ use App\Http\Controllers\ParticipantController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ContentIdeaController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\MarketingController;
 use App\Http\Controllers\MarketingReportController;
 use App\Http\Controllers\NotificationController;
@@ -48,6 +50,10 @@ Route::middleware('auth')->group(function () {
     // Pencarian global: hasil dibatasi role di controller
     // (operasional vs marketing tidak pernah tercampur).
     Route::get('/cari', [SearchController::class, 'index'])->name('search.index');
+    // Settings: Audit Log, Cadangan Data, Sesi Perangkat, Reminder
+    // H-5, Ganti Password dikumpulkan di sini (item operasional
+    // hanya tampil untuk role operasional).
+    Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
     Route::get('/ganti-password', [AuthController::class, 'showChangePassword'])->name('password.edit');
     Route::put('/ganti-password', [AuthController::class, 'changePassword'])
         ->middleware('throttle:change-password')->name('password.update');
@@ -56,7 +62,10 @@ Route::middleware('auth')->group(function () {
     // Digital Marketing. Akun marketing ditolak middleware role.
     Route::middleware('role:operasional')->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index');
-    Route::get('/', [TripController::class, 'index'])->name('trips.index');
+    // Beranda operasional = Dashboard ringkasan; Daftar Trip
+    // halaman sendiri supaya login tidak langsung masuk daftar.
+    Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/daftar-trip', [TripController::class, 'index'])->name('trips.index');
     // Buat Paket: AI wisata + kalkulator harga + database Harga Vendor.
     Route::get('/buat-paket', [TourPackageController::class, 'index'])->name('packages.index');
     Route::get('/buat-paket/baru', [TourPackageController::class, 'create'])->name('packages.create');

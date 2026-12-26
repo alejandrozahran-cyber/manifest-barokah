@@ -55,7 +55,9 @@ class User extends Authenticatable
     }
 
     /**
-     * Beranda sesuai role: marketing tidak mendarat di Daftar Trip.
+     * Beranda sesuai role: operasional mendarat di Dashboard
+     * ringkasan (bukan langsung Daftar Trip), marketing di
+     * Digital Marketing.
      * Role tidak valid diarahkan ke Ganti Password (route auth tanpa
      * middleware role) supaya tidak redirect loop ke halaman yang
      * juga menolaknya; dari sana bisa logout/ganti password.
@@ -64,7 +66,7 @@ class User extends Authenticatable
     {
         return match ($this->normalizedRole()) {
             self::ROLE_MARKETING => 'marketing.index',
-            self::ROLE_OPERASIONAL => 'trips.index',
+            self::ROLE_OPERASIONAL => 'dashboard',
             default => 'password.edit',
         };
     }
