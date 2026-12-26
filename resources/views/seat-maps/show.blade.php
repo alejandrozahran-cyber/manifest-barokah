@@ -84,7 +84,7 @@
   .srow{display:flex;align-items:stretch;margin-bottom:9px}
   .srow .block{display:flex;flex:1}
   .srow .aisle{flex:0 0 15%}
-  .seat{flex:1;border:1.5px solid #5b7a8a;background:#fff;text-align:center;font-weight:600;font-size:14px;padding:6px 0;font-family:inherit;color:#12303f}
+  .seat{flex:1;border:1.5px solid #5b7a8a;background:#fff;text-align:center;font-weight:700;font-size:14px;padding:6px 0;font-family:inherit;color:#0F172A}
   button.seat{cursor:pointer}
   button.seat:hover{outline:2.5px solid #00AAFF;outline-offset:-1px}
   .seat.selected{outline:3px solid #f28c13;outline-offset:-1px}
@@ -98,7 +98,7 @@
   .names{flex:1;border-collapse:collapse;font-size:13.5px;background:rgba(255,255,255,.95)}
   .names th{background:#00a3e0;color:#fff;padding:5px 8px;text-align:left;font-weight:700}
   .names th.no,.names td.no{text-align:center}
-  .names td{border:1px solid #7fb8d8;padding:2.5px 8px;height:23px}
+  .names td{border:1px solid #7fb8d8;padding:2.5px 8px;height:23px;color:#0F172A;font-weight:500}
   .names td.seat-cell{cursor:pointer}
   .names td.seat-cell:hover{outline:2.5px solid #00AAFF;outline-offset:-2.5px}
   .names td.seat-cell:focus-visible{outline:3px solid #00AAFF;outline-offset:-3px}
@@ -205,6 +205,7 @@
     .srow{margin-bottom:10px}
     .srow.back{margin-top:16px}
     .bottom{flex-direction:row;margin-top:4px}
+    .deco.bl,.deco.bl2{display:none}
     .facilities{flex:0 0 40%;width:auto;padding-left:18%}
     @page{size:A4 portrait;margin:7mm}
   }
@@ -286,7 +287,7 @@
         <div class="trip">
           <div class="l1">{{ $titleLine1 }}</div>
           <div class="l2">{{ $titleLine2 }}</div>
-          @if ($dateText)<div class="date">{{ $dateText }}</div>@endif
+          @if ($dateText && ! str_contains($dateText, $titleLine2))<div class="date">{{ $dateText }}</div>@endif
         </div>
       </div>
     </div>
