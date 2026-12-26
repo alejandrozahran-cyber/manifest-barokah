@@ -1213,6 +1213,9 @@ int get notifikasiBelumDibaca => liveNotifikasi.where((n) => !n.dibaca).length;
 class Peserta {
   final int id, tripId;
   final String nama, wa, titik, sumber, tripNama, tripTanggal;
+  // dibayar = terbayar BERSIH (net_paid server: pembayaran dikurangi
+  // refund kumulatif/historis), BUKAN total_paid kotor. Sisa, batas
+  // refund, invoice, dan laporan uang masuk semua memakai angka ini.
   final int jumlah, dibayar, total;
   final String invoiceText, billingLink;
   final String statusServer; // status API: Belum DP|Sudah DP|Lunas|Refund
@@ -1408,6 +1411,21 @@ List<int> kursiDariApi(dynamic v) {
   return hasil;
 }
 
+/// Terbayar bersih peserta dari payload API: utamakan `net_paid`
+/// server. Payload lama/cache tanpa `net_paid` dihitung dari
+/// `total_paid` kotor dikurangi `refund_amount` kumulatif (refund
+/// historis tetap mengurangi saldo walau peserta aktif lagi setelah
+/// reschedule), tidak pernah negatif. Tanpa ini peserta
+/// reschedule-refund tampil sisa Rp0 padahal masih ada sisa, form
+/// refund menawarkan refund sebesar kotor yang ditolak server, dan
+/// laporan uang masuk kelebihan sebesar refund historis.
+int netPaidDariApi(Map<String, dynamic> j) {
+  final bersih = j['net_paid'] != null
+      ? _angka(j['net_paid'])
+      : _angka(j['total_paid']) - _angka(j['refund_amount']);
+  return bersih < 0 ? 0 : bersih;
+}
+
 Peserta _pesertaDariApi(Map<String, dynamic> j,
     {String tripNama = '', String tripTanggal = '', DateTime? berangkat}) {
   final catatan = <CatatanPeserta>[
@@ -1418,7 +1436,7 @@ Peserta _pesertaDariApi(Map<String, dynamic> j,
   return Peserta(
     _teks(j['name']), _teks(j['whatsapp']), _teks(j['meeting_point']),
     _teks(j['lead_source']).isEmpty ? 'Lainnya' : _teks(j['lead_source']),
-    _angka(j['pax']), _angka(j['total_paid']), _angka(j['total_due']),
+    _angka(j['pax']), netPaidDariApi(j), _angka(j['total_due']),
     id: _angka(j['id']), tripId: _angka(j['trip_id']),
     tripNama: tripNama, tripTanggal: tripTanggal, berangkat: berangkat,
     invoiceText: _teks(j['invoice_text']), billingLink: _teks(j['billing_link']),
@@ -4372,7 +4390,10 @@ class _InvoiceDashboardPageState extends State<InvoiceDashboardPage> {
         ]),
         const SizedBox(height: 10),
         const Text('Sudah bayar', style: sub),
-        Text(rp(_angka(inv['total_paid'])),
+        // Bersih, selaras sisa (balance) di bawahnya: utamakan
+        // net_paid; paid/total_paid payload invoice server memang
+        // sudah bersih (pembayaran - refund kumulatif).
+        Text(rp(_angka(inv['net_paid'] ?? inv['paid'] ?? inv['total_paid'])),
             style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: ink)),
         Text('dari Total ${rp(_angka(inv['total_due']))} • Sisa = Total − Dibayar', style: sub),
         Text(sisa > 0 ? 'Sisa ${rp(sisa)}' : 'LUNAS',
@@ -5514,6 +5535,7 @@ class _InvoiceAdvancePageState extends State<InvoiceAdvancePage> {
     ], () => _daftar.where((e) => e.status == 'overdue').length);
     final dibayar = _angkaRingkasan([
       'money_in',
+      'net_paid',
       'total_paid',
       'paid_total',
       'paid',
@@ -12690,6 +12712,22 @@ class _DenahPageState extends State<DenahPage> {
   // Layout Custom/stepper yang belum tersimpan ke server ditandai
   // jujur di layar (audit 44), bukan tampil seolah sudah tersimpan.
   bool _layoutBelumTersimpan = false;
+  // Snapshot tampilan/data SEBELUM pengecilan (shrink) Custom pertama
+  // yang belum tersimpan. Stepper Custom langsung memotong isi kursi
+  // di luar total baru; bila admin membatalkan konfirmasi shrink saat
+  // Simpan Layout, snapshot ini dipulihkan utuh (bukan tampilan
+  // terpotong yang tertinggal). Dibersihkan setelah layout tersimpan
+  // / denah dimuat ulang dari server.
+  ({
+    String preset,
+    int total,
+    int kiri,
+    int kanan,
+    int belakang,
+    bool belumTersimpan,
+    Map<int, KursiIsi> isi,
+    Set<int> terpilih,
+  })? _sebelumShrinkCustom;
   String judul = 'DENAH DUDUK', labelDashboard = 'DASHBOARD';
   String labelCoDriver = 'CO DRIVER', labelTl = 'TL', labelDriver = 'DRIVER';
   static const _presetKey = <String, String>{
@@ -12770,6 +12808,7 @@ class _DenahPageState extends State<DenahPage> {
         kanan = aman.kanan;
         belakang = aman.belakang;
         _layoutBelumTersimpan = false;
+        _sebelumShrinkCustom = null;
         judul = _teks(d['custom_title']).isEmpty ? judul : _teks(d['custom_title']);
         if (_teks(d['trip_title_line1']).isNotEmpty) {
           judulTrip1 = _teks(d['trip_title_line1']);
@@ -12843,6 +12882,33 @@ class _DenahPageState extends State<DenahPage> {
     }
     return hasil;
   }
+  Map<int, KursiIsi> _salinIsiDenah() => {
+        for (final e in isi.entries)
+          e.key: KursiIsi(
+              e.value.nama, e.value.warna, e.value.label, e.value.participantId),
+      };
+
+  /// Pulihkan tampilan/data persis sebelum shrink Custom.
+  void _pulihkanSebelumShrinkCustom() {
+    final s = _sebelumShrinkCustom;
+    if (s == null) return;
+    _sebelumShrinkCustom = null;
+    setState(() {
+      preset = s.preset;
+      total = s.total;
+      kiri = s.kiri;
+      kanan = s.kanan;
+      belakang = s.belakang;
+      _layoutBelumTersimpan = s.belumTersimpan;
+      isi
+        ..clear()
+        ..addAll(s.isi);
+      terpilih
+        ..clear()
+        ..addAll(s.terpilih);
+    });
+  }
+
   void pakaiPreset(String nama) {
     final p = presets[nama]!;
     // Snapshot untuk rollback: bila server menolak/gagal, denah kembali
@@ -12962,6 +13028,15 @@ class _DenahPageState extends State<DenahPage> {
         _info(context,
             'Layout denah tidak jadi dikecilkan, tampilan '
             'dikembalikan seperti sebelumnya.');
+      } else if (_sebelumShrinkCustom != null) {
+        // Simpan manual layout Custom hasil shrink: batal berarti
+        // tampilan/data kembali persis sebelum shrink (total, sisi,
+        // isi kursi terpotong, pilihan kursi), bukan tertinggal
+        // terpotong dengan label belum tersimpan.
+        _pulihkanSebelumShrinkCustom();
+        _info(context,
+            'Layout denah tidak jadi dikecilkan, tampilan '
+            'dikembalikan seperti sebelum pengecilan.');
       } else {
         setState(() => _layoutBelumTersimpan = true);
         _info(context,
@@ -12991,6 +13066,9 @@ class _DenahPageState extends State<DenahPage> {
         await kirimLayout({...body, 'confirm_shrink': true});
         lupakanKunciIdempotency(lingkupIdem, body);
       }
+      // Tersimpan (termasuk shrink yang dikonfirmasi): snapshot
+      // sebelum shrink tidak lagi berlaku.
+      _sebelumShrinkCustom = null;
       if (mounted) setState(() => _layoutBelumTersimpan = false);
       await _muatDenahServer();
       if (!diam && mounted) _info(context, 'Layout denah tersimpan di server.');
@@ -13554,20 +13632,41 @@ class _DenahPageState extends State<DenahPage> {
             if (preset == 'Custom') ...[
               const SizedBox(height: 8),
               LayoutBuilder(builder: (context, c) {
-                void ubahCustom(void Function() ubah) => setState(() {
-                      ubah();
-                      final aman = layoutDenahAman(
-                          total: total,
-                          kiri: kiri,
-                          kanan: kanan,
-                          belakang: belakang);
-                      total = aman.total;
-                      kiri = aman.kiri;
-                      kanan = aman.kanan;
-                      belakang = aman.belakang;
-                      isi.removeWhere((no, _) => no < 1 || no > total);
-                      _layoutBelumTersimpan = true;
-                    });
+                void ubahCustom(void Function() ubah) {
+                  // Keadaan sebelum perubahan dicatat dulu: stepper
+                  // yang mengecilkan total langsung memotong isi
+                  // kursi di luar total baru, jadi tanpa snapshot ini
+                  // batal shrink tidak bisa memulihkan apa pun.
+                  final sebelum = (
+                    preset: preset,
+                    total: total,
+                    kiri: kiri,
+                    kanan: kanan,
+                    belakang: belakang,
+                    belumTersimpan: _layoutBelumTersimpan,
+                    isi: _salinIsiDenah(),
+                    terpilih: {...terpilih},
+                  );
+                  setState(() {
+                    ubah();
+                    final aman = layoutDenahAman(
+                        total: total,
+                        kiri: kiri,
+                        kanan: kanan,
+                        belakang: belakang);
+                    total = aman.total;
+                    kiri = aman.kiri;
+                    kanan = aman.kanan;
+                    belakang = aman.belakang;
+                    isi.removeWhere((no, _) => no < 1 || no > total);
+                    _layoutBelumTersimpan = true;
+                  });
+                  // Hanya shrink pertama yang belum tersimpan yang
+                  // jadi acuan pulih; shrink lanjutan tidak menimpa.
+                  if (total < sebelum.total) {
+                    _sebelumShrinkCustom ??= sebelum;
+                  }
+                }
                 final steppers = [
                   _stepper('Kursi 1-100', total,
                       (v) => ubahCustom(() => total = v), 1, 100),
@@ -17156,7 +17255,8 @@ void riwayatPembayaran(
   );
 }
 
-/// Sheet refund: nominal (kosong = seluruh yang dibayar) + alasan, konfirmasi.
+/// Sheet refund: nominal (kosong = seluruh terbayar BERSIH p.dibayar,
+/// yaitu batas maksimum yang diterima server) + alasan, konfirmasi.
 Future<void> refundPeserta(
     BuildContext context, Peserta p, VoidCallback? onChanged) async {
   final nominal = TextEditingController();
@@ -18099,6 +18199,10 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
   List<String> galat = [];
   String? _kunciImport;
   String _sidikRows = '';
+  // Penjaga sinkron sejak ketukan pertama: sibuk baru menyala setelah
+  // dialog konfirmasi, jadi tanpa ini ketuk ganda membuka dua dialog
+  // konfirmasi (dan dua proses import) sekaligus.
+  bool _importBerjalan = false;
 
   @override
   void dispose() {
@@ -18136,7 +18240,18 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
   }
 
   Future<void> _import() async {
-    if (sibuk) return;
+    if (sibuk || _importBerjalan) return;
+    _importBerjalan = true;
+    if (mounted) setState(() {});
+    try {
+      await _importSekali();
+    } finally {
+      _importBerjalan = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _importSekali() async {
     if (tripId <= 0) {
       _info(context, 'Buat trip dulu sebelum import peserta.');
       return;
@@ -18227,16 +18342,40 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
               '${_daftar(e['errors']).join(', ')}');
         }
       }
-      if (mounted) {
-        await segarkanSetelahSimpan(context, hanya: {'peserta'},
-            pesanSukses: 'Import selesai di server');
+      // Semua potongan sukses di server: kunci idempotency WAJIB
+      // direset sekarang juga. Tanpa reset, import ulang CSV yang
+      // sama memakai kunci lama sehingga server me-replay hasil lama
+      // dan peserta lama dilaporkan "masuk" lagi padahal tidak
+      // diproses. Dengan kunci baru, import ulang benar-benar
+      // diproses (duplikat WA dilewati + dilaporkan server).
+      // Kegagalan di tengah (catch) sengaja TIDAK mereset kunci,
+      // agar melanjutkan import tidak menggandakan potongan yang
+      // sudah masuk.
+      _kunciImport = null;
+      _sidikRows = '';
+      Object? galatMuatUlang;
+      try {
+        await muatDataLive(hanya: {'peserta'});
+      } catch (e) {
+        galatMuatUlang = e;
       }
       if (!mounted) return;
       final lewat = lewatServer + galatLokal.length;
+      final teksHasil =
+          'Import selesai: $masuk peserta masuk, $lewat baris dilewati.';
       setState(() {
-        hasil = 'Import selesai: $masuk peserta masuk, $lewat baris dilewati.';
+        hasil = teksHasil;
         galat = semuaGalat();
       });
+      // Satu dialog hasil saja: kegagalan muat ulang layar digabung
+      // ke dialog ini, bukan dialog terpisah sebelum hasil tampil.
+      _info(
+          context,
+          galatMuatUlang == null
+              ? teksHasil
+              : '$teksHasil\n\nTapi layar gagal dimuat ulang '
+                  '($galatMuatUlang). JANGAN ulangi import agar tidak '
+                  'dobel — tarik layar untuk refresh.');
     } catch (e) {
       if (masuk > 0) {
         try {
@@ -18450,7 +18589,7 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
           ],
           const SizedBox(height: 16),
           tombolUtama(sibuk ? 'Mengimport ke server…' : 'Import Sekarang',
-              sibuk ? null : _import),
+              (sibuk || _importBerjalan) ? null : _import),
           if (hasil != null) ...[
             const SizedBox(height: 14),
             Glass(
@@ -18755,7 +18894,12 @@ class _LaporanPageState extends State<LaporanPage> {
     final trip = tripId == 0
         ? null
         : liveTrips.where((t) => t.id == tripId).firstOrNull;
-    final uang = aktif.fold(0, (a, p) => a + p.dibayar);
+    // Uang masuk bersih: dibayar peserta sudah net (refund historis
+    // terpotong); peserta berstatus Refund ikut dihitung sebesar
+    // bersih yang masih tertahan, sama seperti money_in server.
+    // Belum terbayar hanya dari peserta aktif.
+    final uang = peserta.fold(0, (a, p) => a + p.dibayar);
+    final uangAktif = aktif.fold(0, (a, p) => a + p.dibayar);
     final tagihan = aktif.fold(0, (a, p) => a + p.total);
     final b = StringBuffer()
       ..writeln('LAPORAN BAROKAH MANIFEST')
@@ -18768,8 +18912,9 @@ class _LaporanPageState extends State<LaporanPage> {
           'Sudah DP: ${aktif.where((p) => p.status == 'Sudah DP').length} • '
           'Belum DP: ${aktif.where((p) => p.status == 'Belum DP').length} • '
           'Refund: ${peserta.where((p) => p.refund).length}')
-      ..writeln('Uang masuk: ${rp(uang)} dari tagihan ${rp(tagihan)}')
-      ..writeln('Belum terbayar: ${rp(tagihan - uang < 0 ? 0 : tagihan - uang)}')
+      ..writeln('Uang masuk bersih: ${rp(uang)} dari tagihan ${rp(tagihan)}')
+      ..writeln(
+          'Belum terbayar: ${rp(tagihan - uangAktif < 0 ? 0 : tagihan - uangAktif)}')
       ..writeln()
       ..writeln('Sumber lead:');
     for (final r in sumberLeadRows) {
@@ -18803,7 +18948,11 @@ class _LaporanPageState extends State<LaporanPage> {
   Widget build(BuildContext context) {
     final peserta = _peserta;
     final aktif = peserta.where((p) => !p.refund).toList();
-    final uang = aktif.fold(0, (a, p) => a + p.dibayar);
+    // Fallback lokal selaras money_in server: bersih semua peserta
+    // (termasuk sisa tertahan peserta Refund); belum terbayar dari
+    // peserta aktif saja.
+    final uang = peserta.fold(0, (a, p) => a + p.dibayar);
+    final uangAktif = aktif.fold(0, (a, p) => a + p.dibayar);
     final tagihan = aktif.fold(0, (a, p) => a + p.total);
     final trip = tripId == 0
         ? null
@@ -18904,7 +19053,9 @@ class _LaporanPageState extends State<LaporanPage> {
                           _baris(
                               'Belum terbayar',
                               rp(dariServer('money_outstanding') ??
-                                  (tagihan - uang < 0 ? 0 : tagihan - uang)),
+                                  (tagihan - uangAktif < 0
+                                      ? 0
+                                      : tagihan - uangAktif)),
                               warna: goldText),
                         ]),
                   ),

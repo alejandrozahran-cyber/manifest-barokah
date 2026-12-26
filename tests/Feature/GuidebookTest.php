@@ -216,4 +216,111 @@ class GuidebookTest extends TestCase
             ->assertSee('Peserta Nomor 80')
             ->assertSee('Agenda Panjang 30');
     }
+    public function test_total_kursi_divalidasi_1_sampai_80_tanpa_seat_names(): void
+    {
+        $user = $this->operasional();
+        // Tanpa seat_names pun nilai mustahil tidak boleh tersimpan
+        // (sebelumnya 9999 lolos lalu preview/DOCX merender ribuan kursi).
+        foreach (['9999', '81', '0', '-1', 'abc', '4.5'] as $total) {
+            $this->actingAs($user)->post('/buku-panduan', [
+                'title' => 'Panduan Kursi Mustahil',
+                'content' => ['total_seats' => $total],
+            ])->assertSessionHasErrors('content.total_seats');
+        }
+        $this->assertSame(0, Guidebook::count());
+        // Batas atas yang sah tersimpan apa adanya.
+        $this->actingAs($user)->post('/buku-panduan', [
+            'title' => 'Panduan Kursi Delapan Puluh',
+            'content' => ['total_seats' => '80'],
+        ])->assertRedirect();
+        $g = Guidebook::first();
+        $this->assertSame('80', $g->content['total_seats']);
+        $this->assertSame(80, $g->totalSeats());
+        // Update mustahil ditolak dan data lama tidak berubah.
+        $this->actingAs($user)->put("/buku-panduan/{$g->id}", [
+            'title' => 'Panduan Kursi Delapan Puluh',
+            'content' => ['total_seats' => '9999'],
+        ])->assertSessionHasErrors('content.total_seats');
+        $this->assertSame('80', $g->refresh()->content['total_seats']);
+        // Kosong kembali ke bawaan 51, bukan tersimpan kosong.
+        $this->actingAs($user)->post('/buku-panduan', [
+            'title' => 'Panduan Kursi Kosong',
+            'content' => ['total_seats' => ''],
+        ])->assertRedirect();
+        $this->assertSame('51', Guidebook::latest('id')->first()->content['total_seats']);
+        // Form konsisten: input angka berbatas 1–80.
+        $this->actingAs($user)->get('/buku-panduan/buat')->assertOk()
+            ->assertSee('type="number"', false)
+            ->assertSee('min="1"', false)
+            ->assertSee('max="80"', false);
+    }
+    public function test_total_kursi_lama_di_luar_batas_dijepit_di_preview_dan_docx(): void
+    {
+        $user = $this->operasional();
+        $this->assertSame(1, (new Guidebook(['content' => ['total_seats' => '-5']]))->totalSeats());
+        $this->assertSame(51, (new Guidebook(['content' => ['total_seats' => '']]))->totalSeats());
+        $this->assertSame(51, (new Guidebook(['content' => ['total_seats' => 'abc']]))->totalSeats());
+        // Data lama 9999 yang sudah terlanjur tersimpan tidak boleh
+        // meledakkan preview cetak maupun tabel DOCX.
+        $g = Guidebook::create(['title' => 'Panduan Kursi Lama', 'content' => array_merge(
+            Guidebook::defaultContent(), ['total_seats' => '9999'])]);
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()
+            ->assertSee('var total = 80;', false)
+            ->assertDontSee('9999');
+        $xml = $this->docxXml($user, $g);
+        $this->assertStringContainsString('>80<', $xml);
+        $this->assertStringNotContainsString('>81<', $xml);
+        $this->assertStringNotContainsString('>9999<', $xml);
+    }
+    public function test_keterangan_itinerary_berisi_tanda_pipa_tidak_terpotong(): void
+    {
+        $user = $this->operasional();
+        $this->actingAs($user)->post('/buku-panduan', [
+            'title' => 'Panduan Pipa',
+            'content' => [
+                'total_seats' => '4',
+                'itinerary' => "08.00 | Wisata | Keterangan | masih utuh | sampai akhir\n09.00 | Pulang",
+            ],
+        ])->assertRedirect();
+        $g = Guidebook::first();
+        // Hanya dua pemisah pertama yang memisah waktu|agenda|keterangan.
+        $this->assertSame(['08.00', 'Wisata', 'Keterangan | masih utuh | sampai akhir'], $g->itineraryRows()[0]);
+        $this->assertSame(['09.00', 'Pulang', ''], $g->itineraryRows()[1]);
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()
+            ->assertSee('Keterangan | masih utuh | sampai akhir');
+        $this->assertStringContainsString('Keterangan | masih utuh | sampai akhir', $this->docxXml($user, $g));
+        // Preview form memakai aturan yang sama.
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/edit")->assertOk()
+            ->assertSee("parts.slice(2).join('|')", false);
+    }
+    public function test_preview_hotel_sinkron_dan_tombol_simpan_reset_di_bfcache(): void
+    {
+        $user = $this->operasional();
+        $g = Guidebook::create(['title' => 'Panduan Hotel Saja', 'content' => array_merge(
+            Guidebook::defaultContent(),
+            ['hotel_name' => 'Hotel Saja', 'rooms' => '', 'hotel_photo' => ''])]);
+        // Nama hotel saja cukup menampilkan halaman kamar.
+        $html = $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->getContent();
+        $this->assertDoesNotMatchRegularExpression('/id="gb-rooms-page"\s+style="display:none"/', $html);
+        // Semua kosong: halaman kamar disembunyikan.
+        $this->actingAs($user)->put("/buku-panduan/{$g->id}", [
+            'title' => 'Panduan Hotel Saja',
+            'content' => ['hotel_name' => '', 'rooms' => ''],
+        ])->assertRedirect();
+        $html = $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/id="gb-rooms-page"\s+style="display:none"/', $html);
+        // Preview form menghitung ulang dari kamar/nama/foto yang
+        // tidak dihapus pada setiap perubahan terkait, bukan
+        // memaksa tampil saat nama hotel diketik/dikosongkan.
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/edit")->assertOk()
+            ->assertSee('function syncHotelPage()', false)
+            ->assertSee("if(key==='rooms'||key==='hotel_name') syncHotelPage();", false)
+            ->assertSee('if(isHotel) syncHotelPage();', false)
+            ->assertSee("if(img.id==='gb-hotel-photo') syncHotelPage();", false)
+            ->assertDontSee("document.getElementById('gb-rooms-page').style.display='block';", false)
+            // Tombol Simpan hidup lagi setelah Back dari bfcache.
+            ->assertSee("window.addEventListener('pageshow'", false)
+            ->assertSee('if(!ev.persisted) return;', false)
+            ->assertSee('btn.disabled=false;', false);
+    }
 }

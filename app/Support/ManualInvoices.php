@@ -440,18 +440,25 @@ class ManualInvoices
 
     /**
      * Hapus permanen dari Sampah. Ditolak bila masih ada kwitansi
-     * aktif: kwitansi adalah bukti pembayaran, hapus kwitansinya
-     * dulu supaya tidak menjadi kwitansi yatim tanpa konteks.
+     * terkait, AKTIF MAUPUN DI SAMPAH: kwitansi adalah bukti
+     * pembayaran. Kwitansi sampah yang tidak dihitung di sini
+     * akan kehilangan manual_invoice_id-nya (FK nullOnDelete)
+     * saat invoice dihapus permanen, lalu hidup lagi sebagai
+     * kwitansi mandiri yang terhitung begitu dipulihkan dari
+     * Sampah — padahal invoice-nya sudah tidak ada. Hapus
+     * permanen kwitansinya dulu (dari Sampah kwitansi).
      */
     public static function forceDelete(int $id, string $source): void
     {
         DB::transaction(function () use ($id, $source) {
             $invoice = ManualInvoice::onlyTrashed()->lockForUpdate()->findOrFail($id);
-            $receipts = Receipt::query()->where('manual_invoice_id', $invoice->id)->count();
+            $receipts = Receipt::withTrashed()
+                ->where('manual_invoice_id', $invoice->id)->count();
             if ($receipts > 0) {
                 throw ValidationException::withMessages([
                     'invoice' => 'Invoice No. '.$invoice->invoice_no.' masih punya '
-                        .$receipts.' kwitansi aktif; hapus kwitansinya dulu sebelum '
+                        .$receipts.' kwitansi terkait (termasuk yang di Sampah); '
+                        .'hapus permanen kwitansinya dulu sebelum '
                         .'menghapus invoice permanen.',
                 ]);
             }

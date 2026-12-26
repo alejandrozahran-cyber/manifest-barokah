@@ -72,16 +72,10 @@ class FinanceDashboard
             ->groupByRaw('substr(payments.paid_at, 1, 7)')
             ->selectRaw('substr(payments.paid_at, 1, 7) as bulan, sum(payments.amount) as total')
             ->pluck('total', 'bulan');
-        $refund = DB::table('participants')
-            ->join('trips', 'trips.id', '=', 'participants.trip_id')
-            ->whereNull('participants.deleted_at')
-            ->whereNull('trips.deleted_at')
-            ->where('participants.refund_amount', '>', 0)
-            ->whereNotNull('participants.refunded_at')
-            ->where('participants.refunded_at', '>=', $awal->toDateTimeString())
-            ->groupByRaw('substr(participants.refunded_at, 1, 7)')
-            ->selectRaw('substr(participants.refunded_at, 1, 7) as bulan, sum(participants.refund_amount) as total')
-            ->pluck('total', 'bulan');
+        // Per tanggal refund AKTUAL dari participant_histories:
+        // refund_amount kumulatif pada refunded_at (refund
+        // terakhir) salah bulan untuk refund berulang.
+        $refund = RefundReport::byMonth($awal);
 
         $hasil = [];
         for ($i = 0; $i < 12; $i++) {

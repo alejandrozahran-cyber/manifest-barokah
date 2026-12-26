@@ -293,8 +293,10 @@ class Idempotency
 
     /**
      * Kunci token web terikat user + scope + parameter route
-     * (entitas) + hash isi form: token yang sama untuk peserta/
-     * nominal lain tidak memblokir, kiriman dobel persis diblokir.
+     * (entitas) + hash isi form TERMASUK hash isi file upload:
+     * token yang sama untuk peserta/nominal/foto lain tidak
+     * memblokir (kirim ulang yang hanya mengganti foto adalah
+     * kiriman baru, bukan dobel), kiriman dobel persis diblokir.
      * Versi namespace dinaikkan saat restore backup.
      */
     private static function webCacheKey(Request $request, string $scope): ?string
@@ -313,7 +315,11 @@ class Idempotency
                 : $value;
         }
         $fingerprint = hash('sha256', json_encode(
-            self::sortKeys(['route' => $routeParams, 'payload' => $payload]),
+            self::sortKeys([
+                'route' => $routeParams,
+                'payload' => $payload,
+                'files' => self::fileHashes($request->allFiles()),
+            ]),
             JSON_UNESCAPED_UNICODE) ?: '');
         $version = (int) Cache::get('idem:web:version', 1);
 

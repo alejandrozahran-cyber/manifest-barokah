@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\LikePattern;
+use App\Support\ManifestRules;
 use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -383,12 +384,10 @@ class ManualInvoice extends Model
     /** Link wa.me berisi teks invoice, atau null bila tanpa nomor WA. */
     public function invoiceLink(): ?string
     {
-        $number = preg_replace('/\D+/', '', (string) $this->client_whatsapp);
+        // 0062... mentah dari form/data lama -> 62..., 08... -> 628...
+        $number = ManifestRules::whatsappInternational($this->client_whatsapp);
         if ($number === '') {
             return null;
-        }
-        if (str_starts_with($number, '0')) {
-            $number = '62'.substr($number, 1);
         }
 
         return 'https://wa.me/'.$number.'?text='.urlencode($this->invoiceText());

@@ -11,8 +11,10 @@ perangkat itu harus login ulang. Data sesi tidak pernah ditampilkan lagi di sini
         <div class="row between" style="padding:10px 0;border-top:1px solid var(--line-soft)">
             <div>
                 <strong>{{ $token->name }}</strong>
-                @if ($token->expires_at && $token->expires_at->isPast())
+                @if ($token->isExpired())
                     <span class="badge refund">Kedaluwarsa</span>
+                @elseif (! $token->isActive())
+                    <span class="badge refund">Nonaktif</span>
                 @else
                     <span class="badge lunas">Aktif</span>
                 @endif

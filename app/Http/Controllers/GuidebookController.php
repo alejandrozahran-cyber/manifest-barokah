@@ -193,6 +193,11 @@ class GuidebookController extends Controller
         foreach (Guidebook::EDITABLE as $key) {
             $rules['content.'.$key] = ['nullable', 'string', 'max:20000'];
         }
+        // Total kursi bukan teks bebas: tanpa batas ini POST
+        // 9999 (tanpa seat_names) tersimpan lalu preview/DOCX
+        // merender ribuan kursi. Batas sama dengan editor kursi.
+        $rules['content.total_seats'] = ['nullable', 'integer',
+            'min:'.Guidebook::MIN_TOTAL_SEATS, 'max:'.Guidebook::MAX_TOTAL_SEATS];
         $data = $request->validate($rules);
         // Hanya field trip yang diterima; bagian tetap tidak bisa diubah dari form.
         $content = array_merge(Guidebook::defaultContent(), $existing?->content ?? []);
@@ -203,6 +208,12 @@ class GuidebookController extends Controller
         }
         unset($content['about'], $content['service'], $content['prayer'],
               $content['rules'], $content['contacts'], $content['closing'], $content['sections']);
+        // Normalisasi selalu (bukan hanya saat seat_names dikirim):
+        // kosong kembali ke bawaan, data lama di luar batas dijepit.
+        // Nilai baru di luar 1–80 sudah ditolak validasi di atas.
+        $content['total_seats'] = (string) max(Guidebook::MIN_TOTAL_SEATS,
+            min(Guidebook::MAX_TOTAL_SEATS,
+                (int) ($content['total_seats'] ?? Guidebook::DEFAULT_TOTAL_SEATS) ?: Guidebook::DEFAULT_TOTAL_SEATS));
         $removePhotos = (array) ($data['remove_photos'] ?? []);
         foreach ([1, 2] as $n) {
             if ($request->hasFile('cover_photo_'.$n)) {
@@ -218,7 +229,6 @@ class GuidebookController extends Controller
             $seatNames = array_map(fn ($v) => trim(str_replace(["\r", "\n"], ' ', (string) $v)), array_values($data['seat_names']));
             while ($seatNames && end($seatNames) === '') array_pop($seatNames);
             $content['participants'] = implode("\n", $seatNames);
-            $content['total_seats'] = (string) max(1, min(80, (int) ($content['total_seats'] ?? 51) ?: 51));
         }
         if ($request->hasFile('hotel_photo')) {
             $name = SecureImageUpload::store($request->file('hotel_photo'), public_path('images/guidebooks'), 'hotel_photo');
@@ -370,7 +380,7 @@ class GuidebookController extends Controller
             .$table(['WAKTU', 'AGENDA', 'KETERANGAN'], $g->itineraryRows())
             .$p($g->field('itinerary_note'), true, 20).$page
             .$p('DENAH DUDUK', true, 52, '00ADED');
-        $names = $g->participantNames(); $total = max(1, (int) $g->field('total_seats') ?: 51); $half = (int) ceil($total / 2); $rows = [];
+        $names = $g->participantNames(); $total = $g->totalSeats(); $half = (int) ceil($total / 2); $rows = [];
         for ($i = 1; $i <= $half; $i++) { $j = $i + $half; $rows[] = [$i, $names[$i - 1] ?? '', $j <= $total ? $j : '', $names[$j - 1] ?? '']; }
         $body .= $table(['NO', 'NAMA', 'NO', 'NAMA'], $rows)
             .$p('FASILITAS BUS :', true, 24).$p($g->field('bus_facilities'))

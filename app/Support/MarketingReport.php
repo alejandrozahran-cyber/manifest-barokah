@@ -68,18 +68,15 @@ class MarketingReport
                 ->whereHas('trip', $tripAktif))
             ->get();
         $moneyIn = (int) $payments->sum('amount');
-        // Refund peserta digital yang terjadi bulan ini mengurangi uang masuk.
-        $refunds = (int) Participant::whereIn('lead_source', self::DIGITAL_SOURCES)
-            ->whereHas('trip', $tripAktif)
-            ->whereBetween('refunded_at', [$start, $end])
-            ->sum('refund_amount');
+        // Refund peserta digital yang TERJADI bulan ini mengurangi
+        // uang masuk, per tanggal refund aktual dari
+        // participant_histories — bukan refund_amount kumulatif
+        // pada refunded_at (tanggal refund terakhir), yang salah
+        // bulan untuk peserta yang refund lebih dari sekali.
+        $refundsBySource = RefundReport::byLeadSource(
+            self::DIGITAL_SOURCES, $start, $end);
+        $refunds = (int) $refundsBySource->sum();
         $moneyInNet = $moneyIn - $refunds;
-
-        $refundsBySource = Participant::whereIn('lead_source', self::DIGITAL_SOURCES)
-            ->whereHas('trip', $tripAktif)
-            ->whereBetween('refunded_at', [$start, $end])
-            ->selectRaw('lead_source, coalesce(sum(refund_amount),0) as total')
-            ->groupBy('lead_source')->pluck('total', 'lead_source');
         $perSource = collect(self::DIGITAL_SOURCES)->map(
             function (string $source) use ($participants, $payments, $refundsBySource) {
                 $group = $participants->where('lead_source', $source);

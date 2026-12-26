@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ManifestRules;
 use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -185,10 +186,8 @@ class Participant extends Model
 
     public function whatsappLink(string $text): string
     {
-        $number = preg_replace('/\D+/', '', $this->whatsapp);
-        if (str_starts_with($number, '0')) {
-            $number = '62'.substr($number, 1);
-        }
+        // 0062... mentah dari data lama -> 62..., 08... -> 628...
+        $number = ManifestRules::whatsappInternational($this->whatsapp);
         return 'https://wa.me/'.$number.'?text='.urlencode($text);
     }
 

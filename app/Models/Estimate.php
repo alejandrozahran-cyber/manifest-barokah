@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Support\LikePattern;
+use App\Support\ManifestRules;
 use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -141,12 +142,11 @@ class Estimate extends Model
 
     public static function waLink(?string $number, string $text): ?string
     {
-        $number = preg_replace('/\D+/', '', (string) $number);
+        // Dipakai estimate, receipt, dan PO. 0062... mentah dari
+        // form/data lama -> 62..., 08... -> 628...
+        $number = ManifestRules::whatsappInternational($number);
         if ($number === '') {
             return null;
-        }
-        if (str_starts_with($number, '0')) {
-            $number = '62'.substr($number, 1);
         }
 
         return 'https://wa.me/'.$number.'?text='.urlencode($text);

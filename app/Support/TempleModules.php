@@ -292,11 +292,20 @@ class TempleModules
 
     public static function estimateSummary(): array
     {
+        // Open yang sudah kedaluwarsa (expiry_date lewat dari hari
+        // ini, sama dengan Estimate::isExpired()) bukan open lagi:
+        // tidak bisa di-convert dan tidak boleh menggelembungkan
+        // nilai penawaran terbuka. Hari terakhir expiry masih open.
+        $today = now()->toDateString();
+        $open = "(status = 'open' and (expiry_date is null or expiry_date >= '$today'))";
+        $expired = "(status = 'open' and expiry_date is not null and expiry_date < '$today')";
         $row = Estimate::query()
             ->selectRaw('count(*) as total_count')
-            ->selectRaw("coalesce(sum(case when status = 'open' then 1 else 0 end),0) as open_count")
+            ->selectRaw("coalesce(sum(case when $open then 1 else 0 end),0) as open_count")
             ->selectRaw("coalesce(sum(case when status = 'closed' then 1 else 0 end),0) as closed_count")
-            ->selectRaw("coalesce(sum(case when status = 'open' then total else 0 end),0) as open_amount")
+            ->selectRaw("coalesce(sum(case when $expired then 1 else 0 end),0) as expired_count")
+            ->selectRaw("coalesce(sum(case when $open then total else 0 end),0) as open_amount")
+            ->selectRaw("coalesce(sum(case when $expired then total else 0 end),0) as expired_amount")
             ->selectRaw('coalesce(sum(total),0) as total_amount')
             ->first();
 
@@ -304,7 +313,9 @@ class TempleModules
             'total_count' => (int) $row->total_count,
             'open_count' => (int) $row->open_count,
             'closed_count' => (int) $row->closed_count,
+            'expired_count' => (int) $row->expired_count,
             'open_amount' => (int) $row->open_amount,
+            'expired_amount' => (int) $row->expired_amount,
             'total_amount' => (int) $row->total_amount,
         ];
     }
@@ -1063,7 +1074,20 @@ class TempleModules
             if ($receipt->manual_invoice_id) {
                 $invoice = ManualInvoice::withTrashed()->lockForUpdate()
                     ->find($receipt->manual_invoice_id);
-                if ($invoice && $invoice->trashed()) {
+                if (! $invoice) {
+                    // Invoice terkait sudah dihapus permanen (data
+                    // lama sebelum force-delete invoice menghitung
+                    // kwitansi sampah): kwitansi ini tidak boleh
+                    // hidup lagi sebagai kwitansi mandiri yang
+                    // terhitung di total. Satu-satunya jalan keluar
+                    // adalah hapus permanen kwitansinya.
+                    throw ValidationException::withMessages([
+                        'receipt' => 'Invoice terkait kwitansi '.$receipt->receipt_no
+                            .' sudah dihapus permanen; kwitansi tidak bisa dipulihkan '
+                            .'sebagai kwitansi mandiri. Hapus permanen kwitansi ini dari Sampah.',
+                    ]);
+                }
+                if ($invoice->trashed()) {
                     throw ValidationException::withMessages([
                         'receipt' => 'Invoice No. '.$invoice->invoice_no
                             .' masih di Sampah; pulihkan invoice itu dulu '

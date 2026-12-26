@@ -88,6 +88,23 @@ class ApiToken extends Model
                 || in_array($ability, $abilities, true));
     }
 
+    /** Tanpa expires_at = kedaluwarsa (token lama), sama seperti findByPlainText(). */
+    public function isExpired(): bool
+    {
+        return ! $this->expires_at || $this->expires_at->isPast();
+    }
+
+    /**
+     * Benar-benar bisa dipakai autentikasi: belum kedaluwarsa DAN
+     * punya abilities yang dituntut middleware. Token lama tanpa
+     * expires_at/abilities ditolak middleware, jadi tidak boleh
+     * tampil "Aktif" di daftar sesi.
+     */
+    public function isActive(): bool
+    {
+        return ! $this->isExpired() && $this->can('manifest:admin');
+    }
+
     /** Cari token dari teks asli header Authorization: Bearer ... */
     public static function findByPlainText(?string $plain): ?static
     {

@@ -17,12 +17,38 @@ class ManifestRules
 
     public const MAX_NAME = 150;
 
-    /** Normalisasi nomor WA Indonesia ke bentuk 08xxxxxxxxxx. */
+    /**
+     * Normalisasi nomor WA Indonesia ke bentuk 08xxxxxxxxxx.
+     * Prefix internasional 0062 (ketikan form yang umum) sama
+     * dengan +62: tanpa ini nomor tersimpan mentah "0062..." dan
+     * link wa.me-nya rusak (jadi 620062...).
+     */
     public static function normalizeWhatsapp(?string $number): string
     {
         $digits = preg_replace('/\D+/', '', (string) $number);
-        if (str_starts_with($digits, '62')) {
+        if (str_starts_with($digits, '0062')) {
+            $digits = '0'.substr($digits, 4);
+        } elseif (str_starts_with($digits, '62')) {
             $digits = '0'.substr($digits, 2);
+        }
+
+        return $digits;
+    }
+
+    /**
+     * Nomor untuk link wa.me (format internasional tanpa +):
+     * 08... -> 628..., +62/62... -> 62..., dan data lama yang
+     * tersimpan mentah 0062... -> 62... (bukan 620062...).
+     * String kosong bila tidak ada digit.
+     */
+    public static function whatsappInternational(?string $number): string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $number);
+        if (str_starts_with($digits, '0062')) {
+            return substr($digits, 2);
+        }
+        if (str_starts_with($digits, '0')) {
+            return '62'.substr($digits, 1);
         }
 
         return $digits;

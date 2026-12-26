@@ -19,7 +19,11 @@
  'bus_facilities'=>'Fasilitas Bus (satu per baris)','bus_name'=>'Nama Bus',
  'hotel_name'=>'Nama Hotel (opsional)','rooms'=>'Denah Kamar (opsional, satu baris: Kamar | Penghuni)'] @endphp
 @foreach($fields as $key=>$label)
+@if($key==='total_seats')
+<label>{{ $label }} ({{ \App\Models\Guidebook::MIN_TOTAL_SEATS }}–{{ \App\Models\Guidebook::MAX_TOTAL_SEATS }})<input type="number" name="content[{{ $key }}]" value="{{ old('content.'.$key,$guidebook->totalSeats()) }}" min="{{ \App\Models\Guidebook::MIN_TOTAL_SEATS }}" max="{{ \App\Models\Guidebook::MAX_TOTAL_SEATS }}" step="1" data-preview="{{ $key }}"></label>
+@else
 <label>{{ $label }}<textarea name="content[{{ $key }}]" rows="{{ in_array($key,['itinerary','participants','rooms']) ? 8 : 3 }}" data-preview="{{ $key }}">{{ old('content.'.$key,$guidebook->field($key)) }}</textarea></label>
+@endif
 @endforeach
 <fieldset style="border:1px solid #E2E8F0;border-radius:12px;padding:14px;margin:14px 0">
 <legend><b>Nama Peserta per Kursi</b> <span class="muted">(kosongkan bila kursi kosong; mengubah total kursi sementara tidak menghapus nama yang sudah diketik)</span></legend>
@@ -95,9 +99,25 @@
 </div>
 <script>
 function esc(s){return s.replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-document.querySelector('[data-preview="hotel_name"]').addEventListener('input',function(){
-  document.getElementById('gb-rooms-page').style.display='block';
-});
+// Halaman hotel di preview sinkron dengan hasil simpan: tampil
+// hanya bila denah kamar terisi ATAU nama hotel terisi ATAU ada
+// foto hotel yang tidak dihapus (upload baru menang atas centang
+// hapus, sama seperti server). Mengosongkan nama/mencentang hapus
+// harus menyembunyikan halaman kosong, bukan membiarkannya basi.
+function syncHotelPage(){
+  var page=document.getElementById('gb-rooms-page'); if(!page) return;
+  var roomsEl=document.querySelector('[data-preview="rooms"]');
+  var hotelEl=document.querySelector('[data-preview="hotel_name"]');
+  var hasRooms=!!(roomsEl&&roomsEl.value.split('\n').some(function(line){return line.trim()!=='';}));
+  var hasHotelName=!!(hotelEl&&hotelEl.value.trim()!=='');
+  var fileEl=document.querySelector('input[type="file"][name="hotel_photo"]');
+  var hasNewPhoto=!!(fileEl&&fileEl.files&&fileEl.files.length>0);
+  var removeEl=document.querySelector('[data-remove-preview="gb-hotel-photo"]');
+  var img=document.getElementById('gb-hotel-photo');
+  var hasSavedPhoto=!!(img&&img.getAttribute('src')&&img.style.display!=='none'
+    &&!(removeEl&&removeEl.checked));
+  page.style.display=(hasRooms||hasHotelName||hasNewPhoto||hasSavedPhoto)?'block':'none';
+}
 document.querySelectorAll('[data-preview]').forEach(function(el){
   el.addEventListener('input',function(){
     var key=el.getAttribute('data-preview');
@@ -105,19 +125,22 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
     if(key==='itinerary'){
       var tb=document.querySelector('#gb-itinerary tbody'); var out='';
       el.value.split('\n').forEach(function(line){ if(!line.trim())return;
-        var p=line.split('|').map(function(x){return x.trim()});
-        out+='<tr><td>'+esc(p[0]||'')+'</td><td>'+esc(p[1]||'')+'</td><td>'+esc(p[2]||'')+'</td></tr>'; });
+        // Hanya dua pemisah pertama: keterangan boleh berisi | utuh.
+        var parts=line.split('|');
+        var p=[(parts[0]||'').trim(),(parts[1]||'').trim(),parts.slice(2).join('|').trim()];
+        out+='<tr><td>'+esc(p[0])+'</td><td>'+esc(p[1])+'</td><td>'+esc(p[2])+'</td></tr>'; });
       tb.innerHTML=out;
     }
     if(key==='rooms'){
-      var page=document.getElementById('gb-rooms-page');
       var tb2=document.querySelector('#gb-rooms tbody'); var out2='';
       el.value.split('\n').forEach(function(line){ if(!line.trim())return;
-        var p=line.split('|').map(function(x){return x.trim()});
-        out2+='<tr><td>'+esc(p[0]||'')+'</td><td>'+esc(p[1]||'')+'</td></tr>'; });
-      tb2.innerHTML=out2; page.style.display=(out2||document.querySelector('[data-preview="hotel_name"]').value.trim()||document.getElementById('gb-hotel-photo').style.display!=='none')?'block':'none';
+        // Sama seperti roomRows() di server: hanya pemisah pertama.
+        var parts2=line.split('|');
+        var p2=[(parts2[0]||'').trim(),parts2.slice(1).join('|').trim()];
+        out2+='<tr><td>'+esc(p2[0])+'</td><td>'+esc(p2[1])+'</td></tr>'; });
+      tb2.innerHTML=out2;
     }
-
+    if(key==='rooms'||key==='hotel_name') syncHotelPage();
   });
 });
 
@@ -229,26 +252,48 @@ document.querySelectorAll('[data-photo-preview]').forEach(function(el){
   el.addEventListener('change',function(){
     if(!el.files||!el.files[0])return;
     var img=document.getElementById(el.getAttribute('data-photo-preview'));
-    img.src=URL.createObjectURL(el.files[0]); img.style.display='block'; if(img.id==='gb-hotel-photo') document.getElementById('gb-rooms-page').style.display='block';
+    img.src=URL.createObjectURL(el.files[0]); img.style.display='block';
+    if(img.id==='gb-hotel-photo') syncHotelPage();
   });
 });
 document.querySelectorAll('[data-remove-preview]').forEach(function(el){
   var img=document.getElementById(el.getAttribute('data-remove-preview'));
-  if(img&&el.checked) img.style.display='none';
+  var isHotel=el.getAttribute('data-remove-preview')==='gb-hotel-photo';
+  // Upload foto hotel baru menang atas centang hapus (server sama),
+  // jadi jangan sembunyikan foto baru hanya karena centang lama.
+  function hotelHasNewPhoto(){
+    var fileEl=document.querySelector('input[type="file"][name="hotel_photo"]');
+    return !!(fileEl&&fileEl.files&&fileEl.files.length>0);
+  }
+  if(img&&el.checked&&!(isHotel&&hotelHasNewPhoto())) img.style.display='none';
   el.addEventListener('change',function(){
-    if(img) img.style.display=el.checked?'none':'block';
+    if(img) img.style.display=(el.checked&&!(isHotel&&hotelHasNewPhoto()))?'none':'block';
+    if(isHotel) syncHotelPage();
   });
 });
+// Samakan halaman hotel dengan isian awal/old input (mis. centang
+// hapus atau nama kosong setelah error validasi), bukan hanya
+// tampilan tersimpan yang dirender server.
+syncHotelPage();
 // Cegah submit dobel: tombol dikunci setelah kiriman pertama
 // (server juga menjaga lewat token _idem).
 (function(){
   var form=document.getElementById('gb-form'); if(!form) return;
+  var btn=document.getElementById('gb-submit');
+  var btnLabel=btn?btn.textContent:'Simpan';
   var submitted=false;
   form.addEventListener('submit',function(ev){
     if(submitted){ ev.preventDefault(); return; }
     submitted=true;
-    var btn=document.getElementById('gb-submit');
     if(btn){ btn.disabled=true; btn.textContent='Menyimpan…'; }
+  });
+  // Kembali lewat tombol Back bisa memulihkan halaman dari
+  // bfcache dengan flag/tombol masih terkunci; reset supaya
+  // form bisa disimpan lagi tanpa muat ulang manual.
+  window.addEventListener('pageshow',function(ev){
+    if(!ev.persisted) return;
+    submitted=false;
+    if(btn){ btn.disabled=false; btn.textContent=btnLabel; }
   });
 })();
 </script>

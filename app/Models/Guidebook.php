@@ -6,6 +6,11 @@ class Guidebook extends Model
     protected $fillable = ['title', 'content'];
     protected $casts = ['content' => 'array'];
 
+    /** Batas wajar kursi bus; dipakai validasi form, preview, dan DOCX. */
+    public const MIN_TOTAL_SEATS = 1;
+    public const MAX_TOTAL_SEATS = 80;
+    public const DEFAULT_TOTAL_SEATS = 51;
+
     /** Hanya field ini yang boleh diganti admin. Sisanya (About, doa,
         tata tertib, kontak, penutup) terkunci persis PDF contoh. */
     public const EDITABLE = [
@@ -44,6 +49,18 @@ class Guidebook extends Model
         $v = $this->content[$key] ?? self::defaultContent()[$key] ?? '';
         return is_string($v) ? $v : (string) $v;
     }
+    /**
+     * Total kursi yang aman dirender: data lama/rusak di luar
+     * 1–80 dijepit ke batas itu, kosong/bukan angka kembali ke 51.
+     * Form menolak nilai di luar batas saat simpan; penjepitan ini
+     * menjaga preview cetak dan DOCX dari data lama yang lolos.
+     */
+    public function totalSeats(): int
+    {
+        $total = (int) $this->field('total_seats');
+        if ($total === 0) return self::DEFAULT_TOTAL_SEATS;
+        return max(self::MIN_TOTAL_SEATS, min(self::MAX_TOTAL_SEATS, $total));
+    }
     public function coverPhoto(int $n): ?string
     {
         $p = $this->field('cover_photo_'.$n);
@@ -59,7 +76,10 @@ class Guidebook extends Model
         $rows = [];
         foreach (preg_split('/\r\n|\r|\n/', $this->field('itinerary')) as $line) {
             if (trim($line) === '') continue;
-            $p = array_map('trim', explode('|', $line));
+            // Hanya dua pemisah pertama yang memisah
+            // waktu|agenda|keterangan; tanda | di dalam
+            // keterangan harus utuh, tidak terpotong.
+            $p = array_map('trim', explode('|', $line, 3));
             $rows[] = [$p[0] ?? '', $p[1] ?? '', $p[2] ?? ''];
         }
         return $rows;

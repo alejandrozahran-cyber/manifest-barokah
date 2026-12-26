@@ -22,6 +22,10 @@ use Illuminate\Support\Str;
  *   (MAX_FILE_BYTES per file, MAX_TOTAL_FILE_BYTES total): create
  *   menolak sebelum menulis bila batas terlampaui, jadi backup
  *   yang berhasil dibuat selalu bisa di-restore;
+ * - foto/TTD yang dirujuk data tapi hilang di disk membuat create
+ *   GAGAL dengan daftar path-nya (bukan backup sukses tidak
+ *   lengkap); subfolder foto di bawah folder upload dipertahankan
+ *   saat restore, traversal ditolak;
  * - terenkripsi AES-256-GCM dengan kunci turunan APP_KEY.
  *   APP_KEY kosong = backup DITOLAK (tidak pernah plaintext diam-diam);
  * - checksum SHA-256 + metadata pendamping (checksum BUKAN
@@ -221,19 +225,38 @@ class DatabaseBackup
      * Ukuran dicek dari filesize SEBELUM isi dibaca: file/total di
      * atas batas restore membuat create gagal dengan pesan jelas,
      * bukan menghasilkan backup yang tidak bisa di-restore.
+     *
+     * Foto/TTD yang dirujuk data tapi HILANG di disk (atau path-nya
+     * tidak dikenal/tidak aman sehingga tidak bisa ikut backup)
+     * juga membuat create GAGAL dengan daftar path-nya, sama
+     * seperti file kegedean: UI menampilkan error-nya, CLI/
+     * terjadwal gagal tercatat di log. Backup tidak pernah
+     * "sukses" diam-diam tanpa foto yang dirujuk datanya —
+     * backup seperti itu baru ketahuan tidak lengkap saat restore,
+     * ketika file aslinya mungkin sudah tidak ada lagi.
      */
     private static function collectFiles(array $data): array
     {
         $files = [];
+        $problems = [];
         $totalBytes = 0;
-        $add = function (string $kind, ?string $path, ?string $full) use (&$files, &$totalBytes) {
-            if (! $path || ! $full || ! is_file($full)) {
+        $add = function (string $kind, ?string $path, ?string $full)
+        use (&$files, &$problems, &$totalBytes) {
+            if (! $path || ! $full) {
                 return;
             }
             foreach ($files as $existing) {
                 if ($existing['path'] === $path) {
                     return;
                 }
+            }
+            if (isset($problems[$path])) {
+                return;
+            }
+            if (! is_file($full)) {
+                $problems[$path] = $path.' (file tidak ditemukan di disk)';
+
+                return;
             }
             $size = filesize($full);
             if ($size === false || $size > self::MAX_FILE_BYTES) {
@@ -265,13 +288,25 @@ class DatabaseBackup
 
         foreach ($data['trips'] ?? [] as $trip) {
             $path = $trip['photo_path'] ?? null;
-            if ($path && str_starts_with($path, 'images/trips/')) {
+            if (! is_string($path) || trim($path) === '') {
+                continue;
+            }
+            if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+                continue; // referensi eksternal, bukan file di disk ini
+            }
+            if (self::relativeAfterPrefix($path, 'images/trips/') !== null) {
                 $add('trip_photo', $path, public_path($path));
+            } else {
+                $problems[$path] = $path.' (path foto trip tidak dikenal/tidak aman)';
             }
         }
         foreach ($data['guidebooks'] ?? [] as $guidebook) {
             foreach (self::guidebookPhotoPaths($guidebook['content'] ?? null) as $path) {
-                $add('guidebook_photo', $path, public_path($path));
+                if (self::relativeAfterPrefix($path, 'images/guidebooks/') !== null) {
+                    $add('guidebook_photo', $path, public_path($path));
+                } else {
+                    $problems[$path] = $path.' (path foto tidak aman)';
+                }
             }
         }
         $signaturePaths = [];
@@ -286,17 +321,61 @@ class DatabaseBackup
             }
         }
         foreach ($signaturePaths as $path) {
-            if (! $path || str_starts_with($path, 'private-default/')) {
+            if (! is_string($path) || trim($path) === ''
+                || str_starts_with($path, 'private-default/')
+                || $path === 'images/tanda-tangan-syifa.jpg') {
                 continue; // TTD bawaan ikut kode aplikasi
             }
-            if (str_starts_with($path, 'private/signatures/')) {
+            if (self::relativeAfterPrefix($path, 'private/signatures/') !== null) {
                 $add('signature', $path, storage_path('app/'.str_replace('/', DIRECTORY_SEPARATOR, $path)));
-            } elseif (str_starts_with($path, 'images/signatures/')) {
+            } elseif (self::relativeAfterPrefix($path, 'images/signatures/') !== null) {
                 $add('signature', $path, public_path($path));
+            } else {
+                $problems[$path] = $path.' (path TTD tidak dikenal/tidak aman)';
             }
         }
 
+        if ($problems !== []) {
+            $daftar = array_values($problems);
+            $tampil = implode('; ', array_slice($daftar, 0, 20));
+            if (count($daftar) > 20) {
+                $tampil .= '; dan '.(count($daftar) - 20).' lainnya';
+            }
+            throw new \RuntimeException(
+                'Backup ditolak: '.count($daftar).' foto/TTD yang dirujuk data '
+                .'tidak bisa ikut backup: '.$tampil.'. Backup tidak dibuat supaya '
+                .'tidak ada backup "sukses" yang tidak lengkap — upload ulang '
+                .'foto/TTD itu atau hapus referensinya dari data, lalu buat backup lagi.');
+        }
+
         return $files;
+    }
+
+    /**
+     * Sisa path sesudah prefix upload yang dikenal, subfolder
+     * dipertahankan (mis. "sub/foto.jpg"), atau null bila path
+     * tidak di bawah prefix itu / tidak aman: segmen kosong, '.'
+     * atau '..' (traversal), backslash, atau byte null. Dipakai
+     * saat backup (referensi data), restore (entri file backup),
+     * dan pembersihan orphan supaya ketiganya sepakat soal path.
+     */
+    private static function relativeAfterPrefix(string $path, string $prefix): ?string
+    {
+        if (! str_starts_with($path, $prefix)
+            || str_contains($path, '\\') || str_contains($path, "\0")) {
+            return null;
+        }
+        $relative = substr($path, strlen($prefix));
+        if ($relative === '') {
+            return null;
+        }
+        foreach (explode('/', $relative) as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return null;
+            }
+        }
+
+        return $relative;
     }
 
     /**
@@ -844,8 +923,13 @@ class DatabaseBackup
     /**
      * Validasi + staging file backup sebelum DB disentuh.
      * Whitelist ekstensi gambar, path tanpa traversal/backslash,
-     * basename unik per folder tujuan (anti-collision), checksum
-     * wajib cocok, isi benar-benar gambar sesuai ekstensi.
+     * tujuan unik (anti-collision), checksum wajib cocok, isi
+     * benar-benar gambar sesuai ekstensi. Subfolder di bawah
+     * folder upload DIPERTAHANKAN (images/trips/sub/foto.jpg
+     * kembali ke sub/foto.jpg): meratakannya ke basename membuat
+     * referensi path di data hasil restore menunjuk file yang
+     * tidak ada, dan dua foto se-nama di subfolder berbeda
+     * bertabrakan. Traversal tetap ditolak per segmen.
      *
      * @return array<int,array{target:string,staged:string,signature_from:?string,signature_to:?string}>
      */
@@ -879,24 +963,32 @@ class DatabaseBackup
                 }
                 $signatureFrom = null;
                 $signatureTo = null;
-                if ($kind === 'trip_photo' && str_starts_with($path, 'images/trips/')) {
-                    $target = public_path('images/trips/'.$base);
-                } elseif ($kind === 'guidebook_photo' && str_starts_with($path, 'images/guidebooks/')) {
-                    $target = public_path('images/guidebooks/'.$base);
+                $relative = null;
+                $target = null;
+                if ($kind === 'trip_photo'
+                    && ($relative = self::relativeAfterPrefix($path, 'images/trips/')) !== null) {
+                    $target = public_path('images/trips/'.$relative);
+                } elseif ($kind === 'guidebook_photo'
+                    && ($relative = self::relativeAfterPrefix($path, 'images/guidebooks/')) !== null) {
+                    $target = public_path('images/guidebooks/'.$relative);
                 } elseif ($kind === 'signature'
-                    && (str_starts_with($path, 'private/signatures/')
-                        || str_starts_with($path, 'images/signatures/'))) {
-                    $target = storage_path('app/private/signatures/'.$base);
-                    if (str_starts_with($path, 'images/signatures/')) {
-                        $signatureFrom = $path;
-                        $signatureTo = 'private/signatures/'.$base;
-                    }
-                } else {
+                    && ($relative = self::relativeAfterPrefix($path, 'private/signatures/')) !== null) {
+                    $target = storage_path('app/private/signatures/'.$relative);
+                } elseif ($kind === 'signature'
+                    && ($relative = self::relativeAfterPrefix($path, 'images/signatures/')) !== null) {
+                    // TTD lama di public/ dipindah ke privat,
+                    // subfoldernya dipertahankan; referensi data
+                    // diperbarui di commitStagedFiles().
+                    $target = storage_path('app/private/signatures/'.$relative);
+                    $signatureFrom = $path;
+                    $signatureTo = 'private/signatures/'.$relative;
+                }
+                if ($target === null) {
                     throw new \RuntimeException('Jenis/path file backup tidak dikenal: '.$path);
                 }
                 if (isset($seenTargets[$target])) {
                     throw new \RuntimeException(
-                        'Dua file backup bertabrakan di tujuan yang sama: '.$base.'. Restore ditolak.');
+                        'Dua file backup bertabrakan di tujuan yang sama: '.$path.'. Restore ditolak.');
                 }
                 $seenTargets[$target] = true;
                 // Perkiraan ukuran hasil decode dicek SEBELUM
@@ -961,10 +1053,21 @@ class DatabaseBackup
                 throw new \RuntimeException('Gagal menulis '.basename($file['target']).'.');
             }
             $written++;
-            if ($file['signature_from'] && Schema::hasTable('invoice_signers')) {
-                DB::table('invoice_signers')
-                    ->where('signature_path', $file['signature_from'])
-                    ->update(['signature_path' => $file['signature_to']]);
+            if ($file['signature_from']) {
+                // Semua referensi path lama ikut pindah, termasuk
+                // snapshot TTD di invoice peserta/Advance/estimate:
+                // kalau tidak, snapshot itu menunjuk file public/
+                // yang sudah tidak ditulis lagi saat restore.
+                foreach (['invoice_signers' => 'signature_path',
+                    'participants' => 'invoice_signature_path',
+                    'manual_invoices' => 'signer_signature_path',
+                    'estimates' => 'signer_signature_path'] as $table => $column) {
+                    if (Schema::hasTable($table) && Schema::hasColumn($table, $column)) {
+                        DB::table($table)
+                            ->where($column, $file['signature_from'])
+                            ->update([$column => $file['signature_to']]);
+                    }
+                }
             }
         }
         if ($staged !== []) {
@@ -993,41 +1096,61 @@ class DatabaseBackup
      */
     private static function deleteOrphanRestoredFiles(array $data): void
     {
+        // Yang dipertahankan dikenali dari path relatif terhadap
+        // folder upload-nya, subfolder termasuk: foto
+        // images/trips/sub/foto.jpg tidak melindungi yatim
+        // images/trips/foto.jpg yang se-nama, dan sebaliknya.
         $referencedPhotos = [];
         foreach ($data['trips'] ?? [] as $trip) {
-            if (! empty($trip['photo_path'])) {
-                $referencedPhotos[basename((string) $trip['photo_path'])] = true;
+            $relative = is_string($trip['photo_path'] ?? null)
+                ? self::relativeAfterPrefix($trip['photo_path'], 'images/trips/')
+                : null;
+            if ($relative !== null) {
+                $referencedPhotos[$relative] = true;
             }
         }
         $referencedGuidebookPhotos = [];
         foreach ($data['guidebooks'] ?? [] as $guidebook) {
             foreach (self::guidebookPhotoPaths($guidebook['content'] ?? null) as $path) {
-                $referencedGuidebookPhotos[basename($path)] = true;
+                $relative = self::relativeAfterPrefix($path, 'images/guidebooks/');
+                if ($relative !== null) {
+                    $referencedGuidebookPhotos[$relative] = true;
+                }
             }
         }
         $referencedSignatures = [];
+        $signaturePaths = [];
         foreach ($data['invoice_signers'] ?? [] as $signer) {
-            if (! empty($signer['signature_path'])) {
-                $referencedSignatures[basename((string) $signer['signature_path'])] = true;
-            }
+            $signaturePaths[] = $signer['signature_path'] ?? null;
         }
         // Snapshot TTD invoice lama juga merujuk file yang sama.
         foreach (['participants' => 'invoice_signature_path',
             'manual_invoices' => 'signer_signature_path',
             'estimates' => 'signer_signature_path'] as $table => $column) {
             foreach ($data[$table] ?? [] as $row) {
-                if (! empty($row[$column])) {
-                    $referencedSignatures[basename((string) $row[$column])] = true;
-                }
+                $signaturePaths[] = $row[$column] ?? null;
+            }
+        }
+        foreach ($signaturePaths as $path) {
+            if (! is_string($path)) {
+                continue;
+            }
+            // Path lama images/signatures/... hasil restore tinggal
+            // di private/signatures/... dengan subfolder yang sama.
+            $relative = self::relativeAfterPrefix($path, 'private/signatures/')
+                ?? self::relativeAfterPrefix($path, 'images/signatures/');
+            if ($relative !== null) {
+                $referencedSignatures[$relative] = true;
             }
         }
         $sweep = function (string $dir, array $keep) {
             if (! is_dir($dir)) {
                 return;
             }
-            foreach (File::files($dir) as $file) {
-                $name = $file->getFilename();
-                if (! isset($keep[$name])
+            foreach (File::allFiles($dir) as $file) {
+                $relative = str_replace(
+                    DIRECTORY_SEPARATOR, '/', $file->getRelativePathname());
+                if (! isset($keep[$relative])
                     && in_array(strtolower($file->getExtension()), ['jpg', 'jpeg', 'png', 'webp'], true)) {
                     @unlink($file->getPathname());
                 }

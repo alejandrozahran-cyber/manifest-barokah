@@ -42,9 +42,12 @@ class Trip extends Model
     public function deletePhotoFile(?string $path = null): void
     {
         $path ??= $this->photo_path;
+        // Subfolder dipertahankan: basename saja bisa menghapus
+        // file se-nama lain di folder atas dan meninggalkan file
+        // yang sebenarnya dirujuk.
         if ($path && str_starts_with($path, 'images/trips/')
-            && ! str_contains($path, '..')) {
-            $full = public_path('images/trips/'.basename($path));
+            && ! str_contains($path, '..') && ! str_contains($path, '\\')) {
+            $full = public_path($path);
             if (is_file($full)) {
                 @unlink($full);
             }

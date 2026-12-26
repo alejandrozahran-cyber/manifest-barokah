@@ -179,7 +179,7 @@
 </style>
 <script>
 (function(){
-  var total = {{ (int) $guidebook->field('total_seats') ?: 51 }};
+  var total = {{ $guidebook->totalSeats() }};
   var names = @json($guidebook->participantNames());
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function renderSeats(){
