@@ -189,21 +189,21 @@
        Aturan layar sempit (max-width) ikut terbaca saat cetak, jadi
        arah baris dipaksa kembali di sini. */
     *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    button.seat,.seat{min-height:0;padding:4px 0;font-size:12px}
-    .names td.seat-cell,.names td{height:19px;padding:1.5px 6px}
-    .names{font-size:11.5px;flex:1;width:auto}
-    .sheet{max-width:none;width:100%;padding:10px 14px;margin:0}
-    .main{flex-direction:row !important;gap:18px;margin-top:12px}
+    button.seat,.seat{min-height:0;padding:9px 0;font-size:15px}
+    .names td.seat-cell,.names td{height:31px;padding:4px 8px}
+    .names{font-size:14px;flex:1;width:auto}
+    .sheet{max-width:none;width:100%;padding:16px 20px;margin:0}
+    .main{flex-direction:row !important;gap:22px;margin-top:18px}
     .main.below{flex-direction:row !important}
-    .bus{flex:0 0 42% !important;width:auto !important;margin:0 !important;padding:8px 10px 10px}
+    .bus{flex:0 0 42% !important;width:auto !important;margin:0 !important;padding:12px 14px 16px}
     .head{flex-wrap:nowrap}
-    .head .logo{width:115px}
-    .title h1{font-size:26px;white-space:nowrap}
-    .title .trip .l1,.title .trip .l2{font-size:15px}
-    .crew div{padding:6px 2px;font-size:11px}
-    .dashboard{font-size:11px;margin-bottom:7px}
-    .srow{margin-bottom:6px}
-    .srow.back{margin-top:10px}
+    .head .logo{width:150px}
+    .title h1{font-size:34px;white-space:nowrap}
+    .title .trip .l1,.title .trip .l2{font-size:18px}
+    .crew div{padding:11px 2px;font-size:13px}
+    .dashboard{font-size:13px;margin-bottom:10px;padding:6px 0}
+    .srow{margin-bottom:10px}
+    .srow.back{margin-top:16px}
     .bottom{flex-direction:row;margin-top:4px}
     .facilities{flex:0 0 40%;width:auto;padding-left:18%}
     @page{size:A4 portrait;margin:7mm}
