@@ -30,7 +30,7 @@
     <div class="row between"><span>Sudah dibayar</span><strong>{{ Rupiah::format($order->paid()) }}</strong></div>
     <div class="row between"><span>Sisa</span><strong>{{ Rupiah::format($order->balanceDue()) }}</strong></div>
     @if ($order->notes)<p class="muted">Catatan: {{ $order->notes }}</p>@endif
-    <p class="muted">Terms: pembayaran sesuai sisa di atas{{ $order->expected_date ? '; barang diharapkan tiba '.$order->expected_date->translatedFormat('d F Y') : '' }}.</p>
+    <p class="muted">Syarat dan ketentuan: pembayaran sesuai sisa di atas{{ $order->expected_date ? '; barang diharapkan tiba '.$order->expected_date->translatedFormat('d F Y') : '' }}.</p>
     <div class="doc-sign">
         <div class="sign-space"></div>
         <div class="sign-name">{{ $order->issued_by ?: 'Barokah Tour Indonesia' }}</div>

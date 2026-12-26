@@ -5,8 +5,8 @@
 <div class="page-head">
     <div class="page-head-text">
         <span class="eyebrow">Keuangan • Advance • Purchase Orders</span>
-        <h1 style="margin-bottom:4px">Purchase Orders</h1>
-        <p class="muted" style="margin-top:0">Pesanan ke vendor ala InvoiceTemple. Convert jadi purchase record saat barang diterima, stok inventory ikut bertambah.</p>
+        <h1 style="margin-bottom:4px">Pesanan Vendor</h1>
+        <p class="muted" style="margin-top:0">Pesanan ke vendor. Ubah jadi catatan pembelian saat barang diterima, stok barang ikut bertambah.</p>
     </div>
     <a class="btn yellow" href="{{ route('invoices.advance.purchase-orders.create') }}">＋ Buat Purchase Order</a>
 </div>

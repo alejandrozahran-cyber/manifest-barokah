@@ -361,7 +361,7 @@
 <div class="panel no-print">
   <div class="card" id="editor-kursi">
     <h2>Atur Kursi <span id="seat-title">— klik kursi di denah</span></h2>
-    <p class="muted">Pilih peserta manifest (yang deposit), lalu isi nama anggota rombongannya — tampil sebagai Putri (Zahran). Warna = warna rombongan, nomor tampil bisa di-custom.</p>
+    <p class="muted">Pilih peserta manifest (yang deposit), lalu isi nama anggota rombongannya — tampil sebagai Putri (Zahran). Warna = warna rombongan, nomor tampil bisa disesuaikan.</p>
     <form method="POST" id="seat-form" action="{{ route('seat-maps.assign', [$trip, 1]) }}">
       @csrf @method('PUT')<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       <input type="hidden" name="confirm_overwrite" id="f-confirm-overwrite" value="">
@@ -376,7 +376,7 @@
           </select>
         </div>
         <div><label>Nama di denah (manual / anggota rombongan)</label><input name="occupant_name" id="f-name" value="{{ old('occupant_name') }}" placeholder="cth. Putri — tampil Putri (nama peserta)"></div>
-        <div><label>Nomor tampil custom</label><input name="label" id="f-label" value="{{ old('label') }}" placeholder="kosong = nomor kursi"></div>
+        <div><label>Nomor tampil khusus</label><input name="label" id="f-label" value="{{ old('label') }}" placeholder="kosong = nomor kursi"></div>
         <div>
           <label>Warna rombongan</label>
           <input type="color" name="color" id="f-color" value="{{ old('color', '#FFE699') }}" style="height:46px;padding:4px">
@@ -421,7 +421,7 @@
 
   <div class="card">
     <h2>Layout Kendaraan</h2>
-    <p class="muted">Preset bus besar / medium / Hiace / Elf, atau custom bebas 1–100 kursi: jumlah kursi, kiri–kanan lorong, baris belakang menyambung, judul denah, judul trip &amp; tanggal teks bebas, posisi tabel nama, fasilitas bebas diedit + tampil/sembunyi, label dashboard dan kru.</p>
+    <p class="muted">Preset bus besar / medium / Hiace / Elf, atau khusus bebas 1–100 kursi: jumlah kursi, kiri–kanan lorong, baris belakang menyambung, judul denah, judul trip &amp; tanggal teks bebas, posisi tabel nama, fasilitas bebas diedit + tampil/sembunyi, label dashboard dan kru.</p>
     <form method="POST" id="layout-form" action="{{ route('seat-maps.update', $trip) }}" >
       @csrf @method('PUT')<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       <input type="hidden" name="confirm_shrink" id="f-confirm-shrink" value="">

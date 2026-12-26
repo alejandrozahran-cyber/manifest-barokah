@@ -3,8 +3,8 @@
 @section('content')
 @php use App\Support\Rupiah; @endphp
 <span class="eyebrow">Keuangan • Advance • Receipts</span>
-<h1 style="margin-bottom:4px">Receipts / Kwitansi</h1>
-<p class="muted" style="margin-top:0">Kwitansi pembayaran ala InvoiceTemple. Terhubung ke invoice Advance, nominalnya langsung mengurangi sisa invoice.</p>
+<h1 style="margin-bottom:4px">Kwitansi</h1>
+<p class="muted" style="margin-top:0">Kwitansi pembayaran pelanggan. Terhubung ke invoice lanjutan, nominalnya langsung mengurangi sisa invoice.</p>
 <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
     <span class="badge lunas">{{ $summary['total_count'] }} kwitansi</span>
     <span class="muted">Total diterima <strong>{{ Rupiah::format($summary['total_amount']) }}</strong></span>
@@ -20,7 +20,7 @@
     @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
     <strong>＋ Buat Kwitansi</strong>
     <div class="grid">
-        <div><label>Invoice Advance (opsional)</label>
+        <div><label>Invoice Lanjutan (opsional)</label>
             <select name="manual_invoice_id" id="receipt-invoice">
                 <option value="">— kwitansi bebas —</option>
                 @foreach ($invoices as $invoice)

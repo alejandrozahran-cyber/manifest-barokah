@@ -17,7 +17,7 @@
     <a class="btn small ghost" href="{{ route('marketing.report') }}">Bulan Ini</a>
     <a class="btn small ghost" href="{{ route('marketing.report', ['month' => $nextMonth]) }}">Bulan Depan →</a>
     <button class="btn small" onclick="window.print()">Cetak / Simpan PDF</button>
-    <a class="btn small yellow" href="{{ route('marketing.report.csv', ['month' => $report['month']]) }}">Export CSV</a>
+    <a class="btn small yellow" href="{{ route('marketing.report.csv', ['month' => $report['month']]) }}">Unduh CSV</a>
 </div>
 
 <div class="card">

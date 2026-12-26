@@ -77,11 +77,11 @@
   <a href="{{ route('reminders.index') }}">Reminder H-5</a>
   <a href="{{ route('notifications.index') }}">Notifikasi</a>
   <a href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
-  <a href="{{ route('invoices.advance.index') }}">Advance</a>
-  <a href="{{ route('invoices.advance.estimates.index') }}">Estimates</a>
-  <a href="{{ route('invoices.advance.purchase-orders.index') }}">Purchase Orders</a>
-  <a href="{{ route('invoices.advance.inventory.index') }}">Inventory</a>
-  <a href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
+  <a href="{{ route('invoices.advance.index') }}">Invoice Lanjutan</a>
+  <a href="{{ route('invoices.advance.estimates.index') }}">Penawaran</a>
+  <a href="{{ route('invoices.advance.purchase-orders.index') }}">Pesanan Vendor</a>
+  <a href="{{ route('invoices.advance.inventory.index') }}">Stok Barang</a>
+  <a href="{{ route('invoices.advance.receipts.index') }}">Kwitansi</a>
   <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
 </nav>
 <div class="topactions no-print">
@@ -103,9 +103,9 @@
   @unless ($embed ?? false)
   <aside class="editpanel">
     @if (session('success'))<div class="flash no-print" style="background:#e2f6ec;border-radius:10px;padding:10px 14px;margin-bottom:12px">{{ session('success') }}</div>@endif
-    <b>Edit / Custom invoice ini</b>
+    <b>Edit / Sesuaikan invoice ini</b>
     <div style="color:#5b7a8a;font-size:13px;margin:4px 0 4px">
-      Preview invoice berubah langsung mengikuti editan, sebelum disimpan (di layar lebar di samping form, di layar sempit di bawah form).
+      Pratinjau invoice berubah langsung mengikuti editan, sebelum disimpan (di layar lebar di samping form, di layar sempit di bawah form).
       Admin pembuat tercatat otomatis dari admin yang login saat invoice pertama
       diterbitkan; ganti di sini bila admin lain yang membuat, dan pilih profil
       penanda tangan (nama + gambar TTD).
@@ -131,7 +131,7 @@
         <input name="invoice_signer_name" value="{{ old('invoice_signer_name', $participant->invoice_signer_id ? '' : $participant->invoice_signer_name) }}"
                placeholder="Kosongkan bila pakai profil">
       </label>
-      <button class="btn" type="submit">Simpan Custom Invoice</button>
+      <button class="btn" type="submit">Simpan Invoice Khusus</button>
     </form>
   </aside>
   @endunless

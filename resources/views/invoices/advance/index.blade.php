@@ -1,11 +1,11 @@
 @extends('layouts.app')
-@section('title', 'Invoice Advance')
+@section('title', 'Invoice Lanjutan')
 @section('content')
 @php use App\Support\Rupiah; @endphp
 <div class="page-head">
     <div class="page-head-text">
         <span class="eyebrow">Keuangan • Advance</span>
-        <h1 style="margin-bottom:4px">Invoice Advance</h1>
+        <h1 style="margin-bottom:4px">Invoice Lanjutan</h1>
         <p class="muted" style="margin-top:0">Invoice buatan sendiri satu per satu, bebas untuk apa saja — open trip, sewa bus, gathering, study tour, event, jasa lain.</p>
     </div>
     <div class="row">
@@ -74,7 +74,7 @@
                 <a class="btn wa small" target="_blank" rel="noopener" href="{{ $invoice->invoiceLink() }}">Kirim Invoice WA</a>
             @endif
             <form method="POST" action="{{ route('invoices.advance.destroy', $invoice) }}" style="display:inline"
-                  data-confirm="Hapus Invoice Advance No. {{ $invoice->invoice_no }} untuk {{ $invoice->client_name }}? Total {{ Rupiah::format($invoice->total) }}, sisa {{ Rupiah::format($invoice->balanceDue()) }}. Invoice masuk Sampah.">
+                  data-confirm="Hapus Invoice Lanjutan No. {{ $invoice->invoice_no }} untuk {{ $invoice->client_name }}? Total {{ Rupiah::format($invoice->total) }}, sisa {{ Rupiah::format($invoice->balanceDue()) }}. Invoice masuk Sampah.">
                 @csrf @method('DELETE')
                 <button class="btn danger small" type="submit">Hapus</button>
             </form>

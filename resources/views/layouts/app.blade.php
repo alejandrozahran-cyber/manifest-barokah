@@ -432,25 +432,25 @@
         @if (auth()->user()->isOperasional())
         <div class="nav-sub {{ $invoiceRoutes ? 'open' : '' }}" id="nav-invoice" aria-label="Submenu Invoice">
             <a href="{{ route('invoices.dashboard') }}" class="{{ request()->routeIs('invoices.dashboard', 'participants.invoice*') ? 'active' : '' }}">Invoice Peserta</a>
-            <a href="{{ route('invoices.advance.index') }}" class="{{ request()->routeIs('invoices.advance.index', 'invoices.advance.show', 'invoices.advance.create', 'invoices.advance.edit') ? 'active' : '' }}">Advance</a>
-            <a href="{{ route('invoices.advance.create') }}">＋ Buat Invoice Advance</a>
-            <a href="{{ route('invoices.advance.estimates.index') }}" class="{{ request()->routeIs('invoices.advance.estimates.*') ? 'active' : '' }}">Estimates</a>
-            <a href="{{ route('invoices.advance.purchase-orders.index') }}" class="{{ request()->routeIs('invoices.advance.purchase-orders.*') ? 'active' : '' }}">Purchase Orders</a>
-            <a href="{{ route('invoices.advance.inventory.index') }}" class="{{ request()->routeIs('invoices.advance.inventory.*') ? 'active' : '' }}">Inventory</a>
-            <a href="{{ route('invoices.advance.receipts.index') }}" class="{{ request()->routeIs('invoices.advance.receipts.*') ? 'active' : '' }}">Receipts</a>
+            <a href="{{ route('invoices.advance.index') }}" class="{{ request()->routeIs('invoices.advance.index', 'invoices.advance.show', 'invoices.advance.create', 'invoices.advance.edit') ? 'active' : '' }}">Invoice Lanjutan</a>
+            <a href="{{ route('invoices.advance.create') }}">＋ Buat Invoice Lanjutan</a>
+            <a href="{{ route('invoices.advance.estimates.index') }}" class="{{ request()->routeIs('invoices.advance.estimates.*') ? 'active' : '' }}">Penawaran</a>
+            <a href="{{ route('invoices.advance.purchase-orders.index') }}" class="{{ request()->routeIs('invoices.advance.purchase-orders.*') ? 'active' : '' }}">Pesanan Vendor</a>
+            <a href="{{ route('invoices.advance.inventory.index') }}" class="{{ request()->routeIs('invoices.advance.inventory.*') ? 'active' : '' }}">Stok Barang</a>
+            <a href="{{ route('invoices.advance.receipts.index') }}" class="{{ request()->routeIs('invoices.advance.receipts.*') ? 'active' : '' }}">Kwitansi</a>
             <a href="{{ route('invoice-settings.edit') }}" class="{{ request()->routeIs('invoice-settings.*', 'invoice-signers.*') ? 'active' : '' }}">Pengaturan Invoice</a>
         </div>
         @endif
         <div class="nav-sub {{ $otherRoutes ? 'open' : '' }}" id="nav-lainnya" aria-label="Submenu lainnya">
             @if (auth()->user()->isOperasional())
-            <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">Backup</a>
+            <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">Cadangan Data</a>
             <a href="{{ route('audit-log.index') }}" class="{{ request()->routeIs('audit-log.*') ? 'active' : '' }}">Audit Log</a>
             @endif
             <a href="{{ route('password.edit') }}" class="{{ request()->routeIs('password.*') ? 'active' : '' }}">Ganti Password</a>
             @if (auth()->user()->isOperasional())
             <a href="{{ route('trash.index') }}" class="{{ request()->routeIs('trash.*') ? 'active' : '' }}">Sampah</a>
             @endif
-            <a href="{{ route('api-tokens.index') }}" class="{{ request()->routeIs('api-tokens.*') ? 'active' : '' }}">Token API</a>
+            <a href="{{ route('api-tokens.index') }}" class="{{ request()->routeIs('api-tokens.*') ? 'active' : '' }}">Sesi Perangkat</a>
             @if (auth()->user()->isOperasional())
             <span class="nav-hint">Peserta &amp; Denah Duduk ada di dalam tiap trip:</span>
             <a href="{{ route('trips.index') }}">Daftar Trip → pilih trip → Manifest Peserta / Denah Duduk</a>
@@ -476,9 +476,8 @@ document.querySelectorAll('[data-nav-toggle]').forEach(function (btn) {
 </script>
 @if (auth()->user()->isOperasional())
 <script>
-// Badge lonceng diperbarui berkala; notifikasi browser muncul bila admin
-// sudah memberi izin dan tab aplikasi sedang terbuka. Push HP saat
-// aplikasi tertutup butuh server + FCM (belum termasuk).
+// Badge lonceng diperbarui berkala; notifikasi muncul selama
+// aplikasi/tab terbuka dan izin diberikan.
 (function () {
     var lastCount = {{ $unreadNotifications ?? 0 }};
     window.enableBrowserNotifications = function () {

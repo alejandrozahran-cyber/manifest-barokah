@@ -14,7 +14,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
-<title>{{ $isEdit ? 'Edit' : 'Buat' }} Invoice Advance — Barokah Tour Indonesia</title>
+<title>{{ $isEdit ? 'Edit' : 'Buat' }} Invoice Lanjutan — Barokah Tour Indonesia</title>
 @include('invoices._sheet-style')
 <style>
   *{box-sizing:border-box}
@@ -81,21 +81,21 @@
   <a href="{{ route('reminders.index') }}">Reminder H-5</a>
   <a href="{{ route('notifications.index') }}">Notifikasi</a>
   <a href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
-  <a class="active" href="{{ route('invoices.advance.index') }}">Advance</a>
-  <a href="{{ route('invoices.advance.estimates.index') }}">Estimates</a>
-  <a href="{{ route('invoices.advance.purchase-orders.index') }}">Purchase Orders</a>
-  <a href="{{ route('invoices.advance.inventory.index') }}">Inventory</a>
-  <a href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
+  <a class="active" href="{{ route('invoices.advance.index') }}">Invoice Lanjutan</a>
+  <a href="{{ route('invoices.advance.estimates.index') }}">Penawaran</a>
+  <a href="{{ route('invoices.advance.purchase-orders.index') }}">Pesanan Vendor</a>
+  <a href="{{ route('invoices.advance.inventory.index') }}">Stok Barang</a>
+  <a href="{{ route('invoices.advance.receipts.index') }}">Kwitansi</a>
   <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
   <a href="{{ route('trash.index') }}">Sampah</a>
 </nav>
 <div class="topactions no-print">
-  <h1>{{ $isEdit ? 'Edit Invoice Advance' : 'Buat Invoice' }}</h1>
-  <a class="btn ghost" href="{{ route('invoices.advance.index') }}">← Invoice Advance</a>
+  <h1>{{ $isEdit ? 'Edit Invoice Lanjutan' : 'Buat Invoice' }}</h1>
+  <a class="btn ghost" href="{{ route('invoices.advance.index') }}">← Invoice Lanjutan</a>
   <a class="btn ghost" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
-  <button class="btn yellow" type="button" id="print-btn" onclick="window.print()" data-confirm-link="Preview ini {{ $isEdit ? 'perubahan belum disimpan' : 'draft belum disimpan' }} (ada watermark). Simpan invoice dulu sebelum dikirim ke klien. Tetap cetak / simpan PDF?">Cetak / Simpan PDF</button>
+  <button class="btn yellow" type="button" id="print-btn" onclick="window.print()" data-confirm-link="Pratinjau ini {{ $isEdit ? 'perubahan belum disimpan' : 'draft belum disimpan' }} (ada watermark). Simpan invoice dulu sebelum dikirim ke klien. Tetap cetak / simpan PDF?">Cetak / Simpan PDF</button>
 </div>
-<div id="print-blocked-msg">Preview invoice belum valid (diskon/total/pembayaran bermasalah) — perbaiki dulu sebelum mencetak.</div>
+<div id="print-blocked-msg">Pratinjau invoice belum valid (diskon/total/pembayaran bermasalah) — perbaiki dulu sebelum mencetak.</div>
 <div class="editwrap">
   <aside class="editpanel">
     @if ($errors->any())
@@ -104,11 +104,11 @@
     <b>{{ $isEdit ? 'Edit invoice ini' : 'Invoice bebas, satu per satu' }}</b>
     <div class="hint">
       Untuk apa saja: open trip, sewa bus, gathering, study tour, event, jasa lain.
-      Preview lembar invoice berubah langsung mengikuti isian, sebelum disimpan
+      Pratinjau lembar invoice berubah langsung mengikuti isian, sebelum disimpan
       (di layar lebar tampil di samping form, di layar sempit tampil di bawah form).
       Nomor invoice acak 11 digit dibuat otomatis{{ $isEdit ? ' (nomor yang sudah ada tidak berubah)' : '' }}.
     </div>
-    <form method="POST" action="{{ $isEdit ? route('invoices.advance.update', $invoice) : route('invoices.advance.store') }}" id="manual-invoice-form" data-confirm-summary="{{ $isEdit ? 'Simpan perubahan Invoice Advance ini?' : 'Simpan Invoice Advance baru ini?' }}" data-confirm-total-selector="[data-sum='total']">
+    <form method="POST" action="{{ $isEdit ? route('invoices.advance.update', $invoice) : route('invoices.advance.store') }}" id="manual-invoice-form" data-confirm-summary="{{ $isEdit ? 'Simpan perubahan Invoice Lanjutan ini?' : 'Simpan Invoice Lanjutan baru ini?' }}" data-confirm-total-selector="[data-sum='total']">
       @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       @if ($isEdit) @method('PUT')
       <input type="hidden" name="expected_paid" value="{{ $invoice->paid_amount }}">
@@ -138,13 +138,13 @@
       </div>
 
       <label style="margin-top:18px">Item invoice *</label>
-      <div class="hint">Deskripsi bebas, qty × rate = amount. Tambah baris sebanyak yang dibutuhkan.</div>
+      <div class="hint">Keterangan bebas, jumlah × harga = total. Tambah baris sebanyak yang dibutuhkan.</div>
       <div id="items">
         @foreach ($itemsInput as $i => $item)
         <div class="item-row">
           <label>Deskripsi<input name="items[{{ $i }}][description]" data-field="description" value="{{ $item['description'] ?? '' }}" required maxlength="500" placeholder="cth. Sewa bus pariwisata 2 hari"></label>
-          <label>Qty<input name="items[{{ $i }}][qty]" data-field="qty" type="number" step="0.01" min="0.01" max="1000000" value="{{ $item['qty'] ?? 1 }}" required></label>
-          <label>Rate (Rp)<input name="items[{{ $i }}][rate]" data-field="rate" type="number" step="1" min="0" max="999999999999" value="{{ $item['rate'] ?? '' }}" required placeholder="0"></label>
+          <label>Jumlah<input name="items[{{ $i }}][qty]" data-field="qty" type="number" step="0.01" min="0.01" max="1000000" value="{{ $item['qty'] ?? 1 }}" required></label>
+          <label>Harga (Rp)<input name="items[{{ $i }}][rate]" data-field="rate" type="number" step="1" min="0" max="999999999999" value="{{ $item['rate'] ?? '' }}" required placeholder="0"></label>
           <div class="item-amount" data-amount>Rp0</div>
           <button class="btn danger" type="button" data-remove title="Hapus baris" aria-label="Hapus baris item" style="min-width:44px;min-height:44px">×</button>
         </div>
@@ -156,8 +156,8 @@
       <div class="grid2">
         <div><label>Diskon (%)<input type="number" name="discount_percent" step="0.01" min="0" max="100" value="{{ old('discount_percent', $invoice?->discountPercent()) }}" placeholder="cth. 10"></label></div>
         <div><label>Diskon (Rp)<input type="number" name="discount_amount" step="1" min="0" max="999999999999" value="{{ old('discount_amount', $invoice?->discount_amount ?? 0) }}"></label></div>
-        <div><label>Pajak / Tax (%)<input type="number" name="tax_percent" step="0.01" min="0" max="100" value="{{ old('tax_percent', $invoice?->taxPercent()) }}" placeholder="cth. 11"></label></div>
-        <div><label>Pajak / Tax (Rp)<input type="number" name="tax_amount" step="1" min="0" max="999999999999" value="{{ old('tax_amount', $invoice?->tax_amount ?? 0) }}"></label></div>
+        <div><label>Pajak (%)<input type="number" name="tax_percent" step="0.01" min="0" max="100" value="{{ old('tax_percent', $invoice?->taxPercent()) }}" placeholder="cth. 11"></label></div>
+        <div><label>Pajak (Rp)<input type="number" name="tax_amount" step="1" min="0" max="999999999999" value="{{ old('tax_amount', $invoice?->tax_amount ?? 0) }}"></label></div>
       </div>
 
       <div class="grid2">
@@ -180,8 +180,8 @@
         <div class="line grand"><span>Sisa (Balance Due)</span><span data-sum="balance">Rp0</span></div>
         <div class="paid-warning" id="discount-warning">Diskon melebihi subtotal — kurangi dulu sebelum disimpan.</div>
         <div class="paid-warning" id="paid-warning">Jumlah dibayar melebihi total invoice — kurangi dulu sebelum disimpan.</div>
-        <div class="paid-warning" id="total-warning">Total invoice Rp0 tidak bisa disimpan — isi rate item atau kurangi diskon.</div>
-        <div class="paid-warning" id="preview-warning">Isian belum valid (deskripsi/qty/rate/persen) — perbaiki dulu, tombol simpan &amp; cetak nonaktif.</div>
+        <div class="paid-warning" id="total-warning">Total invoice Rp0 tidak bisa disimpan — isi harga item atau kurangi diskon.</div>
+        <div class="paid-warning" id="preview-warning">Isian belum valid (keterangan/jumlah/harga/persen) — perbaiki dulu, tombol simpan &amp; cetak nonaktif.</div>
       </div>
 
       <label>Catatan (opsional, tampil di invoice)
@@ -212,8 +212,8 @@
     </form>
   </aside>
   <div>
-    <div class="hint" style="color:#5b7a8a;font-size:13px;margin-bottom:8px">Preview Invoice (live)</div>
-    @php $inv = array_merge($inv, ['draft' => true, 'draft_label' => $isEdit ? 'PREVIEW — PERUBAHAN BELUM DISIMPAN' : 'DRAFT — BELUM DISIMPAN']); @endphp
+    <div class="hint" style="color:#5b7a8a;font-size:13px;margin-bottom:8px">Pratinjau Invoice (langsung)</div>
+    @php $inv = array_merge($inv, ['draft' => true, 'draft_label' => $isEdit ? 'PRATINJAU — PERUBAHAN BELUM DISIMPAN' : 'DRAFT — BELUM DISIMPAN']); @endphp
     @include('invoices._sheet', ['inv' => $inv])
   </div>
 </div>
@@ -379,7 +379,7 @@
       var originalLine = taxTerm.dataset.originalLine || taxTerm.textContent;
       var isPriceLine = /^\s*(harga|biaya|total|tarif)\b[^.]*belum termasuk pajak\.?\s*$/i.test(originalLine);
       taxTerm.textContent = (tax > 0n && isPriceLine)
-        ? originalLine.replace(/belum termasuk pajak/i, 'sudah termasuk pajak (lihat baris Tax di atas)')
+        ? originalLine.replace(/belum termasuk pajak/i, 'sudah termasuk pajak (lihat baris Pajak di atas)')
         : originalLine;
     }
     setText('total', fmt(total));
@@ -475,7 +475,7 @@
     recalc();
     if (!previewValid) {
       e.preventDefault();
-      alert('Preview invoice belum valid — perbaiki diskon/total/pembayaran/item dulu sebelum disimpan.');
+      alert('Pratinjau invoice belum valid — perbaiki diskon/total/pembayaran/item dulu sebelum disimpan.');
     }
   });
   window.addEventListener('beforeprint', function () { recalc(); });

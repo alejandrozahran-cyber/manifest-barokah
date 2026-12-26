@@ -4,7 +4,7 @@
      website, bill_to, invoice_no, invoice_date, description, qty, rate,
      total, paid, paid_date, balance, bank_name, bank_account_number,
      bank_account_name, terms (array), signer_name, signature_url, issued_by.
-     Invoice Advance menambah (opsional, kondisional): items[] multi-baris
+     Invoice Lanjutan menambah (opsional, kondisional): items[] multi-baris
      (description/qty/rate/amount), subtotal, discount_percent/amount,
      tax_percent/amount, category, due_date, notes —
      kunci tidak dikirim = tidak ditampilkan, invoice peserta tidak berubah.
@@ -48,7 +48,7 @@
     </div>
   </div>
   <table class="items">
-    <thead><tr><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th>Keterangan</th><th class="num">Jumlah</th><th class="num">Harga</th><th class="num">Total</th></tr></thead>
     <tbody data-pv-items>
     @if (!empty($inv['items']))
       @foreach ($inv['items'] as $item)
@@ -79,10 +79,10 @@
     <table class="totals">
       <tr><td class="lbl">Subtotal</td><td><b>Rp <span data-pv="subtotal">{{ $fmt($inv['subtotal'] ?? $inv['total']) }}</span></b></td></tr>
       @if (array_key_exists('discount_amount', $inv))
-      <tr data-pv-line="discount" @if (empty($inv['discount_amount'])) style="display:none" @endif><td data-pv="discount_label">Discount{{ isset($inv['discount_percent']) && $inv['discount_percent'] !== null ? ' ('.$fmtQty($inv['discount_percent']).'%)' : '' }}</td><td>- Rp <span data-pv="discount">{{ $fmt($inv['discount_amount'] ?? 0) }}</span></td></tr>
+      <tr data-pv-line="discount" @if (empty($inv['discount_amount'])) style="display:none" @endif><td data-pv="discount_label">Diskon{{ isset($inv['discount_percent']) && $inv['discount_percent'] !== null ? ' ('.$fmtQty($inv['discount_percent']).'%)' : '' }}</td><td>- Rp <span data-pv="discount">{{ $fmt($inv['discount_amount'] ?? 0) }}</span></td></tr>
       @endif
       @if (array_key_exists('tax_amount', $inv))
-      <tr data-pv-line="tax" @if (empty($inv['tax_amount'])) style="display:none" @endif><td data-pv="tax_label">Tax{{ isset($inv['tax_percent']) && $inv['tax_percent'] !== null ? ' ('.$fmtQty($inv['tax_percent']).'%)' : '' }}</td><td>Rp <span data-pv="tax">{{ $fmt($inv['tax_amount'] ?? 0) }}</span></td></tr>
+      <tr data-pv-line="tax" @if (empty($inv['tax_amount'])) style="display:none" @endif><td data-pv="tax_label">Pajak{{ isset($inv['tax_percent']) && $inv['tax_percent'] !== null ? ' ('.$fmtQty($inv['tax_percent']).'%)' : '' }}</td><td>Rp <span data-pv="tax">{{ $fmt($inv['tax_amount'] ?? 0) }}</span></td></tr>
       @endif
       <tr class="rule"><td class="lbl">Total</td><td><b>Rp <span data-pv="total">{{ $fmt($inv['total']) }}</span></b></td></tr>
       <tr><td data-pv="paid_label">Paid{{ !empty($inv['paid_date']) ? ' ('.$inv['paid_date'].')' : '' }}</td><td>Rp <span data-pv="paid">{{ $fmt($inv['paid']) }}</span></td></tr>
@@ -95,8 +95,8 @@
       @if (array_key_exists('notes', $inv))
       <div data-pv-line="notes" style="margin-bottom:14px{{ empty($inv['notes']) ? ';display:none' : '' }}"><b>Notes</b><br><span data-pv="notes">{{ $inv['notes'] ?? '' }}</span></div>
       @endif
-      <b>Terms</b><br>
-      <span data-pv="terms">@foreach ($inv['terms'] as $line)@if ($taxTermLine($line))<span data-pv-tax-term data-original-line="{{ $line }}">{{ !empty($inv['tax_amount']) ? str_ireplace('belum termasuk pajak', 'sudah termasuk pajak (lihat baris Tax di atas)', $line) : $line }}</span>@else{{ $line }}@endif<br>@endforeach</span>
+      <b>Syarat dan ketentuan</b><br>
+      <span data-pv="terms">@foreach ($inv['terms'] as $line)@if ($taxTermLine($line))<span data-pv-tax-term data-original-line="{{ $line }}">{{ !empty($inv['tax_amount']) ? str_ireplace('belum termasuk pajak', 'sudah termasuk pajak (lihat baris Pajak di atas)', $line) : $line }}</span>@else{{ $line }}@endif<br>@endforeach</span>
     </div>
     <div class="sign">
       <img data-pv-img="signature" data-signature-img data-fallback-text="(gambar TTD gagal dimuat)" src="{{ $inv['signature_url'] ?? '' }}" alt="Tanda tangan {{ $inv['signer_name'] ?? '' }}"

@@ -28,7 +28,7 @@
 <div class="row" style="margin:14px 0">
     <a class="btn small" href="{{ route('trips.report', $trip) }}">Laporan</a>
     <a class="btn yellow small" href="{{ route('seat-maps.show', $trip) }}">Denah Duduk</a>
-    <a class="btn ghost small" href="{{ route('trips.csv', $trip) }}">Export CSV</a>
+    <a class="btn ghost small" href="{{ route('trips.csv', $trip) }}">Unduh CSV</a>
     <a class="btn ghost small" href="{{ route('trips.edit', $trip) }}">Edit Trip</a>
     <a class="btn ghost small" href="{{ route('reminders.index') }}">Reminder Belum Lunas</a>
     <form method="POST" action="{{ route('trips.destroy', $trip) }}" data-confirm="Hapus trip ini? Trip masuk Sampah dan bisa dipulihkan.">
@@ -58,7 +58,7 @@
                         data-preview-name="{{ $p->name }}"
                         data-preview-wa="{{ $p->invoiceLink() }}"
                         data-preview-open="{{ route('participants.invoice', $p) }}"
-                        data-preview-draft="{{ $p->invoice_no ? '' : '1' }}">Preview Invoice</button>
+                        data-preview-draft="{{ $p->invoice_no ? '' : '1' }}">Pratinjau Invoice</button>
                 <a class="btn ghost small" href="{{ route('participants.invoice', $p) }}">Invoice</a>
                 @if (! $p->isRefunded())
                 <a class="btn {{ $p->totalPaid() > 0 ? 'yellow' : 'ghost' }} small" href="{{ route('participants.seats.pick', $p) }}">{{ $p->seatNumbers() ? 'Kursi '.$p->seatNumbers().' • Ganti' : 'Pilih Kursi' }}{{ $p->totalPaid() <= 0 ? ' ⚠ Belum DP' : '' }}</a>
@@ -188,12 +188,12 @@
 </div>
 
 <div class="card">
-    <h2 style="margin-top:0">Import Peserta dari CSV / Excel</h2>
-    <p class="muted">Simpan file Excel sebagai CSV, kolom: nama, whatsapp, jumlah, titik_kumpul, sumber_lead. Ada preview dan cek duplikat nomor WA sebelum masuk.</p>
-    <div class="row"><a class="btn ghost small" href="{{ route('participants.import.template', $trip) }}">Download Template CSV</a></div>
+    <h2 style="margin-top:0">Impor Peserta dari CSV / Excel</h2>
+    <p class="muted">Simpan file Excel sebagai CSV, kolom: nama, whatsapp, jumlah, titik_kumpul, sumber_lead. Ada pratinjau dan cek duplikat nomor WA sebelum masuk.</p>
+    <div class="row"><a class="btn ghost small" href="{{ route('participants.import.template', $trip) }}">Unduh Contoh Format CSV</a></div>
     <form method="POST" action="{{ route('participants.import.preview', $trip) }}" enctype="multipart/form-data" style="margin-top:10px">
         @csrf<label for="import-file">File CSV peserta</label><input id="import-file" type="file" name="file" accept=".csv,.txt" required>
-        <div style="margin-top:10px"><button class="btn small" type="submit">Preview Import</button></div>
+        <div style="margin-top:10px"><button class="btn small" type="submit">Pratinjau Impor</button></div>
     </form>
 </div>
 
@@ -218,12 +218,12 @@
 </div>
 <dialog class="invoice-preview" id="invoice-preview" aria-label="Pratinjau invoice">
     <div class="invoice-preview-head">
-        <div><strong>Preview Invoice</strong><div class="muted" id="invoice-preview-name"></div></div>
+        <div><strong>Pratinjau Invoice</strong><div class="muted" id="invoice-preview-name"></div></div>
         <button class="btn ghost small" type="button" onclick="document.getElementById('invoice-preview').close()">Tutup</button>
     </div>
     <iframe class="invoice-preview-frame" id="invoice-preview-frame" title="Pratinjau invoice"></iframe>
     <div class="invoice-preview-actions">
-        <button class="btn small" type="button" onclick="refreshInvoicePreview()">Muat Ulang Preview</button>
+        <button class="btn small" type="button" onclick="refreshInvoicePreview()">Muat Ulang Pratinjau</button>
         <a class="btn wa small" id="invoice-preview-wa" target="_blank" rel="noopener" href="#">Kirim Invoice via WA</a>
         <a class="btn yellow small" id="invoice-preview-open" href="#">Buka / Cetak Invoice</a>
     </div>

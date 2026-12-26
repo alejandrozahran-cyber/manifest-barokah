@@ -39,11 +39,11 @@
   <a href="{{ route('reminders.index') }}">Reminder H-5</a>
   <a href="{{ route('notifications.index') }}">Notifikasi</a>
   <a href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
-  <a href="{{ route('invoices.advance.index') }}">Advance</a>
-  <a href="{{ route('invoices.advance.estimates.index') }}">Estimates</a>
-  <a href="{{ route('invoices.advance.purchase-orders.index') }}">Purchase Orders</a>
-  <a href="{{ route('invoices.advance.inventory.index') }}">Inventory</a>
-  <a href="{{ route('invoices.advance.receipts.index') }}">Receipts</a>
+  <a href="{{ route('invoices.advance.index') }}">Invoice Lanjutan</a>
+  <a href="{{ route('invoices.advance.estimates.index') }}">Penawaran</a>
+  <a href="{{ route('invoices.advance.purchase-orders.index') }}">Pesanan Vendor</a>
+  <a href="{{ route('invoices.advance.inventory.index') }}">Stok Barang</a>
+  <a href="{{ route('invoices.advance.receipts.index') }}">Kwitansi</a>
   <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>
 </nav>
 <div class="topactions no-print">
@@ -54,10 +54,10 @@
   @endif
   <button class="btn yellow" onclick="window.print()">Cetak / Simpan PDF</button>
   <a class="btn" href="{{ route('invoices.advance.edit', $invoice) }}">Edit Invoice</a>
-  <a class="btn" href="{{ route('invoices.advance.index') }}">Invoice Advance</a>
+  <a class="btn" href="{{ route('invoices.advance.index') }}">Invoice Lanjutan</a>
   <a class="btn" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
   <form method="POST" action="{{ route('invoices.advance.destroy', $invoice) }}" style="display:inline"
-        data-confirm="Hapus Invoice Advance No. {{ $invoice->invoice_no }} untuk {{ $invoice->client_name }}? Total {{ \App\Support\Rupiah::format($invoice->total) }}, sudah dibayar {{ \App\Support\Rupiah::format($invoice->paid()) }}, sisa {{ \App\Support\Rupiah::format($invoice->balanceDue()) }}. Invoice masuk Sampah.">
+        data-confirm="Hapus Invoice Lanjutan No. {{ $invoice->invoice_no }} untuk {{ $invoice->client_name }}? Total {{ \App\Support\Rupiah::format($invoice->total) }}, sudah dibayar {{ \App\Support\Rupiah::format($invoice->paid()) }}, sisa {{ \App\Support\Rupiah::format($invoice->balanceDue()) }}. Invoice masuk Sampah.">
     @csrf @method('DELETE')
     <button class="btn danger" type="submit">Hapus</button>
   </form>

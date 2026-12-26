@@ -20,7 +20,7 @@
     <button class="btn ghost small" type="button" onclick="enableBrowserNotifications()">Aktifkan Notifikasi Browser</button>
     <a class="btn ghost small" href="{{ route('reminders.index') }}">Reminder H-5</a>
 </div>
-<p class="muted">Notifikasi browser muncul selama tab Barokah Manifest terbuka dan izin diberikan. Push ke HP saat aplikasi tertutup butuh server online + FCM, belum termasuk.</p>
+<p class="muted">Notifikasi muncul selama aplikasi/tab terbuka dan izin diberikan.</p>
 
 <div class="card">
 @forelse ($notifications as $n)

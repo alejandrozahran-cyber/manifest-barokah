@@ -43,7 +43,7 @@
     <div class="page-head-text">
         <span class="eyebrow">Operasional</span>
         <h1>Keuangan</h1>
-        <p class="muted">Uang pembayaran peserta trip: masuk per bulan, sisa belum lunas per trip, dan rekap metode bayar. Dihitung dari data asli di server.</p>
+        <p class="muted">Uang pembayaran peserta trip: masuk per bulan, sisa belum lunas per trip, dan rekap metode bayar. </p>
     </div>
 </div>
 

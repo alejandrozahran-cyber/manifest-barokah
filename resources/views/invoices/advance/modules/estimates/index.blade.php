@@ -5,8 +5,8 @@
 <div class="page-head">
     <div class="page-head-text">
         <span class="eyebrow">Keuangan • Advance • Estimates</span>
-        <h1 style="margin-bottom:4px">Estimates / Penawaran</h1>
-        <p class="muted" style="margin-top:0">Penawaran harga ala InvoiceTemple. Status open bisa diubah jadi invoice satu klik.</p>
+        <h1 style="margin-bottom:4px">Penawaran</h1>
+        <p class="muted" style="margin-top:0">Penawaran harga untuk pelanggan. Penawaran yang masih terbuka bisa diubah jadi invoice satu klik.</p>
     </div>
     <a class="btn yellow" href="{{ route('invoices.advance.estimates.create') }}">＋ Buat Estimate</a>
 </div>

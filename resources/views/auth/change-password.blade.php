@@ -3,10 +3,10 @@
 @section('content')
 <span class="eyebrow">Keamanan Akun</span>
 <h1>Ganti Password</h1>
-<p class="muted">Mengganti password akan mencabut semua token API aplikasi Flutter milik akun ini, jadi aplikasi perlu login ulang.</p>
+<p class="muted">Mengganti password akan mencabut semua sesi perangkat milik akun ini, jadi aplikasi perlu login ulang.</p>
 <div class="card">
 <form method="POST" action="{{ route('password.update') }}"
-      data-confirm="Ganti password sekarang? Semua token API aplikasi Flutter akun ini dicabut dan aplikasi perlu login ulang.">
+      data-confirm="Ganti password sekarang? Semua sesi perangkat akun ini dicabut dan aplikasi perlu login ulang.">
     @csrf @method('PUT')
     <label for="current_password">Password saat ini</label>
     <input id="current_password" name="current_password" type="password" required autocomplete="current-password">

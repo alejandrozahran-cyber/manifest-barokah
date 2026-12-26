@@ -10,7 +10,7 @@
 <div class="row">
     <button class="btn" type="button" onclick="copyReport(this)">Salin Teks Laporan</button>
     <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text={{ urlencode($reportText) }}">Kirim via WhatsApp</a>
-    <a class="btn ghost" href="{{ route('trips.csv', $trip) }}">Export CSV</a>
+    <a class="btn ghost" href="{{ route('trips.csv', $trip) }}">Unduh CSV</a>
 </div>
 
 <script>

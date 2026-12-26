@@ -23,7 +23,7 @@
     @endif
     @if ($receipt->notes)<p class="muted">Catatan: {{ $receipt->notes }}</p>@endif
     @if ($receipt->issued_by)<p class="muted">Diterima oleh: {{ $receipt->issued_by }}</p>@endif
-    <p class="muted">Terms: kwitansi ini bukti pembayaran sebesar nominal di atas{{ $receipt->manualInvoice ? ' untuk Invoice No. '.$receipt->manualInvoice->invoice_no : '' }}.</p>
+    <p class="muted">Syarat dan ketentuan: kwitansi ini bukti pembayaran sebesar nominal di atas{{ $receipt->manualInvoice ? ' untuk Invoice No. '.$receipt->manualInvoice->invoice_no : '' }}.</p>
     <div class="doc-sign">
         <div class="sign-space"></div>
         <div class="sign-name">{{ $receipt->issued_by ?: 'Barokah Tour Indonesia' }}</div>

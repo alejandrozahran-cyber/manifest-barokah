@@ -19,7 +19,7 @@
 @section('content')
 <span class="eyebrow">Keuangan • Advance • {{ $isEstimate ? 'Estimates' : 'Purchase Orders' }}</span>
 <h1 style="margin-bottom:4px">{{ $doc ? 'Edit' : 'Buat' }} {{ $title }}</h1>
-<p class="muted" style="margin-top:0">Item bebas, matematika sama InvoiceTemple: amount = qty × rate, subtotal, diskon, pajak setelah diskon, total{{ $isEstimate ? '' : ', sisa = total − sudah dibayar' }}.</p>
+<p class="muted" style="margin-top:0">Item bebas: total per item = jumlah × harga, lalu subtotal, diskon, pajak setelah diskon, dan total{{ $isEstimate ? '' : ', sisa = total − sudah dibayar' }}.</p>
 
 <form method="POST" action="{{ $action }}" class="card" id="doc-form" data-confirm-summary="Simpan {{ $title }} ini?" data-confirm-total-selector="#sum-total">
     @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
@@ -62,12 +62,12 @@
         <div class="item-row grid" style="align-items:end;margin-bottom:10px">
             <div><label style="margin-top:0">Deskripsi *</label>
                 <input name="items[{{ $i }}][description]" required maxlength="500" value="{{ $item['description'] ?? '' }}"></div>
-            <div><label style="margin-top:0">Qty *</label>
+            <div><label style="margin-top:0">Jumlah *</label>
                 <input name="items[{{ $i }}][qty]" type="number" step="0.01" min="0.01" max="1000000" required class="qty" value="{{ $item['qty'] ?? 1 }}"></div>
-            <div><label style="margin-top:0">Rate (Rp) *</label>
+            <div><label style="margin-top:0">Harga (Rp) *</label>
                 <input name="items[{{ $i }}][rate]" type="number" min="0" max="999999999999" step="1" required class="rate" value="{{ $item['rate'] ?? 0 }}"></div>
             @unless ($isEstimate)
-            <div><label style="margin-top:0">Inventory (opsional)</label>
+            <div><label style="margin-top:0">Stok Barang (opsional)</label>
                 <select name="items[{{ $i }}][inventory_item_id]">
                     <option value="">— tidak terhubung —</option>
                     @foreach ($inventoryItems as $stock)
@@ -75,7 +75,7 @@
                     @endforeach
                 </select></div>
             @endunless
-            <div><label style="margin-top:0">Amount</label>
+            <div><label style="margin-top:0">Total</label>
                 <input class="amount" readonly tabindex="-1" value="Rp0"></div>
             <div><button type="button" class="btn danger small remove-item">Hapus baris</button></div>
         </div>
@@ -112,7 +112,7 @@
         @unless ($isEstimate)
         <div class="row between"><span>Sisa (total − sudah dibayar)</span><strong id="sum-balance">Rp0</strong></div>
         @endunless
-        <div id="doc-warning" role="alert" style="display:none;color:#B4233F;font-weight:700;margin-top:8px">Preview belum valid (diskon melebihi subtotal / total melebihi batas / dibayar melebihi total / item belum lengkap / tanggal berlaku sebelum tanggal dokumen) — tombol simpan nonaktif.</div>
+        <div id="doc-warning" role="alert" style="display:none;color:#B4233F;font-weight:700;margin-top:8px">Pratinjau belum valid (diskon melebihi subtotal / total melebihi batas / dibayar melebihi total / item belum lengkap / tanggal berlaku sebelum tanggal dokumen) — tombol simpan nonaktif.</div>
     </div>
 
     @if ($isEstimate)
@@ -244,7 +244,7 @@
         recalc();
         if (!previewValid) {
             e.preventDefault();
-            alert('Preview belum valid — perbaiki diskon/total/pembayaran/item dulu sebelum disimpan.');
+            alert('Pratinjau belum valid — perbaiki diskon/total/pembayaran/item dulu sebelum disimpan.');
         }
     });
     var cloneCounter = 0;

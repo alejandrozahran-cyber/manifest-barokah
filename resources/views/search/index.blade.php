@@ -66,7 +66,7 @@
 
     @if ($hasil['invoices']->isNotEmpty())
         <div class="card">
-            <h2>Invoice Advance</h2>
+            <h2>Invoice Lanjutan</h2>
             @foreach ($hasil['invoices'] as $inv)
                 <p><a href="{{ route('invoices.advance.show', $inv) }}">{{ $inv->invoice_no }}</a>
                    <span class="muted">• {{ $inv->client_name }} • {{ $inv->category }}</span></p>

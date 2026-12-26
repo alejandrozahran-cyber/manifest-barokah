@@ -6,18 +6,18 @@
     <div>
         <span class="eyebrow">Keuangan</span>
         <h1 style="margin-bottom:4px">Invoice</h1>
-        <p class="muted" style="margin-top:0">Satu orang satu invoice, ala InvoiceTemple. Klik nama orangnya untuk lihat invoice-nya.</p>
+        <p class="muted" style="margin-top:0">Satu orang satu invoice. Klik nama peserta untuk melihat invoice-nya.</p>
     </div>
 </div>
 
 <div class="card highlight" style="margin-bottom:14px">
     <div class="row between">
         <div>
-            <strong style="font-size:18px">Invoice Advance</strong>
+            <strong style="font-size:18px">Invoice Lanjutan</strong>
             <div class="muted">Invoice bebas untuk apa saja — open trip, sewa bus, gathering, study tour, event, jasa lain. Satu invoice satu klien, item bebas, bisa dicetak &amp; dikirim WA.</div>
         </div>
         <div class="row">
-            <a class="btn yellow" href="{{ route('invoices.advance.create') }}">＋ Buat Invoice Advance</a>
+            <a class="btn yellow" href="{{ route('invoices.advance.create') }}">＋ Buat Invoice Lanjutan</a>
         </div>
     </div>
 </div>

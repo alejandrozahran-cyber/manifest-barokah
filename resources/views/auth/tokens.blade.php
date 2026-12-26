@@ -1,10 +1,10 @@
 @extends('layouts.app')
-@section('title', 'Token API')
+@section('title', 'Sesi Perangkat')
 @section('content')
 <span class="eyebrow">Admin</span>
-<h1>Token API</h1>
-<p class="muted">Token login aplikasi Flutter milik akunmu. Cabut token perangkat yang hilang/tidak dipakai —
-perangkat itu harus login ulang. Token asli tidak pernah ditampilkan lagi di sini.</p>
+<h1>Sesi Perangkat</h1>
+<p class="muted">Sesi login aplikasi di perangkat milik akunmu. Cabut sesi perangkat yang hilang/tidak dipakai —
+perangkat itu harus login ulang. Data sesi tidak pernah ditampilkan lagi di sini.</p>
 
 <div class="card">
     @forelse ($tokens as $token)
@@ -23,20 +23,20 @@ perangkat itu harus login ulang. Token asli tidak pernah ditampilkan lagi di sin
                 </div>
             </div>
             <form method="POST" action="{{ route('api-tokens.destroy', $token->id) }}"
-                  data-confirm="Cabut token {{ $token->name }}? Perangkat itu harus login ulang.">
+                  data-confirm="Cabut sesi {{ $token->name }}? Perangkat itu harus login ulang.">
                 @csrf @method('DELETE')
-                <button class="btn danger small" type="submit">Cabut Token</button>
+                <button class="btn danger small" type="submit">Cabut Sesi</button>
             </form>
         </div>
     @empty
-        <p class="muted">Belum ada token API. Login dari aplikasi Flutter untuk membuat token.</p>
+        <p class="muted">Belum ada sesi perangkat. Login dari aplikasi untuk membuat sesi.</p>
     @endforelse
 
     @if ($tokens->isNotEmpty())
     <form method="POST" action="{{ route('api-tokens.revokeAll') }}" style="margin-top:16px"
-          data-confirm="Cabut SEMUA token API akunmu? Semua perangkat harus login ulang.">
+          data-confirm="Cabut SEMUA sesi perangkat akunmu? Semua perangkat harus login ulang.">
         @csrf
-        <button class="btn danger small" type="submit">Cabut Semua Token</button>
+        <button class="btn danger small" type="submit">Cabut Semua Sesi</button>
     </form>
     @endif
 </div>

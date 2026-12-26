@@ -68,7 +68,7 @@ nominalnya lagi ke pembayaran invoice. Hapus permanen tidak bisa dibatalkan.</p>
 
 @php
     $templeSections = [
-        ['title' => 'Invoice Advance Terhapus', 'page' => 'invoices_page', 'rows' => $manualInvoices,
+        ['title' => 'Invoice Lanjutan Terhapus', 'page' => 'invoices_page', 'rows' => $manualInvoices,
          'label' => fn ($r) => 'No. '.$r->invoice_no.' • '.$r->client_name,
          'meta' => fn ($r) => 'Total '.Rupiah::format($r->total).' • dibayar '.Rupiah::format($r->paid_amount),
          'restore' => 'trash.manual-invoices.restore', 'force' => 'trash.manual-invoices.forceDelete'],

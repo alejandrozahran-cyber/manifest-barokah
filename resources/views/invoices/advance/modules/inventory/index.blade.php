@@ -3,8 +3,8 @@
 @section('content')
 @php use App\Support\Rupiah; @endphp
 <span class="eyebrow">Keuangan • Advance • Inventory</span>
-<h1 style="margin-bottom:4px">Inventory / Stok</h1>
-<p class="muted" style="margin-top:0">Stok barang ala InvoiceTemple: stok masuk, stok keluar, penyesuaian, dan peringatan stok menipis.</p>
+<h1 style="margin-bottom:4px">Stok Barang</h1>
+<p class="muted" style="margin-top:0">Stok barang: stok masuk, stok keluar, penyesuaian, dan peringatan stok menipis.</p>
 <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
     <span class="badge scheduled">{{ $summary['total_items'] }} item</span>
     <span class="badge overdue">Stok menipis {{ $summary['low_stock_count'] }} item</span>

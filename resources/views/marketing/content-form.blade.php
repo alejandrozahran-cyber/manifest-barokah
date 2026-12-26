@@ -78,8 +78,8 @@
         <div><label>Views</label><input type="number" min="0" name="views" value="{{ old('views', $item->views ?? 0) }}"></div>
         <div><label>Like</label><input type="number" min="0" name="likes" value="{{ old('likes', $item->likes ?? 0) }}"></div>
         <div><label>Komentar</label><input type="number" min="0" name="comments" value="{{ old('comments', $item->comments ?? 0) }}"></div>
-        <div><label>Share</label><input type="number" min="0" name="shares" value="{{ old('shares', $item->shares ?? 0) }}"></div>
-        <div><label>Save</label><input type="number" min="0" name="saves" value="{{ old('saves', $item->saves ?? 0) }}"></div>
+        <div><label>Dibagikan</label><input type="number" min="0" name="shares" value="{{ old('shares', $item->shares ?? 0) }}"></div>
+        <div><label>Disimpan</label><input type="number" min="0" name="saves" value="{{ old('saves', $item->saves ?? 0) }}"></div>
         <div><label>Follower baru dari konten ini</label><input type="number" min="0" name="new_followers" value="{{ old('new_followers', $item->new_followers ?? 0) }}"></div>
     </div>
 

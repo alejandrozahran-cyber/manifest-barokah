@@ -33,7 +33,7 @@
     @if ($estimate->tax_amount)<div class="row between"><span>Pajak</span><strong>{{ Rupiah::format($estimate->tax_amount) }}</strong></div>@endif
     <div class="row between" style="font-size:20px"><span>Total penawaran</span><strong>{{ Rupiah::format($estimate->total) }}</strong></div>
     @if ($estimate->notes)<p class="muted">Catatan: {{ $estimate->notes }}</p>@endif
-    <p class="muted">Terms: harga penawaran berlaku{{ $estimate->expiry_date ? ' sampai '.$estimate->expiry_date->translatedFormat('d F Y') : ' sesuai kesepakatan' }}; invoice diterbitkan setelah penawaran disetujui.</p>
+    <p class="muted">Syarat dan ketentuan: harga penawaran berlaku{{ $estimate->expiry_date ? ' sampai '.$estimate->expiry_date->translatedFormat('d F Y') : ' sesuai kesepakatan' }}; invoice diterbitkan setelah penawaran disetujui.</p>
     <div class="doc-sign">
         @if ($signatureUrl)<img src="{{ $signatureUrl }}" alt="Tanda tangan {{ $signerName }}" data-signature-img data-fallback-text="(gambar TTD gagal dimuat)" onerror="window.__sigRetry&&window.__sigRetry(this)">
         @else<div class="sign-space"></div>@endif

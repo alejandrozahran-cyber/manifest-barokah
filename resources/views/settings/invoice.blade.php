@@ -4,7 +4,7 @@
 <h1>Pengaturan Invoice</h1>
 <p class="muted">Semua yang di sini bisa di-custom admin dan tersimpan — dipakai di semua invoice berikutnya.
 Kosongkan kolom yang tidak mau ditampilkan (mis. website atau telephone).
-<b>Preview invoice berubah langsung mengikuti editan</b>, sebelum disimpan (di layar lebar tampil di samping form, di layar sempit tampil di bawah form).</p>
+<b>Pratinjau invoice berubah langsung mengikuti editan</b>, sebelum disimpan (di layar lebar tampil di samping form, di layar sempit tampil di bawah form).</p>
 @include('invoices._sheet-style')
 <style>
   .invoice-edit-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(340px,560px);gap:22px;align-items:start}
@@ -50,8 +50,8 @@ Kosongkan kolom yang tidak mau ditampilkan (mis. website atau telephone).
     </div>
 
     <div class="card">
-        <h2 style="margin-top:0">Terms &amp; Penanda Tangan Default</h2>
-        <label>Terms (satu baris per poin)</label>
+        <h2 style="margin-top:0">Syarat dan Ketentuan &amp; Penanda Tangan Utama</h2>
+        <label>Syarat dan ketentuan (satu baris per poin)</label>
         <textarea name="terms" rows="6">{{ old('terms', $setting->terms) }}</textarea>
         <label>Nama penanda tangan default</label>
         <input name="signer_name" value="{{ old('signer_name', $setting->signer_name) }}">
@@ -127,10 +127,10 @@ di halaman invoice peserta. Profil <b>default</b> otomatis dipakai invoice baru.
 </div>
 <aside class="invoice-preview">
     <div class="card" style="padding:12px">
-        <b>Preview Invoice (live)</b>
+        <b>Pratinjau Invoice (langsung)</b>
         <span class="muted">— contoh peserta, berubah langsung saat kamu edit form-nya.</span>
     </div>
-    @php $previewInv = array_merge($previewInv, ['draft' => true, 'draft_label' => 'CONTOH PREVIEW — BUKAN INVOICE ASLI']); @endphp
+    @php $previewInv = array_merge($previewInv, ['draft' => true, 'draft_label' => 'CONTOH PRATINJAU — BUKAN INVOICE ASLI']); @endphp
     @include('invoices._sheet', ['inv' => $previewInv])
 </aside>
 </div>
