@@ -22,7 +22,9 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('eagle-eye--right', false)
             ->assertSee('Mata Eagle LIVE', false)
             ->assertSee('berkedip', false)
-            ->assertSee('lirikKetik', false);
+            ->assertSee('lirikKetik', false)
+            ->assertSee('login-sea', false)
+            ->assertSee('LOGIN EAGLE v9', false);
     }
 
     public function test_halaman_app_punya_toggle_mode_gelap_tersimpan(): void

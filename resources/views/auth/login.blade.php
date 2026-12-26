@@ -327,9 +327,88 @@
   @media (prefers-reduced-motion:reduce){
     .eagle-pupil,.eagle-lid{transition:none!important}
   }
+
+  /* LOGIN EAGLE v9 — laut biru premium + tata letak Oobi:
+     maskot Eagle BESAR di tengah bawah hero, form kaca rapi,
+     ombak & gelembung laut, mata live + kedip tetap. */
+  body:has(.login-shell){
+    background:
+      radial-gradient(720px 460px at 86% -6%,rgba(255,236,170,.55),transparent 62%),
+      radial-gradient(900px 560px at 14% 4%,rgba(255,255,255,.42),transparent 62%),
+      linear-gradient(180deg,#BFE6FF 0%,#6FC4F7 30%,#1E9BE0 58%,#0077CC 82%,#005B9E 100%);
+    background-attachment:fixed}
+  .login-shell{max-width:1080px;margin:26px auto;border-radius:44px;overflow:hidden;
+    grid-template-columns:1.12fr .88fr;
+    background:linear-gradient(165deg,rgba(255,255,255,.24),rgba(255,255,255,.07) 55%,rgba(0,90,160,.16));
+    box-shadow:0 42px 96px rgba(0,62,115,.42),inset 0 1px 0 rgba(255,255,255,.7)}
+  .login-sea{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;border-radius:inherit}
+  .login-sea .rays{position:absolute;inset:-20% -10% auto;height:78%;opacity:.5;
+    background:repeating-linear-gradient(102deg,transparent 0 90px,rgba(255,255,255,.13) 90px 128px,transparent 128px 220px);
+    -webkit-mask-image:linear-gradient(180deg,#000,transparent 92%);
+    mask-image:linear-gradient(180deg,#000,transparent 92%)}
+  .login-sea .wave{position:absolute;left:0;bottom:-6px;width:200%;height:170px;opacity:.6;
+    animation:seaSlide 16s linear infinite}
+  .login-sea .wave.w2{bottom:-40px;height:210px;opacity:.8;animation-duration:26s;animation-direction:reverse}
+  @keyframes seaSlide{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  .login-sea .bubble{position:absolute;bottom:-30px;border-radius:50%;
+    background:radial-gradient(circle at 32% 30%,rgba(255,255,255,.95),rgba(255,255,255,.22) 55%,rgba(255,255,255,.05));
+    border:1px solid rgba(255,255,255,.55);animation:bubbleUp linear infinite}
+  @keyframes bubbleUp{0%{transform:translateY(0) translateX(0);opacity:0}
+    12%{opacity:.9}88%{opacity:.75}100%{transform:translateY(-560px) translateX(18px);opacity:0}}
+  .login-sea .bubble:nth-child(4){left:6%;width:14px;height:14px;animation-duration:11s}
+  .login-sea .bubble:nth-child(5){left:14%;width:8px;height:8px;animation-duration:8s;animation-delay:-3s}
+  .login-sea .bubble:nth-child(6){left:30%;width:18px;height:18px;animation-duration:13s;animation-delay:-6s}
+  .login-sea .bubble:nth-child(7){left:46%;width:9px;height:9px;animation-duration:9s;animation-delay:-2s}
+  .login-sea .bubble:nth-child(8){left:58%;width:13px;height:13px;animation-duration:12s;animation-delay:-7s}
+  .login-sea .bubble:nth-child(9){left:72%;width:7px;height:7px;animation-duration:7.5s;animation-delay:-4s}
+  .login-sea .bubble:nth-child(10){left:86%;width:16px;height:16px;animation-duration:14s;animation-delay:-9s}
+  .login-sea .bubble:nth-child(11){left:94%;width:10px;height:10px;animation-duration:10s;animation-delay:-1s}
+  .login-hero,.login-form{position:relative;z-index:2}
+  .login-hero{min-height:680px;padding:46px 46px 0;text-align:center;align-items:center}
+  .login-hero h2{font-size:38px;max-width:19ch}
+  .login-hero p{max-width:44ch;margin-left:auto;margin-right:auto}
+  .mascot-stage{width:100%}
+  .eagle-stage{width:min(580px,122%);margin:18px auto -14px;overflow:hidden;
+    border-radius:999px 999px 0 0/460px 460px 0 0;
+    box-shadow:0 26px 44px rgba(0,62,115,.35),inset 0 0 0 1px rgba(255,255,255,.45)}
+  .eagle-stage::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
+    border-radius:inherit;
+    background:linear-gradient(180deg,rgba(255,255,255,.14),transparent 32%,transparent 72%,rgba(0,90,160,.38));
+    box-shadow:inset 0 -34px 44px rgba(0,90,160,.34),inset 0 2px 0 rgba(255,255,255,.5)}
+  .eagle-eye,.eagle-fur{z-index:2}
+  #login-maskot{border-radius:0;
+    -webkit-mask-image:linear-gradient(180deg,#000 84%,transparent 99.5%);
+    mask-image:linear-gradient(180deg,#000 84%,transparent 99.5%)}
+  .login-form{align-self:center;margin:22px;padding:42px 40px;border-radius:36px;
+    background:linear-gradient(168deg,rgba(255,255,255,.88),rgba(232,247,255,.72));
+    backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%)}
+  .login-form h1{font-size:40px;margin:6px 0 8px}
+  .login-form label{display:block;margin:20px 0 8px;font-weight:600;font-size:13.5px}
+  .login-form input{width:100%;padding:16px 22px;font-size:15.5px}
+  html[data-theme="dark"] body:has(.login-shell){
+    background:radial-gradient(720px 460px at 86% -6%,rgba(255,211,77,.20),transparent 62%),
+      linear-gradient(180deg,#2A5878 0%,#1B4A73 42%,#0E3A63 74%,#082C4E 100%)}
+  @media (max-width:860px){
+    .login-shell{grid-template-columns:1fr;margin:16px auto;border-radius:36px}
+    .login-hero{min-height:0;padding:32px 24px 0}
+    .login-hero h2{font-size:29px}
+    .eagle-stage{width:min(420px,108%)}
+    .login-form{margin:14px;padding:32px 26px;border-radius:30px}
+    .login-form h1{font-size:34px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .login-sea .wave,.login-sea .bubble{animation:none!important}
+  }
 </style>
 
 <div class="login-shell" id="login-shell">
+  <div class="login-sea" aria-hidden="true">
+    <span class="rays"></span>
+    <svg class="wave" viewBox="0 0 1200 120" preserveAspectRatio="none"><path d="M0 64c100-34 200-34 300 0s200 34 300 0 200-34 300 0 200 34 300 0v56H0Z" fill="rgba(255,255,255,.35)"/></svg>
+    <svg class="wave w2" viewBox="0 0 1200 120" preserveAspectRatio="none"><path d="M0 70c100-30 200-30 300 0s200 30 300 0 200-30 300 0 200 30 300 0v50H0Z" fill="rgba(0,90,160,.38)"/></svg>
+    <span class="bubble"></span><span class="bubble"></span><span class="bubble"></span><span class="bubble"></span>
+    <span class="bubble"></span><span class="bubble"></span><span class="bubble"></span><span class="bubble"></span>
+  </div>
   <section class="login-hero" id="login-hero" aria-label="Maskot Barokah">
     <div class="cloud c1"></div><div class="cloud c2"></div>
     <div class="landscape" aria-hidden="true">
