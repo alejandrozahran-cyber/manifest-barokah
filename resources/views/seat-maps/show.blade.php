@@ -97,7 +97,7 @@
   .srow.back{margin-top:16px}
   .names{flex:1;border-collapse:collapse;font-size:13.5px;background:rgba(255,255,255,.95)}
   .names th{background:#00a3e0;color:#fff;padding:5px 8px;text-align:left;font-weight:700}
-  .names th.no,.names td.no{text-align:center;width:38px}
+  .names th.no,.names td.no{text-align:center}
   .names td{border:1px solid #7fb8d8;padding:2.5px 8px;height:23px}
   .names td.seat-cell{cursor:pointer}
   .names td.seat-cell:hover{outline:2.5px solid #00AAFF;outline-offset:-2.5px}
@@ -329,6 +329,7 @@
       </div>
 
       <table class="names">
+        <colgroup><col style="width:11%"><col style="width:39%"><col style="width:11%"><col style="width:39%"></colgroup>
         <tr><th class="no">NO</th><th>NAMA</th><th class="no">NO</th><th>NAMA</th></tr>
         @for ($i = 1; $i <= $half; $i++)
           @php $a = $map[$i] ?? null; $j = $i + $half; $b = $j <= $seatMap->total_seats ? ($map[$j] ?? null) : null; @endphp
