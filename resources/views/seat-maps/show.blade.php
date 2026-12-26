@@ -64,7 +64,7 @@
   .deco.bl2{bottom:-30px;left:90px;width:200px;height:150px;background:#7ec8ee;opacity:.85;clip-path:polygon(0 100%,55% 15%,100% 70%,70% 100%)}
   .sheet-inner{position:relative;z-index:1}
   .head{display:flex;align-items:flex-start;gap:18px}
-  .head .logo{width:170px;margin-top:2px}
+  .head .logo{width:170px;height:auto;object-fit:contain;flex:0 0 auto;margin-top:2px}
   .title{flex:1;display:flex;align-items:center;justify-content:center;gap:14px;margin-top:14px}
   .title h1{margin:0;color:#00a3e0;font-size:40px;font-weight:800;letter-spacing:.5px;white-space:nowrap}
   .title .divider{width:2px;align-self:stretch;background:#9fd8f5}
@@ -279,7 +279,7 @@
   <div class="deco bl"></div><div class="deco bl2"></div>
   <div class="sheet-inner">
     <div class="head">
-      <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel" width="280" height="90" loading="eager" decoding="async" onerror="this.style.display='none'">
+      <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah tour and travel" width="280" loading="eager" decoding="async" onerror="this.style.display='none'">
       <div class="title">
         <h1>{{ $seatMap->custom_title ?: 'DENAH DUDUK' }}</h1>
         <div class="divider"></div>
