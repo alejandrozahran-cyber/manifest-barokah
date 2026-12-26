@@ -33,6 +33,7 @@ class Guidebook extends Model
             'hotel_name' => '',
             'rooms' => '',
             'bus_photo' => '',
+            'hotel_photo' => '',
             'cover_photo_1' => '',
             'cover_photo_2' => '',
             'crew_photos' => [],
@@ -89,8 +90,16 @@ class Guidebook extends Model
         }
         return $rows;
     }
+    public function hotelPhoto(): ?string
+    {
+        $p = $this->field('hotel_photo');
+        return $p !== '' ? asset($p) : null;
+    }
+    /** Nama per nomor kursi, posisi dipertahankan: baris kosong = kursi kosong. */
     public function participantNames(): array
     {
-        return array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $this->field('participants'))), fn ($n) => $n !== ''));
+        $names = array_map('trim', preg_split('/\r\n|\r|\n/', $this->field('participants')));
+        while ($names && end($names) === '') array_pop($names);
+        return array_values($names);
     }
 }

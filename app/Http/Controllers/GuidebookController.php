@@ -57,6 +57,7 @@ class GuidebookController extends Controller
         $cover1 = $addMedia($guidebook->field('cover_photo_1') ?: null);
         $cover2 = $addMedia($guidebook->field('cover_photo_2') ?: null);
         $busPhoto = $addMedia($guidebook->field('bus_photo') ?: null);
+        $hotelPhoto = $addMedia($guidebook->field('hotel_photo') ?: null);
         $logo = $addMedia('images/guidebook-fixed/logo-barokah.png');
         $crewIds = [];
         foreach ($guidebook->crewRows() as $i => $c) {
@@ -67,7 +68,7 @@ class GuidebookController extends Controller
         foreach (['about','doa1','doa2','tatib','back'] as $name) {
             $fixed[$name] = $addMedia('images/guidebook-fixed/'.$name.'.jpg');
         }
-        $xml = $this->documentXml($guidebook, $cover1, $cover2, $crewIds, $fixed, $busPhoto, $logo);
+        $xml = $this->documentXml($guidebook, $cover1, $cover2, $crewIds, $fixed, $busPhoto, $logo, $hotelPhoto);
         $tmp = tempnam(sys_get_temp_dir(), 'panduan');
         $zip = new ZipArchive();
         $zip->open($tmp, ZipArchive::CREATE | ZipArchive::OVERWRITE);
@@ -94,6 +95,9 @@ class GuidebookController extends Controller
             'cover_photo_1' => SecureImageUpload::rules(5120),
             'cover_photo_2' => SecureImageUpload::rules(5120),
             'bus_photo' => SecureImageUpload::rules(5120),
+            'hotel_photo' => SecureImageUpload::rules(5120),
+            'seat_names' => ['nullable', 'array', 'max:80'],
+            'seat_names.*' => ['nullable', 'string', 'max:100'],
             'crew_photos' => ['nullable', 'array', 'max:6'],
             'crew_members' => ['nullable', 'array', 'min:1', 'max:6'],
             'crew_members.*.name' => ['required_with:crew_members', 'string', 'max:100'],
@@ -121,6 +125,18 @@ class GuidebookController extends Controller
                 $name = SecureImageUpload::store($request->file('cover_photo_'.$n), public_path('images/guidebooks'), 'cover_photo_'.$n);
                 $content['cover_photo_'.$n] = 'images/guidebooks/'.$name;
             }
+        }
+        // Editor per kursi: simpan tetap format lama satu nama per baris,
+        // baris kosong dipertahankan agar nomor kursi tidak bergeser.
+        if (array_key_exists('seat_names', $data) && is_array($data['seat_names'])) {
+            $seatNames = array_map(fn ($v) => trim(str_replace(["\r", "\n"], ' ', (string) $v)), array_values($data['seat_names']));
+            while ($seatNames && end($seatNames) === '') array_pop($seatNames);
+            $content['participants'] = implode("\n", $seatNames);
+            $content['total_seats'] = (string) max(1, min(80, (int) ($content['total_seats'] ?? 51) ?: 51));
+        }
+        if ($request->hasFile('hotel_photo')) {
+            $name = SecureImageUpload::store($request->file('hotel_photo'), public_path('images/guidebooks'), 'hotel_photo');
+            $content['hotel_photo'] = 'images/guidebooks/'.$name;
         }
         if ($request->hasFile('bus_photo')) {
             $name = SecureImageUpload::store($request->file('bus_photo'), public_path('images/guidebooks'), 'bus_photo');
@@ -170,7 +186,7 @@ class GuidebookController extends Controller
             .'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'.$cx.'" cy="'.$cy.'"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr></pic:pic>'
             .'</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
     }
-    private function documentXml(Guidebook $g, ?string $cover1, ?string $cover2, array $crewIds, array $fixed, ?string $busPhoto = null, ?string $logo = null): string
+    private function documentXml(Guidebook $g, ?string $cover1, ?string $cover2, array $crewIds, array $fixed, ?string $busPhoto = null, ?string $logo = null, ?string $hotelPhoto = null): string
     {
         $esc = fn ($t) => htmlspecialchars((string) $t, ENT_XML1, 'UTF-8');
         $p = function (string $text, bool $bold = false, int $size = 22, string $color = '0F172A', ?string $shade = null) use ($esc): string {
@@ -230,6 +246,7 @@ class GuidebookController extends Controller
         if ($g->roomRows()) {
             $body .= $page.$p('DENAH KAMAR', true, 52, '00ADED')
                 .($g->field('hotel_name') !== '' ? $p($g->field('hotel_name'), true, 28, 'E67E22') : '')
+                .$this->imageXml($hotelPhoto, 5486400, 2743200)
                 .$table(['KAMAR', 'PENGHUNI'], $g->roomRows());
         }
         $body .= $page

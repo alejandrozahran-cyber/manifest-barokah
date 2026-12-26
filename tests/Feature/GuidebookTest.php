@@ -40,6 +40,20 @@ class GuidebookTest extends TestCase
         $tujuh = collect(range(1, 7))->map(fn ($i) => ['name' => "Crew {$i}"])->all();
         $this->actingAs($user)->post('/buku-panduan', ['title' => 'Terlalu Banyak', 'crew_members' => $tujuh])->assertSessionHasErrors('crew_members');
     }
+    public function test_editor_kursi_per_nomor_dan_foto_hotel(): void
+    {
+        $user = $this->operasional();
+        $this->actingAs($user)->post('/buku-panduan', [
+            'title' => 'Panduan Kursi',
+            'content' => ['total_seats' => '4', 'hotel_name' => 'Hotel Kursi', 'rooms' => '101 | Peserta Tiga'],
+            'seat_names' => ['Peserta Satu', '', 'Peserta Tiga', ''],
+        ])->assertRedirect();
+        $g = Guidebook::first();
+        $this->assertSame(['Peserta Satu', '', 'Peserta Tiga'], $g->participantNames());
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/edit")->assertOk()->assertSee('Nama Peserta per Kursi')->assertSee('Foto Hotel');
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->assertSee('gb-hotel-photo', false)->assertSee('Hotel Kursi');
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/docx")->assertOk();
+    }
     public function test_tamu_ditolak(): void
     {
         $this->get('/buku-panduan')->assertRedirect('/login');

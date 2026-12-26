@@ -14,12 +14,17 @@
  'destination'=>'Destinasi','date_text'=>'Tanggal',
  'itinerary_title'=>'Label Itinerary','itinerary_route'=>'Rute Itinerary',
  'itinerary'=>'Itinerary (satu baris: Waktu | Agenda | Keterangan)','itinerary_note'=>'Catatan Itinerary',
- 'participants'=>'Peserta (satu nama per baris, urut nomor kursi)','total_seats'=>'Total Kursi Bus',
+ 'total_seats'=>'Total Kursi Bus',
  'bus_facilities'=>'Fasilitas Bus (satu per baris)','bus_name'=>'Nama Bus',
  'hotel_name'=>'Nama Hotel (opsional)','rooms'=>'Denah Kamar (opsional, satu baris: Kamar | Penghuni)'] @endphp
 @foreach($fields as $key=>$label)
 <label>{{ $label }}<textarea name="content[{{ $key }}]" rows="{{ in_array($key,['itinerary','participants','rooms']) ? 8 : 3 }}" data-preview="{{ $key }}">{{ old('content.'.$key,$guidebook->field($key)) }}</textarea></label>
 @endforeach
+<fieldset style="border:1px solid #E2E8F0;border-radius:12px;padding:14px;margin:14px 0">
+<legend><b>Nama Peserta per Kursi</b> <span class="muted">(kosongkan bila kursi kosong)</span></legend>
+<div id="seat-editor" style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px"></div>
+</fieldset>
+<label>Foto Hotel (tampil di halaman denah kamar)<input type="file" name="hotel_photo" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-hotel-photo"></label>
 <label>Foto Bus (tampil di halaman denah duduk)<input type="file" name="bus_photo" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-bus-photo"></label>
 <label>Foto Cover 1 (hexagon besar)<input type="file" name="cover_photo_1" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-cover-photo-1"></label>
 <label>Foto Cover 2 (hexagon kecil)<input type="file" name="cover_photo_2" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-cover-photo-2"></label>
@@ -53,6 +58,9 @@
 </div>
 <script>
 function esc(s){return s.replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+document.querySelector('[data-preview="hotel_name"]').addEventListener('input',function(){
+  document.getElementById('gb-rooms-page').style.display='block';
+});
 document.querySelectorAll('[data-preview]').forEach(function(el){
   el.addEventListener('input',function(){
     var key=el.getAttribute('data-preview');
@@ -70,16 +78,37 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
       el.value.split('\n').forEach(function(line){ if(!line.trim())return;
         var p=line.split('|').map(function(x){return x.trim()});
         out2+='<tr><td>'+esc(p[0]||'')+'</td><td>'+esc(p[1]||'')+'</td></tr>'; });
-      tb2.innerHTML=out2; page.style.display=out2?'block':'none';
+      tb2.innerHTML=out2; page.style.display=(out2||document.querySelector('[data-preview="hotel_name"]').value.trim()||document.getElementById('gb-hotel-photo').style.display!=='none')?'block':'none';
     }
-    if(key==='participants'||key==='total_seats'){
-      var names=document.querySelector('[data-preview="participants"]').value.split('\n').map(function(x){return x.trim()}).filter(Boolean);
-      var total=parseInt(document.querySelector('[data-preview="total_seats"]').value)||51;
-      if(window.gbRenderSeats) window.gbRenderSeats(total,names);
-    }
+
   });
 });
 
+(function(){
+  var editor=document.getElementById('seat-editor'); if(!editor) return;
+  var initial=@json($guidebook->participantNames());
+  var totalEl=document.querySelector('[data-preview="total_seats"]');
+  function names(){ return Array.prototype.map.call(editor.querySelectorAll('.seat-name'),function(el){return el.value.trim();}); }
+  function preview(){ var total=parseInt(totalEl.value)||51; if(window.gbRenderSeats) window.gbRenderSeats(total,names()); }
+  function build(){
+    var total=Math.max(1,Math.min(80,parseInt(totalEl.value)||51));
+    var cur=names().length?names():initial;
+    editor.innerHTML='';
+    for(var i=1;i<=total;i++){
+      var label=document.createElement('label');
+      label.style.cssText='display:flex;align-items:center;gap:8px;margin:0';
+      label.innerHTML='<span style="flex:0 0 52px;font-weight:700">Kursi '+i+'</span>';
+      var input=document.createElement('input');
+      input.className='seat-name'; input.name='seat_names['+(i-1)+']'; input.maxLength=100;
+      input.placeholder='Nama peserta kursi '+i; input.value=cur[i-1]||'';
+      input.addEventListener('input',preview);
+      label.appendChild(input); editor.appendChild(label);
+    }
+    preview();
+  }
+  totalEl.addEventListener('input',build);
+  build();
+})();
 (function(){
   var list=document.getElementById('crew-list'); if(!list) return;
   var addBtn=document.getElementById('crew-add');
@@ -137,7 +166,7 @@ document.querySelectorAll('[data-photo-preview]').forEach(function(el){
   el.addEventListener('change',function(){
     if(!el.files||!el.files[0])return;
     var img=document.getElementById(el.getAttribute('data-photo-preview'));
-    img.src=URL.createObjectURL(el.files[0]); img.style.display='block';
+    img.src=URL.createObjectURL(el.files[0]); img.style.display='block'; if(img.id==='gb-hotel-photo') document.getElementById('gb-rooms-page').style.display='block';
   });
 });
 </script>
