@@ -11,7 +11,7 @@ class Guidebook extends Model
     public const EDITABLE = [
         'cover_title','cover_subtitle','destination','date_text',
         'crew','itinerary_title','itinerary_route','itinerary','itinerary_note',
-        'participants','total_seats','bus_facilities','bus_name',
+        'participants','total_seats','bus_facilities','bus_name','hotel_name','rooms',
     ];
 
     public static function defaultContent(): array
@@ -30,6 +30,9 @@ class Guidebook extends Model
             'total_seats' => '51',
             'bus_facilities' => "AC\nTV LCD\nKaraoke\nReclining Seat\nCharger HP",
             'bus_name' => 'CITY TRANS UTAMA',
+            'hotel_name' => '',
+            'rooms' => '',
+            'bus_photo' => '',
             'cover_photo_1' => '',
             'cover_photo_2' => '',
             'crew_photos' => [],
@@ -67,6 +70,21 @@ class Guidebook extends Model
             if (trim($line) === '') continue;
             $p = array_map('trim', explode('|', $line));
             $rows[] = [$p[0] ?? '', $p[1] ?? '', $p[2] ?? ''];
+        }
+        return $rows;
+    }
+    public function busPhoto(): ?string
+    {
+        $p = $this->field('bus_photo');
+        return $p !== '' ? asset($p) : null;
+    }
+    public function roomRows(): array
+    {
+        $rows = [];
+        foreach (preg_split('/\r\n|\r|\n/', $this->field('rooms')) as $line) {
+            if (trim($line) === '') continue;
+            $p = array_map('trim', explode('|', $line, 2));
+            $rows[] = [$p[0] ?? '', $p[1] ?? ''];
         }
         return $rows;
     }

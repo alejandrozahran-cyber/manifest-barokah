@@ -16,10 +16,12 @@
  'itinerary_title'=>'Label Itinerary','itinerary_route'=>'Rute Itinerary',
  'itinerary'=>'Itinerary (satu baris: Waktu | Agenda | Keterangan)','itinerary_note'=>'Catatan Itinerary',
  'participants'=>'Peserta (satu nama per baris, urut nomor kursi)','total_seats'=>'Total Kursi Bus',
- 'bus_facilities'=>'Fasilitas Bus (satu per baris)','bus_name'=>'Nama Bus'] @endphp
+ 'bus_facilities'=>'Fasilitas Bus (satu per baris)','bus_name'=>'Nama Bus',
+ 'hotel_name'=>'Nama Hotel (opsional)','rooms'=>'Denah Kamar (opsional, satu baris: Kamar | Penghuni)'] @endphp
 @foreach($fields as $key=>$label)
-<label>{{ $label }}<textarea name="content[{{ $key }}]" rows="{{ in_array($key,['itinerary','participants']) ? 8 : 3 }}" data-preview="{{ $key }}">{{ old('content.'.$key,$guidebook->field($key)) }}</textarea></label>
+<label>{{ $label }}<textarea name="content[{{ $key }}]" rows="{{ in_array($key,['itinerary','participants','rooms']) ? 8 : 3 }}" data-preview="{{ $key }}">{{ old('content.'.$key,$guidebook->field($key)) }}</textarea></label>
 @endforeach
+<label>Foto Bus (tampil di halaman denah duduk)<input type="file" name="bus_photo" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-bus-photo"></label>
 <label>Foto Cover 1 (hexagon besar)<input type="file" name="cover_photo_1" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-cover-photo-1"></label>
 <label>Foto Cover 2 (hexagon kecil)<input type="file" name="cover_photo_2" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-cover-photo-2"></label>
 @for($i=0;$i<4;$i++)
@@ -55,6 +57,14 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
         var photo=old[idx]&&old[idx].querySelector('.gb-crew-img')?old[idx].querySelector('.gb-crew-img').outerHTML:'<div class="gb-crew-photo">👤</div>';
         out+='<div class="gb-crew-card">'+photo+'<div class="gb-crew-name">'+esc(p[0]||'')+'</div><div class="gb-crew-phone">'+esc(p[1]||'')+'</div><div class="gb-crew-role">'+esc(p[2]||'')+'</div></div>'; });
       wrap.innerHTML=out;
+    }
+    if(key==='rooms'){
+      var page=document.getElementById('gb-rooms-page');
+      var tb2=document.querySelector('#gb-rooms tbody'); var out2='';
+      el.value.split('\n').forEach(function(line){ if(!line.trim())return;
+        var p=line.split('|').map(function(x){return x.trim()});
+        out2+='<tr><td>'+esc(p[0]||'')+'</td><td>'+esc(p[1]||'')+'</td></tr>'; });
+      tb2.innerHTML=out2; page.style.display=out2?'block':'none';
     }
     if(key==='participants'||key==='total_seats'){
       var names=document.querySelector('[data-preview="participants"]').value.split('\n').map(function(x){return x.trim()}).filter(Boolean);

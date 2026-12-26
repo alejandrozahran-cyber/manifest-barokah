@@ -4,7 +4,7 @@
 <div class="gb-book" id="gb-preview">
   {{-- 1 COVER --}}
   <section class="gb-page gb-cover">
-    <img class="gb-logo-img" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" onerror="this.style.display='none'">
+    <img class="gb-logo-img" src="{{ asset('images/guidebook-fixed/logo-barokah.png') }}" alt="Barokah tour and travel" onerror="this.style.display='none'">
     <div class="gb-pt">PT. BINA BAROKAH SEJAHTERA</div>
     <div class="gb-waves">〰〰〰〰<br>〰〰〰〰</div>
     <h1 class="gb-cover-title" data-bind="cover_title">{{ $guidebook->field('cover_title') }}</h1>
@@ -41,7 +41,7 @@
 
   {{-- 6 ITINERARY --}}
   <section class="gb-page gb-white">
-    <img class="gb-logo-img small" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" onerror="this.style.display='none'">
+    <img class="gb-logo-img small" src="{{ asset('images/guidebook-fixed/logo-barokah.png') }}" alt="Barokah tour and travel" onerror="this.style.display='none'">
     <div class="gb-itin-head"><span class="gb-itin-dest" data-bind="destination">{{ $guidebook->field('destination') }}</span>
       <span class="gb-itin-sub"><b data-bind="itinerary_title">{{ $guidebook->field('itinerary_title') }}</b><br><span class="gb-green" data-bind="cover_subtitle">{{ $guidebook->field('cover_subtitle') }}</span></span></div>
     <div class="gb-ribbon">I T I N E R A R Y</div>
@@ -60,7 +60,7 @@
 
   {{-- 7 DENAH DUDUK --}}
   <section class="gb-page gb-white">
-    <img class="gb-logo-img small" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" onerror="this.style.display='none'">
+    <img class="gb-logo-img small" src="{{ asset('images/guidebook-fixed/logo-barokah.png') }}" alt="Barokah tour and travel" onerror="this.style.display='none'">
     <div class="gb-itin-head"><span class="gb-itin-dest">DENAH DUDUK</span>
       <span class="gb-itin-sub"><b>Privat Trip</b><br><span class="gb-green" data-bind="destination">{{ $guidebook->field('destination') }}</span></span></div>
     <div class="gb-seat-wrap">
@@ -73,8 +73,30 @@
     </div>
     <div class="gb-bus-foot">
       <div><b>FASILITAS BUS :</b><div class="gb-fac" data-bind="bus_facilities">{{ $guidebook->field('bus_facilities') }}</div></div>
-      <div class="gb-bus-name" data-bind="bus_name">{{ $guidebook->field('bus_name') }}</div>
+      <div class="gb-bus-right">
+        <img id="gb-bus-photo" class="gb-bus-photo" src="{{ $guidebook->busPhoto() ?? '' }}" alt="Foto bus" @unless($guidebook->busPhoto()) style="display:none" @endunless>
+        <div class="gb-bus-name" data-bind="bus_name">{{ $guidebook->field('bus_name') }}</div>
+      </div>
     </div>
+  </section>
+
+  {{-- DENAH KAMAR (opsional, tampil bila diisi) --}}
+  <section class="gb-page gb-white" id="gb-rooms-page" @unless($guidebook->roomRows()) style="display:none" @endunless>
+    <img class="gb-logo-img small" src="{{ asset('images/guidebook-fixed/logo-barokah.png') }}" alt="Barokah tour and travel">
+    <div class="gb-itin-head"><span class="gb-itin-dest">DENAH KAMAR</span>
+      <span class="gb-itin-sub"><b data-bind="hotel_name">{{ $guidebook->field('hotel_name') }}</b><br><span class="gb-green" data-bind="destination">{{ $guidebook->field('destination') }}</span></span></div>
+    <div class="gb-ribbon">K A M A R</div>
+    <div class="gb-itin-date" data-bind="date_text">{{ $guidebook->field('date_text') }}</div>
+    <table class="gb-table gb-rooms" id="gb-rooms">
+      <colgroup><col style="width:28%"><col style="width:72%"></colgroup>
+      <thead><tr><th>KAMAR</th><th>PENGHUNI</th></tr></thead>
+      <tbody>
+      @foreach($guidebook->roomRows() as $r)
+      <tr><td>{{ $r[0] }}</td><td>{{ $r[1] }}</td></tr>
+      @endforeach
+      </tbody>
+    </table>
+    <div class="gb-note">NB : Pembagian kamar dapat berubah menyesuaikan kondisi di lapangan</div>
   </section>
 
   {{-- 8 BACK COVER (tetap) --}}
@@ -133,7 +155,7 @@
 .gb-names{flex:1}.gb-names td{padding:.55cqw 1cqw;font-size:1.75cqw}
 .gb-bus-foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:4%}
 .gb-fac{white-space:pre-line;margin-left:2cqw;font-weight:600;font-size:2cqw}
-.gb-bus-name{background:#F7BE00;color:#fff;font-weight:800;font-size:3.3cqw;padding:1.2cqw 4cqw;clip-path:polygon(4% 0,96% 0,100% 50%,96% 100%,4% 100%,0 50%)}
+.gb-bus-right{text-align:center;flex:0 0 46%}.gb-bus-photo{width:100%;height:17cqw;object-fit:cover;display:block;margin-bottom:1cqw}.gb-rooms td{white-space:normal;padding:1.4cqw 1.8cqw;font-size:2.2cqw}.gb-bus-name{background:#F7BE00;color:#fff;font-weight:800;font-size:3.3cqw;padding:1.2cqw 4cqw;clip-path:polygon(4% 0,96% 0,100% 50%,96% 100%,4% 100%,0 50%)}
 @media print{.gb-page{border-radius:0;margin:0;width:210mm;height:296mm;aspect-ratio:auto}@page{size:A4 portrait;margin:0}body{margin:0}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 </style>
 <script>

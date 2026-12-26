@@ -16,7 +16,7 @@ class GuidebookTest extends TestCase
         $user = $this->operasional();
         $this->actingAs($user)->post('/buku-panduan', [
             'title' => 'Panduan Uji',
-            'content' => ['cover_title' => 'ROMBONGAN UJI', 'destination' => 'PANGALENGAN', 'participants' => "Peserta Satu\nPeserta Dua", 'prayer' => 'DOA DIUBAH', 'about' => 'ABOUT DIUBAH'],
+            'content' => ['cover_title' => 'ROMBONGAN UJI', 'destination' => 'PANGALENGAN', 'participants' => "Peserta Satu\nPeserta Dua", 'hotel_name' => 'Hotel Uji', 'rooms' => "101 | Peserta Satu, Peserta Dua", 'prayer' => 'DOA DIUBAH', 'about' => 'ABOUT DIUBAH'],
         ])->assertRedirect();
         $g = Guidebook::first();
         $this->assertNotNull($g);
@@ -24,7 +24,7 @@ class GuidebookTest extends TestCase
         $this->assertArrayNotHasKey('about', $g->content);
         $this->actingAs($user)->get('/buku-panduan')->assertOk()->assertSee('Buku Panduan');
         $this->actingAs($user)->get("/buku-panduan/{$g->id}/edit")->assertOk()->assertSee('ROMBONGAN UJI');
-        $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->assertSee('DENAH DUDUK')->assertSee('guidebook-fixed/doa1.jpg', false);
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->assertSee('DENAH DUDUK')->assertSee('guidebook-fixed/doa1.jpg', false)->assertSee('DENAH KAMAR')->assertSee('Hotel Uji')->assertSee('guidebook-fixed/logo-barokah.png', false);
         $this->actingAs($user)->get("/buku-panduan/{$g->id}/docx")->assertOk();
     }
     public function test_tamu_ditolak(): void
