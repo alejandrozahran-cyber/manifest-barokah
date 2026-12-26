@@ -207,6 +207,27 @@
   html[data-theme="dark"] .login-form input{color:#E6F2F9;background:rgba(8,28,42,.92);border-color:rgba(140,205,245,.28)}
   html[data-theme="dark"] .login-form input:focus{background:rgba(10,36,54,.96)}
   @media (max-width:760px){.login-form{backdrop-filter:blur(12px) saturate(160%);-webkit-backdrop-filter:blur(12px) saturate(160%)}}
+
+  /* REDESIGN TOTAL v2 login: kartu kaca premium di atas azure+pink */
+  .login-shell{border-radius:40px;max-width:980px;margin:34px auto;
+    border:1px solid rgba(255,255,255,.9);
+    box-shadow:0 34px 80px rgba(0,92,155,.24),inset 0 1px 0 #fff}
+  .login-hero{background:
+      radial-gradient(340px 340px at 92% 96%,rgba(246,168,200,.62),transparent 68%),
+      radial-gradient(120% 90% at 50% -10%,rgba(255,255,255,.95),transparent 55%),
+      linear-gradient(168deg,#DFF4FF 0%,#AEE3FF 52%,#7FD0FF 100%)}
+  .login-hero h2{font-size:34px;font-weight:600}
+  .login-form{background:linear-gradient(168deg,rgba(255,255,255,.82),rgba(240,250,255,.60));
+    backdrop-filter:blur(18px) saturate(175%);-webkit-backdrop-filter:blur(18px) saturate(175%)}
+  .login-form h1{font-size:42px;font-weight:600}
+  .login-form input{background:rgba(255,255,255,.9);border:1px solid rgba(0,105,170,.16);padding:15px 22px}
+  .login-form .btn{background:#0B2233;box-shadow:0 16px 34px rgba(6,32,50,.32)}
+  .login-form .btn:hover{background:#12344E}
+  html[data-theme="dark"] .login-hero{background:
+      radial-gradient(340px 340px at 92% 96%,rgba(217,108,155,.36),transparent 68%),
+      linear-gradient(168deg,#2A5878 0%,#1E4767 60%,#173A57 100%)}
+  html[data-theme="dark"] .login-form{background:linear-gradient(168deg,rgba(64,104,132,.72),rgba(38,72,98,.60))}
+  html[data-theme="dark"] .login-form input{background:rgba(16,44,66,.72);border-color:rgba(190,228,250,.30)}
 </style>
 
 <div class="login-shell" id="login-shell">

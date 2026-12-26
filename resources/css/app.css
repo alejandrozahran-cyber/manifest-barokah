@@ -4,6 +4,16 @@
 @source '../../storage/framework/views/*.php';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
 }
+
+/* Barokah Manifest — tema Tailwind opsi E vivid azure + pink Elena */
+@theme {
+    --color-azure: #00AAFF;
+    --color-azure-deep: #0086D6;
+    --color-navy: #06283F;
+    --color-pink-elena: #F6B8D0;
+    --color-pink-elena-deep: #D96C9B;
+}
+@source '../views/**/*.blade.php';

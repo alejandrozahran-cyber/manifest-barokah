@@ -3,7 +3,7 @@
 @section('content')
 @php use App\Support\Rupiah; @endphp
 
-<div class="page-head">
+<div class="page-head flex flex-wrap items-end justify-between gap-4">
     <div class="page-head-text">
         <span class="eyebrow">Manifest Keberangkatan</span>
         <h1>Daftar Trip</h1>
@@ -13,6 +13,7 @@
 </div>
 
 
+<div id="react-trip-dashboard">
 <div class="grid">
     <div class="stat"><div class="label">Total uang masuk</div><div class="value">{{ Rupiah::format($totalMoneyIn) }}</div></div>
     <div class="stat"><div class="label">Total belum lunas</div><div class="value">{{ Rupiah::format($totalOutstanding) }}</div></div>
@@ -46,7 +47,30 @@
         <a class="btn yellow" href="{{ route('trips.create') }}">Buat Trip Baru</a>
     </div>
 @endforelse
+</div>
 {{ $trips->links() }}
+<script type="application/json" id="react-trip-data">@json([
+    'totalMoneyIn' => $totalMoneyIn,
+    'totalOutstanding' => $totalOutstanding,
+    'totalTrips' => $trips->total(),
+    'trips' => $trips->map(fn ($trip) => [
+        'id' => $trip->id,
+        'name' => $trip->name,
+        'date' => $trip->departure_date->translatedFormat('l, d F Y'),
+        'price' => $trip->price_per_person,
+        'url' => route('trips.show', $trip),
+        'photo' => $trip->photoUrl(),
+        'participants' => $trip->participants_count.' nama ('.$trip->seatsTaken().' org)',
+        'seatsLeft' => $trip->seatsLeft(),
+        'quota' => $trip->seat_quota,
+        'moneyIn' => $trip->moneyIn(),
+        'outstanding' => $trip->moneyOutstanding(),
+    ])->values(),
+])</script>
+<script defer src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+<script defer src="{{ asset('js/react-manifest.js') }}?v=1"></script>
 
 <h2>Buat dari template</h2>
 @foreach ($templates as $i => $template)

@@ -1,0 +1,26 @@
+/* Tailwind CSS v4 — subset utilities terkompilasi statis untuk Manifest.
+   Dipakai layout/dashboard/login tanpa runtime CDN dan tanpa build di
+   Hostinger (ringan, HP RAM 4GB). Sumber tema: resources/css/app.css.
+   Preflight TIDAK disertakan agar halaman lama/invoice cetak tidak berubah. */
+.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.block{display:block}.hidden{display:none}
+.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}
+.items-end{align-items:flex-end}.items-start{align-items:flex-start}
+.justify-between{justify-content:space-between}.justify-center{justify-content:center}
+.gap-2{gap:.5rem}.gap-3{gap:.75rem}.gap-4{gap:1rem}.gap-5{gap:1.25rem}
+.w-full{width:100%}.max-w-full{max-width:100%}.min-w-0{min-width:0}
+.rounded-full{border-radius:999px}.rounded-3xl{border-radius:1.5rem}
+.font-medium{font-weight:500}.font-semibold{font-weight:600}.font-bold{font-weight:700}
+.text-sm{font-size:.875rem;line-height:1.25rem}.text-base{font-size:1rem;line-height:1.5rem}
+.text-lg{font-size:1.125rem;line-height:1.75rem}.text-xl{font-size:1.25rem;line-height:1.75rem}
+.text-center{text-align:center}.uppercase{text-transform:uppercase}
+.tracking-wide{letter-spacing:.025em}.leading-tight{line-height:1.25}
+.mt-2{margin-top:.5rem}.mt-4{margin-top:1rem}.mb-2{margin-bottom:.5rem}.mb-4{margin-bottom:1rem}
+.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}
+.shadow-lg{box-shadow:0 10px 15px -3px rgb(0 0 0/.1),0 4px 6px -4px rgb(0 0 0/.1)}
+.backdrop-blur{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.backdrop-blur-xl{backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px)}
+.bg-white\/60{background-color:rgb(255 255 255/.6)}.bg-white\/80{background-color:rgb(255 255 255/.8)}
+.text-azure{color:#00AAFF}.bg-azure{background-color:#00AAFF}
+.text-pink-elena{color:#D96C9B}.bg-pink-elena{background-color:#F6B8D0}
+@media(min-width:768px){.md\:flex{display:flex}.md\:hidden{display:none}}
+@media(min-width:1100px){.xl\:flex{display:flex}.xl\:hidden{display:none}}

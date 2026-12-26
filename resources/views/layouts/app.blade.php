@@ -4,12 +4,13 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#EAF6FF">
-    <script>try{var t=localStorage.getItem("manifest-theme");if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
+    <script>try{if(localStorage.getItem("manifest-theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
     <meta name="robots" content="noindex, nofollow">
     <title>@yield('title', 'Barokah Manifest') — Barokah Tour Indonesia</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('css/tailwind-utilities.css') }}?v=1">
     <style>
         /* Barokah Manifest — Premium Apple Glass TERANG.
            Latar putih/abu sangat muda, kartu glass putih, aksen
@@ -64,7 +65,7 @@
         header .brand-logo{height:30px;width:auto;max-width:118px;object-fit:contain;flex:0 0 auto;
 }
         main{max-width:1040px;margin:0 auto;padding:26px 16px 72px}
-        main>*{animation:fadeUp .4s var(--ease) both}
+        main>*{animation:none}
         .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:11px;font-weight:700;
             letter-spacing:.22em;text-transform:uppercase;color:var(--azure-deep);margin:6px 0 2px}
         .eyebrow::before{content:"";width:22px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--azure),transparent)}
@@ -467,10 +468,218 @@
             .theme-toggle{width:40px;height:40px}
             main{padding:20px 12px 60px}
         }
+
+        /* ============================================================
+           REDESIGN TOTAL v2 — premium frosted glass opsi E.
+           Tata letak baru: sidebar kaca melayang (desktop),
+           dock bawah kaca (HP), top bar hanya untuk login/tamu.
+           Default TERANG vivid azure; gelap = biru slate lembut,
+           bukan hitam pekat. Blur hanya sidebar/dock/header.
+           ============================================================ */
+        :root{--pink:#F6B8D0;--pink-deep:#D96C9B;--navy:#0A2E47;--ink:#10344C;
+            --muted:#47687C;--faint:#6C8A9B;--line:rgba(255,255,255,.85);
+            --glass:rgba(255,255,255,.62);--glass-strong:rgba(255,255,255,.82);
+            --shadow:0 18px 44px rgba(0,92,155,.13),0 3px 10px rgba(0,92,155,.06)}
+        body{background:linear-gradient(160deg,#AEE3FF 0%,#D8F2FF 34%,#F2FAFF 62%,#FFF5F9 100%);
+            background-attachment:fixed;font-size:15.5px}
+        body::before{content:"";position:fixed;z-index:0;right:-150px;top:16%;width:440px;height:440px;
+            border-radius:50%;pointer-events:none;
+            background:radial-gradient(circle,rgba(246,168,200,.55),rgba(246,168,200,0) 68%)}
+        body::after{content:"";position:fixed;z-index:0;left:-170px;bottom:-140px;width:480px;height:480px;
+            border-radius:50%;pointer-events:none;
+            background:radial-gradient(circle,rgba(0,170,255,.34),rgba(0,170,255,0) 68%)}
+        .glass-surface,nav.mainnav{background:linear-gradient(155deg,rgba(255,255,255,.72),rgba(255,255,255,.44));
+            border:1px solid rgba(255,255,255,.85);
+            backdrop-filter:blur(18px) saturate(175%);-webkit-backdrop-filter:blur(18px) saturate(175%);
+            box-shadow:0 20px 48px rgba(0,92,155,.16),inset 0 1px 0 rgba(255,255,255,.95)}
+        h1{font-size:clamp(32px,4.6vw,46px);font-weight:600;letter-spacing:-.032em;color:var(--navy)}
+        h2{font-size:21px;font-weight:600}
+        .eyebrow{color:var(--pink-deep)}
+        .eyebrow::before{background:linear-gradient(90deg,var(--pink-deep),transparent)}
+        .page-head{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:flex-end;justify-content:space-between;margin:4px 0 20px}
+        .page-head .muted{max-width:62ch;margin:2px 0 0}
+        .card,.stat{background:linear-gradient(155deg,rgba(255,255,255,.78),rgba(255,255,255,.52));
+            border:1px solid rgba(255,255,255,.9);border-radius:30px;padding:26px;box-shadow:var(--shadow)}
+        .card:hover,.stat:hover{transform:none;border-color:#fff}
+        .stat::before{display:none}
+        .stat .label{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.16em}
+        .stat .label::before{content:"";width:8px;height:8px;border-radius:50%;
+            background:linear-gradient(145deg,var(--azure),var(--pink-deep))}
+        .stat .value{font-size:clamp(24px,3vw,32px);font-weight:700;margin-top:8px}
+        .btn{border-radius:999px;padding:13px 24px;font-weight:600;border-color:transparent;
+            background:linear-gradient(145deg,#2EBDFF,#00AAFF 48%,#0086D6);
+            box-shadow:0 12px 26px rgba(0,140,220,.32),inset 0 1px 0 rgba(255,255,255,.55)}
+        .page-head .btn{background:#0B2233;box-shadow:0 14px 30px rgba(6,32,50,.30),inset 0 1px 0 rgba(255,255,255,.22)}
+        .page-head .btn:hover{background:#12344E}
+        .btn.ghost{background:rgba(255,255,255,.75);color:var(--navy);border:1px solid rgba(255,255,255,.95);
+            box-shadow:0 8px 20px rgba(0,92,155,.10),inset 0 1px 0 #fff}
+        .btn.ghost:hover{background:#fff}
+        input,select,textarea{background:rgba(255,255,255,.88);border:1px solid rgba(0,105,170,.16);
+            border-radius:18px;padding:14px 18px}
+        .trip-photo{width:calc(100% + 52px);height:215px;margin:-26px -26px 20px;border-bottom:0}
+        .money{gap:8px 22px;font-size:13.5px}
+        .money b{font-size:15px}
+        /* ---------- Header tamu/login: top bar kaca ---------- */
+        body:not(.app-shell) header{position:sticky;top:14px;z-index:50;margin:14px auto 0;
+            width:calc(100% - 28px);max-width:1120px;border-radius:26px;padding:14px 20px}
+        body:not(.app-shell) main{max-width:1120px;margin:0 auto;padding:26px 18px 76px}
+        /* ---------- Nav: ikon garis tipis dalam lingkaran kaca ---------- */
+        nav.mainnav a,nav.mainnav .nav-toggle{color:#2C5269;font-weight:500}
+        nav.mainnav a svg,nav.mainnav .nav-toggle svg{stroke-width:1.6}
+        /* ---------- Desktop: sidebar kaca melayang ---------- */
+        @media (min-width:1100px){
+            body.app-shell header{position:fixed;z-index:60;left:18px;top:18px;bottom:18px;width:258px;
+                margin:0;padding:24px 18px;border-radius:34px;display:flex;flex-direction:column;
+                align-items:stretch;justify-content:flex-start;gap:18px;animation:none}
+            body.app-shell header .brand{flex-direction:column;align-items:flex-start;gap:12px;overflow:visible}
+            body.app-shell header .brand-logo{height:38px;max-width:170px}
+            body.app-shell header .brand-text{font-size:21px;white-space:normal}
+            body.app-shell nav.mainnav{position:static;flex:1 1 auto;min-height:0;overflow-y:auto;
+                margin:0;padding:0;background:none;border:0;box-shadow:none;
+                backdrop-filter:none;-webkit-backdrop-filter:none;scrollbar-width:none}
+            body.app-shell nav.mainnav::-webkit-scrollbar{display:none}
+            body.app-shell .nav-scroll{flex-direction:column;overflow:visible;gap:4px;padding:0}
+            body.app-shell nav.mainnav a,body.app-shell nav.mainnav .nav-toggle{
+                width:100%;padding:9px 12px;border-radius:18px;font-size:14px;gap:12px}
+            body.app-shell nav.mainnav a svg,body.app-shell nav.mainnav .nav-toggle svg{
+                width:38px;height:38px;padding:9px;border-radius:50%;flex:0 0 auto;
+                background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.95);
+                box-shadow:inset 0 1px 0 #fff,0 4px 12px rgba(0,92,155,.08)}
+            body.app-shell nav.mainnav a:hover,body.app-shell nav.mainnav .nav-toggle:hover{
+                background:rgba(255,255,255,.55);color:var(--navy)}
+            body.app-shell nav.mainnav a.active,body.app-shell nav.mainnav .nav-toggle.active{
+                background:rgba(255,255,255,.92);color:var(--navy);font-weight:700;
+                box-shadow:0 12px 28px rgba(0,92,155,.16),inset 0 1px 0 #fff}
+            body.app-shell nav.mainnav a.active svg,body.app-shell nav.mainnav .nav-toggle.active svg{
+                background:linear-gradient(145deg,#2EBDFF,#0086D6);color:#fff;border-color:transparent}
+            body.app-shell .nav-sub{flex-direction:column;overflow:visible;border-top:0;
+                margin:2px 0 8px 50px;padding:0;gap:2px}
+            body.app-shell .nav-sub a{width:auto;padding:8px 14px;font-size:13px;background:transparent;border:0;border-radius:999px}
+            body.app-shell .nav-sub a.active{background:rgba(255,255,255,.9)}
+            body.app-shell .header-actions{order:3;justify-content:space-between;width:100%}
+            body.app-shell main{margin:0 0 0 294px;max-width:1160px;padding:38px 40px 80px}
+        }
+        /* ---------- HP/tablet: top bar + dock bawah ---------- */
+        @media (max-width:1099px){
+            body.app-shell header{position:sticky;top:12px;z-index:55;margin:12px auto 0;
+                width:calc(100% - 24px);max-width:1120px;border-radius:26px;padding:12px 16px;animation:none}
+            body.app-shell main{max-width:1120px;margin:0 auto;padding:22px 14px 128px}
+            body.app-shell nav.mainnav{position:fixed;z-index:60;left:12px;right:12px;bottom:12px;top:auto;
+                margin:0;padding:8px;border-radius:30px}
+            body.app-shell .nav-scroll{gap:2px;padding:0;scrollbar-width:none}
+            body.app-shell .nav-scroll::-webkit-scrollbar{display:none}
+            body.app-shell nav.mainnav a,body.app-shell nav.mainnav .nav-toggle{
+                flex-direction:column;gap:4px;padding:7px 10px;border-radius:22px;
+                font-size:10px;font-weight:600;line-height:1.15;text-align:center}
+            body.app-shell nav.mainnav a svg,body.app-shell nav.mainnav .nav-toggle svg{
+                width:42px;height:42px;padding:10px;border-radius:50%;
+                background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.95)}
+            body.app-shell nav.mainnav a.active,body.app-shell nav.mainnav .nav-toggle.active{
+                background:transparent;box-shadow:none;color:var(--navy)}
+            body.app-shell nav.mainnav a.active svg,body.app-shell nav.mainnav .nav-toggle.active svg{
+                background:linear-gradient(145deg,#2EBDFF,#0086D6);color:#fff;border-color:transparent;
+                box-shadow:0 10px 22px rgba(0,140,220,.38)}
+            body.app-shell .nav-sub{position:fixed;left:12px;right:12px;bottom:104px;z-index:59;
+                flex-wrap:wrap;overflow:visible;margin:0;padding:14px;border-radius:26px;
+                background:linear-gradient(155deg,rgba(255,255,255,.88),rgba(255,255,255,.66));
+                border:1px solid rgba(255,255,255,.9);
+                backdrop-filter:blur(18px) saturate(175%);-webkit-backdrop-filter:blur(18px) saturate(175%);
+                box-shadow:0 20px 48px rgba(0,92,155,.20)}
+            body.app-shell .nav-sub a{padding:9px 15px}
+            .trip-photo{width:calc(100% + 40px);margin:-20px -20px 18px;height:190px}
+            .card,.stat{padding:20px;border-radius:26px}
+        }
+        /* ---------- Mode gelap LEMBUT: biru slate, bukan hitam ---------- */
+        html[data-theme="dark"]{--navy:#F4FAFE;--ink:#EAF4FA;--muted:#B9D2E0;--faint:#93B4C6;
+            --glass:rgba(38,72,98,.62);--shadow:0 18px 44px rgba(4,26,42,.34)}
+        html[data-theme="dark"] body{background:linear-gradient(160deg,#2A5878 0%,#1E4767 42%,#173A57 72%,#2A3D5C 100%)}
+        html[data-theme="dark"] .glass-surface,html[data-theme="dark"] nav.mainnav{
+            background:linear-gradient(155deg,rgba(64,104,132,.58),rgba(38,72,98,.46));
+            border-color:rgba(190,228,250,.34);
+            box-shadow:0 20px 48px rgba(4,26,42,.36),inset 0 1px 0 rgba(255,255,255,.16)}
+        html[data-theme="dark"] .card,html[data-theme="dark"] .stat{
+            background:linear-gradient(155deg,rgba(52,90,118,.66),rgba(34,66,92,.54));
+            border-color:rgba(190,228,250,.30)}
+        html[data-theme="dark"] nav.mainnav a,html[data-theme="dark"] nav.mainnav .nav-toggle{color:#D7E9F3}
+        html[data-theme="dark"] nav.mainnav a svg,html[data-theme="dark"] nav.mainnav .nav-toggle svg{
+            background:rgba(255,255,255,.14);border-color:rgba(190,228,250,.34);box-shadow:none}
+        html[data-theme="dark"] nav.mainnav a.active,html[data-theme="dark"] nav.mainnav .nav-toggle.active{
+            background:rgba(255,255,255,.92);color:#0A2E47}
+        @media (max-width:1099px){
+            html[data-theme="dark"] body.app-shell nav.mainnav a.active,
+            html[data-theme="dark"] body.app-shell nav.mainnav .nav-toggle.active{background:transparent;color:#fff}
+            html[data-theme="dark"] body.app-shell .nav-sub{
+                background:linear-gradient(155deg,rgba(64,104,132,.9),rgba(38,72,98,.86));
+                border-color:rgba(190,228,250,.34)}
+        }
+        html[data-theme="dark"] .btn.ghost{background:rgba(255,255,255,.14);color:#EAF4FA;border-color:rgba(190,228,250,.34)}
+        html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{
+            background:rgba(16,44,66,.72);border-color:rgba(190,228,250,.30);color:#EAF4FA}
+        @media print{body::before,body::after{display:none}body.app-shell main{margin:0;padding:0}}
+
+        /* REDESIGN v3 — kontras tegas + sidebar/dock terpisah dari header.
+           Teks tidak boleh pucat: tinta navy pekat di atas kaca putih. */
+        :root{--navy:#06283F;--ink:#0C3049;--muted:#33566B;--faint:#527488}
+        .card,.stat{background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(255,255,255,.74))}
+        .stat .value,.card strong{color:var(--navy)}
+        .muted{color:var(--muted)}
+        @media (min-width:1100px){
+            body.app-shell header{bottom:auto;height:auto;padding:22px 20px;gap:16px}
+            body.app-shell nav.mainnav{position:fixed;z-index:59;left:18px;top:196px;bottom:18px;width:258px;
+                margin:0;padding:14px;border-radius:34px;overflow-y:auto;scrollbar-width:none;
+                background:linear-gradient(155deg,rgba(255,255,255,.72),rgba(255,255,255,.44));
+                border:1px solid rgba(255,255,255,.85);
+                backdrop-filter:blur(18px) saturate(175%);-webkit-backdrop-filter:blur(18px) saturate(175%);
+                box-shadow:0 20px 48px rgba(0,92,155,.16),inset 0 1px 0 rgba(255,255,255,.95)}
+            body.app-shell nav.mainnav::-webkit-scrollbar{display:none}
+            body.app-shell .nav-scroll{flex-direction:column;overflow:visible;gap:4px;padding:0}
+            body.app-shell nav.mainnav a,body.app-shell nav.mainnav .nav-toggle{
+                width:100%;padding:8px 10px;border-radius:20px;font-size:14px;gap:12px}
+            body.app-shell nav.mainnav a svg,body.app-shell nav.mainnav .nav-toggle svg{
+                width:40px;height:40px;padding:10px;border-radius:50%;flex:0 0 auto;
+                background:rgba(255,255,255,.85);border:1px solid #fff;
+                box-shadow:inset 0 1px 0 #fff,0 4px 12px rgba(0,92,155,.10)}
+            body.app-shell nav.mainnav a:hover,body.app-shell nav.mainnav .nav-toggle:hover{
+                background:rgba(255,255,255,.62);color:var(--navy)}
+            body.app-shell nav.mainnav a.active,body.app-shell nav.mainnav .nav-toggle.active{
+                background:#fff;color:var(--navy);font-weight:700;
+                box-shadow:0 12px 28px rgba(0,92,155,.18),inset 0 1px 0 #fff}
+            body.app-shell nav.mainnav a.active svg,body.app-shell nav.mainnav .nav-toggle.active svg{
+                background:linear-gradient(145deg,#2EBDFF,#0086D6);color:#fff;border-color:transparent}
+            body.app-shell .nav-sub{flex-direction:column;overflow:visible;border-top:0;
+                margin:2px 0 8px 52px;padding:0;gap:2px}
+            body.app-shell .nav-sub a{width:auto;padding:8px 14px;font-size:13px;background:transparent;border:0}
+            body.app-shell .nav-sub a.active{background:#fff}
+        }
+        @media (max-width:1099px){
+            body.app-shell nav.mainnav a,body.app-shell nav.mainnav .nav-toggle{color:#2C5269}
+            body.app-shell nav.mainnav a.active,body.app-shell nav.mainnav .nav-toggle.active{color:var(--navy)}
+        }
+        html[data-theme="dark"] .card,html[data-theme="dark"] .stat{
+            background:linear-gradient(155deg,rgba(58,98,128,.78),rgba(40,74,100,.66))}
+        html[data-theme="dark"] .stat .value,html[data-theme="dark"] .card strong{color:#fff}
+        html[data-theme="dark"] .muted{color:#C9DEEA}
+        @media (min-width:1100px){
+            html[data-theme="dark"] body.app-shell nav.mainnav{
+                background:linear-gradient(155deg,rgba(64,104,132,.62),rgba(38,72,98,.50));
+                border-color:rgba(190,228,250,.34)}
+        }
+
+        /* poles v3 */
+        .bell,.theme-toggle{flex:0 0 auto}
+        @media (min-width:1100px){body.app-shell .logout{padding:10px 13px;font-size:12.5px}}
+        @media (max-width:700px){
+            #react-trip-dashboard .grid{grid-template-columns:repeat(3,1fr);gap:8px}
+            #react-trip-dashboard .stat{padding:14px 12px;border-radius:22px}
+            #react-trip-dashboard .stat .label{font-size:9.5px;letter-spacing:.08em}
+            #react-trip-dashboard .stat .value{font-size:16.5px}
+        }
+        html[data-theme="dark"] body.app-shell nav.mainnav a,
+        html[data-theme="dark"] body.app-shell nav.mainnav .nav-toggle{color:#D7E9F3}
     </style>
     @include('partials.frontend-guard')
 </head>
-<body>
+<body class="@auth app-shell @endauth">
 <header class="glass-surface">
     <div class="brand">
         <img class="brand-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" width="744" height="194" loading="eager" fetchpriority="high" decoding="async" onerror="this.style.display='none'">
@@ -515,20 +724,6 @@
         </div>
     @endauth
 </header>
-<main>
-    @if (session('success'))
-        <div class="flash no-print">{{ session('success') }}</div>
-    @endif
-    @if (session('error'))
-        <div class="errors no-print"><div>{{ session('error') }}</div></div>
-    @endif
-    @if ($errors->any())
-        <div class="errors no-print">
-            @foreach ($errors->all() as $error)
-                <div>{{ $error }}</div>
-            @endforeach
-        </div>
-    @endif
     @auth
     @php
         $invoiceRoutes = request()->routeIs('invoices.*', 'invoice-settings.*', 'invoice-signers.*', 'participants.invoice*');
@@ -611,6 +806,21 @@
         <noscript><style>.nav-sub{display:flex}</style></noscript>
     </nav>
     @endauth
+
+<main>
+    @if (session('success'))
+        <div class="flash no-print">{{ session('success') }}</div>
+    @endif
+    @if (session('error'))
+        <div class="errors no-print"><div>{{ session('error') }}</div></div>
+    @endif
+    @if ($errors->any())
+        <div class="errors no-print">
+            @foreach ($errors->all() as $error)
+                <div>{{ $error }}</div>
+            @endforeach
+        </div>
+    @endif
     @yield('content')
 </main>
 @auth
