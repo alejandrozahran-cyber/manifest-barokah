@@ -57,9 +57,20 @@
 @if($package->notes)<h3>Catatan</h3><p style="white-space:pre-line">{{ $package->notes }}</p>@endif
 </div>
 
+<div class="card"><h2 style="margin-top:0">Media Promosi Masbro AI</h2>
+<p class="muted">Gambar promosi digenerate Gemini (stacking key), tanpa harga/fasilitas karangan. Video: prompt siap pakai untuk Google Flow/Veo; generate video otomatis belum aktif karena provider video gratis via API belum terbukti tersedia.</p>
+@if($errors->has('media'))<p class="badge belum">{{ $errors->first('media') }}</p>@endif
+<p class="row">
+<form method="POST" action="{{ route('packages.ai-image',$package) }}">@csrf<button class="btn small">Generate Gambar Promosi</button></form>
+<form method="POST" action="{{ route('packages.ai-video-prompt',$package) }}">@csrf<button class="btn ghost small">Buat Prompt Video</button></form>
+</p>
+@if($package->promo_image_path)<p><img src="{{ asset('storage/'.$package->promo_image_path) }}" alt="Gambar promosi {{ $package->title }}" style="max-width:100%;border-radius:12px"></p>
+<p><a class="btn small" href="{{ route('packages.promo-image',$package) }}">Unduh Gambar</a></p>@endif
+@if($package->promo_video_prompt)<label>Prompt video (salin ke Google Flow/Veo)</label><textarea rows="7" readonly onclick="this.select()">{{ $package->promo_video_prompt }}</textarea>@endif
+</div>
 <div class="card"><h2 style="margin-top:0">Chat Masbro AI</h2>
 <p class="muted">Masbro AI jago travel: revisi itinerary, cek jadwal tidak realistis, saran hemat, variasi hemat/standar/premium. Harga tetap hanya dari Harga Vendor; hitungan server.
-@if(!$aiConfigured)<br><strong>AI belum dikonfigurasi:</strong> isi GEMINI_API_KEY, GROQ_API_KEY, atau OPENROUTER_API_KEY di .env server.@endif</p>
+@if(!$aiConfigured)<br><strong>AI belum dikonfigurasi:</strong> isi GEMINI_API_KEYS, GROQ_API_KEYS, atau OPENROUTER_API_KEYS (banyak key dipisah koma) di .env server.@endif</p>
 <div id="chat-log">
 @foreach($package->ai_messages ?? [] as $m)
 <p><strong>{{ ($m['role'] ?? '') === 'assistant' ? 'Masbro AI' : 'Kamu' }}:</strong> {{ $m['content'] }}</p>

@@ -67,6 +67,9 @@ Route::middleware('auth')->group(function () {
     Route::post('/buat-paket/{package}/duplikat', [TourPackageController::class, 'duplicate'])->name('packages.duplicate');
     Route::get('/buat-paket/{package}/cetak', [TourPackageController::class, 'print'])->name('packages.print');
     Route::get('/buat-paket/{package}/whatsapp', [TourPackageController::class, 'whatsapp'])->name('packages.whatsapp');
+    Route::post('/buat-paket/{package}/ai-image', [TourPackageController::class, 'aiImage'])->middleware('throttle:10,1')->name('packages.ai-image');
+    Route::post('/buat-paket/{package}/ai-video-prompt', [TourPackageController::class, 'aiVideoPrompt'])->name('packages.ai-video-prompt');
+    Route::get('/buat-paket/{package}/promo-image', [TourPackageController::class, 'promoImage'])->name('packages.promo-image');
     Route::post('/buat-paket/{package}/ai-chat', [TourPackageController::class, 'aiChat'])->middleware('throttle:20,1')->name('packages.ai-chat');
     Route::get('/harga-vendor', [VendorPriceController::class, 'index'])->name('vendor-prices.index');
     Route::post('/harga-vendor', [VendorPriceController::class, 'store'])->name('vendor-prices.store');

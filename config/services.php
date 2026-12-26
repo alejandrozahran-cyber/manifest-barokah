@@ -31,10 +31,14 @@ return [
     // AI pembuat paket: fallback Gemini -> Groq -> OpenRouter (kunci hanya di .env).
     'ai' => [
         'gemini_key' => env('GEMINI_API_KEY'),
+        'gemini_keys' => env('GEMINI_API_KEYS'),
+        'gemini_image_model' => env('GEMINI_IMAGE_MODEL', 'gemini-2.5-flash-image'),
         'gemini_model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
         'groq_key' => env('GROQ_API_KEY'),
+        'groq_keys' => env('GROQ_API_KEYS'),
         'groq_model' => env('GROQ_MODEL', 'llama-3.3-70b-versatile'),
         'openrouter_key' => env('OPENROUTER_API_KEY'),
+        'openrouter_keys' => env('OPENROUTER_API_KEYS'),
         'openrouter_model' => env('OPENROUTER_MODEL', 'meta-llama/llama-3.3-70b-instruct:free'),
     ],
 

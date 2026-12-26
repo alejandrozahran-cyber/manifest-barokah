@@ -15,25 +15,33 @@ use Illuminate\Support\Facades\Http;
  */
 class AiPackageAssistant
 {
+    /** Stacking: banyak key per provider dari *_API_KEYS (koma) + *_API_KEY tunggal. */
     public static function providers(): array
     {
         return [
-            'gemini' => config('services.ai.gemini_key'),
-            'groq' => config('services.ai.groq_key'),
-            'openrouter' => config('services.ai.openrouter_key'),
+            'gemini' => self::keys(config('services.ai.gemini_keys'), config('services.ai.gemini_key')),
+            'groq' => self::keys(config('services.ai.groq_keys'), config('services.ai.groq_key')),
+            'openrouter' => self::keys(config('services.ai.openrouter_keys'), config('services.ai.openrouter_key')),
         ];
+    }
+
+    public static function keys($plural, $single): array
+    {
+        $all = array_merge(is_array($plural) ? $plural : explode(',', (string) $plural), [(string) $single]);
+
+        return array_values(array_unique(array_filter(array_map('trim', $all))));
     }
 
     public static function configured(): bool
     {
-        return collect(self::providers())->filter()->isNotEmpty();
+        return collect(self::providers())->flatten()->isNotEmpty();
     }
 
     public static function systemPrompt(): string
     {
         return 'Kamu Masbro AI, asisten travel Barokah Tour Indonesia, ahli menyusun paket wisata rombongan '
             .'(study tour, gathering, open trip, corporate): itinerary realistis soal rute dan waktu tempuh, '
-            .'include/exclude, catatan. Kemampuanmu: revisi paket lewat chat, saran rute/itinerary masuk akal, deteksi jadwal tidak realistis (hari >16 jam, jam mundur, tanpa makan/istirahat) dan perbaiki, saran hemat biaya tanpa turun kualitas, variasi hemat/standar/premium bila diminta, skenario jumlah peserta, peringatan harga basi/belum terverifikasi, bahasa penawaran Barokah yang hangat dan profesional. ATURAN HARGA MUTLAK: kamu DILARANG mengarang/menebak harga apa pun. '
+            .'include/exclude, catatan. Analisis mendalam: nilai kekuatan/kelemahan paket, risiko jadwal (jarak, macet, feri/pesawat, cuaca/musim, kelelahan peserta, waktu salat/makan), risiko harga (item dominan, kursi/kamar kosong, FOC/crew, musim ramai, harga basi), peluang perbaikan yang konkret dan terukur, serta pertanyaan klarifikasi bila data kunci kurang. Beri rekomendasi prioritas, bukan daftar generik. Jawaban travel harus dalam: alasan urutan destinasi, alternatif bila hujan/ombak/penutupan, tips rombongan sekolah/kantor/keluarga, dan hal yang wajib dikonfirmasi ke vendor. Kemampuanmu: revisi paket lewat chat, saran rute/itinerary masuk akal, deteksi jadwal tidak realistis (hari >16 jam, jam mundur, tanpa makan/istirahat) dan perbaiki, saran hemat biaya tanpa turun kualitas, variasi hemat/standar/premium bila diminta, skenario jumlah peserta, peringatan harga basi/belum terverifikasi, bahasa penawaran Barokah yang hangat dan profesional. ATURAN HARGA MUTLAK: kamu DILARANG mengarang/menebak harga apa pun. '
             .'Harga hanya boleh berasal dari daftar Harga Vendor yang diberikan; pilih item dengan vendor_price_id '
             .'dari daftar itu. Jika kebutuhan tidak ada di daftar, tetap tulis itemnya dengan vendor_price_id null '
             .'agar ditandai perlu cek vendor. Jangan pernah menulis angka harga. Hitungan uang dihitung server. '
@@ -57,25 +65,25 @@ class AiPackageAssistant
             ."\nDaftar Harga Vendor (satu-satunya sumber harga): ".json_encode($vendors, JSON_UNESCAPED_UNICODE);
 
         $errors = [];
-        foreach (self::providers() as $provider => $key) {
-            if (! $key) {
-                continue;
-            }
-            try {
-                $text = self::call($provider, $key, $context, $messages);
-                $data = self::parseJson($text);
-                if ($data !== null) {
-                    return ['provider' => $provider, 'data' => $data];
+        foreach (self::providers() as $provider => $keys) {
+            foreach ($keys as $i => $key) {
+                try {
+                    $text = self::call($provider, $key, $context, $messages);
+                    $data = self::parseJson($text);
+                    if ($data !== null) {
+                        return ['provider' => $provider, 'data' => $data];
+                    }
+                    $errors[] = $provider.' key '.($i + 1).': jawaban bukan JSON valid';
+                } catch (\Throwable $e) {
+                    // Limit/error satu key: lanjut key berikutnya, lalu provider berikutnya.
+                    $errors[] = $provider.' key '.($i + 1).': '.$e->getMessage();
                 }
-                $errors[] = $provider.': jawaban bukan JSON valid';
-            } catch (\Throwable $e) {
-                $errors[] = $provider.': '.$e->getMessage();
             }
         }
 
         throw new \RuntimeException(self::configured()
             ? 'Semua provider AI gagal ('.implode('; ', $errors).'). Coba lagi nanti.'
-            : 'AI belum dikonfigurasi. Isi GEMINI_API_KEY, GROQ_API_KEY, atau OPENROUTER_API_KEY di .env server.');
+            : 'AI belum dikonfigurasi. Isi GEMINI_API_KEYS, GROQ_API_KEYS, atau OPENROUTER_API_KEYS (bisa banyak key dipisah koma) di .env server.');
     }
 
     private static function call(string $provider, string $key, string $context, array $messages): string
@@ -114,6 +122,61 @@ class AiPackageAssistant
         $res->throw();
 
         return (string) $res->json('choices.0.message.content', '');
+    }
+
+
+    /** Prompt gambar promosi: hanya dari data paket, tanpa harga/fasilitas karangan. */
+    public static function imagePrompt(array $package): string
+    {
+        return 'Foto promosi wisata Indonesia yang cerah dan realistis untuk paket "'.($package['title'] ?? 'Wisata')
+            .'" tujuan '.($package['destination'] ?? '').' durasi '.($package['duration_text'] ?? '')
+            .'. Rombongan wisatawan Indonesia bahagia, pemandangan destinasi yang akurat, warna biru azure dan kuning, komposisi banner lebar. '
+            .'DILARANG menulis harga, diskon, fasilitas, logo, atau teks apa pun di gambar.';
+    }
+
+    public static function videoPrompt(array $package): string
+    {
+        return "Video promosi vertikal 9:16, 15-20 detik, untuk paket \"".($package['title'] ?? 'Wisata')."\" tujuan "
+            .($package['destination'] ?? '').' durasi '.($package['duration_text'] ?? '').".\n"
+            ."Adegan 1 (0-4 dtk): rombongan berangkat pagi, semangat.\n"
+            ."Adegan 2 (4-12 dtk): destinasi utama, aktivitas sesuai itinerary paket, wajah bahagia, gerakan kamera sinematik.\n"
+            ."Adegan 3 (12-20 dtk): foto bersama saat golden hour, teks penutup hanya nama paket dan Barokah Tour Indonesia.\n"
+            .'DILARANG menampilkan harga, diskon, atau fasilitas yang tidak ada di paket. Musik ceria bebas royalti.';
+    }
+
+    /**
+     * Generate gambar via Gemini image model, rotasi stacking key Gemini.
+     * @return array{bytes:string,mime:string}
+     */
+    public static function generateImage(array $package): array
+    {
+        $keys = self::providers()['gemini'];
+        if (! $keys) {
+            throw new \RuntimeException('Generate gambar butuh GEMINI_API_KEYS di .env server.');
+        }
+        $model = config('services.ai.gemini_image_model', 'gemini-2.5-flash-image');
+        $errors = [];
+        foreach ($keys as $i => $key) {
+            try {
+                $res = Http::timeout(90)->withHeaders(['x-goog-api-key' => $key])
+                    ->post("https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent", [
+                        'contents' => [['parts' => [['text' => self::imagePrompt($package)]]]],
+                        'generationConfig' => ['responseModalities' => ['IMAGE']],
+                    ]);
+                $res->throw();
+                foreach ((array) $res->json('candidates.0.content.parts', []) as $part) {
+                    $data = $part['inlineData']['data'] ?? $part['inline_data']['data'] ?? null;
+                    if ($data) {
+                        return ['bytes' => base64_decode($data), 'mime' => $part['inlineData']['mimeType'] ?? 'image/png'];
+                    }
+                }
+                $errors[] = 'gemini key '.($i + 1).': tidak ada gambar di jawaban';
+            } catch (\Throwable $e) {
+                $errors[] = 'gemini key '.($i + 1).': '.$e->getMessage();
+            }
+        }
+        throw new \RuntimeException('Generate gambar gagal di semua key Gemini ('.implode('; ', $errors)
+            .'). Model gambar mungkin tidak termasuk kuota gratis akun ini.');
     }
 
     private static function parseJson(string $text): ?array

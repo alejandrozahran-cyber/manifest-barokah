@@ -12,6 +12,7 @@ td,th{border:1px solid #d7e5ee;padding:8px;text-align:left}.no-print{margin-bott
 <div>{{ $package->duration_text }} • {{ $package->destination }} • berangkat {{ $package->departure_city }}
 @if($package->customer_name)• untuk {{ $package->customer_name }}@endif</div></div>
 <p>Assalamualaikum wr. wb. Dengan hormat, kami sampaikan penawaran paket wisata berikut. Harga dan fasilitas fleksibel menyesuaikan kebutuhan Bapak/Ibu.</p>
+@if($package->promo_image_path)<p><img src="{{ asset('storage/'.$package->promo_image_path) }}" alt="" style="max-width:100%;border-radius:12px"></p>@endif
 <h2>Itinerary</h2><p style="white-space:pre-line">{{ $package->itinerary }}</p>
 <p><em>Agenda sewaktu-waktu dapat berubah menyesuaikan kondisi di lapangan.</em></p>
 <h2>Harga Paket</h2>

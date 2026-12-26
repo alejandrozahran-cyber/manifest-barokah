@@ -8,7 +8,7 @@ class TourPackage extends Model
     protected $fillable = ['title', 'destination', 'departure_city', 'customer_name', 'duration_text',
         'participants', 'foc', 'crew', 'days', 'nights', 'itinerary', 'includes', 'excludes', 'notes',
         'margin_type', 'margin_value', 'fee_type', 'fee_value', 'dp_type', 'dp_value',
-        'child_percent', 'single_supplement', 'rounding', 'status', 'ai_messages', 'created_by'];
+        'child_percent', 'single_supplement', 'rounding', 'status', 'ai_messages', 'created_by', 'promo_image_path', 'promo_video_prompt'];
     protected $casts = ['ai_messages' => 'array'];
 
     public function items()

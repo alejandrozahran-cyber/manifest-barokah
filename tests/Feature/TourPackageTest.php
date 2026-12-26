@@ -8,6 +8,7 @@ use App\Support\PackageAdvisor;
 use App\Support\PackageCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class TourPackageTest extends TestCase
@@ -120,10 +121,10 @@ class TourPackageTest extends TestCase
 
     public function test_ai_tanpa_key_menjelaskan_env(): void
     {
-        config(['services.ai.gemini_key' => null, 'services.ai.groq_key' => null, 'services.ai.openrouter_key' => null]);
+        config(['services.ai.gemini_key' => null, 'services.ai.gemini_keys' => null, 'services.ai.groq_key' => null, 'services.ai.groq_keys' => null, 'services.ai.openrouter_key' => null, 'services.ai.openrouter_keys' => null]);
         $package = TourPackage::create(['title' => 'Uji', 'participants' => 10, 'days' => 1]);
         $this->actingAs($this->operasional())->postJson("/buat-paket/{$package->id}/ai-chat", ['message' => 'Halo'])
-            ->assertStatus(422)->assertJsonPath('error', fn ($e) => str_contains($e, 'GEMINI_API_KEY'));
+            ->assertStatus(422)->assertJsonPath('error', fn ($e) => str_contains($e, 'GEMINI_API_KEYS'));
     }
 
     public function test_advisor_jadwal_dan_variasi(): void
@@ -140,5 +141,53 @@ class TourPackageTest extends TestCase
         $this->actingAs($marketing)->get('/buat-paket')->assertForbidden();
         auth()->logout();
         $this->get('/buat-paket')->assertRedirect('/login');
+    }
+
+    public function test_stacking_key_rotasi_satu_provider_lalu_provider_berikutnya(): void
+    {
+        config(['services.ai.gemini_keys' => 'kunci-g1,kunci-g2', 'services.ai.gemini_key' => 'kunci-g3',
+            'services.ai.groq_keys' => 'kunci-r1,kunci-r2', 'services.ai.groq_key' => null,
+            'services.ai.openrouter_keys' => null, 'services.ai.openrouter_key' => null]);
+        $package = TourPackage::create(['title' => 'Uji', 'participants' => 10, 'days' => 1]);
+        $aiJson = json_encode(['reply' => 'Siap.', 'itinerary' => 'DAY 1: 08.00 Berangkat',
+            'includes' => '', 'excludes' => '', 'notes' => '', 'items' => []]);
+        $calls = 0;
+        Http::fake(function ($request) use (&$calls, $aiJson) {
+            $calls++;
+            // 3 key Gemini limit, key Groq pertama limit, kedua sukses.
+            if ($calls <= 4) {
+                return Http::response('kuota habis', 429);
+            }
+            return Http::response(['choices' => [['message' => ['content' => $aiJson]]]]);
+        });
+        $this->actingAs($this->operasional())->postJson("/buat-paket/{$package->id}/ai-chat", ['message' => 'Halo'])
+            ->assertOk()->assertJsonPath('provider', 'groq');
+        $this->assertSame(5, $calls);
+    }
+
+    public function test_generate_gambar_dan_prompt_video_tanpa_harga_karangan(): void
+    {
+        Storage::fake('public');
+        config(['services.ai.gemini_keys' => 'kunci-g1,kunci-g2', 'services.ai.gemini_key' => null]);
+        $package = TourPackage::create(['title' => 'Pahawang', 'destination' => 'Lampung',
+            'duration_text' => '3H1M', 'participants' => 38, 'days' => 3, 'nights' => 1]);
+        $calls = 0;
+        Http::fake(function () use (&$calls) {
+            $calls++;
+            if ($calls === 1) {
+                return Http::response('kuota habis', 429);
+            }
+            return Http::response(['candidates' => [['content' => ['parts' => [
+                ['inlineData' => ['mimeType' => 'image/png', 'data' => base64_encode('png-uji')]],
+            ]]]]]);
+        });
+        $user = $this->operasional();
+        $this->actingAs($user)->post("/buat-paket/{$package->id}/ai-image")->assertRedirect();
+        $this->assertNotNull($package->fresh()->promo_image_path);
+        Storage::disk('public')->assertExists($package->fresh()->promo_image_path);
+        $this->actingAs($user)->post("/buat-paket/{$package->id}/ai-video-prompt")->assertRedirect();
+        $prompt = $package->fresh()->promo_video_prompt;
+        $this->assertStringContainsString('Pahawang', $prompt);
+        $this->assertStringContainsString('DILARANG menampilkan harga', $prompt);
     }
 }

@@ -8,6 +8,7 @@ use App\Support\PackageAdvisor;
 use App\Support\PackageCalculator;
 use App\Support\Rupiah;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class TourPackageController extends Controller
@@ -162,6 +163,42 @@ class TourPackageController extends Controller
             'calc' => PackageCalculator::forPackage($package),
             'blocking' => $package->blockingItems()->map(fn ($i) => $i->name.': '.$i->problem())->values(),
         ]);
+    }
+
+
+    /** Generate gambar promosi (Gemini image, stacking key). Tanpa harga/fasilitas karangan. */
+    public function aiImage(TourPackage $package)
+    {
+        try {
+            $img = AiPackageAssistant::generateImage($package->only(['title', 'destination', 'duration_text']));
+        } catch (\RuntimeException $e) {
+            return back()->withErrors(['media' => $e->getMessage()]);
+        }
+        $ext = str_contains($img['mime'], 'jpeg') ? 'jpg' : 'png';
+        $path = 'package-media/package-'.$package->id.'-'.now()->format('YmdHis').'.'.$ext;
+        Storage::disk('public')->put($path, $img['bytes']);
+        $package->update(['promo_image_path' => $path]);
+
+        return back()->with('success', 'Gambar promosi Masbro AI jadi, bisa diunduh dan ikut di PDF.');
+    }
+
+    public function promoImage(TourPackage $package)
+    {
+        abort_unless($package->promo_image_path && Storage::disk('public')->exists($package->promo_image_path), 404);
+
+        return Storage::disk('public')->download($package->promo_image_path);
+    }
+
+    /**
+     * Video: provider video gratis via API belum terbukti tersedia, jadi
+     * siapkan prompt video siap pakai (Google Flow/Veo/dll), jangan klaim generate.
+     */
+    public function aiVideoPrompt(TourPackage $package)
+    {
+        $prompt = AiPackageAssistant::videoPrompt($package->only(['title', 'destination', 'duration_text']));
+        $package->update(['promo_video_prompt' => $prompt]);
+
+        return back()->with('success', 'Prompt video promosi siap disalin. Generate video otomatis belum aktif: provider video gratis via API belum terbukti tersedia.');
     }
 
     private function vendors()
