@@ -3,32 +3,28 @@
 @section('content')
 <span class="eyebrow">Operasional</span>
 <h1>{{ $guidebook->exists ? 'Ubah Buku Panduan' : 'Buat Buku Panduan' }}</h1>
-<p class="muted">Semua isi bisa diganti. Ketik di kiri, pratinjau di kanan langsung berubah seperti hasil cetaknya.</p>
+<p class="muted">Yang bisa diganti hanya nama trip, destinasi, tanggal, foto, itinerary, peserta, crew, dan bus. About Us, doa-doa, tata tertib, dan kontak terkunci persis contoh. Ketik di kiri, pratinjau di kanan langsung berubah.</p>
 <div style="display:grid;grid-template-columns:minmax(320px,1fr) 1.2fr;gap:22px;align-items:start">
-<form method="POST" action="{{ $guidebook->exists ? route('guidebooks.update',$guidebook) : route('guidebooks.store') }}" id="gb-form">
+<form method="POST" enctype="multipart/form-data" action="{{ $guidebook->exists ? route('guidebooks.update',$guidebook) : route('guidebooks.store') }}" id="gb-form">
 @csrf @if($guidebook->exists) @method('PUT') @endif
 <div class="card">
-<label>Judul (nama file)<input name="title" value="{{ old('title',$guidebook->title) }}" data-preview="title" required></label>
+<label>Judul (nama file)<input name="title" value="{{ old('title',$guidebook->title) }}" required></label>
 @php $fields=[
- 'cover_title'=>'Judul Cover (baris baru = baris baru)','cover_subtitle'=>'Subjudul Cover / Nama Rombongan',
- 'destination'=>'Destinasi','date_text'=>'Tanggal','about'=>'About Us','service'=>'Our Service',
- 'prayer'=>'Doa & Tata Cara Shalat','rules'=>'Tata Tertib',
+ 'cover_title'=>'Judul Cover (baris baru = baris baru)','cover_subtitle'=>'Nama Rombongan',
+ 'destination'=>'Destinasi','date_text'=>'Tanggal',
  'crew'=>'Crew (satu baris: Nama | No HP | Jabatan)',
  'itinerary_title'=>'Label Itinerary','itinerary_route'=>'Rute Itinerary',
  'itinerary'=>'Itinerary (satu baris: Waktu | Agenda | Keterangan)','itinerary_note'=>'Catatan Itinerary',
  'participants'=>'Peserta (satu nama per baris, urut nomor kursi)','total_seats'=>'Total Kursi Bus',
- 'bus_facilities'=>'Fasilitas Bus (satu per baris)','bus_name'=>'Nama Bus',
- 'contacts'=>'Kontak Back Cover','closing'=>'Penutup'] @endphp
+ 'bus_facilities'=>'Fasilitas Bus (satu per baris)','bus_name'=>'Nama Bus'] @endphp
 @foreach($fields as $key=>$label)
-<label>{{ $label }}<textarea name="content[{{ $key }}]" rows="{{ in_array($key,['about','prayer','rules','itinerary','participants']) ? 8 : 3 }}" data-preview="{{ $key }}">{{ old('content.'.$key,$guidebook->field($key)) }}</textarea></label>
+<label>{{ $label }}<textarea name="content[{{ $key }}]" rows="{{ in_array($key,['itinerary','participants']) ? 8 : 3 }}" data-preview="{{ $key }}">{{ old('content.'.$key,$guidebook->field($key)) }}</textarea></label>
 @endforeach
-<div id="gb-section-fields">
-@foreach($guidebook->sections() as $i=>$s)
-<label>Bagian Tambahan {{ $i+1 }} — Judul<input name="sections[{{ $i }}][heading]" value="{{ $s['heading'] ?? '' }}"></label>
-<label>Isi<textarea name="sections[{{ $i }}][body]" rows="4">{{ $s['body'] ?? '' }}</textarea></label>
-@endforeach
-</div>
-<button class="btn ghost small" type="button" id="gb-add-section">＋ Tambah Bagian</button>
+<label>Foto Cover 1 (hexagon besar)<input type="file" name="cover_photo_1" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-cover-photo-1"></label>
+<label>Foto Cover 2 (hexagon kecil)<input type="file" name="cover_photo_2" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-cover-photo-2"></label>
+@for($i=0;$i<4;$i++)
+<label>Foto Crew {{ $i+1 }} (sesuai urutan baris crew)<input type="file" name="crew_photos[{{ $i }}]" accept="image/jpeg,image/png,image/webp"></label>
+@endfor
 <p><button class="btn" type="submit">Simpan</button>
 @if($guidebook->exists)
 <a class="btn yellow" href="{{ route('guidebooks.print',$guidebook) }}" target="_blank" rel="noopener">Unduh PDF</a>
@@ -40,6 +36,7 @@
 <div>@include('guidebooks._sheet')</div>
 </div>
 <script>
+function esc(s){return s.replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 document.querySelectorAll('[data-preview]').forEach(function(el){
   el.addEventListener('input',function(){
     var key=el.getAttribute('data-preview');
@@ -48,14 +45,15 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
       var tb=document.querySelector('#gb-itinerary tbody'); var out='';
       el.value.split('\n').forEach(function(line){ if(!line.trim())return;
         var p=line.split('|').map(function(x){return x.trim()});
-        out+='<tr><td>'+(p[0]||'')+'</td><td>'+(p[1]||'')+'</td><td>'+(p[2]||'')+'</td></tr>'; });
+        out+='<tr><td>'+esc(p[0]||'')+'</td><td>'+esc(p[1]||'')+'</td><td>'+esc(p[2]||'')+'</td></tr>'; });
       tb.innerHTML=out;
     }
     if(key==='crew'){
-      var wrap=document.getElementById('gb-crew'); var out='';
-      el.value.split('\n').forEach(function(line){ if(!line.trim())return;
+      var wrap=document.getElementById('gb-crew'); var old=wrap.querySelectorAll('.gb-crew-card'); var out='';
+      el.value.split('\n').forEach(function(line,idx){ if(!line.trim())return;
         var p=line.split('|').map(function(x){return x.trim()});
-        out+='<div class="gb-crew-card"><div class="gb-crew-photo">👤</div><div class="gb-crew-name">'+(p[0]||'')+'</div><div>'+(p[1]||'')+'</div><div class="gb-crew-role">'+(p[2]||'')+'</div></div>'; });
+        var photo=old[idx]&&old[idx].querySelector('.gb-crew-img')?old[idx].querySelector('.gb-crew-img').outerHTML:'<div class="gb-crew-photo">👤</div>';
+        out+='<div class="gb-crew-card">'+photo+'<div class="gb-crew-name">'+esc(p[0]||'')+'</div><div class="gb-crew-phone">'+esc(p[1]||'')+'</div><div class="gb-crew-role">'+esc(p[2]||'')+'</div></div>'; });
       wrap.innerHTML=out;
     }
     if(key==='participants'||key==='total_seats'){
@@ -65,11 +63,12 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
     }
   });
 });
-var secIdx={{ count($guidebook->sections()) }};
-document.getElementById('gb-add-section').addEventListener('click',function(){
-  var d=document.createElement('div');
-  d.innerHTML='<label>Bagian Tambahan — Judul<input name="sections['+secIdx+'][heading]"></label><label>Isi<textarea name="sections['+secIdx+'][body]" rows="4"></textarea></label>';
-  document.getElementById('gb-section-fields').appendChild(d); secIdx++;
+document.querySelectorAll('[data-photo-preview]').forEach(function(el){
+  el.addEventListener('change',function(){
+    if(!el.files||!el.files[0])return;
+    var img=document.getElementById(el.getAttribute('data-photo-preview'));
+    img.src=URL.createObjectURL(el.files[0]); img.style.display='block';
+  });
 });
 </script>
 @endsection
