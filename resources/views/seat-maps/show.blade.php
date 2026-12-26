@@ -185,9 +185,28 @@
     .bottom{flex-direction:column;align-items:stretch}
   }
   @media print{
-    button.seat,.seat{min-height:0;padding:6px 0}
-    .names td.seat-cell,.names td{height:23px}
-    .sheet{max-width:none}
+    /* Cetak = foto 1: denah kiri, nama kanan, satu halaman landscape.
+       Aturan layar sempit (max-width) ikut terbaca saat cetak, jadi
+       arah baris dipaksa kembali di sini. */
+    *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    button.seat,.seat{min-height:0;padding:4px 0;font-size:12px}
+    .names td.seat-cell,.names td{height:19px;padding:1.5px 6px}
+    .names{font-size:11.5px;flex:1;width:auto}
+    .sheet{max-width:none;width:100%;padding:10px 14px;margin:0}
+    .main{flex-direction:row !important;gap:18px;margin-top:12px}
+    .main.below{flex-direction:row !important}
+    .bus{flex:0 0 40% !important;width:auto !important;margin:0 !important;padding:8px 10px 10px}
+    .head{flex-wrap:nowrap}
+    .head .logo{width:130px}
+    .title h1{font-size:30px;white-space:nowrap}
+    .title .trip .l1,.title .trip .l2{font-size:15px}
+    .crew div{padding:6px 2px;font-size:11px}
+    .dashboard{font-size:11px;margin-bottom:7px}
+    .srow{margin-bottom:6px}
+    .srow.back{margin-top:10px}
+    .bottom{flex-direction:row;margin-top:4px}
+    .facilities{flex:0 0 40%;width:auto;padding-left:18%}
+    @page{size:A4 landscape;margin:6mm}
   }
 </style>
 @include('partials.frontend-guard')
