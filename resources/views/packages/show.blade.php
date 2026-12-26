@@ -13,6 +13,10 @@
 <form method="POST" action="{{ route('packages.destroy',$package) }}" data-confirm="Hapus paket ini?">@csrf @method('DELETE')<button class="btn danger small">Hapus</button></form>
 </p>
 
+@include('packages._masbro-chat', ['chatUrl' => route('packages.ai-chat', $package), 'aiConfigured' => $aiConfigured ?? false,
+    'chatMessages' => $package->ai_messages ?? [],
+    'chatHint' => 'Chat untuk merevisi paket ini: itinerary, jadwal tidak realistis, saran hemat, variasi hemat/standar/premium. Harga tetap hanya dari Harga Vendor; hitungan server.'])
+
 <div class="grid">
 <div class="stat"><div class="label">Harga / pax</div><div class="value">{{ \App\Support\Rupiah::format($calc['price_per_pax']) }}</div></div>
 <div class="stat"><div class="label">Modal / pax</div><div class="value">{{ \App\Support\Rupiah::format($calc['cost_per_pax']) }}</div></div>
@@ -68,35 +72,4 @@
 <p><a class="btn small" href="{{ route('packages.promo-image',$package) }}">Unduh Gambar</a></p>@endif
 @if($package->promo_video_prompt)<label>Prompt video (salin ke Google Flow/Veo)</label><textarea rows="7" readonly onclick="this.select()">{{ $package->promo_video_prompt }}</textarea>@endif
 </div>
-<div class="card"><h2 style="margin-top:0">Chat Masbro AI</h2>
-<p class="muted">Masbro AI jago travel: revisi itinerary, cek jadwal tidak realistis, saran hemat, variasi hemat/standar/premium. Harga tetap hanya dari Harga Vendor; hitungan server.
-@if(!$aiConfigured)<br><strong>AI belum dikonfigurasi:</strong> isi GEMINI_API_KEYS, GROQ_API_KEYS, atau OPENROUTER_API_KEYS (banyak key dipisah koma) di .env server.@endif</p>
-<div id="chat-log">
-@foreach($package->ai_messages ?? [] as $m)
-<p><strong>{{ ($m['role'] ?? '') === 'assistant' ? 'Masbro AI' : 'Kamu' }}:</strong> {{ $m['content'] }}</p>
-@endforeach
-</div>
-<p class="row">
-@foreach(['Susun itinerary lengkap paket ini','Cek jadwal yang tidak realistis dan perbaiki','Kasih saran hemat tanpa turun kualitas','Buat variasi hemat, standar, premium','Tulis bahasa penawaran Barokah untuk paket ini'] as $q)
-<button type="button" class="btn ghost small quick">{{ $q }}</button>@endforeach
-</p>
-<label>Pesan untuk Masbro AI</label>
-<textarea id="chat-input" rows="3" placeholder="Contoh: Buatkan paket Pahawang 3H1M 38 orang dari Jakarta, hotelnya yang lebih murah"></textarea>
-<p><button type="button" class="btn" id="chat-send">Kirim ke Masbro AI</button></p>
-</div>
-<script>
-var log=document.getElementById('chat-log'),input=document.getElementById('chat-input');
-function add(who,text){var p=document.createElement('p');p.innerHTML='<strong></strong> ';p.querySelector('strong').textContent=who+':';p.appendChild(document.createTextNode(text));log.appendChild(p);}
-document.querySelectorAll('.quick').forEach(function(b){b.addEventListener('click',function(){input.value=b.textContent;send();});});
-document.getElementById('chat-send').addEventListener('click',send);
-function send(){var msg=input.value.trim();if(!msg)return;input.value='';add('Kamu',msg);add('Masbro AI','lagi mikir...');
- fetch('{{ route('packages.ai-chat',$package) }}',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':'{{ csrf_token() }}','Accept':'application/json'},body:JSON.stringify({message:msg})})
- .then(function(r){return r.json();}).then(function(d){
-   log.lastChild.remove();
-   if(d.error){add('Masbro AI',d.error);return;}
-   add('Masbro AI',d.reply+' (via '+d.provider+', harga/pax sekarang Rp'+d.calc.price_per_pax.toLocaleString('id-ID')+')');
-   if(d.blocking&&d.blocking.length)add('Masbro AI','Perlu dicek: '+d.blocking.join('; '));
-   setTimeout(function(){location.reload();},1800);
- }).catch(function(){log.lastChild.remove();add('Masbro AI','Koneksi gagal, coba lagi.');});}
-</script>
 @endsection

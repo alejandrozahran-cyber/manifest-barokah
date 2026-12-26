@@ -7,6 +7,8 @@
 <p class="row"><a class="btn" href="{{ route('packages.create') }}">＋ Buat Paket</a>
 <a class="btn ghost" href="{{ route('vendor-prices.index') }}">Harga Vendor</a>
 <a class="btn ghost" href="{{ route('ai-memories.index') }}">Memori Masbro AI</a></p>
+@include('packages._masbro-chat', ['chatUrl' => route('packages.ai-chat-draft'), 'aiConfigured' => $aiConfigured ?? false,
+    'chatHint' => 'Langsung chat di sini untuk membuat paket baru, tanpa isi form dulu. Contoh: “Buatkan paket Pahawang 3H1M 38 orang dari Jakarta”. Hasilnya tersimpan sebagai draft dan bisa diedit manual.'])
 <div class="card">
 @forelse($packages as $p)
 @php($calc = \App\Support\PackageCalculator::forPackage($p))

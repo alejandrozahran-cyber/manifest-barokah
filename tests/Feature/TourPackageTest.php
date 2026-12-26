@@ -190,4 +190,47 @@ class TourPackageTest extends TestCase
         $this->assertStringContainsString('Pahawang', $prompt);
         $this->assertStringContainsString('DILARANG menampilkan harga', $prompt);
     }
+
+    public function test_panel_chat_masbro_tampil_di_daftar_baru_dan_edit(): void
+    {
+        $user = $this->operasional();
+        $package = TourPackage::create(['title' => 'Pahawang', 'participants' => 38, 'days' => 3, 'nights' => 1]);
+        foreach (['/buat-paket', '/buat-paket/baru', "/buat-paket/{$package->id}/edit", "/buat-paket/{$package->id}"] as $url) {
+            $this->actingAs($user)->get($url)->assertOk()
+                ->assertSee('Chat Masbro AI')->assertSee('id="chat-input"', false)
+                ->assertSee('Kirim ke Masbro AI');
+        }
+        // Halaman baru mengarah ke endpoint draft (paket belum ada), edit ke endpoint paketnya.
+        $this->actingAs($user)->get('/buat-paket/baru')->assertSee('/buat-paket/ai-chat', false);
+        $this->actingAs($user)->get("/buat-paket/{$package->id}/edit")
+            ->assertSee("/buat-paket/{$package->id}/ai-chat", false);
+    }
+
+    public function test_chat_dari_halaman_baru_membuat_draft_paket(): void
+    {
+        config(['services.ai.gemini_key' => null, 'services.ai.gemini_keys' => null,
+            'services.ai.groq_key' => 'kunci-uji-groq', 'services.ai.groq_keys' => null,
+            'services.ai.openrouter_key' => null, 'services.ai.openrouter_keys' => null]);
+        $user = $this->operasional();
+        $vendor = $this->vendor();
+        $aiJson = json_encode(['reply' => 'Siap, paket Pahawang disusun.', 'title' => 'Pulau Pahawang',
+            'destination' => 'Lampung', 'departure_city' => 'Jakarta', 'duration_text' => '3H1M',
+            'participants' => 38, 'days' => 3, 'nights' => 1,
+            'itinerary' => 'DAY 1: 19.00 Check in Jakarta', 'includes' => 'Bus', 'excludes' => 'Tipping',
+            'notes' => '', 'items' => [
+                ['name' => 'Tiket', 'category' => 'tiket', 'vendor_price_id' => $vendor->id, 'unit_price' => 1],
+            ]]);
+        Http::fake(['api.groq.com/*' => Http::response(['choices' => [['message' => ['content' => $aiJson]]]])]);
+        $this->actingAs($user)->postJson('/buat-paket/ai-chat', [
+            'message' => 'Buatkan paket Pahawang 3H1M 38 orang dari Jakarta',
+        ])->assertOk()->assertJsonPath('provider', 'groq')
+            ->assertJsonStructure(['package_id', 'redirect_url', 'reply', 'calc', 'blocking']);
+        $package = TourPackage::first();
+        $this->assertNotNull($package);
+        $this->assertSame('Pulau Pahawang', $package->title);
+        $this->assertSame(38, $package->participants);
+        $this->assertSame('draft', $package->status);
+        $this->assertSame(300000, $package->items->first()->unit_price); // snapshot DB, bukan angka AI
+        $this->assertCount(2, $package->ai_messages);
+    }
 }

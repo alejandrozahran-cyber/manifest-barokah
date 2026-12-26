@@ -61,6 +61,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/buat-paket', [TourPackageController::class, 'index'])->name('packages.index');
     Route::get('/buat-paket/baru', [TourPackageController::class, 'create'])->name('packages.create');
     Route::post('/buat-paket', [TourPackageController::class, 'store'])->name('packages.store');
+    // Chat Masbro AI sebelum paket ada (daftar & halaman baru): hasil chat jadi draft paket.
+    Route::post('/buat-paket/ai-chat', [TourPackageController::class, 'aiChatDraft'])->middleware('throttle:20,1')->name('packages.ai-chat-draft');
     Route::get('/buat-paket/{package}', [TourPackageController::class, 'show'])->name('packages.show');
     Route::get('/buat-paket/{package}/edit', [TourPackageController::class, 'edit'])->name('packages.edit');
     Route::put('/buat-paket/{package}', [TourPackageController::class, 'update'])->name('packages.update');

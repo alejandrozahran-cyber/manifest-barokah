@@ -16,7 +16,10 @@ class TourPackageController extends Controller
 {
     public function index()
     {
-        return view('packages.index', ['packages' => TourPackage::with('items')->latest()->get()]);
+        return view('packages.index', [
+            'packages' => TourPackage::with('items')->latest()->get(),
+            'aiConfigured' => AiPackageAssistant::configured(),
+        ]);
     }
 
     public function create(Request $request)
@@ -28,7 +31,7 @@ class TourPackageController extends Controller
             'participants' => 38, 'days' => 3, 'nights' => 1, 'margin_type' => 'percent_price',
             'margin_value' => 10, 'fee_type' => 'none', 'dp_type' => 'percent', 'dp_value' => 30,
             'child_percent' => 75, 'rounding' => 5000,
-        ]), 'vendors' => $this->vendors()]);
+        ]), 'vendors' => $this->vendors(), 'aiConfigured' => AiPackageAssistant::configured()]);
     }
 
     public function store(Request $request)
@@ -62,7 +65,8 @@ class TourPackageController extends Controller
     {
         $package->load('items');
 
-        return view('packages.form', ['package' => $package, 'vendors' => $this->vendors()]);
+        return view('packages.form', ['package' => $package, 'vendors' => $this->vendors(),
+            'aiConfigured' => AiPackageAssistant::configured()]);
     }
 
     public function update(Request $request, TourPackage $package)
@@ -130,6 +134,55 @@ class TourPackageController extends Controller
         return response(implode("\n", $lines))->header('Content-Type', 'text/plain; charset=utf-8');
     }
 
+    /**
+     * Chat Masbro AI dari halaman daftar / buat paket baru: paket belum ada,
+     * jadi hasil chat langsung disimpan sebagai draft paket baru lalu
+     * pengguna diarahkan ke halaman paketnya untuk lanjut revisi.
+     * Harga snapshot selalu dari Harga Vendor, bukan angka karangan AI.
+     */
+    public function aiChatDraft(Request $request)
+    {
+        $request->validate([
+            'message' => 'required|string|max:4000',
+            'context' => 'nullable|array',
+            'context.title' => 'nullable|string|max:191',
+            'context.destination' => 'nullable|string|max:191',
+            'context.departure_city' => 'nullable|string|max:191',
+            'context.duration_text' => 'nullable|string|max:50',
+            'context.participants' => 'nullable|integer|min:1|max:1000',
+            'context.days' => 'nullable|integer|min:1|max:60',
+            'context.nights' => 'nullable|integer|min:0|max:60',
+        ]);
+        $context = array_filter($request->input('context', []), fn ($v) => $v !== null && $v !== '');
+        $messages = [['role' => 'user', 'content' => $request->message]];
+
+        try {
+            $result = AiPackageAssistant::chat($messages, $context,
+                AiMemoryService::relevantFor($request->user(), $context));
+        } catch (\RuntimeException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        $data = $result['data'];
+        $package = TourPackage::create($this->aiMeta($data, $context) + [
+            'title' => $this->aiText($data, 'title') ?? ($context['title'] ?? 'Paket Baru Masbro AI'),
+            'participants' => $this->aiInt($data, 'participants', 1, 1000) ?? (int) ($context['participants'] ?? 30),
+            'days' => $this->aiInt($data, 'days', 1, 60) ?? (int) ($context['days'] ?? 1),
+            'nights' => $this->aiInt($data, 'nights', 0, 60) ?? (int) ($context['nights'] ?? 0),
+            'margin_type' => 'percent_price', 'margin_value' => 10,
+            'fee_type' => 'none', 'fee_value' => 0,
+            'dp_type' => 'percent', 'dp_value' => 30,
+            'child_percent' => 75, 'rounding' => 5000,
+            'status' => 'draft', 'created_by' => $request->user()->id,
+        ]);
+        $this->applyAiResult($package, $data, $messages);
+
+        return response()->json($this->aiChatPayload($request, $package, $result, $data) + [
+            'package_id' => $package->id,
+            'redirect_url' => route('packages.show', $package),
+        ]);
+    }
+
     /** AI chat: revisi itinerary/item lewat chat. Harga snapshot selalu dari DB. */
     public function aiChat(Request $request, TourPackage $package)
     {
@@ -148,30 +201,75 @@ class TourPackageController extends Controller
             return response()->json(['error' => $e->getMessage()], 422);
         }
 
-        $data = $result['data'];
+        $this->applyAiResult($package, $result['data'], $messages);
+
+        return response()->json($this->aiChatPayload($request, $package, $result, $result['data']));
+    }
+
+    /** Terapkan hasil AI ke paket: meta, itinerary, item (snapshot DB), riwayat chat. */
+    private function applyAiResult(TourPackage $package, array $data, array $messages): void
+    {
         $messages[] = ['role' => 'assistant', 'content' => (string) ($data['reply'] ?? '')];
-        $package->update([
-            'ai_messages' => array_slice($messages, -40),
-            'itinerary' => $data['itinerary'] ?? $package->itinerary,
-            'includes' => $data['includes'] ?? $package->includes,
-            'excludes' => $data['excludes'] ?? $package->excludes,
-            'notes' => $data['notes'] ?? $package->notes,
-        ]);
+        $update = $this->aiMeta($data, []);
+        foreach (['itinerary', 'includes', 'excludes', 'notes'] as $field) {
+            if (isset($data[$field]) && is_string($data[$field])) {
+                $update[$field] = $data[$field];
+            }
+        }
+        foreach (['participants' => [1, 1000], 'days' => [1, 60], 'nights' => [0, 60]] as $field => [$min, $max]) {
+            $value = $this->aiInt($data, $field, $min, $max);
+            if ($value !== null) {
+                $update[$field] = $value;
+            }
+        }
+        $update['ai_messages'] = array_slice($messages, -40);
+        $package->update($update);
         if (! empty($data['items']) && is_array($data['items'])) {
             $this->syncItems($package, $data['items']);
         }
+    }
+
+    /** Field teks paket dari jawaban AI (atau konteks form), dibersihkan. */
+    private function aiMeta(array $data, array $context): array
+    {
+        $meta = [];
+        foreach (['destination', 'departure_city', 'duration_text'] as $field) {
+            $value = $this->aiText($data, $field) ?? ($context[$field] ?? null);
+            if ($value) {
+                $meta[$field] = mb_substr((string) $value, 0, 191);
+            }
+        }
+
+        return $meta;
+    }
+
+    private function aiText(array $data, string $field): ?string
+    {
+        $value = $data[$field] ?? null;
+
+        return is_string($value) && trim($value) !== '' ? mb_substr(trim($value), 0, 191) : null;
+    }
+
+    private function aiInt(array $data, string $field, int $min, int $max): ?int
+    {
+        $value = $data[$field] ?? null;
+
+        return is_numeric($value) && (int) $value >= $min && (int) $value <= $max ? (int) $value : null;
+    }
+
+    private function aiChatPayload(Request $request, TourPackage $package, array $result, array $data): array
+    {
         $memoriesSaved = AiMemoryService::captureFromAi($request->user(), $data['memories'] ?? null, $package->id);
         $package->load('items');
 
-        return response()->json([
+        return [
             'provider' => $result['provider'],
             'memories_saved' => $memoriesSaved,
             'reply' => $data['reply'] ?? '',
             'calc' => PackageCalculator::forPackage($package),
             'blocking' => $package->blockingItems()->map(fn ($i) => $i->name.': '.$i->problem())->values(),
-        ]);
+        ];
     }
-
 
     /** Generate gambar promosi (Gemini image, stacking key). Tanpa harga/fasilitas karangan. */
     public function aiImage(TourPackage $package)
