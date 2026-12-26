@@ -50,10 +50,17 @@ Route::middleware('auth')->group(function () {
     // Pencarian global: hasil dibatasi role di controller
     // (operasional vs marketing tidak pernah tercampur).
     Route::get('/cari', [SearchController::class, 'index'])->name('search.index');
+    // Overlay pencarian live di header: JSON, hasil dibatasi role
+    // yang sama persis dengan halaman /cari.
+    Route::get('/cari/live', [SearchController::class, 'live'])
+        ->middleware('throttle:120,1')->name('search.live');
     // Settings: Audit Log, Cadangan Data, Sesi Perangkat, Reminder
     // H-5, Ganti Password dikumpulkan di sini (item operasional
     // hanya tampil untuk role operasional).
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+    // Menu utama per user (dock + sidebar), pilihan dibatasi role.
+    Route::post('/settings/menu', [SettingsController::class, 'updateMenu'])->name('settings.menu.update');
+    Route::post('/settings/menu/reset', [SettingsController::class, 'resetMenu'])->name('settings.menu.reset');
     Route::get('/ganti-password', [AuthController::class, 'showChangePassword'])->name('password.edit');
     Route::put('/ganti-password', [AuthController::class, 'changePassword'])
         ->middleware('throttle:change-password')->name('password.update');

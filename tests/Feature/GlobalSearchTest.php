@@ -65,6 +65,67 @@ class GlobalSearchTest extends TestCase
             ->assertDontSee('Open Trip Dufan Spesial');
     }
 
+    public function test_live_operasional_json_trip_peserta_bukan_marketing(): void
+    {
+        $trip = Trip::create([
+            'name' => 'zahran house', 'departure_date' => '2027-01-17',
+            'price_per_person' => 345000, 'seat_quota' => 36,
+        ]);
+        $trip->participants()->create([
+            'name' => 'Zahran Abdillah', 'whatsapp' => '081299988877', 'pax' => 1,
+            'lead_source' => 'Instagram', 'invoice_no' => 'INV-ZHR-001',
+        ]);
+        ContentItem::create([
+            'title' => 'Konten Zahran Rahasia', 'platform' => 'Instagram',
+            'format' => 'Reels', 'status' => 'draft',
+        ]);
+
+        $operasional = User::factory()->operasional()->create();
+        $response = $this->actingAs($operasional)
+            ->getJson(route('search.live', ['q' => 'zahran']))
+            ->assertOk()
+            ->assertJsonPath('groups.0.label', 'Trip')
+            ->assertJsonPath('groups.0.items.0.title', 'zahran house')
+            ->assertJsonPath('groups.1.label', 'Peserta');
+
+        $this->assertStringNotContainsString('Konten Zahran Rahasia', $response->getContent());
+        $this->assertStringContainsString('Invoice INV-ZHR-001', $response->getContent());
+    }
+
+    public function test_live_marketing_json_konten_bukan_operasional_dan_tamu_ditolak(): void
+    {
+        $trip = Trip::create([
+            'name' => 'Open Trip Dufan Spesial', 'departure_date' => '2026-12-20',
+            'price_per_person' => 335000, 'seat_quota' => 50,
+        ]);
+        $trip->participants()->create([
+            'name' => 'Sinta Dufan', 'whatsapp' => '081299988877', 'pax' => 1,
+            'lead_source' => 'Instagram',
+        ]);
+        ContentItem::create([
+            'title' => 'Konten Dufan Seru', 'platform' => 'Instagram',
+            'format' => 'Reels', 'status' => 'draft',
+        ]);
+
+        $marketing = User::factory()->marketing()->create();
+        $response = $this->actingAs($marketing)
+            ->getJson(route('search.live', ['q' => 'Dufan']))
+            ->assertOk()
+            ->assertJsonPath('groups.0.label', 'Konten')
+            ->assertJsonPath('groups.0.items.0.title', 'Konten Dufan Seru');
+
+        $this->assertStringNotContainsString('Sinta Dufan', $response->getContent());
+        $this->assertStringNotContainsString('Open Trip Dufan Spesial', $response->getContent());
+
+        auth()->logout();
+        $this->getJson(route('search.live', ['q' => 'Dufan']))->assertUnauthorized();
+        // Query terlalu pendek: grup kosong, bukan error.
+        $this->actingAs($marketing)
+            ->getJson(route('search.live', ['q' => 'D']))
+            ->assertOk()
+            ->assertExactJson(['q' => 'D', 'groups' => []]);
+    }
+
     public function test_peserta_trip_sampah_tidak_tampil_di_pencarian(): void
     {
         $tripAktif = Trip::create([

@@ -854,6 +854,165 @@
             body.app-shell nav.mainnav{left:16px;right:16px}
             body.app-shell .nav-sub{left:16px;right:16px}
         }
+        /* ============================================================
+           MENU v6 — ikon lingkaran kaca semua menu, panel Lainnya
+           grid rapi + backdrop, editor Menu Utama di Settings.
+           Menu utama per user (maks 4 + Lainnya).
+           ============================================================ */
+        .nav-icon{flex:0 0 auto;width:42px;height:42px;border-radius:50%;
+            display:inline-grid;place-items:center;color:var(--azure-deep);
+            background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(255,255,255,.55));
+            border:1px solid rgba(255,255,255,.95);
+            box-shadow:0 8px 20px rgba(0,92,155,.13),inset 0 1px 0 #fff}
+        .nav-icon svg{width:20px;height:20px}
+        nav.mainnav a.active .nav-icon,nav.mainnav .nav-toggle.active .nav-icon{
+            color:#fff;background:linear-gradient(145deg,#2EBDFF,#0086D6);border-color:transparent;
+            box-shadow:0 10px 22px rgba(0,140,220,.36),inset 0 1px 0 rgba(255,255,255,.55)}
+        .nav-backdrop{position:fixed;inset:0;z-index:58;display:none;
+            background:rgba(6,42,72,.30);backdrop-filter:blur(6px) saturate(1.2);
+            -webkit-backdrop-filter:blur(6px) saturate(1.2)}
+        .nav-backdrop.show{display:block}
+        /* Panel Lainnya: grid ikon, tidak menimpa konten secara jelek */
+        body.app-shell .nav-sub#nav-lainnya{padding:16px}
+        .more-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:100%}
+        body.app-shell .nav-sub .more-grid a.more-item{flex:none;justify-content:flex-start}
+        .more-item{display:flex;flex-direction:column;align-items:center;gap:8px;
+            padding:16px 8px 13px;border-radius:22px;text-align:center;
+            text-decoration:none;color:var(--navy);font-size:12.5px;font-weight:650;line-height:1.3;
+            background:linear-gradient(155deg,rgba(255,255,255,.92),rgba(255,255,255,.68));
+            border:1px solid rgba(255,255,255,.95);
+            box-shadow:0 10px 26px rgba(0,92,155,.10),inset 0 1px 0 #fff}
+        .more-item:hover{color:var(--navy);transform:translateY(-2px)}
+        .more-item.active{color:#fff;background:linear-gradient(145deg,#2EBDFF,#0086D6);border-color:transparent}
+        .more-item.active .nav-icon{color:#fff;background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.4);box-shadow:none}
+        .more-hint{grid-column:1/-1;text-align:center;color:var(--muted);font-size:12.5px;
+            line-height:1.5;padding:4px 8px 2px}
+        .more-hint a{color:var(--azure-deep);font-weight:700;text-decoration:none}
+        /* Editor Menu Utama (Settings) */
+        .menu-editor-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:10px;margin:14px 0}
+        .menu-editor-item{display:flex;align-items:center;gap:12px;padding:13px 15px;cursor:pointer;
+            border-radius:22px;background:linear-gradient(155deg,rgba(255,255,255,.85),rgba(255,255,255,.60));
+            border:1.5px solid rgba(0,105,170,.14);transition:border-color .2s var(--ease),box-shadow .2s var(--ease)}
+        .menu-editor-item input{position:absolute;opacity:0;pointer-events:none}
+        .menu-editor-item.checked{border-color:var(--azure);
+            box-shadow:0 12px 28px rgba(0,140,220,.18),inset 0 1px 0 #fff}
+        .menu-editor-item.checked .nav-icon{color:#fff;background:linear-gradient(145deg,#2EBDFF,#0086D6);border-color:transparent}
+        .menu-editor-item:has(input:disabled){opacity:.45;cursor:not-allowed}
+        .menu-editor-text{flex:1 1 auto;min-width:0}
+        .menu-editor-text strong{display:block;font-size:14.5px;font-weight:700;color:var(--navy)}
+        .menu-editor-text small{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+        .menu-editor-check{flex:0 0 auto;width:26px;height:26px;border-radius:50%;
+            display:grid;place-items:center;font-size:14px;font-weight:800;color:transparent;
+            background:rgba(0,105,170,.10)}
+        .menu-editor-item.checked .menu-editor-check{color:#fff;background:linear-gradient(145deg,#2EBDFF,#0086D6)}
+        html[data-theme="dark"] .nav-icon{color:#BDE9FF;
+            background:linear-gradient(155deg,rgba(255,255,255,.22),rgba(255,255,255,.10));
+            border-color:rgba(190,228,250,.36);box-shadow:none}
+        html[data-theme="dark"] .more-item{color:#EFF7FC;
+            background:linear-gradient(155deg,rgba(58,98,128,.85),rgba(40,74,100,.72));
+            border-color:rgba(190,228,250,.32);box-shadow:none}
+        html[data-theme="dark"] .more-item:hover{color:#fff}
+        html[data-theme="dark"] .more-hint{color:#C9DEEA}
+        html[data-theme="dark"] .more-hint a{color:#BDE9FF}
+        html[data-theme="dark"] .menu-editor-item{
+            background:linear-gradient(155deg,rgba(58,98,128,.80),rgba(40,74,100,.66));
+            border-color:rgba(190,228,250,.30)}
+        html[data-theme="dark"] .menu-editor-text strong{color:#fff}
+        html[data-theme="dark"] .menu-editor-text small{color:#C9DEEA}
+        @media (min-width:1100px){
+            /* Sidebar: ikon kaca + label sejajar, panel Lainnya grid 2 kolom */
+            body.app-shell nav.mainnav .nav-scroll a,
+            body.app-shell nav.mainnav .nav-scroll .nav-toggle{gap:12px}
+            .more-grid{grid-template-columns:repeat(2,1fr)}
+            body.app-shell .nav-sub#nav-lainnya{padding:10px 4px 4px;margin:0}
+            .nav-backdrop{display:none!important}
+        }
+        @media (max-width:1099px){
+            body.app-shell nav.mainnav .nav-icon{width:40px;height:40px}
+            body.app-shell .nav-sub#nav-lainnya{
+                max-height:calc(100dvh - 150px);overflow-y:auto;border-radius:28px}
+        }
+
+        /* ============================================================
+           PENCARIAN LIVE — overlay seperti Instagram: klik ikon
+           search di header, panel muncul di tempat, ketik langsung
+           hasil tampil tanpa pindah halaman / tombol Cari.
+           ============================================================ */
+        .live-search{position:fixed;inset:0;z-index:90;display:none}
+        .live-search.open{display:block}
+        .live-search-backdrop{position:absolute;inset:0;background:rgba(6,42,72,.34);
+            backdrop-filter:blur(7px) saturate(1.25);-webkit-backdrop-filter:blur(7px) saturate(1.25);
+            animation:liveSearchFade .22s var(--ease)}
+        .live-search-panel{position:relative;max-width:640px;margin:18px auto 0;
+            width:calc(100% - 36px);animation:liveSearchDrop .28s var(--ease)}
+        @keyframes liveSearchFade{from{opacity:0}to{opacity:1}}
+        @keyframes liveSearchDrop{from{opacity:0;transform:translateY(-14px) scale(.985)}to{opacity:1;transform:none}}
+        .live-search-bar{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 18px;
+            border-radius:999px;background:rgba(255,255,255,.94);
+            border:1px solid rgba(255,255,255,.95);
+            box-shadow:0 22px 52px rgba(0,72,128,.28),inset 0 1px 0 #fff}
+        .live-search-bar>svg{flex:0 0 auto;width:20px;height:20px;color:var(--azure-deep)}
+        .live-search-bar input{flex:1 1 auto;min-width:0;border:0!important;outline:0!important;
+            background:transparent!important;box-shadow:none!important;
+            font:inherit;font-size:16px;font-weight:600;color:var(--navy);padding:9px 0}
+        .live-search-bar input::placeholder{color:#7E97A9;font-weight:500}
+        .live-search-bar input::-webkit-search-cancel-button{-webkit-appearance:none}
+        .live-search-clear{flex:0 0 auto;width:34px;height:34px;border:0;border-radius:50%;
+            display:none;place-items:center;cursor:pointer;font-size:17px;line-height:1;
+            background:rgba(0,105,170,.10);color:var(--navy)}
+        .live-search-clear.show{display:grid}
+        .live-search-cancel{flex:0 0 auto;border:0;cursor:pointer;font:inherit;
+            font-size:14.5px;font-weight:700;color:#fff;padding:11px 18px;border-radius:999px;
+            background:linear-gradient(145deg,#2EBDFF,#0086D6);
+            box-shadow:0 10px 22px rgba(0,140,220,.34),inset 0 1px 0 rgba(255,255,255,.55)}
+        .live-search-results{margin-top:12px;border-radius:28px;overflow:hidden auto;
+            max-height:calc(100dvh - 128px);background:rgba(255,255,255,.94);
+            border:1px solid rgba(255,255,255,.95);
+            box-shadow:0 26px 60px rgba(0,72,128,.26),inset 0 1px 0 #fff;
+            backdrop-filter:blur(18px) saturate(1.3);-webkit-backdrop-filter:blur(18px) saturate(1.3)}
+        .live-search-results:empty{display:none}
+        .live-search-hint{padding:20px 22px;color:var(--muted);font-size:14px;line-height:1.55}
+        .live-search-group{padding:14px 10px 6px}
+        .live-search-group+.live-search-group{border-top:1px solid rgba(0,105,170,.09)}
+        .live-search-group-label{padding:0 12px 8px;font-size:11px;font-weight:800;
+            letter-spacing:.14em;text-transform:uppercase;color:var(--azure-deep)}
+        .live-search-item{display:flex;align-items:center;gap:13px;padding:10px 12px;
+            border-radius:18px;text-decoration:none;color:var(--ink)}
+        .live-search-item:hover,.live-search-item.selected{background:rgba(0,170,255,.10);color:var(--ink)}
+        .live-search-avatar{flex:0 0 auto;width:44px;height:44px;border-radius:50%;
+            display:grid;place-items:center;color:#fff;font-size:16px;font-weight:800;
+            background:linear-gradient(145deg,#2EBDFF,#0086D6);
+            box-shadow:0 8px 18px rgba(0,140,220,.30),inset 0 1px 0 rgba(255,255,255,.55)}
+        .live-search-text{flex:1 1 auto;min-width:0}
+        .live-search-text strong{display:block;font-size:15px;font-weight:700;color:var(--navy);
+            white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .live-search-text small{display:block;font-size:12.5px;color:var(--muted);margin-top:1px;
+            white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+        .live-search-arrow{flex:0 0 auto;font-size:20px;font-weight:600;color:var(--azure-deep)}
+        html[data-theme="dark"] .live-search-backdrop{background:rgba(10,34,54,.48)}
+        html[data-theme="dark"] .live-search-bar,
+        html[data-theme="dark"] .live-search-results{
+            background:linear-gradient(155deg,rgba(58,98,128,.94),rgba(40,74,100,.92));
+            border-color:rgba(190,228,250,.36)}
+        html[data-theme="dark"] .live-search-bar input{color:#fff}
+        html[data-theme="dark"] .live-search-bar input::placeholder{color:#A9C6D8}
+        html[data-theme="dark"] .live-search-bar>svg{color:#BDE9FF}
+        html[data-theme="dark"] .live-search-clear{background:rgba(255,255,255,.18);color:#fff}
+        html[data-theme="dark"] .live-search-hint{color:#C9DEEA}
+        html[data-theme="dark"] .live-search-group+.live-search-group{border-top-color:rgba(190,228,250,.18)}
+        html[data-theme="dark"] .live-search-group-label{color:#BDE9FF}
+        html[data-theme="dark"] .live-search-item{color:#EFF7FC}
+        html[data-theme="dark"] .live-search-item:hover,
+        html[data-theme="dark"] .live-search-item.selected{background:rgba(255,255,255,.14);color:#fff}
+        html[data-theme="dark"] .live-search-text strong{color:#fff}
+        html[data-theme="dark"] .live-search-text small{color:#C9DEEA}
+        html[data-theme="dark"] .live-search-arrow{color:#BDE9FF}
+        @media (max-width:1099px){
+            .live-search-panel{margin-top:12px;width:calc(100% - 24px)}
+            .live-search-results{max-height:calc(100dvh - 112px);border-radius:24px}
+            .live-search-cancel{padding:11px 15px}
+        }
+        @media print{.live-search{display:none!important}}
     </style>
     @include('partials.frontend-guard')
 </head>
@@ -873,7 +1032,7 @@
                 ? \App\Models\AdminNotification::unreadCount() : 0;
         @endphp
         <div class="header-actions">
-        <a class="header-search {{ request()->routeIs('search.*') ? 'active' : '' }}" href="{{ route('search.index') }}" aria-label="Cari" title="Cari">
+        <a class="header-search {{ request()->routeIs('search.*') ? 'active' : '' }}" href="{{ route('search.index') }}" data-live-search-open aria-haspopup="dialog" aria-label="Cari" title="Cari">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
         </a>
         <button type="button" class="theme-toggle" data-theme-toggle aria-label="Ganti mode terang/gelap" title="Mode terang/gelap">
@@ -906,82 +1065,88 @@
     @endauth
 </header>
     @auth
+    {{-- Pencarian live seperti Instagram: overlay di tempat, ketik
+         langsung hasil muncul. Tanpa JavaScript ikon search tetap
+         membuka halaman /cari sebagai fallback. --}}
+    <div class="live-search" id="live-search" role="dialog" aria-modal="true" aria-label="Pencarian" hidden>
+        <div class="live-search-backdrop" data-live-search-close></div>
+        <div class="live-search-panel">
+            <div class="live-search-bar">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+                <input type="search" id="live-search-input" autocomplete="off" autocapitalize="off" spellcheck="false"
+                       placeholder="{{ auth()->user()->isOperasional() ? 'Cari trip, peserta, nomor WA, invoice…' : 'Cari konten atau ide…' }}"
+                       aria-label="Kata kunci pencarian">
+                <button type="button" class="live-search-clear" id="live-search-clear" aria-label="Hapus kata kunci">×</button>
+                <button type="button" class="live-search-cancel" data-live-search-close>Batal</button>
+            </div>
+            <div class="live-search-results" id="live-search-results" aria-live="polite"></div>
+        </div>
+    </div>
+    @endauth
+    @auth
     @php
-        $invoiceRoutes = request()->routeIs('invoices.*', 'invoice-settings.*', 'invoice-signers.*', 'participants.invoice*');
-        $otherRoutes = request()->routeIs('settings.*', 'backups.*', 'audit-log.*', 'password.*', 'trash.*', 'api-tokens.*', 'reminders.*');
+        // Menu utama per user (diatur di Settings, maks 4 + Lainnya);
+        // sisanya masuk panel Lainnya. Katalog dibatasi role.
+        $menuUser = auth()->user();
+        $menuItems = \App\Support\MenuCatalog::allowedFor($menuUser);
+        $mainMenuKeys = \App\Support\MenuCatalog::mainKeysFor($menuUser);
+        $moreMenuKeys = \App\Support\MenuCatalog::moreKeysFor($menuUser);
+        $moreActive = collect($moreMenuKeys)->contains(
+            fn ($key) => request()->routeIs(...$menuItems[$key]['active'])
+        );
     @endphp
+    <div class="nav-backdrop" id="nav-backdrop" aria-hidden="true"></div>
     <nav class="mainnav" aria-label="Navigasi utama">
         <div class="nav-scroll">
-        @if (auth()->user()->isOperasional())
-        <a href="{{ route('dashboard') }}" class="dock-primary {{ request()->routeIs('dashboard') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2.2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2.2"/></svg>
-            <span class="nav-label nav-label-full">Dashboard</span><span class="nav-label nav-label-short">Beranda</span>
-        </a>
-        <a href="{{ route('trips.index') }}" class="dock-primary {{ request()->routeIs('trips.*', 'seat-maps.*', 'participants.seats.*') ? 'active' : '' }}" title="Peserta &amp; Denah Duduk ada di dalam tiap trip: buka trip, lalu Manifest Peserta / Denah Duduk">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.5 5.6 7.8A2 2 0 0 1 7.6 6.2h8.8a2 2 0 0 1 2 1.6L20 16.5"/><path d="M3.5 16.5h17v2.2a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3Z"/><circle cx="7.4" cy="13.2" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.6" cy="13.2" r="1.1" fill="currentColor" stroke="none"/></svg>
-            <span class="nav-label nav-label-full">Daftar Trip</span><span class="nav-label nav-label-short">Trip</span>
-        </a>
-        <a href="{{ route('guidebooks.index') }}" class="dock-primary {{ request()->routeIs('guidebooks.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
-            <span class="nav-label nav-label-full">Buku Panduan</span><span class="nav-label nav-label-short">Panduan</span>
-        </a>
-        <a href="{{ route('packages.index') }}" class="dock-primary {{ request()->routeIs('packages.*', 'vendor-prices.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><rect x="7" y="7" width="10" height="10" rx="3"/><circle cx="10" cy="11" r=".6" fill="currentColor"/><circle cx="14" cy="11" r=".6" fill="currentColor"/><path d="M10 14.5c.6.5 1.3.8 2 .8s1.4-.3 2-.8"/></svg>
-            <span class="nav-label nav-label-full">Buat Paket</span><span class="nav-label nav-label-short">Paket</span>
-        </a>
-        <a href="{{ route('keuangan.index') }}" class="dock-secondary {{ request()->routeIs('keuangan.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
-            <span class="nav-label nav-label-full">Keuangan</span><span class="nav-label nav-label-short">Keuangan</span>
-        </a>
-        <a href="{{ route('notifications.index') }}" class="dock-secondary {{ request()->routeIs('notifications.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
-            Notifikasi
-            @if (($unreadNotifications ?? 0) > 0)<span class="nav-badge" id="nav-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>@endif
-        </a>
-        <button type="button" class="nav-toggle dock-secondary {{ $invoiceRoutes ? 'active' : '' }}" data-nav-toggle="nav-invoice" aria-expanded="{{ $invoiceRoutes ? 'true' : 'false' }}" aria-controls="nav-invoice">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12V21l-2-1.4-2 1.4-2-1.4L10 21l-2-1.4L6 21Z"/><path d="m9 12.5 2 2 4-4.5"/></svg>
-            Invoice <span class="chev" aria-hidden="true">▾</span>
-        </button>
-        @endif
-        @if (auth()->user()->isMarketing())
-        <a href="{{ route('marketing.index') }}" class="dock-primary {{ request()->routeIs('marketing.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 11 14-5.5v13L3.5 13Z"/><path d="M7 13.2V18a2 2 0 0 0 4 0v-3.4"/><path d="M20.5 9.5a4.4 4.4 0 0 1 0 5"/></svg>
-            <span class="nav-label nav-label-full">Digital Marketing</span><span class="nav-label nav-label-short">Marketing</span>
-        </a>
-        @endif
-        <button type="button" class="nav-toggle dock-primary {{ ($otherRoutes || $invoiceRoutes || request()->routeIs('keuangan.*', 'notifications.*')) ? 'active' : '' }}" data-nav-toggle="nav-lainnya" aria-expanded="{{ $otherRoutes ? 'true' : 'false' }}" aria-controls="nav-lainnya">
-            <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
+        @foreach ($mainMenuKeys as $key)
+            @php $item = $menuItems[$key]; @endphp
+            <a href="{{ route($item['route']) }}" class="dock-primary {{ request()->routeIs(...$item['active']) ? 'active' : '' }}"
+               @if ($key === 'trips') title="Peserta &amp; Denah Duduk ada di dalam tiap trip: buka trip, lalu Manifest Peserta / Denah Duduk" @endif>
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $item['icon'] !!}</svg></span>
+                <span class="nav-label nav-label-full">{{ $item['label'] }}</span><span class="nav-label nav-label-short">{{ $item['short'] }}</span>
+                @if ($key === 'notifications' && ($unreadNotifications ?? 0) > 0)<span class="nav-badge" id="nav-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>@endif
+            </a>
+        @endforeach
+        <button type="button" class="nav-toggle dock-primary {{ $moreActive ? 'active' : '' }}" data-nav-toggle="nav-lainnya" aria-expanded="false" aria-controls="nav-lainnya">
+            <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></span>
             <span class="nav-label">Lainnya</span> <span class="chev" aria-hidden="true">▾</span>
         </button>
         </div>
-        @if (auth()->user()->isOperasional())
-        <div class="nav-sub {{ $invoiceRoutes ? 'open' : '' }}" id="nav-invoice" aria-label="Submenu Invoice">
-            <a href="{{ route('invoices.dashboard') }}" class="{{ request()->routeIs('invoices.dashboard', 'participants.invoice*') ? 'active' : '' }}">Invoice Peserta</a>
-            <a href="{{ route('invoices.advance.index') }}" class="{{ request()->routeIs('invoices.advance.index', 'invoices.advance.show', 'invoices.advance.create', 'invoices.advance.edit') ? 'active' : '' }}">Invoice Lanjutan</a>
-            <a href="{{ route('invoices.advance.create') }}">＋ Buat Invoice Lanjutan</a>
-            <a href="{{ route('invoices.advance.estimates.index') }}" class="{{ request()->routeIs('invoices.advance.estimates.*') ? 'active' : '' }}">Penawaran</a>
-            <a href="{{ route('invoices.advance.purchase-orders.index') }}" class="{{ request()->routeIs('invoices.advance.purchase-orders.*') ? 'active' : '' }}">Pesanan Vendor</a>
-            <a href="{{ route('invoices.advance.inventory.index') }}" class="{{ request()->routeIs('invoices.advance.inventory.*') ? 'active' : '' }}">Stok Barang</a>
-            <a href="{{ route('invoices.advance.receipts.index') }}" class="{{ request()->routeIs('invoices.advance.receipts.*') ? 'active' : '' }}">Kwitansi</a>
-            <a href="{{ route('invoice-settings.edit') }}" class="{{ request()->routeIs('invoice-settings.*', 'invoice-signers.*') ? 'active' : '' }}">Pengaturan Invoice</a>
-        </div>
-        @endif
-        <div class="nav-sub {{ $otherRoutes ? 'open' : '' }}" id="nav-lainnya" aria-label="Submenu lainnya">
-            @if (auth()->user()->isOperasional())
-            <span class="dock-more-links">
-                <a href="{{ route('keuangan.index') }}" class="{{ request()->routeIs('keuangan.*') ? 'active' : '' }}">Keuangan</a>
-                <a href="{{ route('notifications.index') }}" class="{{ request()->routeIs('notifications.*') ? 'active' : '' }}">Notifikasi</a>
-                <a href="{{ route('invoices.dashboard') }}" class="{{ request()->routeIs('invoices.dashboard', 'participants.invoice*') ? 'active' : '' }}">Invoice Peserta</a>
-                <a href="{{ route('invoices.advance.index') }}" class="{{ request()->routeIs('invoices.advance.index', 'invoices.advance.show', 'invoices.advance.create', 'invoices.advance.edit') ? 'active' : '' }}">Invoice Lanjutan</a>
-                <a href="{{ route('invoices.advance.estimates.index') }}" class="{{ request()->routeIs('invoices.advance.estimates.*') ? 'active' : '' }}">Penawaran</a>
-            </span>
-            <a href="{{ route('trash.index') }}" class="{{ request()->routeIs('trash.*') ? 'active' : '' }}">Sampah</a>
+        <div class="nav-sub" id="nav-lainnya" aria-label="Menu lainnya">
+            <div class="more-grid">
+            @foreach ($moreMenuKeys as $key)
+                @php $item = $menuItems[$key]; @endphp
+                <a href="{{ route($item['route']) }}" class="more-item {{ request()->routeIs(...$item['active']) ? 'active' : '' }}">
+                    <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $item['icon'] !!}</svg></span>
+                    <span>{{ $item['label'] }}@if ($key === 'notifications' && ($unreadNotifications ?? 0) > 0) ({{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }})@endif</span>
+                </a>
+            @endforeach
+            @if ($menuUser->isOperasional())
+                {{-- Tautan invoice lanjutan yang tidak masuk katalog menu utama --}}
+                <a href="{{ route('invoices.advance.create') }}" class="more-item">
+                    <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>
+                    <span>Buat Invoice Lanjutan</span>
+                </a>
+                <a href="{{ route('invoices.advance.purchase-orders.index') }}" class="more-item {{ request()->routeIs('invoices.advance.purchase-orders.*') ? 'active' : '' }}">
+                    <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5 12 3.5l8 4v9l-8 4-8-4Z"/><path d="M4 7.5 12 11.5l8-4M12 11.5v9"/></svg></span>
+                    <span>Pesanan Vendor</span>
+                </a>
+                <a href="{{ route('invoices.advance.inventory.index') }}" class="more-item {{ request()->routeIs('invoices.advance.inventory.*') ? 'active' : '' }}">
+                    <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V9.5L12 4l8 5.5V20"/><path d="M8.5 20v-6h7v6"/></svg></span>
+                    <span>Stok Barang</span>
+                </a>
+                <a href="{{ route('invoices.advance.receipts.index') }}" class="more-item {{ request()->routeIs('invoices.advance.receipts.*') ? 'active' : '' }}">
+                    <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12V21l-2-1.4-2 1.4-2-1.4L10 21l-2-1.4L6 21Z"/><path d="M9.5 8.5h5M9.5 12h5"/></svg></span>
+                    <span>Kwitansi</span>
+                </a>
+                <a href="{{ route('invoice-settings.edit') }}" class="more-item {{ request()->routeIs('invoice-settings.*', 'invoice-signers.*') ? 'active' : '' }}">
+                    <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></span>
+                    <span>Pengaturan Invoice</span>
+                </a>
+                <p class="more-hint">Peserta &amp; Denah Duduk ada di dalam tiap trip:<br>
+                    <a href="{{ route('trips.index') }}">Daftar Trip → pilih trip → Manifest Peserta / Denah Duduk</a></p>
             @endif
-            <a href="{{ route('settings.index') }}" class="{{ request()->routeIs('settings.*', 'backups.*', 'audit-log.*', 'password.*', 'api-tokens.*', 'reminders.*') ? 'active' : '' }}">Settings</a>
-            @if (auth()->user()->isOperasional())
-            <span class="nav-hint">Peserta &amp; Denah Duduk ada di dalam tiap trip:</span>
-            <a href="{{ route('trips.index') }}">Daftar Trip → pilih trip → Manifest Peserta / Denah Duduk</a>
-            @endif
+            </div>
         </div>
         <noscript><style>.nav-sub{display:flex}</style></noscript>
     </nav>
@@ -1005,16 +1170,32 @@
 </main>
 @auth
 <script>
-// Submenu Invoice / Lainnya: satu terbuka pada satu waktu.
-document.querySelectorAll('[data-nav-toggle]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-        var target = document.getElementById(btn.dataset.navToggle);
-        var willOpen = target && !target.classList.contains('open');
+// Panel Lainnya: backdrop blur di HP, klik luar / Escape menutup,
+// supaya panel tidak menimpa konten secara jelek.
+(function () {
+    var backdrop = document.getElementById('nav-backdrop');
+    function closeAll() {
         document.querySelectorAll('.nav-sub').forEach(function (el) { el.classList.remove('open'); });
         document.querySelectorAll('[data-nav-toggle]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
-        if (willOpen) { target.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); }
+        if (backdrop) backdrop.classList.remove('show');
+    }
+    document.querySelectorAll('[data-nav-toggle]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var target = document.getElementById(btn.dataset.navToggle);
+            var willOpen = target && !target.classList.contains('open');
+            closeAll();
+            if (willOpen) {
+                target.classList.add('open');
+                btn.setAttribute('aria-expanded', 'true');
+                if (backdrop) backdrop.classList.add('show');
+            }
+        });
     });
-});
+    if (backdrop) backdrop.addEventListener('click', closeAll);
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeAll();
+    });
+})();
 </script>
 @if (auth()->user()->isOperasional())
 <script>
@@ -1072,5 +1253,161 @@ document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
     });
 });
 </script>
+@auth
+<script>
+// Pencarian live seperti Instagram: klik ikon search membuka overlay
+// di tempat, ketik langsung hasil muncul (debounce, tanpa tombol Cari,
+// tanpa pindah halaman). Hasil dirender pakai textContent supaya nama
+// peserta/konten tidak pernah jadi HTML. Panah atas/bawah + Enter bisa.
+(function () {
+    var overlay = document.getElementById('live-search');
+    var input = document.getElementById('live-search-input');
+    var results = document.getElementById('live-search-results');
+    var clearBtn = document.getElementById('live-search-clear');
+    if (!overlay || !input || !results) return;
+    var endpoint = @json(route('search.live'));
+    var timer = null, controller = null, lastQuery = '', selected = -1;
+
+    function hint(text) {
+        results.textContent = '';
+        var p = document.createElement('p');
+        p.className = 'live-search-hint';
+        p.textContent = text;
+        results.appendChild(p);
+    }
+    function open() {
+        overlay.hidden = false;
+        overlay.classList.add('open');
+        document.body.style.overflow = 'hidden';
+        if (!input.value.trim()) {
+            hint('Ketik minimal 2 huruf, hasil langsung muncul di sini.');
+        }
+        setTimeout(function () { input.focus(); input.select(); }, 30);
+    }
+    function close() {
+        overlay.classList.remove('open');
+        overlay.hidden = true;
+        document.body.style.overflow = '';
+        if (controller) controller.abort();
+    }
+    document.querySelectorAll('[data-live-search-open]').forEach(function (el) {
+        el.addEventListener('click', function (e) { e.preventDefault(); open(); });
+    });
+    overlay.querySelectorAll('[data-live-search-close]').forEach(function (el) {
+        el.addEventListener('click', close);
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && overlay.classList.contains('open')) close();
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            overlay.classList.contains('open') ? close() : open();
+        }
+    });
+    clearBtn.addEventListener('click', function () {
+        input.value = '';
+        clearBtn.classList.remove('show');
+        lastQuery = '';
+        hint('Ketik minimal 2 huruf, hasil langsung muncul di sini.');
+        input.focus();
+    });
+
+    function render(groups, q) {
+        results.textContent = '';
+        selected = -1;
+        if (!groups.length) {
+            hint('Tidak ada hasil untuk “' + q + '”. Coba kata lain ya.');
+            return;
+        }
+        groups.forEach(function (group) {
+            var box = document.createElement('div');
+            box.className = 'live-search-group';
+            var label = document.createElement('div');
+            label.className = 'live-search-group-label';
+            label.textContent = group.label;
+            box.appendChild(label);
+            group.items.forEach(function (item) {
+                var a = document.createElement('a');
+                a.className = 'live-search-item';
+                a.href = item.url;
+                var avatar = document.createElement('span');
+                avatar.className = 'live-search-avatar';
+                avatar.textContent = (item.title || '?').trim().charAt(0).toUpperCase() || '?';
+                var text = document.createElement('span');
+                text.className = 'live-search-text';
+                var strong = document.createElement('strong');
+                strong.textContent = item.title;
+                text.appendChild(strong);
+                if (item.subtitle) {
+                    var small = document.createElement('small');
+                    small.textContent = item.subtitle;
+                    text.appendChild(small);
+                }
+                var arrow = document.createElement('span');
+                arrow.className = 'live-search-arrow';
+                arrow.textContent = '›';
+                a.appendChild(avatar);
+                a.appendChild(text);
+                a.appendChild(arrow);
+                box.appendChild(a);
+            });
+            results.appendChild(box);
+        });
+    }
+
+    function search(q) {
+        if (controller) controller.abort();
+        controller = ('AbortController' in window) ? new AbortController() : null;
+        hint('Mencari “' + q + '”…');
+        fetch(endpoint + '?q=' + encodeURIComponent(q), {
+            headers: {'Accept': 'application/json'},
+            signal: controller ? controller.signal : undefined
+        }).then(function (r) {
+            if (!r.ok) throw new Error(r.status);
+            return r.json();
+        }).then(function (data) {
+            if (input.value.trim() !== q) return; // hasil lama, abaikan
+            render(data.groups || [], q);
+        }).catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+            hint('Pencarian gagal dimuat. Cek koneksi lalu ketik lagi ya.');
+        });
+    }
+
+    input.addEventListener('input', function () {
+        var q = input.value.trim();
+        clearBtn.classList.toggle('show', q.length > 0);
+        clearTimeout(timer);
+        if (q.length < 2) {
+            if (controller) controller.abort();
+            lastQuery = '';
+            hint(q.length === 1
+                ? 'Ketik 1 huruf lagi…'
+                : 'Ketik minimal 2 huruf, hasil langsung muncul di sini.');
+            return;
+        }
+        if (q === lastQuery) return;
+        timer = setTimeout(function () { lastQuery = q; search(q); }, 250);
+    });
+
+    input.addEventListener('keydown', function (e) {
+        var items = results.querySelectorAll('.live-search-item');
+        if (!items.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            selected = e.key === 'ArrowDown'
+                ? Math.min(selected + 1, items.length - 1)
+                : Math.max(selected - 1, 0);
+            items.forEach(function (el, i) {
+                el.classList.toggle('selected', i === selected);
+            });
+            items[selected].scrollIntoView({block: 'nearest'});
+        } else if (e.key === 'Enter' && selected >= 0) {
+            e.preventDefault();
+            window.location.href = items[selected].href;
+        }
+    });
+})();
+</script>
+@endauth
 </body>
 </html>
