@@ -49,24 +49,27 @@
 @endforelse
 </div>
 {{ $trips->links() }}
-<script type="application/json" id="react-trip-data">@json([
-    'totalMoneyIn' => $totalMoneyIn,
-    'totalOutstanding' => $totalOutstanding,
-    'totalTrips' => $trips->total(),
-    'trips' => $trips->map(fn ($trip) => [
-        'id' => $trip->id,
-        'name' => $trip->name,
-        'date' => $trip->departure_date->translatedFormat('l, d F Y'),
-        'price' => $trip->price_per_person,
-        'url' => route('trips.show', $trip),
-        'photo' => $trip->photoUrl(),
-        'participants' => $trip->participants_count.' nama ('.$trip->seatsTaken().' org)',
-        'seatsLeft' => $trip->seatsLeft(),
-        'quota' => $trip->seat_quota,
-        'moneyIn' => $trip->moneyIn(),
-        'outstanding' => $trip->moneyOutstanding(),
-    ])->values(),
-])</script>
+@php
+    $reactTripData = [
+        'totalMoneyIn' => $totalMoneyIn,
+        'totalOutstanding' => $totalOutstanding,
+        'totalTrips' => $trips->total(),
+        'trips' => $trips->map(fn ($trip) => [
+            'id' => $trip->id,
+            'name' => $trip->name,
+            'date' => $trip->departure_date->translatedFormat('l, d F Y'),
+            'price' => $trip->price_per_person,
+            'url' => route('trips.show', $trip),
+            'photo' => $trip->photoUrl(),
+            'participants' => $trip->participants_count.' nama ('.$trip->seatsTaken().' org)',
+            'seatsLeft' => $trip->seatsLeft(),
+            'quota' => $trip->seat_quota,
+            'moneyIn' => $trip->moneyIn(),
+            'outstanding' => $trip->moneyOutstanding(),
+        ])->values(),
+    ];
+@endphp
+<script type="application/json" id="react-trip-data">@json($reactTripData)</script>
 <script defer src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
