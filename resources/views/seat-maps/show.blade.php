@@ -155,7 +155,7 @@
     .no-print{display:none !important}
     .names td.seat-cell{cursor:default;outline:none !important}
     .sheet{box-shadow:none;margin:0;max-width:none;padding:18px 22px}
-    @page{size:A4 landscape;margin:8mm}
+    @page{size:A4 portrait;margin:8mm}
   }
   /* Tap target kursi interaktif >=44px (cetak kembali ringkas). */
   button.seat{min-height:44px}
@@ -185,7 +185,7 @@
     .bottom{flex-direction:column;align-items:stretch}
   }
   @media print{
-    /* Cetak = foto 1: denah kiri, nama kanan, satu halaman landscape.
+    /* Cetak = foto 1: denah kiri, nama kanan, satu halaman A4 portrait.
        Aturan layar sempit (max-width) ikut terbaca saat cetak, jadi
        arah baris dipaksa kembali di sini. */
     *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -195,10 +195,10 @@
     .sheet{max-width:none;width:100%;padding:10px 14px;margin:0}
     .main{flex-direction:row !important;gap:18px;margin-top:12px}
     .main.below{flex-direction:row !important}
-    .bus{flex:0 0 40% !important;width:auto !important;margin:0 !important;padding:8px 10px 10px}
+    .bus{flex:0 0 42% !important;width:auto !important;margin:0 !important;padding:8px 10px 10px}
     .head{flex-wrap:nowrap}
-    .head .logo{width:130px}
-    .title h1{font-size:30px;white-space:nowrap}
+    .head .logo{width:115px}
+    .title h1{font-size:26px;white-space:nowrap}
     .title .trip .l1,.title .trip .l2{font-size:15px}
     .crew div{padding:6px 2px;font-size:11px}
     .dashboard{font-size:11px;margin-bottom:7px}
@@ -206,7 +206,7 @@
     .srow.back{margin-top:10px}
     .bottom{flex-direction:row;margin-top:4px}
     .facilities{flex:0 0 40%;width:auto;padding-left:18%}
-    @page{size:A4 landscape;margin:6mm}
+    @page{size:A4 portrait;margin:7mm}
   }
 </style>
 @include('partials.frontend-guard')
