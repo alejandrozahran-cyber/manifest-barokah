@@ -16,7 +16,13 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('data-theme-toggle', false)
             ->assertSee('manifest-theme-v2', false)
             ->assertSee('logo-barokah.png', false)
-            ->assertSee('Log in');
+            ->assertSee('Log in')
+            ->assertSee('eagle-login.svg', false)
+            ->assertSee('eagle-eye--left', false)
+            ->assertSee('eagle-eye--right', false)
+            ->assertSee('Mata Eagle LIVE', false)
+            ->assertSee('berkedip', false)
+            ->assertSee('lirikKetik', false);
     }
 
     public function test_halaman_app_punya_toggle_mode_gelap_tersimpan(): void
@@ -36,7 +42,8 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('dock-more-links', false)
             ->assertSee('PREMIUM v7', false)
             ->assertSee('seat-progress', false)
-            ->assertSee('prefers-reduced-motion', false);
+            ->assertSee('prefers-reduced-motion', false)
+            ->assertSee('Tombol Keluar sidebar', false);
 
         $this->actingAs($user)->get('/daftar-trip')->assertOk()
             ->assertSee('Daftar Trip')

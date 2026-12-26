@@ -1052,11 +1052,18 @@
             box-shadow:0 2px 10px rgba(0,170,255,.45);animation:seatFill .9s var(--ease) both}
         .seat-fill.nearly-full{background:linear-gradient(90deg,#FFBC11,#FF8A5B)}
         .elena-avatar,.elena-float{animation:elenaFloat 4.5s ease-in-out infinite}
-        /* Tombol Keluar sidebar: tidak melebar keluar panel */
-        body.app-shell .logout{max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
+        /* Tombol Keluar sidebar: tidak melebar keluar panel.
+           Desktop: ikon-ikon sebaris, Keluar full-width di bawahnya,
+           nama terpotong ellipsis di dalam tombol, bukan meluber. */
+        body.app-shell .logout{max-width:100%;box-sizing:border-box;overflow:hidden}
+        body.app-shell .logout svg{flex:0 0 auto}
+        body.app-shell .logout .logout-name{min-width:0;overflow:hidden;
+            text-overflow:ellipsis;white-space:nowrap}
         @media (min-width:1100px){
-            body.app-shell header .logout{flex:0 1 auto;min-width:0}
-            body.app-shell .logout .logout-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+            body.app-shell .header-actions{flex-wrap:wrap;gap:8px}
+            body.app-shell .header-actions form{flex:1 1 100%;min-width:0;margin:0}
+            body.app-shell header .logout{display:flex;width:100%;min-width:0;
+                justify-content:center;padding:10px 12px}
         }
         @media (prefers-reduced-motion:reduce){
             *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;

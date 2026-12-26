@@ -228,6 +228,105 @@
       linear-gradient(168deg,#2A5878 0%,#1E4767 60%,#173A57 100%)}
   html[data-theme="dark"] .login-form{background:linear-gradient(168deg,rgba(64,104,132,.72),rgba(38,72,98,.60))}
   html[data-theme="dark"] .login-form input{background:rgba(16,44,66,.72);border-color:rgba(190,228,250,.30)}
+
+  /* LOGIN EAGLE v8 — latar biru referensi, maskot Eagle besar,
+     HANYA mata yang bergerak mengikuti mouse/sentuhan + berkedip.
+     Badan maskot diam. Jaket #00AAFF, bulu putih bersih. */
+  body:has(.login-shell){
+    background:
+      radial-gradient(900px 560px at 18% 8%,rgba(255,255,255,.34),transparent 62%),
+      radial-gradient(760px 620px at 92% 96%,rgba(0,170,255,.42),transparent 64%),
+      linear-gradient(155deg,#8DB4F2 0%,#6E9CEB 46%,#4E7FDC 100%);
+    background-attachment:fixed}
+  body:has(.login-shell) header{
+    background:linear-gradient(155deg,rgba(255,255,255,.30),rgba(255,255,255,.14));
+    border-color:rgba(255,255,255,.48);color:#fff;
+    box-shadow:0 20px 48px rgba(20,55,130,.24),inset 0 1px 0 rgba(255,255,255,.5)}
+  body:has(.login-shell) header .brand-text{color:#fff}
+  body:has(.login-shell) header .brand-text small{color:rgba(255,255,255,.82)}
+  .login-shell{max-width:1020px;margin:28px auto;border-radius:42px;
+    border:1px solid rgba(255,255,255,.58);
+    background:linear-gradient(160deg,rgba(255,255,255,.20),rgba(255,255,255,.06));
+    box-shadow:0 38px 90px rgba(18,52,125,.36),inset 0 1px 0 rgba(255,255,255,.65);
+    backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%)}
+  .login-hero{display:flex;flex-direction:column;min-height:640px;
+    padding:38px 40px 0;background:transparent}
+  .login-hero .cloud,.login-hero .landscape,.mascot-shadow{display:none!important}
+  .login-hero::before{background:radial-gradient(460px circle at var(--mx,50%) var(--my,34%),
+      rgba(255,255,255,.38),rgba(255,255,255,.08) 46%,transparent 72%)}
+  .login-hero::after{opacity:.55;background:
+      radial-gradient(38% 30% at 18% 14%,rgba(255,255,255,.34),transparent 70%),
+      radial-gradient(42% 34% at 88% 88%,rgba(0,170,255,.34),transparent 72%)}
+  .login-hero h2{order:1;margin:0;color:#fff;font-size:36px;font-weight:650;
+    text-shadow:0 4px 28px rgba(18,52,125,.34)}
+  .login-hero h2 .grad{background:linear-gradient(92deg,#FFE29A,#FFBC11 58%,#fff);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .login-hero p{order:2;margin-top:10px;color:rgba(255,255,255,.90);font-weight:550}
+  .mascot-stage{order:3;margin-top:auto;display:grid;place-items:end center}
+  .eagle-stage{position:relative;width:min(470px,108%);aspect-ratio:510/460;
+    margin:14px auto -2px;line-height:0}
+  #login-maskot{width:100%;height:auto;display:block;border-radius:40px 40px 0 0;
+    -webkit-mask-image:radial-gradient(118% 112% at 50% 42%,#000 76%,transparent 99%);
+    mask-image:radial-gradient(118% 112% at 50% 42%,#000 76%,transparent 99%)}
+  /* Mata lapisan terpisah di atas foto: pupil mengikuti pointer,
+     kelopak putih menutup saat berkedip. Posisi dari foto Eagle. */
+  .eagle-eye{position:absolute;width:11.4%;aspect-ratio:.92;overflow:hidden;
+    transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle at 42% 36%,#fff 0 58%,#E9F1F2 100%);
+    box-shadow:inset 0 3px 7px rgba(30,45,55,.28),inset 0 -2px 4px rgba(30,45,55,.12)}
+  .eagle-eye--left{left:39.2%;top:41.1%}
+  .eagle-eye--right{left:64.5%;top:41.3%}
+  .eagle-pupil{position:absolute;left:50%;top:50%;width:80%;aspect-ratio:1;
+    border-radius:50%;
+    background:radial-gradient(circle at 38% 34%,#7A5138 0 10%,#2A1A12 30%,#070707 68%);
+    transform:translate(calc(-50% + var(--eye-x,0%)),calc(-50% + var(--eye-y,0%)));
+    will-change:transform}
+  .eagle-pupil::before{content:"";position:absolute;left:20%;top:15%;width:27%;height:27%;
+    border-radius:50%;background:rgba(255,255,255,.96)}
+  .eagle-pupil::after{content:"";position:absolute;right:17%;bottom:18%;width:11%;height:11%;
+    border-radius:50%;background:rgba(255,255,255,.75)}
+  .eagle-lid{position:absolute;inset:-7% -9%;border-radius:50%;
+    background:radial-gradient(ellipse at 50% 34%,#FFFFFF 0 52%,#EDF3F3 78%,#DCE8E8 100%);
+    box-shadow:inset 0 -7px 10px rgba(90,110,118,.20),inset 0 4px 7px rgba(255,255,255,.95);
+    transform:scaleY(0);transform-origin:50% 0;transition:transform .085s ease-in}
+  .eagle-lid::after{content:"";position:absolute;left:12%;right:12%;bottom:20%;height:22%;
+    border-bottom:4px solid rgba(35,45,52,.78);border-radius:50%}
+  /* Kedip: mata menyipit jadi garis di atas tambalan bulu putih,
+     pupil foto asli tidak bocor. */
+  .eagle-fur{position:absolute;width:14.5%;aspect-ratio:1;pointer-events:none;
+    transform:translate(-50%,-50%);border-radius:50%;
+    background:radial-gradient(circle,#FFFFFF 0 46%,rgba(255,255,255,.92) 62%,rgba(255,255,255,0) 78%);
+    opacity:0;transition:opacity .05s ease-in}
+  .eagle-fur--left{left:39.2%;top:41.1%}
+  .eagle-fur--right{left:64.5%;top:41.3%}
+  .eagle-eye{transition:transform .085s ease-in}
+  .eagle-stage.blinking .eagle-fur{opacity:1}
+  .eagle-stage.blinking .eagle-eye{transform:translate(-50%,-50%) scaleY(.10)}
+  .eagle-lid{display:none}
+  .login-form{margin:18px;border-radius:34px;color:#12303F;
+    background:linear-gradient(168deg,rgba(255,255,255,.94),rgba(238,248,255,.86));
+    border:1px solid rgba(255,255,255,.92);
+    box-shadow:0 26px 58px rgba(18,52,125,.28),inset 0 1px 0 #fff}
+  .login-form .btn{background:linear-gradient(145deg,#00AAFF,#0077CC);
+    box-shadow:0 16px 34px rgba(0,119,204,.42),inset 0 1px 0 rgba(255,255,255,.55)}
+  .login-form .btn:hover{background:linear-gradient(145deg,#22B8FF,#0086D6)}
+  html[data-theme="dark"] body:has(.login-shell){
+    background:radial-gradient(900px 560px at 18% 8%,rgba(0,170,255,.26),transparent 62%),
+      linear-gradient(155deg,#315E83 0%,#244E74 52%,#173A57 100%)}
+  html[data-theme="dark"] .login-hero{background:transparent}
+  html[data-theme="dark"] .login-form{
+    background:linear-gradient(168deg,rgba(38,72,98,.92),rgba(24,54,78,.88));
+    border-color:rgba(190,228,250,.38);color:#E6F2F9}
+  @media (max-width:760px){
+    .login-shell{margin:16px auto;border-radius:34px}
+    .login-hero{min-height:0;padding:28px 24px 0}
+    .login-hero h2{font-size:27px}
+    .eagle-stage{width:min(350px,96vw)}
+    .login-form{margin:12px;padding:30px 24px;border-radius:28px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .eagle-pupil,.eagle-lid{transition:none!important}
+  }
 </style>
 
 <div class="login-shell" id="login-shell">
@@ -241,11 +340,16 @@
       </svg>
     </div>
     <div class="mascot-stage">
-      <img id="login-maskot" src="{{ asset('images/maskot-barokah.png') }}" alt="Maskot Barokah" onerror="this.style.display='none';var s=document.getElementById('mascot-shadow');if(s)s.style.display='none'">
-      <div class="mascot-shadow" id="mascot-shadow"></div>
+      <div class="eagle-stage" id="eagle-stage">
+        <img id="login-maskot" src="{{ asset('images/eagle-login.svg') }}" alt="Maskot Eagle Barokah berjaket biru, bulu putih bersih" width="510" height="460" loading="eager" decoding="async" onerror="this.style.display='none'">
+        <span class="eagle-fur eagle-fur--left" aria-hidden="true"></span>
+        <span class="eagle-fur eagle-fur--right" aria-hidden="true"></span>
+        <span class="eagle-eye eagle-eye--left" aria-hidden="true"><span class="eagle-pupil"></span><span class="eagle-lid"></span></span>
+        <span class="eagle-eye eagle-eye--right" aria-hidden="true"><span class="eagle-pupil"></span><span class="eagle-lid"></span></span>
+      </div>
     </div>
     <h2>Manifest, kursi, dan invoice <span class="grad">dalam satu tempat.</span></h2>
-    <p>Geser kursornya — maskotnya ngikutin kamu. Masuk sebagai admin untuk mengelola peserta Barokah Tour Indonesia.</p>
+    <p>Geser kursornya — mata Eagle ngikutin kamu. Masuk sebagai admin untuk mengelola peserta Barokah Tour Indonesia.</p>
   </section>
 
   <section class="login-form">
@@ -301,63 +405,92 @@
   'use strict';
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var hero = document.getElementById('login-hero');
-  var maskot = document.getElementById('login-maskot');
-  var bayangan = document.getElementById('mascot-shadow');
   var shell = document.getElementById('login-shell');
   var form = document.getElementById('login-form');
   var errorBox = document.getElementById('login-error');
   var overlay = document.getElementById('login-overlay');
   var dashboardUrl = @json(route('trips.index', [], false));
 
-  /* ---------- Keadaan pegas maskot + cahaya ---------- */
-  var target = { x: 0, y: 0 }, pos = { x: 0, y: 0 }, vel = { x: 0, y: 0 };
-
+  /* ---------- Mata Eagle LIVE mengikuti pointer + berkedip ----------
+     Badan maskot diam; hanya pupil yang bergerak. Mouse ke mana,
+     mata mengarah ke sana secara real-time dan halus (lerp rAF).
+     Di HP mengikuti sentuhan dan posisi ketik di form. */
+  var eagle = document.getElementById('eagle-stage');
+  var mataTarget = { x: 0, y: 0 }, mataKini = { x: 0, y: 0 }, mataRaf = null;
+  function gambarMata() {
+    mataKini.x += (mataTarget.x - mataKini.x) * .22;
+    mataKini.y += (mataTarget.y - mataKini.y) * .22;
+    if (eagle) {
+      eagle.style.setProperty('--eye-x', mataKini.x.toFixed(2) + '%');
+      eagle.style.setProperty('--eye-y', mataKini.y.toFixed(2) + '%');
+    }
+    if (Math.abs(mataTarget.x - mataKini.x) > .05 ||
+        Math.abs(mataTarget.y - mataKini.y) > .05) {
+      mataRaf = requestAnimationFrame(gambarMata);
+    } else { mataRaf = null; }
+  }
+  function arahMata(cx, cy) {
+    if (!eagle) return;
+    var r = eagle.getBoundingClientRect();
+    var dx = (cx - (r.left + r.width / 2)) / Math.max(r.width * .85, 1);
+    var dy = (cy - (r.top + r.height * .41)) / Math.max(r.height * .85, 1);
+    mataTarget.x = Math.max(-1, Math.min(1, dx)) * 20;
+    mataTarget.y = Math.max(-1, Math.min(1, dy)) * 16;
+    if (!mataRaf) mataRaf = requestAnimationFrame(gambarMata);
+  }
   if (!reduced) {
     function arahkan(cx, cy) {
-      target.x = Math.max(-1, Math.min(1, (cx / window.innerWidth - .5) * 2));
-      target.y = Math.max(-1, Math.min(1, (cy / window.innerHeight - .5) * 2));
+      arahMata(cx, cy);
       if (hero) {
         var r = hero.getBoundingClientRect();
         hero.style.setProperty('--mx', ((cx - r.left) / r.width * 100) + '%');
         hero.style.setProperty('--my', ((cy - r.top) / r.height * 100) + '%');
       }
     }
-    window.addEventListener('mousemove', function (e) { arahkan(e.clientX, e.clientY); }, { passive: true });
+    window.addEventListener('pointermove', function (e) { arahkan(e.clientX, e.clientY); }, { passive: true });
+    window.addEventListener('pointerdown', function (e) { arahkan(e.clientX, e.clientY); }, { passive: true });
+    window.addEventListener('touchstart', function (e) {
+      if (e.touches[0]) arahkan(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
     window.addEventListener('touchmove', function (e) {
       if (e.touches[0]) arahkan(e.touches[0].clientX, e.touches[0].clientY);
     }, { passive: true });
-  }
-
-  /* Maskot berfisika pegas mengikuti kursor, melayang idle, napas
-     halus. Ringan: ~30fps, berhenti saat tab tersembunyi. */
-  (function maskotHidup() {
-    if (reduced || !maskot) return;
-    var mulai = performance.now(), frameTerakhir = mulai, gambarTerakhir = 0;
-    function gambar(now) {
-      if (now - gambarTerakhir < 33) { requestAnimationFrame(gambar); return; }
-      gambarTerakhir = now;
-      var dt = Math.min(66, now - frameTerakhir); frameTerakhir = now;
-      var t = (now - mulai) / 1000;
-      var k = 0.011 * dt, redam = Math.pow(0.86, dt / 16.7);
-      vel.x = (vel.x + (target.x - pos.x) * k) * redam;
-      vel.y = (vel.y + (target.y - pos.y) * k) * redam;
-      pos.x += vel.x; pos.y += vel.y;
-      var layang = Math.sin(t * 1.85) * 10;
-      var squash = 1 + Math.sin(t * 1.85 + .6) * .012;
-      var miring = pos.x * 7 + vel.x * 260;
-      maskot.style.transform =
-        'translate(' + (pos.x * 20) + 'px,' + (pos.y * 11 + layang) + 'px)' +
-        ' rotate(' + miring + 'deg) scale(' + ((2 - squash) * .5 + .5) + ',' + squash + ')';
-      if (bayangan) {
-        var skala = 1 - (layang + 10) / 90;
-        bayangan.style.transform = 'translateX(' + (pos.x * 14) + 'px) scaleX(' + skala + ')';
-        bayangan.style.opacity = .55 + (1 - skala) * 1.6;
-      }
-      if (document.hidden) { setTimeout(function () { requestAnimationFrame(gambar); }, 350); return; }
-      requestAnimationFrame(gambar);
+    // Posisi ketik: mata melirik ke titik kursor di kolom yang aktif,
+    // bergerak mengikuti panjang ketikan (termasuk titik password).
+    function lirikKetik(input) {
+      var r = input.getBoundingClientRect();
+      var isi = input.value ? input.value.length : 0;
+      var x = r.left + 22 + Math.min(isi * 8.5, Math.max(r.width - 44, 0));
+      arahMata(x, r.top + r.height / 2);
     }
-    requestAnimationFrame(gambar);
-  })();
+    ['username', 'password'].forEach(function (id) {
+      var input = document.getElementById(id);
+      if (!input || !eagle) return;
+      ['focus', 'input', 'keyup', 'click'].forEach(function (ev) {
+        input.addEventListener(ev, function () { lirikKetik(input); });
+      });
+      input.addEventListener('blur', function () {
+        mataTarget.x = 0; mataTarget.y = 0;
+        if (!mataRaf) mataRaf = requestAnimationFrame(gambarMata);
+      });
+    });
+    // Berkedip alami tiap 2,6–5,2 detik, kadang dua kali.
+    (function berkedip() {
+      setTimeout(function () {
+        if (eagle && !document.hidden) {
+          eagle.classList.add('blinking');
+          setTimeout(function () { eagle.classList.remove('blinking'); }, 145);
+          if (Math.random() < .22) {
+            setTimeout(function () {
+              eagle.classList.add('blinking');
+              setTimeout(function () { eagle.classList.remove('blinking'); }, 145);
+            }, 330);
+          }
+        }
+        berkedip();
+      }, 2600 + Math.random() * 2600);
+    })();
+  }
 
   /* ---------- Sound lokal WebAudio (tanpa file berhak cipta) ---------- */
   var audioCtx = null;
