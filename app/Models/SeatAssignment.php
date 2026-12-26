@@ -31,14 +31,28 @@ class SeatAssignment extends Model
             : (string) $this->seat_number;
     }
 
-    /** Nama penghuni kursi: nama manual menang, lalu nama peserta manifest. */
+    /**
+     * Nama penghuni kursi. Anggota rombongan tampil sebagai
+     * "Putri (Zahran)": nama manual + nama peserta manifest yang
+     * mendaftarkan/deposit, supaya ketahuan temannya siapa.
+     * Nama otomatis "Zahran (2)" dan nama yang sama dengan peserta
+     * tidak ditambah kurung lagi.
+     */
     public function displayName(): ?string
     {
-        if ($this->occupant_name !== null && trim($this->occupant_name) !== '') {
-            return trim($this->occupant_name);
+        $manual = $this->occupant_name !== null ? trim($this->occupant_name) : '';
+        $leader = $this->participant?->name;
+
+        if ($manual !== '') {
+            if ($leader === null || strcasecmp($manual, $leader) === 0
+                || preg_match('/^'.preg_quote($leader, '/').' \(\d+\)$/i', $manual)) {
+                return $manual;
+            }
+
+            return $manual.' ('.$leader.')';
         }
 
-        return $this->participant?->name;
+        return $leader;
     }
 
     public function isOccupied(): bool

@@ -107,7 +107,7 @@ class SeatMapTest extends TestCase
         ])->assertRedirect();
         $map->load('assignments');
         $this->assertSame('#F8BBD0', $map->assignmentFor(4)->color);
-        $this->assertSame('Anggota Rombongan', $map->assignmentFor(4)->displayName());
+        $this->assertSame('Anggota Rombongan (Zahran)', $map->assignmentFor(4)->displayName());
 
         // Tukar kursi 3 <-> 10 (pindah), label nomor tetap di kursinya.
         $this->actingAs($admin)->post(route('seat-maps.swap', $trip), ['seat_a' => 3, 'seat_b' => 10])

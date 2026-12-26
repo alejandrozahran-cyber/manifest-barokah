@@ -340,7 +340,7 @@
 <div class="panel no-print">
   <div class="card" id="editor-kursi">
     <h2>Atur Kursi <span id="seat-title">— klik kursi di denah</span></h2>
-    <p class="muted">Pilih peserta dari manifest trip ini, atau isi nama manual. Warna = warna rombongan, nomor tampil bisa di-custom.</p>
+    <p class="muted">Pilih peserta manifest (yang deposit), lalu isi nama anggota rombongannya — tampil sebagai Putri (Zahran). Warna = warna rombongan, nomor tampil bisa di-custom.</p>
     <form method="POST" id="seat-form" action="{{ route('seat-maps.assign', [$trip, 1]) }}">
       @csrf @method('PUT')<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       <input type="hidden" name="confirm_overwrite" id="f-confirm-overwrite" value="">
@@ -354,7 +354,7 @@
             @endforeach
           </select>
         </div>
-        <div><label>Nama di denah (manual / anggota rombongan)</label><input name="occupant_name" id="f-name" value="{{ old('occupant_name') }}" placeholder="cth. Anggota rombongan"></div>
+        <div><label>Nama di denah (manual / anggota rombongan)</label><input name="occupant_name" id="f-name" value="{{ old('occupant_name') }}" placeholder="cth. Putri — tampil Putri (nama peserta)"></div>
         <div><label>Nomor tampil custom</label><input name="label" id="f-label" value="{{ old('label') }}" placeholder="kosong = nomor kursi"></div>
         <div>
           <label>Warna rombongan</label>
