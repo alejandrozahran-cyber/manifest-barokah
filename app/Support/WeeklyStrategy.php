@@ -21,6 +21,7 @@ class WeeklyStrategy
         'Instagram' => ['11.00–13.00', '19.00–21.00'],
         'TikTok' => ['12.00–13.00', '19.00–22.00'],
         'Facebook' => ['09.00–11.00', '19.00–20.00'],
+        'YouTube' => ['12.00–13.00', '19.00–21.00'],
     ];
 
     public static function build(?Carbon $now = null): array

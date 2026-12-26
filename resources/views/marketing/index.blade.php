@@ -6,7 +6,7 @@
     <div>
         <span class="eyebrow">Digital Marketing</span>
         <h1>Pusat Konten</h1>
-        <p class="muted">Kalender konten {{ $monthLabel }} • Instagram, TikTok, Facebook</p>
+        <p class="muted">Kalender konten {{ $monthLabel }} • Instagram, TikTok, Facebook, YouTube</p>
     </div>
     <a class="btn" href="{{ route('marketing.contents.create') }}">+ Konten Baru</a>
 </div>

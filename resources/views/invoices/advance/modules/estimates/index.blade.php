@@ -25,7 +25,7 @@
 </div><div class="row" style="margin-top:14px"><button class="btn small" type="submit">Tampilkan</button></div></form>
 <div class="card">
 @forelse ($estimates as $estimate)
-    @php $expired = $estimate->status === 'open' && $estimate->expiry_date && $estimate->expiry_date->isPast(); @endphp
+    @php $expired = $estimate->status === 'open' && $estimate->isExpired(); @endphp
     <div class="participant"><div class="row between">
         <div>
             <a href="{{ route('invoices.advance.estimates.show', $estimate) }}" style="font-size:19px;font-weight:800;color:inherit;text-decoration:none">{{ $estimate->client_name }}</a>

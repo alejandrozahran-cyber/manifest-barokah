@@ -73,6 +73,19 @@ class Estimate extends Model
         return $this->status === 'closed' ? 'Closed' : 'Open';
     }
 
+    /**
+     * Kedaluwarsa hanya bila tanggal berlaku sudah LEWAT dari hari
+     * ini: expiry_date adalah tanggal (bukan jam), jadi hari
+     * terakhirnya masih berlaku penuh. (isPast() pada cast date
+     * = tengah malam hari itu, salah menandai kedaluwarsa sejak
+     * pagi di hari terakhir.)
+     */
+    public function isExpired(): bool
+    {
+        return $this->expiry_date !== null
+            && $this->expiry_date->toDateString() < now()->toDateString();
+    }
+
     public function scopeSearch(Builder $query, ?string $search): Builder
     {
         return LikePattern::search($query,

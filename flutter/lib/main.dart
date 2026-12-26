@@ -383,8 +383,40 @@ class ApiException implements Exception {
   final int? statusCode;
   final String message;
   final bool jaringan; // socket/timeout: server mati atau tak ada internet
-  const ApiException(this.message, {this.statusCode, this.jaringan = false});
+  // Error per field dari respons 422 Laravel ({errors: {field: [pesan]}}),
+  // dipertahankan agar pemanggil bisa membedakan konflik yang butuh
+  // konfirmasi (confirm_shrink/confirm_overwrite) dari validasi biasa.
+  final Map<String, List<String>> errors;
+  const ApiException(this.message,
+      {this.statusCode, this.jaringan = false, this.errors = const {}});
   bool get unauthorized => statusCode == 401;
+
+  bool _mintaKonfirmasi(String field, String flag) =>
+      statusCode == 422 &&
+      ((errors[field]?.any((m) => m.contains(flag)) ?? false) ||
+          message.contains('($flag)'));
+
+  /// Backend menolak mengecilkan denah yang mengosongkan kursi terisi;
+  /// kirim ulang PUT seat-map yang sama + confirm_shrink: true.
+  bool get perluKonfirmasiShrink =>
+      _mintaKonfirmasi('total_seats', 'confirm_shrink');
+
+  /// Backend menolak menimpa kursi penghuni lain; kirim ulang
+  /// PUT seat-map/seats/{no} yang sama + confirm_overwrite: true.
+  bool get perluKonfirmasiOverwrite =>
+      _mintaKonfirmasi('seat', 'confirm_overwrite');
+
+  /// Pesan konflik spesifik untuk dialog konfirmasi, tanpa penanda
+  /// flag teknis backend seperti "(confirm_shrink)".
+  String pesanKonfirmasi(String field, String flag) {
+    final spesifik =
+        errors[field]?.where((m) => m.contains(flag)).firstOrNull ?? message;
+    return spesifik
+        .replaceAll(' ($flag)', '')
+        .replaceAll('($flag)', '')
+        .trim();
+  }
+
   @override
   String toString() => message;
 }
@@ -848,16 +880,54 @@ class ApiClient {
       if (token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
   }
-  static String _pesanError(http.Response r) {
+  /// Error per field dari body 422 Laravel: {errors: {field: [pesan]}}.
+  static Map<String, List<String>> _errorFields(http.Response r) {
     try {
       final body = jsonDecode(r.body);
-      if (body is Map) {
-        if (body['message'] != null) return body['message'].toString();
-        final errors = body['errors'];
-        if (errors is Map && errors.isNotEmpty) {
-          final pertama = errors.values.first;
-          if (pertama is List && pertama.isNotEmpty) return pertama.first.toString();
+      if (body is Map && body['errors'] is Map) {
+        final hasil = <String, List<String>>{};
+        for (final entri in (body['errors'] as Map).entries) {
+          final nilai = entri.value;
+          final pesan = <String>[
+            if (nilai is List)
+              for (final m in nilai)
+                if (m.toString().trim().isNotEmpty) m.toString().trim(),
+            if (nilai is String && nilai.trim().isNotEmpty) nilai.trim(),
+          ];
+          if (pesan.isNotEmpty) hasil[entri.key.toString()] = pesan;
         }
+        return hasil;
+      }
+    } catch (_) {}
+    return const {};
+  }
+
+  static String _pesanError(http.Response r) {
+    // Error field spesifik (422 errors map) DIDAHULUKAN: message
+    // generik Laravel ("The given data was invalid.") tidak boleh
+    // menutupi penyebab sebenarnya, mis. kursi sudah ditempati siapa
+    // atau field mana yang salah format.
+    final fields = _errorFields(r);
+    if (fields.isNotEmpty) {
+      final pesan = <String>[];
+      for (final daftar in fields.values) {
+        for (final m in daftar) {
+          if (!pesan.contains(m)) pesan.add(m);
+        }
+      }
+      if (pesan.isNotEmpty) {
+        const maksTampil = 6;
+        if (pesan.length <= maksTampil) return pesan.join('\n');
+        return '${pesan.take(maksTampil).join('\n')}\n'
+            '…dan ${pesan.length - maksTampil} error lain. '
+            'Perbaiki yang di atas dulu, lalu coba lagi.';
+      }
+    }
+    try {
+      final body = jsonDecode(r.body);
+      if (body is Map && body['message'] != null) {
+        final pesan = body['message'].toString().trim();
+        if (pesan.isNotEmpty) return pesan;
       }
     } catch (_) {}
     return 'Server menjawab ${r.statusCode}. Coba lagi nanti.';
@@ -895,7 +965,8 @@ class ApiClient {
       final pesan = r.statusCode == 401 && path == '/api/login'
           ? 'Username atau password salah.'
           : _pesanError(r);
-      final e = ApiException(pesan, statusCode: r.statusCode);
+      final e = ApiException(pesan,
+          statusCode: r.statusCode, errors: _errorFields(r));
       // Token ditolak server di endpoint mana pun (selain login):
       // sesi berakhir -> bersihkan token dan kembali ke login.
       if (e.unauthorized && path != '/api/login') {
@@ -944,7 +1015,8 @@ class ApiClient {
           jaringan: true);
     }
     if (r.statusCode >= 400) {
-      final e = ApiException(_pesanError(r), statusCode: r.statusCode);
+      final e = ApiException(_pesanError(r),
+          statusCode: r.statusCode, errors: _errorFields(r));
       if (e.unauthorized) unawaited(paksaKeLogin());
       throw e;
     }
@@ -971,9 +1043,10 @@ class ApiClient {
         final body = utf8.decode(
             potonganError.take(64 * 1024).toList(),
             allowMalformed: true);
-        final e = ApiException(
-            _pesanError(http.Response(body, streamed.statusCode)),
-            statusCode: streamed.statusCode);
+        final responsError = http.Response(body, streamed.statusCode);
+        final e = ApiException(_pesanError(responsError),
+            statusCode: streamed.statusCode,
+            errors: _errorFields(responsError));
         if (e.unauthorized) unawaited(paksaKeLogin());
         throw e;
       }
@@ -1048,7 +1121,8 @@ class ApiClient {
           jaringan: true);
     }
     if (r.statusCode >= 400) {
-      final e = ApiException(_pesanError(r), statusCode: r.statusCode);
+      final e = ApiException(_pesanError(r),
+          statusCode: r.statusCode, errors: _errorFields(r));
       if (e.unauthorized) unawaited(paksaKeLogin());
       throw e;
     }
@@ -12853,31 +12927,75 @@ class _DenahPageState extends State<DenahPage> {
       'driver_label': labelDriver,
     };
     final lingkupIdem = 'denah-layout-${widget.trip.id}';
-    final kunciIdem = kunciIdempotencyStabil(lingkupIdem, body);
-    try {
+    Future<void> kirimLayout(Map<String, dynamic> bodyKirim) async {
+      // Body beda (mis. + confirm_shrink) = kunci idempotency beda;
+      // klaim request 422 pertama juga dilepas server, jadi kirim
+      // ulang terkonfirmasi tidak kena replay/konflik kunci.
+      final kunciIdem = kunciIdempotencyStabil(lingkupIdem, bodyKirim);
       await ApiClient.put('/api/trips/${widget.trip.id}/seat-map',
-          {...body, 'idempotency_key': kunciIdem},
+          {...bodyKirim, 'idempotency_key': kunciIdem},
           idempotencyKey: kunciIdem);
-      lupakanKunciIdempotency(lingkupIdem, body);
+      lupakanKunciIdempotency(lingkupIdem, bodyKirim);
+    }
+
+    void gagalSimpan(Object e) {
+      if (!mounted) return;
+      if (rollback != null) {
+        rollback.call();
+        _info(context,
+            'Layout denah gagal disimpan ke server, tampilan '
+            'dikembalikan seperti sebelumnya: $e');
+      } else {
+        // Tanpa snapshot rollback (mis. Simpan Layout manual):
+        // tandai belum tersimpan, jangan klaim tersimpan.
+        setState(() => _layoutBelumTersimpan = true);
+        _info(context,
+            'Layout denah BELUM tersimpan ke server: $e. '
+            'Ketuk Simpan Layout untuk mencoba lagi.');
+      }
+    }
+
+    void batalSimpan() {
+      if (!mounted) return;
+      if (rollback != null) {
+        rollback.call();
+        _info(context,
+            'Layout denah tidak jadi dikecilkan, tampilan '
+            'dikembalikan seperti sebelumnya.');
+      } else {
+        setState(() => _layoutBelumTersimpan = true);
+        _info(context,
+            'Layout denah BELUM tersimpan ke server: pengecilan '
+            'denah dibatalkan. Ketuk Simpan Layout untuk mencoba lagi.');
+      }
+    }
+
+    try {
+      try {
+        await kirimLayout(body);
+      } on ApiException catch (e) {
+        // Mengecilkan denah yang mengosongkan kursi terisi ditolak
+        // 422 (errors.total_seats + confirm_shrink): tanya admin
+        // dulu, lalu kirim ulang body yang sama + flag konfirmasi.
+        if (!e.perluKonfirmasiShrink || !mounted) rethrow;
+        final yakin = await konfirmasi(
+          context,
+          'Kecilkan denah?',
+          e.pesanKonfirmasi('total_seats', 'confirm_shrink'),
+          labelYa: 'Ya, Kecilkan',
+        );
+        if (!yakin) {
+          batalSimpan();
+          return;
+        }
+        await kirimLayout({...body, 'confirm_shrink': true});
+        lupakanKunciIdempotency(lingkupIdem, body);
+      }
       if (mounted) setState(() => _layoutBelumTersimpan = false);
       await _muatDenahServer();
       if (!diam && mounted) _info(context, 'Layout denah tersimpan di server.');
     } catch (e) {
-      if (mounted) {
-        if (rollback != null) {
-          rollback.call();
-          _info(context,
-              'Layout denah gagal disimpan ke server, tampilan '
-              'dikembalikan seperti sebelumnya: $e');
-        } else {
-          // Tanpa snapshot rollback (mis. Simpan Layout manual):
-          // tandai belum tersimpan, jangan klaim tersimpan.
-          setState(() => _layoutBelumTersimpan = true);
-          _info(context,
-              'Layout denah BELUM tersimpan ke server: $e. '
-              'Ketuk Simpan Layout untuk mencoba lagi.');
-        }
-      }
+      gagalSimpan(e);
     } finally {
       _aksiBerjalan.remove('denah-layout-${widget.trip.id}');
     }
@@ -13226,13 +13344,49 @@ class _DenahPageState extends State<DenahPage> {
                         };
                         final lingkupIdem =
                             'denah-kursi-${widget.trip.id}-$no';
-                        final kunciIdem =
-                            kunciIdempotencyStabil(lingkupIdem, bodyKursi);
-                        await ApiClient.put(
-                            '/api/trips/${widget.trip.id}/seat-map/seats/$no',
-                            {...bodyKursi, 'idempotency_key': kunciIdem},
-                            idempotencyKey: kunciIdem);
-                        lupakanKunciIdempotency(lingkupIdem, bodyKursi);
+                        Future<void> kirimKursi(
+                            Map<String, dynamic> bodyKirim) async {
+                          // Body beda (+ confirm_overwrite) = kunci
+                          // idempotency beda untuk kiriman terkonfirmasi.
+                          final kunciIdem =
+                              kunciIdempotencyStabil(lingkupIdem, bodyKirim);
+                          await ApiClient.put(
+                              '/api/trips/${widget.trip.id}/seat-map/seats/$no',
+                              {...bodyKirim, 'idempotency_key': kunciIdem},
+                              idempotencyKey: kunciIdem);
+                          lupakanKunciIdempotency(lingkupIdem, bodyKirim);
+                        }
+
+                        try {
+                          await kirimKursi(bodyKursi);
+                        } on ApiException catch (e) {
+                          // Kursi sudah ditempati orang lain: backend
+                          // menolak 422 (errors.seat +
+                          // confirm_overwrite). Tanya admin dulu,
+                          // lalu kirim ulang body sama + flag-nya.
+                          if (!e.perluKonfirmasiOverwrite ||
+                              !konteks.mounted) {
+                            rethrow;
+                          }
+                          final yakin = await konfirmasi(
+                            konteks,
+                            'Timpa kursi $no?',
+                            e.pesanKonfirmasi(
+                                'seat', 'confirm_overwrite'),
+                            labelYa: 'Ya, Timpa',
+                          );
+                          if (!yakin) {
+                            if (konteks.mounted) {
+                              _info(konteks,
+                                  'Kursi $no tidak jadi ditimpa, '
+                                  'penghuni sebelumnya tetap di kursi ini.');
+                            }
+                            return;
+                          }
+                          await kirimKursi(
+                              {...bodyKursi, 'confirm_overwrite': true});
+                          lupakanKunciIdempotency(lingkupIdem, bodyKursi);
+                        }
                       }
                     } else {
                       setState(() {
@@ -17742,15 +17896,39 @@ const templateImportCsv =
     'Contoh Peserta,085900000001,2,Alun-alun Cisaat,Instagram\n'
     'Contoh Kedua,085900000002,1,Bundaran Sukaraja,TikTok';
 
+/// Hasil urai CSV peserta: baris valid siap kirim, nomor baris CSV
+/// aslinya (sejajar [rows], untuk memetakan error server), dan laporan
+/// baris invalid yang dilewati.
+typedef HasilParseCsvPeserta = ({
+  List<Map<String, dynamic>> rows,
+  List<int> nomorBaris,
+  List<String> galatBaris,
+});
+
 /// Urai CSV tempelan (pemisah koma/titik koma, field berpetik didukung)
 /// menjadi rows JSON untuk POST /api/import. Header wajib nama+whatsapp;
 /// tanpa header, urutan kolom dianggap sama seperti template.
-List<Map<String, dynamic>> parseCsvPeserta(String teks) {
-  final baris = <List<String>>[];
+///
+/// Baris invalid TIDAK ikut dikirim: validasi rows.* di backend
+/// (nama wajib maks 150, whatsapp wajib maks 20, pax 1-100) menolak
+/// SELURUH request 422 bila satu baris saja melanggar, jadi baris
+/// seperti itu disaring di sini dan dilaporkan per baris, sedangkan
+/// baris valid tetap diimpor. Duplikat/kuota tetap dinilai server
+/// per baris seperti sebelumnya.
+HasilParseCsvPeserta parseCsvPesertaDetail(String teks) {
+  final baris = <(List<String>, int)>[];
   var field = StringBuffer();
   var row = <String>[];
   var dalamPetik = false;
-  final bersih = teks.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  var barisFisik = 1;
+  var mulaiBaris = 1;
+  // Template resmi backend diawali BOM UTF-8 (EF BB BF) agar Excel
+  // membacanya benar; tanpa dibuang, header pertama terbaca
+  // "\uFEFFnama" dan tidak dikenali sebagai header.
+  final bersih = teks
+      .replaceFirst(RegExp('^\uFEFF+'), '')
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n');
   final pemisah =
       bersih.split('\n').first.split(';').length >
               bersih.split('\n').first.split(',').length
@@ -17767,6 +17945,7 @@ List<Map<String, dynamic>> parseCsvPeserta(String teks) {
           dalamPetik = false;
         }
       } else {
+        if (ch == '\n') barisFisik++;
         field.write(ch);
       }
     } else if (ch == '"') {
@@ -17777,18 +17956,23 @@ List<Map<String, dynamic>> parseCsvPeserta(String teks) {
     } else if (ch == '\n') {
       row.add(field.toString().trim());
       field = StringBuffer();
-      if (row.any((c) => c.isNotEmpty)) baris.add(row);
+      if (row.any((c) => c.isNotEmpty)) baris.add((row, mulaiBaris));
       row = <String>[];
+      barisFisik++;
+      mulaiBaris = barisFisik;
     } else {
       field.write(ch);
     }
   }
   row.add(field.toString().trim());
-  if (row.any((c) => c.isNotEmpty)) baris.add(row);
-  if (baris.isEmpty) return [];
+  if (row.any((c) => c.isNotEmpty)) baris.add((row, mulaiBaris));
+  if (baris.isEmpty) {
+    return (rows: [], nomorBaris: [], galatBaris: []);
+  }
 
-  String norm(String s) => s.toLowerCase().replaceAll(' ', '_');
-  final header = baris.first.map(norm).toList();
+  String norm(String s) =>
+      s.replaceAll('\uFEFF', '').trim().toLowerCase().replaceAll(' ', '_');
+  final header = baris.first.$1.map(norm).toList();
   final adaHeader =
       header.contains('nama') || header.contains('name');
   int idx(List<String> namaKolom, int bawaan) {
@@ -17824,25 +18008,81 @@ List<Map<String, dynamic>> parseCsvPeserta(String teks) {
     final wa = sel(r, iWa).replaceAll(RegExp(r'\D'), '');
     return nama == 'contoh peserta' ||
         nama == 'contoh kedua' ||
+        // Baris contoh template resmi backend (unduhan CSV).
+        nama == 'contoh nama' ||
         wa == '085900000001' ||
         wa == '085900000002' ||
         wa == '6285900000001' ||
-        wa == '6285900000002';
+        wa == '6285900000002' ||
+        wa == '081234567890' ||
+        wa == '6281234567890';
   }
-  return [
-    for (final r in baris.skip(adaHeader ? 1 : 0))
-      // Baris contoh template TIDAK ikut terimport.
-      if ((sel(r, iNama).isNotEmpty || sel(r, iWa).isNotEmpty) &&
-          !barisContoh(r))
-        {
-          'name': sel(r, iNama),
-          'whatsapp': normalisasiWa(sel(r, iWa)),
-          'pax': angkaDari(sel(r, iJml)) < 1 ? 1 : angkaDari(sel(r, iJml)),
-          if (sel(r, iTitik).isNotEmpty) 'meeting_point': sel(r, iTitik),
-          'lead_source': sumberKanonik(sel(r, iSumber)),
-        },
-  ];
+
+  final rows = <Map<String, dynamic>>[];
+  final nomorBaris = <int>[];
+  final galatBaris = <String>[];
+  for (final (r, noBaris) in baris.skip(adaHeader ? 1 : 0)) {
+    // Baris contoh template TIDAK ikut terimport.
+    if (barisContoh(r)) continue;
+    final nama = sel(r, iNama);
+    final waMentah = sel(r, iWa);
+    final wa = normalisasiWa(waMentah);
+    final jmlMentah = sel(r, iJml);
+    final titik = sel(r, iTitik);
+    final sumber = sel(r, iSumber);
+    // Baris sisa pemisah tanpa isi kolom mana pun bukan data peserta.
+    if ([nama, waMentah, jmlMentah, titik, sumber]
+        .every((c) => c.isEmpty)) {
+      continue;
+    }
+    // Cermin aturan backend (ImportController rows.* +
+    // ParticipantImport/ManifestRules) supaya baris yang pasti
+    // ditolak tidak menggagalkan baris valid lain dalam satu request.
+    final alasan = <String>[];
+    if (nama.isEmpty) {
+      alasan.add('nama kosong');
+    } else if (nama.runes.length > 150) {
+      alasan.add('nama melebihi 150 karakter');
+    }
+    if (!RegExp(r'^\+?[0-9\s\-()]+$').hasMatch(waMentah) ||
+        !RegExp(r'^62\d{8,14}$').hasMatch(wa)) {
+      alasan.add('nomor WhatsApp tidak valid');
+    }
+    var pax = 1;
+    if (jmlMentah.isNotEmpty) {
+      if (!RegExp(r'^\d+$').hasMatch(jmlMentah)) {
+        alasan.add('jumlah orang harus bilangan bulat '
+            '(desimal/notasi ilmiah tidak diterima)');
+      } else {
+        pax = int.tryParse(jmlMentah) ?? 0;
+        if (pax < 1 || pax > 100) {
+          alasan.add('jumlah orang harus 1-100');
+        }
+      }
+    }
+    if (titik.runes.length > 255) {
+      alasan.add('titik kumpul melebihi 255 karakter');
+    }
+    if (alasan.isNotEmpty) {
+      galatBaris.add('Baris $noBaris '
+          '${nama.isEmpty ? '(tanpa nama)' : nama}: ${alasan.join(', ')}');
+      continue;
+    }
+    rows.add({
+      'name': nama,
+      'whatsapp': wa,
+      'pax': pax,
+      if (titik.isNotEmpty) 'meeting_point': titik,
+      'lead_source': sumberKanonik(sumber),
+    });
+    nomorBaris.add(noBaris);
+  }
+  return (rows: rows, nomorBaris: nomorBaris, galatBaris: galatBaris);
 }
+
+/// Baris valid saja dari [parseCsvPesertaDetail] (preview/import lama).
+List<Map<String, dynamic>> parseCsvPeserta(String teks) =>
+    parseCsvPesertaDetail(teks).rows;
 
 /// Import peserta native: tempel CSV -> rows JSON ke POST /api/import.
 class ImportPesertaPage extends StatefulWidget {
@@ -17901,10 +18141,26 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
       _info(context, 'Buat trip dulu sebelum import peserta.');
       return;
     }
-    final rows = parseCsvPeserta(csv.text);
+    // Baris invalid disaring + dilaporkan per baris di sini; yang
+    // dikirim hanya baris valid, jadi satu baris rusak tidak lagi
+    // menggagalkan seluruh import lewat validasi rows.* backend.
+    final detail = parseCsvPesertaDetail(csv.text);
+    final rows = detail.rows;
+    final galatLokal = detail.galatBaris;
     if (rows.isEmpty) {
-      _info(context,
-          'Belum ada baris peserta terbaca. Tempel CSV sesuai template.');
+      if (galatLokal.isEmpty) {
+        _info(context,
+            'Belum ada baris peserta terbaca. Tempel CSV sesuai template.');
+      } else {
+        setState(() {
+          hasil = 'Import selesai: 0 peserta masuk, '
+              '${galatLokal.length} baris dilewati.';
+          galat = galatLokal;
+        });
+        _info(context,
+            'Tidak ada baris valid untuk diimport. ${galatLokal.length} '
+            'baris dilewati, rinciannya di bawah tombol Import.');
+      }
       return;
     }
     final trip = liveTrips.firstWhere((t) => t.id == tripId);
@@ -17930,30 +18186,76 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
       _kunciImport = buatIdempotencyKey('import-$tripId');
       _sidikRows = sidik;
     }
+    var masuk = 0;
+    var lewatServer = 0;
+    final errorsServer = <String>[];
+    List<String> semuaGalat() {
+      int nomorDari(String g) =>
+          int.tryParse(
+              RegExp(r'^Baris (\d+)').firstMatch(g)?.group(1) ?? '') ??
+          0;
+      return [...galatLokal, ...errorsServer]
+        ..sort((a, b) => nomorDari(a).compareTo(nomorDari(b)));
+    }
+
     try {
-      final r = await ApiClient.post('/api/import',
-          {'trip_id': tripId, 'rows': rows, 'idempotency_key': _kunciImport},
-          idempotencyKey: _kunciImport);
-      final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
-      final masuk = _angka(data['imported']);
-      final lewat = _angka(data['skipped']);
-      final errors = <String>[
-        for (final e in _daftar(data['errors']))
-          if (e is Map)
-            'Baris ${_teks(e['line'])} ${_teks(e['name'])}: '
-                '${_daftar(e['errors']).join(', ')}',
-      ];
+      // Backend menerima maks 1000 rows per request; kirim per
+      // potongan 1000 dengan kunci turunan per potongan. Potongan
+      // yang sudah masuk ter-replay (bukan dobel) bila import yang
+      // sama diulang setelah gagal di tengah.
+      for (var awal = 0; awal < rows.length; awal += 1000) {
+        final potongan =
+            rows.sublist(awal, math.min(awal + 1000, rows.length));
+        final kunciPotongan = rows.length <= 1000
+            ? _kunciImport
+            : '$_kunciImport-${awal ~/ 1000}';
+        final r = await ApiClient.post('/api/import',
+            {'trip_id': tripId, 'rows': potongan, 'idempotency_key': kunciPotongan},
+            idempotencyKey: kunciPotongan);
+        final data = r is Map ? _peta(r['data'] ?? r) : <String, dynamic>{};
+        masuk += _angka(data['imported']);
+        lewatServer += _angka(data['skipped']);
+        for (final e in _daftar(data['errors'])) {
+          if (e is! Map) continue;
+          // line dari server = urutan dalam potongan terkirim;
+          // petakan balik ke nomor baris CSV aslinya.
+          final idx = awal + _angka(e['line']) - 1;
+          final noAsli = (idx >= 0 && idx < detail.nomorBaris.length)
+              ? detail.nomorBaris[idx]
+              : _angka(e['line']);
+          errorsServer.add('Baris $noAsli ${_teks(e['name'])}: '
+              '${_daftar(e['errors']).join(', ')}');
+        }
+      }
       if (mounted) {
         await segarkanSetelahSimpan(context, hanya: {'peserta'},
             pesanSukses: 'Import selesai di server');
       }
       if (!mounted) return;
+      final lewat = lewatServer + galatLokal.length;
       setState(() {
         hasil = 'Import selesai: $masuk peserta masuk, $lewat baris dilewati.';
-        galat = errors;
+        galat = semuaGalat();
       });
     } catch (e) {
-      if (mounted) _info(context, 'Import gagal: $e');
+      if (masuk > 0) {
+        try {
+          await muatDataLive(hanya: {'peserta'});
+        } catch (_) {}
+      }
+      if (mounted) {
+        setState(() {
+          hasil = masuk > 0
+              ? 'Import belum selesai: $masuk peserta sudah masuk, '
+                  'sisanya belum terimport. Ketuk Import Sekarang untuk '
+                  'melanjutkan tanpa menggandakan data.'
+              : (galatLokal.isEmpty
+                  ? null
+                  : 'Baris tidak valid dilewati:');
+          galat = semuaGalat();
+        });
+        _info(context, 'Import gagal: $e');
+      }
     } finally {
       if (mounted) setState(() => sibuk = false);
     }
@@ -17961,7 +18263,9 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
 
   @override
   Widget build(BuildContext context) {
-    final rowsPreview = parseCsvPeserta(csv.text);
+    final detailPreview = parseCsvPesertaDetail(csv.text);
+    final rowsPreview = detailPreview.rows;
+    final galatPreview = detailPreview.galatBaris;
     final terbaca = rowsPreview.length;
     final waDiFile = <String>{};
     final waSudahAda = {
@@ -18080,13 +18384,18 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
                 alignment: Alignment.centerLeft,
                 child: Text(
                     terbaca == 0
-                        ? 'Belum ada baris peserta terbaca.'
-                        : '$terbaca baris peserta siap diimport.',
+                        ? (galatPreview.isEmpty
+                            ? 'Belum ada baris peserta terbaca.'
+                            : 'Tidak ada baris valid; '
+                                '${galatPreview.length} baris tidak valid '
+                                'akan dilewati.')
+                        : '$terbaca baris peserta siap diimport'
+                            '${galatPreview.isEmpty ? '.' : ', ${galatPreview.length} baris tidak valid dilewati.'}',
                     style: sub),
               ),
             ]),
           ),
-          if (rowsPreview.isNotEmpty) ...[
+          if (rowsPreview.isNotEmpty || galatPreview.isNotEmpty) ...[
             const SizedBox(height: 14),
             Glass(
               child: Column(
@@ -18121,6 +18430,21 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
                     if (rowsPreview.length > 30)
                       Text('…dan ${rowsPreview.length - 30} baris lain ikut '
                           'diimport setelah konfirmasi.', style: sub),
+                    for (final g in galatPreview.take(30))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text('⚠ $g — dilewati, tidak diimport.',
+                            style: const TextStyle(
+                                color: Color(0xFFD63A55), fontSize: 12.5)),
+                      ),
+                    if (galatPreview.length > 30)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                            '…dan ${galatPreview.length - 30} baris tidak '
+                            'valid lain ikut dilewati.',
+                            style: sub),
+                      ),
                   ]),
             ),
           ],

@@ -13,7 +13,7 @@ class Trip extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'name', 'departure_date', 'price_per_person',
+        'name', 'destination', 'departure_date', 'price_per_person',
         'seat_quota', 'meeting_points', 'notes', 'photo_path',
     ];
 

@@ -17,6 +17,9 @@
         <label for="name">Nama trip</label>
         <input id="name" name="name" value="{{ old('name', $trip->name) }}" required placeholder="cth. Open Trip Dufan Ancol">
 
+        <label for="destination">Tujuan</label>
+        <input id="destination" name="destination" value="{{ old('destination', $trip->destination) }}" placeholder="cth. Pangalengan, Bandung">
+
         <label for="departure_date">Tanggal berangkat</label>
         <input id="departure_date" type="date" name="departure_date" value="{{ old('departure_date', $trip->departure_date?->format('Y-m-d')) }}" required>
 

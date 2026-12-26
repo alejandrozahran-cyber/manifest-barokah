@@ -50,7 +50,8 @@ class ApiToken extends Model
             // melewati batas jumlah token.
             User::whereKey($user->id)->lockForUpdate()->first();
             $existing = static::where('user_id', $user->id)
-                ->orderByRaw('case when expires_at is not null and expires_at < ? then 0 else 1 end', [now()])
+                // Tanpa expires_at = kedaluwarsa: cabut paling dulu.
+                ->orderByRaw('case when expires_at is null or expires_at < ? then 0 else 1 end', [now()])
                 ->orderBy('id')->get();
             // Sisakan ruang untuk token baru: cabut kedaluwarsa dulu,
             // lalu yang terlama.
@@ -73,14 +74,18 @@ class ApiToken extends Model
         });
     }
 
-    /** Token lama tanpa abilities (sebelum migrasi scope) tetap diterima sampai kedaluwarsa. */
+    /**
+     * Fail-closed: token lama tanpa abilities (null/kosong, sebelum
+     * migrasi scope) TIDAK full-access — ditolak, wajib login ulang
+     * supaya dapat token baru ber-abilities + expires_at.
+     */
     public function can(string $ability): bool
     {
         $abilities = $this->abilities;
 
-        return $abilities === null || $abilities === []
-            || in_array('*', $abilities, true)
-            || in_array($ability, $abilities, true);
+        return is_array($abilities) && $abilities !== []
+            && (in_array('*', $abilities, true)
+                || in_array($ability, $abilities, true));
     }
 
     /** Cari token dari teks asli header Authorization: Bearer ... */
@@ -94,7 +99,9 @@ class ApiToken extends Model
             ->where('token_hash', hash('sha256', $plain))
             ->first();
 
-        if (! $token || ($token->expires_at && $token->expires_at->isPast())) {
+        // Tanpa expires_at dianggap kedaluwarsa (token lama tak
+        // boleh hidup selamanya); login ulang menerbitkan yang baru.
+        if (! $token || ! $token->expires_at || $token->expires_at->isPast()) {
             return null;
         }
 

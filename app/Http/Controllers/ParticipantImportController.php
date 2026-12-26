@@ -34,6 +34,8 @@ class ParticipantImportController extends Controller
         $request->validate(['file' => ['required', 'file', 'max:5120']]);
         $rows = ParticipantImport::parseCsv($request->file('file')->getRealPath());
         if (isset($rows['error'])) {
+            // Preview gagal: sisa kunci lama tidak boleh bisa diimpor.
+            Session::forget('import_rows_'.$trip->id);
             return view('trips.import-preview', [
                 'trip' => $trip, 'rows' => [], 'importErrors' => [$rows['error']],
             ]);
@@ -46,12 +48,13 @@ class ParticipantImportController extends Controller
             }
         }
         // Token preview per tab: dua tab preview trip sama tidak
-        // saling menimpa. View mengirim preview_token saat simpan;
-        // tanpa token dipakai kunci lama (kompatibilitas).
+        // saling menimpa. HANYA kunci ber-token yang disimpan;
+        // kunci lama tanpa token dibersihkan supaya import tidak
+        // bisa jalan ulang tanpa preview baru.
         $previewToken = \Illuminate\Support\Str::random(32);
         $validRows = array_values(array_filter($rows, fn ($r) => empty($r['errors'])));
+        Session::forget('import_rows_'.$trip->id);
         Session::put('import_rows_'.$trip->id.'_'.$previewToken, $validRows);
-        Session::put('import_rows_'.$trip->id, $validRows);
 
         return view('trips.import-preview', [
             'trip' => $trip, 'rows' => $rows, 'importErrors' => $importErrors,
@@ -64,9 +67,24 @@ class ParticipantImportController extends Controller
         $token = $request->input('preview_token');
         $key = is_string($token) && preg_match('/^[A-Za-z0-9]{32}$/', $token) === 1
             ? 'import_rows_'.$trip->id.'_'.$token
-            : 'import_rows_'.$trip->id;
-        $rows = array_slice(Session::pull($key, []), 0, self::MAX_ROWS);
-        [$count, $errors] = ParticipantImport::import($trip, $rows);
+            : null;
+        try {
+            // Sekali pakai: kunci token di-pull dan kunci lama selalu
+            // dibersihkan, sukses maupun gagal final — impor ulang
+            // wajib preview baru.
+            $stored = $key !== null ? Session::pull($key) : null;
+            if (! is_array($stored)) {
+                return redirect()->route('trips.show', $trip)->with('error',
+                    'Preview import tidak ditemukan atau sudah dipakai. Upload CSV dan preview lagi sebelum menyimpan.');
+            }
+            $rows = array_slice($stored, 0, self::MAX_ROWS);
+            [$count, $errors] = ParticipantImport::import($trip, $rows);
+        } finally {
+            if ($key !== null) {
+                Session::forget($key);
+            }
+            Session::forget('import_rows_'.$trip->id);
+        }
         $message = $count.' peserta berhasil diimport dari CSV.';
         if ($errors !== []) {
             $message .= ' '.count($errors).' baris dilewati (duplikat/kuota/tidak valid).';

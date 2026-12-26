@@ -37,8 +37,8 @@ class TripController extends Controller
             )
             ->selectSub(
                 "select coalesce(sum(case when coalesce(p.booking_status,'') <> 'refund'"
-                .' and coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax > coalesce((select sum(amount) from payments where participant_id = p.id),0)'
-                .' then coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax - coalesce((select sum(amount) from payments where participant_id = p.id),0)'
+                .' and coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax > (coalesce((select sum(amount) from payments where participant_id = p.id),0) - coalesce(p.refund_amount,0))'
+                .' then coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax - (coalesce((select sum(amount) from payments where participant_id = p.id),0) - coalesce(p.refund_amount,0))'
                 .' else 0 end),0) from participants p where p.trip_id = trips.id and p.deleted_at is null',
                 'money_outstanding'
             )
@@ -68,6 +68,7 @@ class TripController extends Controller
             function () use ($request) {
                 $data = $request->validate([
                     'name' => ['required', 'string', 'max:255'],
+                    'destination' => ['nullable', 'string', 'max:255'],
                     'departure_date' => ['required', 'date_format:Y-m-d', ManifestRules::strictDate()],
                     'price_per_person' => ['required', 'integer', 'min:0', 'max:100000000'],
                     'seat_quota' => ['nullable', 'integer', 'min:0', 'max:1000'],
@@ -96,6 +97,7 @@ class TripController extends Controller
                 $trip = Trip::findOrFail($trip);
                 $data = $request->validate([
                     'name' => ['sometimes', 'string', 'max:255'],
+                    'destination' => ['sometimes', 'nullable', 'string', 'max:255'],
                     'departure_date' => ['sometimes', 'date_format:Y-m-d', ManifestRules::strictDate()],
                     'price_per_person' => ['sometimes', 'integer', 'min:0', 'max:100000000'],
                     'seat_quota' => ['sometimes', 'integer', 'min:0', 'max:1000'],

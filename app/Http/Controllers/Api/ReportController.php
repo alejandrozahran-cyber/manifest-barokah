@@ -198,6 +198,7 @@ class ReportController extends Controller
                 'status' => $p->status(),
                 'total_due' => $p->totalDue(),
                 'total_paid' => $p->totalPaid(),
+                'net_paid' => $p->netPaid(),
                 'refund_amount' => (int) $p->refund_amount,
                 'balance' => $p->balance(),
                 'seat_numbers' => $p->seatNumbers(),

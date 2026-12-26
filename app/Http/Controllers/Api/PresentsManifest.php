@@ -27,6 +27,7 @@ trait PresentsManifest
         return [
             'id' => $trip->id,
             'name' => $trip->name,
+            'destination' => $trip->destination,
             'departure_date' => $trip->departure_date->toDateString(),
             'price_per_person' => (int) $trip->price_per_person,
             'seat_quota' => (int) $trip->seat_quota,
@@ -63,6 +64,7 @@ trait PresentsManifest
             'status' => $participant->status(), // Belum DP | Sudah DP | Lunas | Refund
             'total_due' => $participant->totalDue(),
             'total_paid' => $participant->totalPaid(),
+            'net_paid' => $participant->netPaid(),
             'refund_amount' => (int) $participant->refund_amount,
             'refund_note' => $participant->refund_note,
             'refunded_at' => $participant->refunded_at?->toIso8601String(),

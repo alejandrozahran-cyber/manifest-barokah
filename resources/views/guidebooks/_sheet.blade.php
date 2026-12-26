@@ -106,6 +106,14 @@
 <style>
 .gb-book{font-family:Poppins,Arial,sans-serif;container-type:inline-size;width:100%}
 .gb-page{position:relative;overflow:hidden;border-radius:6px;margin:0 auto 22px;width:100%;aspect-ratio:210/297;box-sizing:border-box;page-break-after:always;background:#0D2A4A}
+/* Halaman isi (itinerary/denah duduk/denah kamar/tata tertib+crew)
+   minimal setinggi A4 tetapi TUMBUH mengikuti isi panjang (80 kursi,
+   itinerary panjang, 6 crew) dan pecah halaman saat dicetak, tidak
+   memotong diam-diam. Cover & halaman gambar tetap terkunci A4. */
+.gb-page.gb-white,.gb-page.gb-tatib{overflow:visible;aspect-ratio:auto;min-height:141.4cqw}
+.gb-table thead{display:table-header-group}
+.gb-table tr{break-inside:avoid;page-break-inside:avoid}
+.gb-bus-foot,.gb-crew-card{break-inside:avoid;page-break-inside:avoid}
 .gb-fixed img{width:100%;height:100%;object-fit:cover;display:block}
 .gb-cover{background:linear-gradient(100deg,#0B2C4E 0%,#103665 45%,#195579 100%);color:#fff;padding:4% 5%}
 .gb-logo-img{width:32%;height:auto;object-fit:contain}
@@ -153,7 +161,7 @@
 .gb-itin-route{color:#00ADED;font-weight:700;font-size:2.1cqw;margin-bottom:2.5%}
 .gb-table{width:100%;border-collapse:collapse;font-size:2cqw;table-layout:fixed}
 .gb-table th{background:#00ADED;color:#fff;padding:1.2cqw;text-align:center}
-.gb-table td{border:1px solid #00ADED;padding:1.1cqw 1.5cqw;color:#0F172A;background:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gb-table td{border:1px solid #00ADED;padding:1.1cqw 1.5cqw;color:#0F172A;background:#fff;white-space:normal;overflow-wrap:break-word;vertical-align:top}
 .gb-note{white-space:pre-line;font-weight:800;margin-top:3%;font-size:1.9cqw}
 .gb-seat-wrap{display:flex;gap:3%;align-items:flex-start}
 .gb-bus-box{flex:0 0 44%;border:1.5px solid #00ADED;padding:1.2cqw;background:#fff;box-sizing:border-box}
@@ -167,7 +175,7 @@
 .gb-bus-foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:4%}
 .gb-fac{white-space:pre-line;margin-left:2cqw;font-weight:600;font-size:2cqw}
 .gb-hotel-photo{width:100%;height:26cqw;object-fit:cover;display:block;margin:2cqw 0}.gb-bus-right{text-align:center;flex:0 0 46%}.gb-bus-photo{width:100%;height:17cqw;object-fit:cover;display:block;margin-bottom:1cqw}.gb-rooms td{white-space:normal;padding:1.4cqw 1.8cqw;font-size:2.2cqw}.gb-bus-name{background:#F7BE00;color:#fff;font-weight:800;font-size:3.3cqw;padding:1.2cqw 4cqw;clip-path:polygon(4% 0,96% 0,100% 50%,96% 100%,4% 100%,0 50%)}
-@media print{.gb-page{border-radius:0;margin:0;width:210mm;height:296mm;aspect-ratio:auto}@page{size:A4 portrait;margin:0}body{margin:0}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+@media print{.gb-page{border-radius:0;margin:0;width:210mm;height:296mm;aspect-ratio:auto}.gb-page.gb-white,.gb-page.gb-tatib{height:auto;min-height:296mm;overflow:visible}@page{size:A4 portrait;margin:0}body{margin:0}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 </style>
 <script>
 (function(){

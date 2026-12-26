@@ -14,7 +14,7 @@
         'qty' => $participant->pax,
         'rate' => $participant->pricePerPerson(),
         'total' => $participant->totalDue(),
-        'paid' => $participant->totalPaid(),
+        'paid' => $participant->netPaid(),
         'paid_date' => $participant->lastPaymentDate(),
         'balance' => $participant->balance(),
         'bank_name' => $setting->bank_name,

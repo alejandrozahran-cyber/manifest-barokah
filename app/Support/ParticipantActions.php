@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\AdminNotification;
 use App\Models\AuditLog;
 use App\Models\Participant;
+use App\Models\SeatAssignment;
 use App\Models\SeatMap;
 use App\Models\Payment;
 use App\Models\Trip;
@@ -78,10 +79,10 @@ class ParticipantActions
                     }
                     $locked->load('trip', 'payments');
                     $newDue = $locked->pricePerPerson() * $newPax;
-                    if ($newDue < $locked->totalPaid()) {
+                    if ($newDue < $locked->netPaid()) {
                         throw ValidationException::withMessages([
                             'pax' => 'Jumlah orang tidak bisa dikecilkan: tagihan baru '.Rupiah::format($newDue)
-                                .' lebih kecil dari yang sudah dibayar '.Rupiah::format($locked->totalPaid())
+                                .' lebih kecil dari uang bersih yang sudah masuk '.Rupiah::format($locked->netPaid())
                                 .'. Catat refund/selisihnya dulu.',
                         ]);
                     }
@@ -268,8 +269,12 @@ class ParticipantActions
     }
 
     /**
-     * Refund: kursi dibebaskan, nominal tidak boleh melebihi total
-     * dibayar, refund kedua ditolak (tidak menimpa diam-diam).
+     * Refund: kursi dibebaskan, nominal tidak boleh melebihi uang
+     * bersih yang masih dipegang (dibayar - refund historis).
+     * refund_amount bersifat kumulatif: refund setelah reschedule
+     * menambah total historis, tidak menimpanya, supaya saldo
+     * peserta & laporan uang masuk tetap rekonsiliasi. Refund
+     * kedua saat status masih refund ditolak.
      */
     public static function refund(Participant $participant, int $amount, ?string $note, string $via = ''): Participant
     {
@@ -287,18 +292,22 @@ class ParticipantActions
             }
             $locked->load('payments');
             $paid = $locked->totalPaid();
-            if ($amount > $paid) {
+            $netPaid = $locked->netPaid();
+            if ($amount > $netPaid) {
                 throw ValidationException::withMessages([
                     'refund_amount' => 'Nominal refund '.Rupiah::format($amount)
-                        .' melebihi total yang sudah dibayar '.Rupiah::format($paid)
-                        .' oleh '.$locked->name.'.',
+                        .' melebihi uang bersih yang masih dipegang dari '.$locked->name
+                        .' ('.Rupiah::format($netPaid).' dari total dibayar '
+                        .Rupiah::format($paid).' dikurangi refund tercatat '
+                        .Rupiah::format((int) $locked->refund_amount).').',
                 ]);
             }
+            $refundTotal = (int) $locked->refund_amount + $amount;
             $locked->freeSeats();
             $locked->update([
                 'booking_status' => 'refund',
-                'refund_amount' => $amount,
-                'refund_note' => $note,
+                'refund_amount' => $refundTotal,
+                'refund_note' => $note ?? $locked->refund_note,
                 'refunded_at' => now(),
             ]);
             $locked->histories()->create([
@@ -310,6 +319,7 @@ class ParticipantActions
                 'Refund '.Rupiah::format($amount).' untuk '.$locked->name.' tercatat'.$via
                 .'; kursi dibebaskan.', $locked, details: [
                     'refund_amount' => $amount,
+                    'refund_total' => $refundTotal,
                     'total_paid' => $paid,
                     'participant_id' => (int) $locked->id,
                 ], strict: true);
@@ -319,9 +329,13 @@ class ParticipantActions
     }
 
     /**
-     * Reschedule: kursi trip lama dibebaskan, refund lama dibersihkan
-     * (riwayat tetap ada), trip sama/sudah berangkat/penuh ditolak,
-     * snapshot harga invoice mengikuti trip baru.
+     * Reschedule: kursi trip lama dibebaskan, trip sama/sudah
+     * berangkat/penuh ditolak, snapshot harga invoice mengikuti
+     * trip baru. Refund historis TIDAK dihapus: refund_amount
+     * kumulatif tetap mengurangi pembayaran kotor, jadi saldo
+     * peserta di trip baru = tagihan baru - uang bersih yang
+     * masih dipegang (bayar 1jt, refund 400rb, tagihan baru
+     * 800rb -> sisa 200rb, bukan langsung Lunas).
      */
     public static function reschedule(Participant $participant, int $toTripId, ?string $note, string $via = ''): Participant
     {
@@ -372,9 +386,8 @@ class ParticipantActions
             $locked->update([
                 'trip_id' => $toTripId,
                 'booking_status' => 'aktif',
-                'refund_amount' => 0,
-                'refunded_at' => null,
-                'refund_note' => null,
+                // refund_amount/refunded_at/refund_note historis
+                // dipertahankan (lihat docblock di atas).
                 // Invoice lama mengikuti harga trip baru; kursi lama
                 // sudah dibebaskan sehingga tidak tercantum lagi.
                 'invoice_price_per_person' => $locked->invoice_no
@@ -388,7 +401,7 @@ class ParticipantActions
             AdminNotification::clearRemindersForParticipant($locked->id);
             AuditLog::record('participant.reschedule',
                 $locked->name.' dipindah (reschedule) dari trip #'.$from.' ke trip #'.$toTripId.$via
-                .'; kursi lama dibebaskan, refund lama dibersihkan.', $locked, strict: true);
+                .'; kursi lama dibebaskan, refund historis dipertahankan.', $locked, strict: true);
 
             return $locked;
         });
@@ -444,6 +457,12 @@ class ParticipantActions
     public static function updateTrip(Trip $trip, array $data, string $via = ''): Trip
     {
         return DB::transaction(function () use ($trip, $data, $via) {
+            // Kunci denah SEBELUM trip (urutan sama dengan
+            // refund/reschedule/assign kursi) supaya cek kuota
+            // terhadap kursi denah terisi tidak balapan/deadlock.
+            if (array_key_exists('seat_quota', $data) && $data['seat_quota'] !== null) {
+                SeatMap::where('trip_id', $trip->id)->lockForUpdate()->first();
+            }
             $locked = Trip::whereKey($trip->id)->lockForUpdate()->firstOrFail();
             if (array_key_exists('seat_quota', $data) && $data['seat_quota'] !== null) {
                 self::assertTripQuota($locked, (int) $data['seat_quota']);
@@ -458,7 +477,8 @@ class ParticipantActions
                         ->orWhere('booking_status', '!=', 'refund'))
                     ->withSum('payments', 'amount')->get()
                     ->filter(fn (Participant $participant) => $newPrice * (int) $participant->pax
-                        < (int) ($participant->payments_sum_amount ?? 0));
+                        < (int) ($participant->payments_sum_amount ?? 0)
+                            - (int) $participant->refund_amount);
                 if ($affected->isNotEmpty()) {
                     $first = $affected->first();
                     throw ValidationException::withMessages([
@@ -485,15 +505,29 @@ class ParticipantActions
         });
     }
 
-    /** Guard edit trip: kuota tidak dikecilkan di bawah kursi terpakai. */
+    /**
+     * Guard edit trip: kuota tidak dikecilkan di bawah kursi
+     * terpakai peserta aktif MAUPUN kursi denah yang sudah terisi
+     * (termasuk penghuni manual/crew tanpa peserta manifest, yang
+     * tidak terhitung di jumlah pax). Kuota 0 = belum diatur,
+     * tidak dibatasi (semantik lama).
+     */
     public static function assertTripQuota(Trip $trip, int $newQuota): void
     {
         if ($newQuota > 0) {
             $taken = ManifestRules::seatsTaken($trip->id);
-            if ($newQuota < $taken) {
+            $occupied = SeatAssignment::query()
+                ->join('seat_maps', 'seat_maps.id', '=', 'seat_assignments.seat_map_id')
+                ->where('seat_maps.trip_id', $trip->id)
+                ->where(fn ($q) => $q->whereNotNull('seat_assignments.participant_id')
+                    ->orWhereRaw("trim(coalesce(seat_assignments.occupant_name, '')) <> ''"))
+                ->count();
+            $floor = max($taken, $occupied);
+            if ($newQuota < $floor) {
                 throw ValidationException::withMessages([
                     'seat_quota' => 'Kuota tidak bisa dikecilkan ke '.$newQuota
-                        .': sudah ada '.$taken.' kursi terpakai peserta aktif.',
+                        .': sudah ada '.$taken.' kursi terpakai peserta aktif'
+                        .' dan '.$occupied.' kursi denah terisi.',
                 ]);
             }
         }

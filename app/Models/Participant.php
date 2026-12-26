@@ -119,6 +119,13 @@ class Participant extends Model
     public const LEAD_SOURCES = ['Instagram','TikTok','Facebook','WhatsApp','Lainnya'];
     public function histories(): HasMany { return $this->hasMany(ParticipantHistory::class)->latest(); }
     public function isRefunded(): bool { return $this->booking_status === 'refund'; }
+    /**
+     * Uang bersih yang masih dipegang dari peserta ini:
+     * total pembayaran dikurangi refund kumulatif. refund_amount
+     * adalah total historis yang pernah direfund (tidak dihapus
+     * saat reschedule), jadi saldo/status/invoice memakai angka
+     * bersih ini — bukan pembayaran kotor.
+     */
     public function netPaid(): int { return $this->totalPaid() - (int) $this->refund_amount; }
     public function payments(): HasMany
     {
@@ -160,7 +167,7 @@ class Participant extends Model
 
     public function balance(): int
     {
-        return $this->isRefunded() ? 0 : max(0, $this->totalDue() - $this->totalPaid());
+        return $this->isRefunded() ? 0 : max(0, $this->totalDue() - $this->netPaid());
     }
 
     public function status(): string
@@ -169,7 +176,7 @@ class Participant extends Model
         // Harga 0 (gratis/komplimen) = tidak ada tagihan = Lunas,
         // konsisten dengan dashboard invoice.
         if ($this->totalDue() <= 0) return 'Lunas';
-        $paid = $this->totalPaid();
+        $paid = $this->netPaid();
         if ($paid <= 0) {
             return 'Belum DP';
         }
@@ -205,7 +212,7 @@ class Participant extends Model
             .$kapan
             ."Mengingatkan pembayaran untuk {$this->tripLabel()} sebanyak {$this->pax} orang:\n"
             .'Total tagihan: '.Rupiah::format($this->totalDue())."\n"
-            .'Sudah dibayar: '.Rupiah::format($this->totalPaid())."\n"
+            .'Sudah dibayar: '.Rupiah::format($this->netPaid())."\n"
             .'Sisa pembayaran: '.Rupiah::format($this->balance())."\n\n"
             .'Mohon konfirmasi setelah transfer ya Kak. Terima kasih 🙏';
         return $this->whatsappLink($text);
@@ -419,7 +426,12 @@ class Participant extends Model
         }
         $lines[] = '';
         $lines[] = 'Total tagihan: '.Rupiah::format($this->totalDue());
-        $lines[] = 'Sudah dibayar: '.Rupiah::format($this->totalPaid());
+        if ((int) $this->refund_amount > 0) {
+            $lines[] = 'Sudah direfund: '.Rupiah::format((int) $this->refund_amount);
+            $lines[] = 'Sudah dibayar (bersih): '.Rupiah::format($this->netPaid());
+        } else {
+            $lines[] = 'Sudah dibayar: '.Rupiah::format($this->netPaid());
+        }
         $lines[] = 'Sisa pelunasan: '.Rupiah::format($this->balance());
         $lines[] = 'Status: '.strtoupper($status);
         $lines[] = '';
@@ -463,7 +475,7 @@ class Participant extends Model
     {
         $text = "Halo Kak {$this->name}, kami dari Barokah Tour Indonesia.\n\n"
             ."Pembayaran Kakak untuk {$this->tripLabel()} sebanyak {$this->pax} orang sebesar "
-            .Rupiah::format($this->totalPaid())." sudah kami terima dan statusnya LUNAS ✅\n\n"
+            .Rupiah::format($this->netPaid())." sudah kami terima dan statusnya LUNAS ✅\n\n"
             .'Sampai jumpa di hari keberangkatan. Terima kasih 🙏';
         return $this->whatsappLink($text);
     }

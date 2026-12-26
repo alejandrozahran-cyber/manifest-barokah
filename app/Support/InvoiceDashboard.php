@@ -78,12 +78,19 @@ class InvoiceDashboard
             return 'overdue';
         }
 
-        return $participant->totalPaid() > 0 ? 'dp' : 'belum';
+        return $participant->netPaid() > 0 ? 'dp' : 'belum';
     }
 
+    /**
+     * Terbayar BERSIH: pembayaran dikurangi refund kumulatif
+     * peserta (refund historis tetap mengurangi saldo walau
+     * peserta sudah reschedule & aktif lagi). Konsisten dengan
+     * Participant::netPaid()/balance()/status().
+     */
     private static function paidSql(): string
     {
-        return '(select coalesce(sum(amount),0) from payments where payments.participant_id = participants.id)';
+        return '((select coalesce(sum(amount),0) from payments where payments.participant_id = participants.id)'
+            .' - coalesce(participants.refund_amount,0))';
     }
 
     private static function totalSql(): string
@@ -128,7 +135,11 @@ class InvoiceDashboard
     {
         // Hindari query pembayaran per baris saat membuat link WA.
         if (isset($p->paid_amount)) {
-            $p->setAttribute('payments_sum_amount', (int) $p->paid_amount);
+            // paid_amount = terbayar bersih; payments_sum_amount
+            // adalah pembayaran kotor untuk Participant::totalPaid()
+            // (netPaid() menguranginya dengan refund sekali saja).
+            $p->setAttribute('payments_sum_amount',
+                (int) $p->paid_amount + (int) $p->refund_amount);
         }
         $status = $p->invoice_status ?? self::statusOf($p, $today);
 
@@ -142,7 +153,7 @@ class InvoiceDashboard
             'rate' => (int) $p->pricePerPerson(),
             'subtotal' => (int) ($p->total_amount ?? $p->totalDue()),
             'total' => (int) ($p->total_amount ?? $p->totalDue()),
-            'paid' => (int) ($p->paid_amount ?? $p->totalPaid()),
+            'paid' => (int) ($p->paid_amount ?? $p->netPaid()),
             'balance' => (int) ($p->balance_amount ?? $p->balance()),
             'due_date' => self::dueDate($p),
             'days_left' => (int) $today->diffInDays(Carbon::parse($p->trip->departure_date->toDateString()), false),
@@ -285,7 +296,10 @@ class InvoiceDashboard
             ->whereNull('participants.deleted_at')
             ->whereNull('trips.deleted_at')
             ->when($tripId, fn ($q) => $q->where('participants.trip_id', $tripId))
-            ->selectRaw("coalesce(sum($paid),0) - coalesce(sum(participants.refund_amount),0) as money_in")
+            // $paid sudah bersih (pembayaran - refund kumulatif)
+            // untuk semua peserta dalam cakupan, termasuk yang
+            // berstatus refund: itulah uang masuknya.
+            ->selectRaw("coalesce(sum($paid),0) as money_in")
             ->first();
 
         $unpaidCount = (int) $row->total_count - (int) $row->lunas_count;

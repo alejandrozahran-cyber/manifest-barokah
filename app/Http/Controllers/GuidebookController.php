@@ -1,7 +1,9 @@
 <?php
 namespace App\Http\Controllers;
 use App\Models\Guidebook;
+use App\Support\Idempotency;
 use App\Support\SecureImageUpload;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use ZipArchive;
@@ -19,8 +21,14 @@ class GuidebookController extends Controller
     }
     public function store(Request $request)
     {
-        $g = Guidebook::create($this->validated($request, null));
-        return redirect()->route('guidebooks.edit', $g)->with('status', 'Buku panduan tersimpan.');
+        return $this->guarded($request, 'guidebooks.store', function () use ($request) {
+            $data = $this->validated($request, null);
+            $orphans = $data['_orphan_photos'] ?? [];
+            unset($data['_orphan_photos']);
+            $g = Guidebook::create($data);
+            $this->deleteOrphanPhotos($orphans, $g->id);
+            return redirect()->route('guidebooks.edit', $g)->with('success', 'Buku panduan tersimpan.');
+        });
     }
     public function edit(Guidebook $guidebook)
     {
@@ -28,22 +36,87 @@ class GuidebookController extends Controller
     }
     public function update(Request $request, Guidebook $guidebook)
     {
-        $guidebook->update($this->validated($request, $guidebook));
-        return redirect()->route('guidebooks.edit', $guidebook)->with('status', 'Buku panduan tersimpan.');
+        return $this->guarded($request, 'guidebooks.update', function () use ($request, $guidebook) {
+            $data = $this->validated($request, $guidebook);
+            $orphans = $data['_orphan_photos'] ?? [];
+            unset($data['_orphan_photos']);
+            $guidebook->update($data);
+            // Foto lama (diganti/dihapus manual/crew berkurang) baru
+            // dihapus setelah data baru tersimpan.
+            $this->deleteOrphanPhotos($orphans, $guidebook->id);
+            return redirect()->route('guidebooks.edit', $guidebook)->with('success', 'Buku panduan tersimpan.');
+        });
     }
     public function destroy(Guidebook $guidebook)
     {
+        $photos = self::photoPaths($guidebook->content ?? []);
+        $id = $guidebook->id;
         $guidebook->delete();
-        return redirect()->route('guidebooks.index')->with('status', 'Buku panduan dihapus.');
+        $this->deleteOrphanPhotos($photos, $id);
+        return redirect()->route('guidebooks.index')->with('success', 'Buku panduan dihapus.');
+    }
+    /**
+     * Submit dobel form web (klik dua kali/refresh POST) diabaikan
+     * lewat token _idem; token kosong tidak memblokir (form lama).
+     * Validasi gagal melepas token supaya form bisa diperbaiki dan
+     * dikirim ulang. Pola sama dengan controller lain.
+     */
+    private function guarded(Request $request, string $scope, callable $action): RedirectResponse
+    {
+        if (Idempotency::webDuplicate($request, $scope)) {
+            return back()->with('success', 'Kiriman dobel diabaikan; buku panduan sudah tercatat.');
+        }
+        try {
+            return $action();
+        } catch (\Throwable $e) {
+            Idempotency::webRelease($request, $scope);
+            throw $e;
+        }
+    }
+    /** Semua path foto upload satu buku panduan dari content-nya. */
+    private static function photoPaths(array $content): array
+    {
+        $paths = [];
+        foreach (['cover_photo_1', 'cover_photo_2', 'bus_photo', 'hotel_photo'] as $key) {
+            $paths[] = $content[$key] ?? null;
+        }
+        foreach ((array) ($content['crew_photos'] ?? []) as $path) {
+            $paths[] = $path;
+        }
+        return array_values(array_unique(array_filter($paths, fn ($p) => is_string($p)
+            && str_starts_with($p, 'images/guidebooks/')
+            && ! str_contains($p, '..') && ! str_contains($p, '\\'))));
+    }
+    /**
+     * Hapus file foto yang sudah tidak dirujuk buku panduan ini,
+     * kecuali masih dirujuk buku panduan lain. Hanya file di
+     * public/images/guidebooks/ dengan nama dasar aman.
+     */
+    private function deleteOrphanPhotos(array $paths, ?int $excludeGuidebookId): void
+    {
+        foreach (array_unique($paths) as $path) {
+            if (! is_string($path) || ! str_starts_with($path, 'images/guidebooks/')) continue;
+            $stillUsed = Guidebook::query()
+                ->when($excludeGuidebookId, fn ($q) => $q->whereKeyNot($excludeGuidebookId))
+                ->get(['id', 'content'])
+                ->contains(fn (Guidebook $other) => in_array($path, self::photoPaths($other->content ?? []), true));
+            if ($stillUsed) continue;
+            $full = public_path('images/guidebooks/'.basename($path));
+            if (is_file($full)) @unlink($full);
+        }
     }
     public function print(Guidebook $guidebook)
     {
         return view('guidebooks.print', ['guidebook' => $guidebook]);
     }
+    /** Dimensi asli gambar DOCX: rId => [lebarPx, tinggiPx]. */
+    private array $docxMediaSizes = [];
+
     /** Unduh DOCX valid server-side, foto cover/crew ikut tertanam. */
     public function docx(Guidebook $guidebook)
     {
         $media = []; // rId => [path, ext]
+        $this->docxMediaSizes = [];
         $addMedia = function (?string $publicPath) use (&$media): ?string {
             if (! $publicPath) return null;
             $full = public_path($publicPath);
@@ -52,6 +125,10 @@ class GuidebookController extends Controller
             if (! in_array($ext, ['jpg','jpeg','png','webp'], true)) return null;
             $id = 'rId'.(count($media) + 10);
             $media[$id] = [$full, $ext === 'jpeg' ? 'jpg' : $ext];
+            $size = @getimagesize($full);
+            if ($size && $size[0] > 0 && $size[1] > 0) {
+                $this->docxMediaSizes[$id] = [(int) $size[0], (int) $size[1]];
+            }
             return $id;
         };
         $cover1 = $addMedia($guidebook->field('cover_photo_1') ?: null);
@@ -106,6 +183,12 @@ class GuidebookController extends Controller
             'crew_photo_refs' => ['nullable', 'array', 'max:6'],
             'crew_photo_refs.*' => ['nullable', 'integer', 'min:-1', 'max:5'],
             'crew_photos.*' => SecureImageUpload::rules(5120),
+            // Hapus foto manual (mis. foto hotel supaya halaman
+            // kamar tidak tampil lagi); upload baru menang atas hapus.
+            'remove_photos' => ['nullable', 'array'],
+            'remove_photos.*' => ['nullable', 'boolean'],
+            'crew_photo_remove' => ['nullable', 'array', 'max:6'],
+            'crew_photo_remove.*' => ['nullable', 'boolean'],
         ];
         foreach (Guidebook::EDITABLE as $key) {
             $rules['content.'.$key] = ['nullable', 'string', 'max:20000'];
@@ -120,10 +203,13 @@ class GuidebookController extends Controller
         }
         unset($content['about'], $content['service'], $content['prayer'],
               $content['rules'], $content['contacts'], $content['closing'], $content['sections']);
+        $removePhotos = (array) ($data['remove_photos'] ?? []);
         foreach ([1, 2] as $n) {
             if ($request->hasFile('cover_photo_'.$n)) {
                 $name = SecureImageUpload::store($request->file('cover_photo_'.$n), public_path('images/guidebooks'), 'cover_photo_'.$n);
                 $content['cover_photo_'.$n] = 'images/guidebooks/'.$name;
+            } elseif (! empty($removePhotos['cover_photo_'.$n])) {
+                $content['cover_photo_'.$n] = '';
             }
         }
         // Editor per kursi: simpan tetap format lama satu nama per baris,
@@ -137,10 +223,14 @@ class GuidebookController extends Controller
         if ($request->hasFile('hotel_photo')) {
             $name = SecureImageUpload::store($request->file('hotel_photo'), public_path('images/guidebooks'), 'hotel_photo');
             $content['hotel_photo'] = 'images/guidebooks/'.$name;
+        } elseif (! empty($removePhotos['hotel_photo'])) {
+            $content['hotel_photo'] = '';
         }
         if ($request->hasFile('bus_photo')) {
             $name = SecureImageUpload::store($request->file('bus_photo'), public_path('images/guidebooks'), 'bus_photo');
             $content['bus_photo'] = 'images/guidebooks/'.$name;
+        } elseif (! empty($removePhotos['bus_photo'])) {
+            $content['bus_photo'] = '';
         }
         // Crew dinamis 1-6: simpan tetap format baris teks lama
         // "Nama | HP | Jabatan" agar data lama & DOCX/PDF tetap jalan.
@@ -154,6 +244,9 @@ class GuidebookController extends Controller
                 $ref = $data['crew_photo_refs'][$i] ?? -1;
                 $crewPhotos[$i] = ($ref !== null && (int) $ref >= 0 && isset($oldCrewPhotos[(int) $ref]))
                     ? $oldCrewPhotos[(int) $ref] : '';
+                if (! empty($data['crew_photo_remove'][$i] ?? null)) {
+                    $crewPhotos[$i] = '';
+                }
                 $file = $request->file('crew_photos.'.$i);
                 if ($file) {
                     $name = SecureImageUpload::store($file, public_path('images/guidebooks'), 'crew_photos.'.$i);
@@ -165,6 +258,9 @@ class GuidebookController extends Controller
         } else {
             // Jalur lama: form tanpa crew_members, crew teks + foto per indeks.
             $crewPhotos = is_array($content['crew_photos'] ?? null) ? $content['crew_photos'] : [];
+            foreach ((array) ($data['crew_photo_remove'] ?? []) as $i => $remove) {
+                if ($remove && (int) $i < 6) $crewPhotos[(int) $i] = '';
+            }
             foreach ((array) $request->file('crew_photos', []) as $i => $file) {
                 if ($file && (int) $i < 6) {
                     $name = SecureImageUpload::store($file, public_path('images/guidebooks'), 'crew_photos.'.$i);
@@ -173,11 +269,28 @@ class GuidebookController extends Controller
             }
             $content['crew_photos'] = array_slice($crewPhotos, 0, 6, true);
         }
-        return ['title' => $data['title'], 'content' => $content];
+        // Foto lama yang tidak lagi dirujuk content baru (diganti,
+        // dihapus manual, crew berkurang) dihapus pemanggil setelah
+        // data tersimpan; kunci _orphan_photos tidak ikut disimpan.
+        $orphans = array_values(array_diff(
+            self::photoPaths($existing?->content ?? []),
+            self::photoPaths($content)));
+        return ['title' => $data['title'], 'content' => $content, '_orphan_photos' => $orphans];
     }
+    /**
+     * Gambar DOCX pas di dalam kotak maks $cx x $cy EMU dengan rasio
+     * aspek asli terjaga (tidak gepeng): sisi yang lebih dulu penuh
+     * menentukan skala, sisi lain mengikuti proporsi foto.
+     */
     private function imageXml(?string $rId, int $cx, int $cy): string
     {
         if (! $rId) return '';
+        if (isset($this->docxMediaSizes[$rId])) {
+            [$w, $h] = $this->docxMediaSizes[$rId];
+            $scale = min($cx / $w, $cy / $h);
+            $cx = max(1, (int) round($w * $scale));
+            $cy = max(1, (int) round($h * $scale));
+        }
         return '<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
             .'<wp:extent cx="'.$cx.'" cy="'.$cy.'"/><wp:docPr id="1" name="Foto"/>'
             .'<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
@@ -223,12 +336,32 @@ class GuidebookController extends Controller
             .$full($fixed['doa2'] ?? null).$page
             .$this->imageXml($fixed['tatib'] ?? null, 6858000, 6250000)
             .$p('CREW ON DUTY', true, 52, 'F2B800', '0D2A4A');
-        foreach ($g->crewRows() as $i => $c) {
-            $body .= $this->imageXml($crewIds[$i] ?? null, 2286000, 3048000)
-                .$p(trim($c[0]), true, 28, 'FFFFFF', 'F2B800')
-                .$p(trim($c[1]), true, 24, 'F2B800', '0D2A4A')
-                .$p(trim($c[2]), true, 24, 'F2B800', '0D2A4A');
+        // Crew sebagai grid tabel tanpa garis (2 kolom, 3 kolom bila
+        // 5-6 orang) seperti preview, bukan menumpuk vertikal.
+        $crewRows = $g->crewRows();
+        $crewCols = count($crewRows) > 4 ? 3 : 2;
+        $crewImgW = $crewCols === 3 ? 2057400 : 3200400;
+        $crewImgH = $crewCols === 3 ? 2743200 : 3657600;
+        if ($crewRows !== []) $body .= '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>';
+        foreach (array_chunk(array_keys($crewRows), $crewCols) as $chunk) {
+            $body .= '<w:tr>';
+            foreach ($chunk as $i) {
+                $c = $crewRows[$i];
+                $body .= '<w:tc><w:tcPr><w:tcBorders>'
+                    .'<w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/>'
+                    .'</w:tcBorders></w:tcPr>'
+                    .$this->imageXml($crewIds[$i] ?? null, $crewImgW, $crewImgH)
+                    .$p(trim($c[0]), true, 28, 'FFFFFF', 'F2B800')
+                    .$p(trim($c[1]), true, 24, 'F2B800', '0D2A4A')
+                    .$p(trim($c[2]), true, 24, 'F2B800', '0D2A4A')
+                    .'</w:tc>';
+            }
+            for ($fill = count($chunk); $fill < $crewCols; $fill++) {
+                $body .= '<w:tc><w:p/></w:tc>';
+            }
+            $body .= '</w:tr>';
         }
+        if ($crewRows !== []) $body .= '</w:tbl>';
         $body .= $page.$p($g->field('destination'), true, 52, '00ADED')
             .$p($g->field('itinerary_title'), true, 26, 'E67E22')
             .$p('ITINERARY', true, 28, 'FFFFFF', '00ADED')
@@ -243,11 +376,14 @@ class GuidebookController extends Controller
             .$p('FASILITAS BUS :', true, 24).$p($g->field('bus_facilities'))
             .$this->imageXml($busPhoto, 4572000, 2286000)
             .$p($g->field('bus_name'), true, 36, 'FFFFFF', 'F2B800');
-        if ($g->roomRows()) {
+        // Sama seperti preview/PDF (_sheet): halaman hotel tampil
+        // bila kamar ATAU nama hotel ATAU foto hotel terisi, bukan
+        // hanya bila denah kamar terisi.
+        if ($g->roomRows() || $g->field('hotel_name') !== '' || $g->field('hotel_photo') !== '') {
             $body .= $page.$p('DENAH KAMAR', true, 52, '00ADED')
                 .($g->field('hotel_name') !== '' ? $p($g->field('hotel_name'), true, 28, 'E67E22') : '')
                 .$this->imageXml($hotelPhoto, 5486400, 2743200)
-                .$table(['KAMAR', 'PENGHUNI'], $g->roomRows());
+                .($g->roomRows() ? $table(['KAMAR', 'PENGHUNI'], $g->roomRows()) : '');
         }
         $body .= $page
             .$full($fixed['back'] ?? null);

@@ -24,9 +24,11 @@ class BarokahManifestFeaturesTest extends TestCase {
         $this->participant();
         $csv = "nama,whatsapp,jumlah,titik_kumpul,sumber_lead\nBaru Satu,081111111111,1,Sukaraja,TikTok\nDuplikat,081234567890,1,Sukaraja,Instagram\nRusak,123,1,,Facebook\n";
         $file = UploadedFile::fake()->createWithContent('peserta.csv',$csv);
-        $this->actingAs($this->admin)->post(route('participants.import.preview',$this->trip),['file'=>$file])
+        $preview=$this->actingAs($this->admin)->post(route('participants.import.preview',$this->trip),['file'=>$file])
             ->assertOk()->assertSee('Baru Satu')->assertSee('duplikat');
-        $this->actingAs($this->admin)->post(route('participants.import.store',$this->trip))->assertRedirect();
+        // Store wajib preview_token sekali pakai dari halaman preview.
+        $this->assertSame(1,preg_match('/name="preview_token" value="([A-Za-z0-9]{32})"/',$preview->getContent(),$m));
+        $this->actingAs($this->admin)->post(route('participants.import.store',$this->trip),['preview_token'=>$m[1]])->assertRedirect();
         $this->assertSame(2, Participant::count());
         $this->assertSame('TikTok', Participant::where('name','Baru Satu')->value('lead_source'));
         $this->actingAs($this->admin)->get(route('participants.import.template',$this->trip))->assertOk();

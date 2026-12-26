@@ -107,7 +107,7 @@ class AuthController extends Controller
                 'expires_at' => $t->expires_at?->toIso8601String(),
                 'created_at' => $t->created_at?->toIso8601String(),
                 'is_current' => $t->id === $currentId,
-                'is_expired' => $t->expires_at !== null && $t->expires_at->isPast(),
+                'is_expired' => $t->expires_at === null || $t->expires_at->isPast(),
             ])->values()->all();
 
         return response()->json(['data' => $tokens, 'message' => 'Token API aktif.']);

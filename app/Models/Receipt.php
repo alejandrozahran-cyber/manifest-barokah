@@ -51,6 +51,25 @@ class Receipt extends Model
         return $this->belongsTo(ManualInvoice::class, 'manual_invoice_id');
     }
 
+    /**
+     * Kwitansi yang terhitung di total/laporan: kwitansi mandiri
+     * (tanpa invoice) + kwitansi invoice Advance yang masih aktif.
+     * Kwitansi milik invoice yang masuk Sampah TIDAK terhitung —
+     * invoice-nya sendiri juga keluar dari ringkasan invoice,
+     * jadi kedua laporan rekonsiliasi. Baris kwitansinya tetap
+     * ada/terlihat di daftar dan terhitung lagi bila invoice
+     * dipulihkan dari Sampah.
+     */
+    public function scopeCountedInTotals(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q
+            ->whereNull('receipts.manual_invoice_id')
+            ->orWhereExists(fn ($sub) => $sub->selectRaw('1')
+                ->from('manual_invoices')
+                ->whereColumn('manual_invoices.id', 'receipts.manual_invoice_id')
+                ->whereNull('manual_invoices.deleted_at')));
+    }
+
     public function scopeSearch(Builder $query, ?string $search): Builder
     {
         return LikePattern::search($query,

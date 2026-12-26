@@ -96,7 +96,7 @@ class AuditFixesTest extends TestCase
             ->assertUnprocessable();
     }
 
-    public function test_reschedule_bersihkan_refund_kursi_dan_validasi(): void
+    public function test_reschedule_pertahankan_refund_historis_kursi_dan_validasi(): void
     {
         $p = $this->participant();
         $p->payments()->create(['amount' => 100000, 'paid_at' => now()->toDateString()]);
@@ -128,10 +128,15 @@ class AuditFixesTest extends TestCase
         $fresh = $p->fresh();
         $this->assertSame($target->id, $fresh->trip_id);
         $this->assertFalse($fresh->isRefunded());
-        $this->assertSame(0, (int) $fresh->refund_amount); // tidak mengurangi uang masuk selamanya
+        // Refund historis dipertahankan: bayar 100rb sudah direfund
+        // penuh, uang bersih 0, tagihan trip baru 120rb belum terbayar.
+        $this->assertSame(100000, (int) $fresh->refund_amount);
+        $this->assertSame(0, $fresh->netPaid());
+        $this->assertSame(120000, $fresh->balance());
+        $this->assertSame('Belum DP', $fresh->status());
         $this->assertSame('', $fresh->seatNumbers());
         $this->assertStringNotContainsString('Nomor kursi', $fresh->invoiceText());
-        $this->assertSame(100000, $target->fresh()->moneyIn());
+        $this->assertSame(0, $target->fresh()->moneyIn());
     }
 
     public function test_get_api_daftar_peserta_tidak_menerbitkan_invoice(): void

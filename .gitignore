@@ -36,3 +36,7 @@ Thumbs.db
 !/public/images/trips/.gitignore
 !/public/images/trips/.htaccess
 !/public/images/trips/index.html
+/public/images/guidebooks/*
+!/public/images/guidebooks/.gitignore
+!/public/images/guidebooks/.htaccess
+!/public/images/guidebooks/index.html

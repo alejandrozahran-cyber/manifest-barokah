@@ -40,7 +40,8 @@ Route::post('/login', [AuthController::class, 'login'])
 Route::middleware(['api.token', 'api.idempotency'])->group(function () {
     Route::get('/me', [AuthController::class, 'me'])->name('api.me');
     Route::post('/logout', [AuthController::class, 'logout'])->name('api.logout');
-    Route::post('/change-password', [AuthController::class, 'changePassword'])->name('api.changePassword');
+    Route::post('/change-password', [AuthController::class, 'changePassword'])
+        ->middleware('throttle:change-password')->name('api.changePassword');
 
     Route::middleware('role:operasional')->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('api.audit-log.index');

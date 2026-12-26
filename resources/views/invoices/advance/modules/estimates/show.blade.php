@@ -3,7 +3,7 @@
 @section('content')
 @php
     use App\Support\Rupiah;
-    $expired = $estimate->status === 'open' && $estimate->expiry_date && $estimate->expiry_date->isPast();
+    $expired = $estimate->status === 'open' && $estimate->isExpired();
     $signerName = $estimate->signer_name ?: ($estimate->signerProfile?->name ?? $estimate->issued_by);
     $signatureUrl = $estimate->signer_name ? null : $estimate->signerProfile?->signatureUrl();
 @endphp

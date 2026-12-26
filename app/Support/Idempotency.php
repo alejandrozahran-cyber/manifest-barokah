@@ -35,6 +35,23 @@ class Idempotency
             $bodyKey = $request->input('idempotency_key', '');
             $key = is_scalar($bodyKey) ? trim((string) $bodyKey) : '';
         }
+        if (self::isSensitive($request, $scope)) {
+            // Endpoint password/auth (login, ganti password, logout)
+            // dan request ber-field password* TIDAK disimpan sama
+            // sekali: hash payload berisi password bisa di-brute-force
+            // offline dan response_body bisa berisi token baru.
+            // Baris lama scope ini (tersimpan sebelum perbaikan)
+            // ikut dibersihkan supaya hash sensitif tidak menunggu
+            // retensi pruning 7 hari.
+            if (Schema::hasTable('idempotency_keys')) {
+                IdempotencyKey::query()
+                    ->where('user_id', $request->user()?->id)
+                    ->where('scope', $scope)
+                    ->delete();
+            }
+
+            return $handler();
+        }
         if ($key === '' || ! Schema::hasTable('idempotency_keys')) {
             return $handler();
         }
@@ -126,7 +143,8 @@ class Idempotency
         // objek UploadedFile tidak ter-encode JSON secara bermakna,
         // jadi tanpa ini kunci sama + file beda akan replay salah.
         $fileFields = array_keys($request->allFiles());
-        $payload = $request->except([...$fileFields, 'idempotency_key', '_idem']);
+        $payload = self::redactSensitive(
+            $request->except([...$fileFields, 'idempotency_key', '_idem']));
         // Parameter route (mis. ID peserta) ikut di-hash: kunci sama
         // untuk peserta lain tidak boleh replay respons peserta pertama.
         $routeParams = [];
@@ -175,6 +193,62 @@ class Idempotency
         }
 
         return $hashes;
+    }
+
+    /**
+     * Request sensitif yang tidak boleh masuk penyimpanan
+     * idempotency: endpoint password/auth (nama route, path, atau
+     * scope menyebut login/logout/password) atau payload membawa
+     * field password* di level mana pun.
+     */
+    private static function isSensitive(Request $request, string $scope): bool
+    {
+        $identitas = strtolower($scope.' '
+            .($request->route()?->getName() ?? '').' '.$request->path());
+        foreach (['password', 'login', 'logout', 'ganti-password'] as $kata) {
+            if (str_contains($identitas, $kata)) {
+                return true;
+            }
+        }
+
+        return self::hasPasswordField($request->all());
+    }
+
+    private static function hasPasswordField(mixed $value): bool
+    {
+        if (! is_array($value)) {
+            return false;
+        }
+        foreach ($value as $k => $v) {
+            if (is_string($k) && stripos($k, 'password') !== false) {
+                return true;
+            }
+            if (self::hasPasswordField($v)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Redaksi rekursif field password* sebelum di-hash (pertahanan
+     * berlapis di luar bypass isSensitive): nilai asli tidak pernah
+     * ikut fingerprint API maupun web.
+     */
+    private static function redactSensitive(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+        $hasil = [];
+        foreach ($value as $k => $v) {
+            $hasil[$k] = is_string($k) && stripos($k, 'password') !== false
+                ? '[redacted]'
+                : self::redactSensitive($v);
+        }
+
+        return $hasil;
     }
 
     private static function sortKeys(mixed $value): mixed
@@ -230,7 +304,8 @@ class Idempotency
         if ($token === '' || mb_strlen($token) > 128) {
             return null;
         }
-        $payload = $request->except(['_idem', '_token', ...array_keys($request->allFiles())]);
+        $payload = self::redactSensitive(
+            $request->except(['_idem', '_token', ...array_keys($request->allFiles())]));
         $routeParams = [];
         foreach ($request->route()?->parameters() ?? [] as $name => $value) {
             $routeParams[$name] = is_object($value)

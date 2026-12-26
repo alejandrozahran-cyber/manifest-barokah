@@ -13,9 +13,15 @@ use Illuminate\Support\Str;
 /**
  * Backup Barokah Manifest — format JSON konsisten untuk semua
  * instalasi (SQLite/MySQL sama):
- * - tabel penting (password user, remember_token, token API TIDAK
- *   ikut; restore mempertahankan password user yang sudah ada);
- * - file foto trip + gambar TTD penanda tangan ikut (base64);
+ * - tabel penting termasuk buku panduan (password user,
+ *   remember_token, token API TIDAK ikut; restore mempertahankan
+ *   password user yang sudah ada);
+ * - file foto trip, foto buku panduan + gambar TTD penanda tangan
+ *   ikut (base64), dari snapshot tabel yang sama;
+ * - batas ukuran file SAMA saat create dan restore
+ *   (MAX_FILE_BYTES per file, MAX_TOTAL_FILE_BYTES total): create
+ *   menolak sebelum menulis bila batas terlampaui, jadi backup
+ *   yang berhasil dibuat selalu bisa di-restore;
  * - terenkripsi AES-256-GCM dengan kunci turunan APP_KEY.
  *   APP_KEY kosong = backup DITOLAK (tidak pernah plaintext diam-diam);
  * - checksum SHA-256 + metadata pendamping (checksum BUKAN
@@ -54,8 +60,21 @@ class DatabaseBackup
         'content_ideas' => [],
         'marketing_monthly_stats' => [],
         'marketing_follower_snapshots' => [],
+        'guidebooks' => [],
         'audit_logs' => [],
     ];
+
+    /** Batas satu file foto/TTD di backup (upload aplikasi maks 5 MB). */
+    public const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+    /**
+     * Batas total semua file di satu backup. Dinaikkan dari 50 MB:
+     * satu buku panduan saja bisa membawa 10 foto (2 cover, bus,
+     * hotel, 6 crew), jadi 50 MB mudah terlampaui dan backup lama
+     * jadi tidak bisa di-restore. Batas yang sama dicek saat create
+     * (sebelum file dibaca ke memori) dan saat restore.
+     */
+    public const MAX_TOTAL_FILE_BYTES = 128 * 1024 * 1024;
 
     public static function directory(): string
     {
@@ -114,12 +133,20 @@ class DatabaseBackup
             if ($json === false) {
                 throw new \RuntimeException('Gagal mengenkode backup JSON.');
             }
+            // Bebaskan salinan data/file sebelum enkripsi membuat
+            // salinan berikutnya; backup besar tidak menumpuk memori.
+            $filePaths = array_map(fn ($f) => $f['path'], $files);
+            $createdAt = $payload['created_at'];
+            unset($payload, $data, $files);
+            $encrypted = self::encrypt($json);
+            unset($json);
 
             $target = self::directory()."/barokah-manifest-$stamp.json.enc";
             // Tulis ke file sementara lalu rename: backup yang
             // terlihat di daftar selalu utuh, tidak setengah tertulis.
             $temporary = $target.'.tmp-'.Str::lower(Str::random(8));
-            File::put($temporary, self::encrypt($json));
+            File::put($temporary, $encrypted);
+            unset($encrypted);
             if (! rename($temporary, $target)) {
                 File::delete($temporary);
                 throw new \RuntimeException('Gagal menyelesaikan file backup.');
@@ -128,14 +155,14 @@ class DatabaseBackup
             $checksum = hash_file('sha256', $target);
             $meta = [
                 'app' => 'Barokah Manifest',
-                'created_at' => $payload['created_at'],
+                'created_at' => $createdAt,
                 'format' => 'json',
                 'encrypted' => true,
                 'encryption' => 'AES-256-GCM (kunci turunan APP_KEY)',
                 'warning' => 'Backup terenkripsi dengan APP_KEY aplikasi ini; restore lewat aplikasi yang sama (backup:restore). Password user dan token API tidak ikut dibackup.',
                 'tables' => $counts,
                 'skipped_tables' => $skipped,
-                'files' => array_map(fn ($f) => $f['path'], $files),
+                'files' => $filePaths,
                 'file' => basename($target),
                 'sha256' => $checksum,
                 'size' => File::size($target),
@@ -188,11 +215,18 @@ class DatabaseBackup
         });
     }
 
-    /** Kumpulkan foto trip + TTD yang dirujuk data backup. */
+    /**
+     * Kumpulkan foto trip, foto buku panduan + TTD yang dirujuk
+     * data backup (snapshot tabel yang sama dengan exportTables).
+     * Ukuran dicek dari filesize SEBELUM isi dibaca: file/total di
+     * atas batas restore membuat create gagal dengan pesan jelas,
+     * bukan menghasilkan backup yang tidak bisa di-restore.
+     */
     private static function collectFiles(array $data): array
     {
         $files = [];
-        $add = function (string $kind, ?string $path, ?string $full) use (&$files) {
+        $totalBytes = 0;
+        $add = function (string $kind, ?string $path, ?string $full) use (&$files, &$totalBytes) {
             if (! $path || ! $full || ! is_file($full)) {
                 return;
             }
@@ -201,9 +235,24 @@ class DatabaseBackup
                     return;
                 }
             }
+            $size = filesize($full);
+            if ($size === false || $size > self::MAX_FILE_BYTES) {
+                throw new \RuntimeException(
+                    'Backup ditolak: file '.$path.' berukuran '
+                    .round(($size ?: 0) / 1048576, 1).' MB, melebihi batas '
+                    .(self::MAX_FILE_BYTES / 1048576).' MB per file supaya backup '
+                    .'tetap bisa di-restore. Perkecil/ganti foto itu dulu.');
+            }
+            $totalBytes += $size;
+            if ($totalBytes > self::MAX_TOTAL_FILE_BYTES) {
+                throw new \RuntimeException(
+                    'Backup ditolak: total foto/TTD melebihi batas '
+                    .(self::MAX_TOTAL_FILE_BYTES / 1048576).' MB supaya backup '
+                    .'tetap bisa di-restore. Hapus foto lama yang tidak dipakai dulu.');
+            }
             $bytes = file_get_contents($full);
             if ($bytes === false) {
-                return;
+                throw new \RuntimeException('Backup ditolak: file '.$path.' tidak bisa dibaca.');
             }
             $files[] = [
                 'kind' => $kind,
@@ -211,12 +260,18 @@ class DatabaseBackup
                 'sha256' => hash('sha256', $bytes),
                 'content_base64' => base64_encode($bytes),
             ];
+            unset($bytes);
         };
 
         foreach ($data['trips'] ?? [] as $trip) {
             $path = $trip['photo_path'] ?? null;
             if ($path && str_starts_with($path, 'images/trips/')) {
                 $add('trip_photo', $path, public_path($path));
+            }
+        }
+        foreach ($data['guidebooks'] ?? [] as $guidebook) {
+            foreach (self::guidebookPhotoPaths($guidebook['content'] ?? null) as $path) {
+                $add('guidebook_photo', $path, public_path($path));
             }
         }
         $signaturePaths = [];
@@ -242,6 +297,34 @@ class DatabaseBackup
         }
 
         return $files;
+    }
+
+    /**
+     * Path foto buku panduan dari kolom content (JSON string dari
+     * query builder, atau array): cover 1/2, bus, hotel, crew.
+     * Hanya path upload aplikasi images/guidebooks/ yang diterima.
+     *
+     * @return string[]
+     */
+    private static function guidebookPhotoPaths(mixed $content): array
+    {
+        if (is_string($content)) {
+            $content = json_decode($content, true);
+        }
+        if (! is_array($content)) {
+            return [];
+        }
+        $paths = [];
+        foreach (['cover_photo_1', 'cover_photo_2', 'bus_photo', 'hotel_photo'] as $key) {
+            $paths[] = $content[$key] ?? null;
+        }
+        foreach ((array) ($content['crew_photos'] ?? []) as $path) {
+            $paths[] = $path;
+        }
+
+        return array_values(array_filter($paths, fn ($path) => is_string($path)
+            && str_starts_with($path, 'images/guidebooks/')
+            && ! str_contains($path, '..') && ! str_contains($path, '\\')));
     }
 
     private static function encryptionKey(): ?string
@@ -349,7 +432,8 @@ class DatabaseBackup
      * backup mendapat password acak (harus direset admin).
      * Kunci idempotency dibersihkan: replay respons lama tidak
      * boleh menghidupkan data yang sudah di-restore.
-     * File foto trip/TTD ditulis kembali. Mengembalikan ringkasan.
+     * File foto trip/buku panduan/TTD ditulis kembali, foto yatim
+     * yang tidak dirujuk hasil restore dihapus. Mengembalikan ringkasan.
      */
     public static function restore(string $path): array
     {
@@ -797,6 +881,8 @@ class DatabaseBackup
                 $signatureTo = null;
                 if ($kind === 'trip_photo' && str_starts_with($path, 'images/trips/')) {
                     $target = public_path('images/trips/'.$base);
+                } elseif ($kind === 'guidebook_photo' && str_starts_with($path, 'images/guidebooks/')) {
+                    $target = public_path('images/guidebooks/'.$base);
                 } elseif ($kind === 'signature'
                     && (str_starts_with($path, 'private/signatures/')
                         || str_starts_with($path, 'images/signatures/'))) {
@@ -813,12 +899,26 @@ class DatabaseBackup
                         'Dua file backup bertabrakan di tujuan yang sama: '.$base.'. Restore ditolak.');
                 }
                 $seenTargets[$target] = true;
-                $bytes = base64_decode((string) ($file['content_base64'] ?? ''), true);
+                // Perkiraan ukuran hasil decode dicek SEBELUM
+                // base64_decode mengalokasikan isinya: file raksasa
+                // ditolak tanpa pernah dimuat utuh ke memori.
+                $encoded = (string) ($file['content_base64'] ?? '');
+                $approxBytes = intdiv(strlen($encoded) * 3, 4);
+                if ($approxBytes > self::MAX_FILE_BYTES + 3
+                    || $totalBytes + $approxBytes > self::MAX_TOTAL_FILE_BYTES + 3) {
+                    throw new \RuntimeException(
+                        'File backup terlalu besar: '.$path.' (batas '
+                        .(self::MAX_FILE_BYTES / 1048576).' MB per file, total '
+                        .(self::MAX_TOTAL_FILE_BYTES / 1048576).' MB).');
+                }
+                $bytes = base64_decode($encoded, true);
+                unset($encoded);
                 if ($bytes === false || $bytes === '') {
                     throw new \RuntimeException('Isi file backup rusak: '.$path);
                 }
                 $totalBytes += strlen($bytes);
-                if (strlen($bytes) > 10 * 1024 * 1024 || $totalBytes > 50 * 1024 * 1024) {
+                if (strlen($bytes) > self::MAX_FILE_BYTES
+                    || $totalBytes > self::MAX_TOTAL_FILE_BYTES) {
                     throw new \RuntimeException('File backup terlalu besar: '.$path);
                 }
                 if (empty($file['sha256'])
@@ -834,6 +934,7 @@ class DatabaseBackup
                 if (file_put_contents($stagedPath, $bytes) === false) {
                     throw new \RuntimeException('Gagal menyiapkan file restore: '.$path);
                 }
+                unset($bytes);
                 $staged[] = [
                     'target' => $target, 'staged' => $stagedPath,
                     'signature_from' => $signatureFrom, 'signature_to' => $signatureTo,
@@ -884,8 +985,11 @@ class DatabaseBackup
     }
 
     /**
-     * Hapus foto trip/TTD lama yang tidak dirujuk data hasil restore
-     * (orphan), hanya di folder upload aplikasi + ekstensi gambar.
+     * Hapus foto trip/buku panduan/TTD lama yang tidak dirujuk data
+     * hasil restore (orphan), hanya di folder upload aplikasi +
+     * ekstensi gambar. Backup lama tanpa tabel guidebooks berarti
+     * buku panduan memang dikosongkan, fotonya ikut dibersihkan
+     * supaya keadaan hasil restore satu titik waktu.
      */
     private static function deleteOrphanRestoredFiles(array $data): void
     {
@@ -893,6 +997,12 @@ class DatabaseBackup
         foreach ($data['trips'] ?? [] as $trip) {
             if (! empty($trip['photo_path'])) {
                 $referencedPhotos[basename((string) $trip['photo_path'])] = true;
+            }
+        }
+        $referencedGuidebookPhotos = [];
+        foreach ($data['guidebooks'] ?? [] as $guidebook) {
+            foreach (self::guidebookPhotoPaths($guidebook['content'] ?? null) as $path) {
+                $referencedGuidebookPhotos[basename($path)] = true;
             }
         }
         $referencedSignatures = [];
@@ -924,6 +1034,7 @@ class DatabaseBackup
             }
         };
         $sweep(public_path('images/trips'), $referencedPhotos);
+        $sweep(public_path('images/guidebooks'), $referencedGuidebookPhotos);
         $sweep(storage_path('app/private/signatures'), $referencedSignatures);
     }
 

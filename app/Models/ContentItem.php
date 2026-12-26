@@ -23,7 +23,7 @@ class ContentItem extends Model
         'shares' => 'integer', 'saves' => 'integer', 'new_followers' => 'integer',
     ];
 
-    public const PLATFORMS = ['Instagram', 'TikTok', 'Facebook'];
+    public const PLATFORMS = ['Instagram', 'TikTok', 'Facebook', 'YouTube'];
     public const FORMATS = ['Reels', 'Carousel', 'Story', 'Foto', 'Video', 'Live'];
     public const STATUSES = ['draft' => 'Draft', 'scheduled' => 'Terjadwal', 'posted' => 'Terposting'];
 

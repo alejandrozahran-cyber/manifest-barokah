@@ -125,6 +125,7 @@ class TempleModules
             $invoice = DocumentNumbers::retry(fn () => DB::transaction(
                 function () use ($estimate, $source) {
                     $locked = Estimate::lockForUpdate()->findOrFail($estimate->id);
+                    $reconvertAfterForceDelete = false;
                     if ($locked->converted_invoice_id) {
                         $existing = ManualInvoice::withTrashed()
                             ->lockForUpdate()->find($locked->converted_invoice_id);
@@ -145,8 +146,31 @@ class TempleModules
                             return $existing;
                         }
                         // Invoice hasil convert sudah dihapus permanen:
-                        // estimate boleh di-convert ulang.
+                        // estimate boleh di-convert ulang (status
+                        // closed-nya berasal dari convert pertama).
                         $locked->converted_invoice_id = null;
+                        $reconvertAfterForceDelete = true;
+                    }
+                    // Closed/kedaluwarsa tidak bisa di-convert, juga
+                    // lewat POST langsung (bukan hanya tombol UI yang
+                    // dinonaktifkan). Estimate yang SUDAH ter-convert
+                    // ditangani idempoten di atas sebelum cek ini,
+                    // karena convert sendiri menutup statusnya.
+                    if ($locked->status === 'closed' && ! $reconvertAfterForceDelete) {
+                        throw ValidationException::withMessages([
+                            'estimate' => 'Estimate '.$locked->estimate_no
+                                .' sudah Closed dan tidak bisa di-convert jadi invoice. '
+                                .'Buka lagi (Open) dulu bila penawaran ini masih berlaku.',
+                        ]);
+                    }
+                    if ($locked->isExpired()) {
+                        throw ValidationException::withMessages([
+                            'estimate' => 'Estimate '.$locked->estimate_no
+                                .' sudah kedaluwarsa (berlaku sampai '
+                                .$locked->expiry_date->translatedFormat('d F Y')
+                                .') dan tidak bisa di-convert jadi invoice. '
+                                .'Edit tanggal berlakunya dulu.',
+                        ]);
                     }
                     if ((int) $locked->total <= 0) {
                         throw ValidationException::withMessages([
@@ -1108,7 +1132,10 @@ class TempleModules
 
     public static function receiptSummary(): array
     {
-        $row = Receipt::query()
+        // Kwitansi invoice di Sampah tidak terhitung (lihat
+        // Receipt::scopeCountedInTotals) supaya total kwitansi
+        // rekonsiliasi dengan ringkasan invoice Advance.
+        $row = Receipt::query()->countedInTotals()
             ->selectRaw('count(*) as total_count')
             ->selectRaw('coalesce(sum(amount),0) as total_amount')
             ->first();

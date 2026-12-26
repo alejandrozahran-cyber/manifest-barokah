@@ -39,8 +39,8 @@ class TripController extends Controller
             )->total,
             'totalOutstanding' => (int) \Illuminate\Support\Facades\DB::selectOne(
                 'select coalesce(sum(case when coalesce(p.booking_status,\'\') <> \'refund\''
-                .' and coalesce(p.invoice_price_per_person, t.price_per_person) * p.pax > coalesce((select sum(amount) from payments where participant_id = p.id),0)'
-                .' then coalesce(p.invoice_price_per_person, t.price_per_person) * p.pax - coalesce((select sum(amount) from payments where participant_id = p.id),0)'
+                .' and coalesce(p.invoice_price_per_person, t.price_per_person) * p.pax > (coalesce((select sum(amount) from payments where participant_id = p.id),0) - coalesce(p.refund_amount,0))'
+                .' then coalesce(p.invoice_price_per_person, t.price_per_person) * p.pax - (coalesce((select sum(amount) from payments where participant_id = p.id),0) - coalesce(p.refund_amount,0))'
                 .' else 0 end),0) as total from participants p join trips t on t.id = p.trip_id'
                 .' where p.deleted_at is null and t.deleted_at is null'
             )->total,
@@ -124,8 +124,8 @@ class TripController extends Controller
     private static function moneyOutstandingSql(): string
     {
         return "select coalesce(sum(case when coalesce(p.booking_status,'') <> 'refund'"
-            .' and coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax > coalesce((select sum(amount) from payments where participant_id = p.id),0)'
-            .' then coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax - coalesce((select sum(amount) from payments where participant_id = p.id),0)'
+            .' and coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax > (coalesce((select sum(amount) from payments where participant_id = p.id),0) - coalesce(p.refund_amount,0))'
+            .' then coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax - (coalesce((select sum(amount) from payments where participant_id = p.id),0) - coalesce(p.refund_amount,0))'
             .' else 0 end),0) from participants p where p.trip_id = trips.id and p.deleted_at is null';
     }
 
@@ -170,6 +170,7 @@ class TripController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
+            'destination' => ['nullable', 'string', 'max:255'],
             'departure_date' => ['required', 'date_format:Y-m-d', \App\Support\ManifestRules::strictDate()],
             'price_per_person' => ['required', 'integer', 'min:0', 'max:100000000'],
             'seat_quota' => ['required', 'integer', 'min:0', 'max:1000'],

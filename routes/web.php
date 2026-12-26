@@ -46,7 +46,8 @@ Route::middleware('auth')->group(function () {
     // (operasional vs marketing tidak pernah tercampur).
     Route::get('/cari', [SearchController::class, 'index'])->name('search.index');
     Route::get('/ganti-password', [AuthController::class, 'showChangePassword'])->name('password.edit');
-    Route::put('/ganti-password', [AuthController::class, 'changePassword'])->name('password.update');
+    Route::put('/ganti-password', [AuthController::class, 'changePassword'])
+        ->middleware('throttle:change-password')->name('password.update');
 
     // Role operasional (adminsyifa): semua operasional, TANPA
     // Digital Marketing. Akun marketing ditolak middleware role.

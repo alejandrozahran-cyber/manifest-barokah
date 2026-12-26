@@ -7,6 +7,7 @@
 <div style="display:grid;grid-template-columns:minmax(300px,.85fr) 1.15fr;gap:22px;align-items:start">
 <form method="POST" enctype="multipart/form-data" action="{{ $guidebook->exists ? route('guidebooks.update',$guidebook) : route('guidebooks.store') }}" id="gb-form">
 @csrf @if($guidebook->exists) @method('PUT') @endif
+<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
 <div class="card">
 <label>Judul (nama file)<input name="title" value="{{ old('title',$guidebook->title) }}" required></label>
 @php $fields=[
@@ -21,32 +22,68 @@
 <label>{{ $label }}<textarea name="content[{{ $key }}]" rows="{{ in_array($key,['itinerary','participants','rooms']) ? 8 : 3 }}" data-preview="{{ $key }}">{{ old('content.'.$key,$guidebook->field($key)) }}</textarea></label>
 @endforeach
 <fieldset style="border:1px solid #E2E8F0;border-radius:12px;padding:14px;margin:14px 0">
-<legend><b>Nama Peserta per Kursi</b> <span class="muted">(kosongkan bila kursi kosong)</span></legend>
+<legend><b>Nama Peserta per Kursi</b> <span class="muted">(kosongkan bila kursi kosong; mengubah total kursi sementara tidak menghapus nama yang sudah diketik)</span></legend>
 <div id="seat-editor" style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px"></div>
 </fieldset>
-<label>Foto Hotel (tampil di halaman denah kamar)<input type="file" name="hotel_photo" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-hotel-photo"></label>
-<label>Foto Bus (tampil di halaman denah duduk)<input type="file" name="bus_photo" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-bus-photo"></label>
-<label>Foto Cover 1 (hexagon besar)<input type="file" name="cover_photo_1" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-cover-photo-1"></label>
-<label>Foto Cover 2 (hexagon kecil)<input type="file" name="cover_photo_2" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-cover-photo-2"></label>
+@foreach([
+ 'hotel_photo' => ['Foto Hotel (tampil di halaman denah kamar)', $guidebook->hotelPhoto(), 'gb-hotel-photo'],
+ 'bus_photo' => ['Foto Bus (tampil di halaman denah duduk)', $guidebook->busPhoto(), 'gb-bus-photo'],
+ 'cover_photo_1' => ['Foto Cover 1 (hexagon besar)', $guidebook->coverPhoto(1), 'gb-cover-photo-1'],
+ 'cover_photo_2' => ['Foto Cover 2 (hexagon kecil)', $guidebook->coverPhoto(2), 'gb-cover-photo-2'],
+] as $photoKey => [$photoLabel, $photoUrl, $photoPreviewId])
+<label>{{ $photoLabel }}<input type="file" name="{{ $photoKey }}" accept="image/jpeg,image/png,image/webp" data-photo-preview="{{ $photoPreviewId }}"></label>
+@if($photoUrl)
+<label style="display:flex;align-items:center;gap:8px;font-weight:400"><input type="checkbox" name="remove_photos[{{ $photoKey }}]" value="1" data-remove-preview="{{ $photoPreviewId }}" @checked(old('remove_photos.'.$photoKey)) style="width:auto"> Hapus foto ini <img src="{{ $photoUrl }}" alt="" style="height:36px;border-radius:6px"></label>
+@endif
+@endforeach
 <fieldset style="border:1px solid #E2E8F0;border-radius:12px;padding:14px;margin:14px 0">
 <legend><b>Crew On Duty</b> <span class="muted">(1–6 orang, kadang 4)</span></legend>
 <div id="crew-list">
-@foreach($guidebook->crewRows() ?: [['','','']] as $i => $c)
-<div class="crew-entry" data-photo="{{ $guidebook->crewPhoto($i) ?? '' }}" style="border-top:1px solid #E2E8F0;padding:10px 0">
+@php
+  // Setelah error validasi, crew dibangun dari isian terakhir
+  // (old input) termasuk jumlahnya, bukan versi tersimpan.
+  $oldCrew = old('crew_members');
+  if (is_array($oldCrew) && $oldCrew !== []) {
+      $crewEntries = [];
+      foreach (array_values($oldCrew) as $i => $m) {
+          $ref = (int) old('crew_photo_refs.'.$i, -1);
+          $crewEntries[] = [
+              'name' => is_array($m) ? ($m['name'] ?? '') : '',
+              'phone' => is_array($m) ? ($m['phone'] ?? '') : '',
+              'role' => is_array($m) ? ($m['role'] ?? '') : '',
+              'ref' => $ref,
+              'photo' => $ref >= 0 ? $guidebook->crewPhoto($ref) : null,
+              'remove_photo' => (bool) old('crew_photo_remove.'.$i),
+          ];
+      }
+  } else {
+      $crewEntries = [];
+      foreach ($guidebook->crewRows() ?: [['','','']] as $i => $c) {
+          $crewEntries[] = ['name' => $c[0], 'phone' => $c[1], 'role' => $c[2],
+              'ref' => $guidebook->crewPhoto($i) ? $i : -1,
+              'photo' => $guidebook->crewPhoto($i), 'remove_photo' => false];
+      }
+  }
+@endphp
+@foreach($crewEntries as $i => $c)
+<div class="crew-entry" data-photo="{{ $c['photo'] ?? '' }}" style="border-top:1px solid #E2E8F0;padding:10px 0">
 <b class="crew-title">Crew {{ $i+1 }}</b>
 <button type="button" class="btn ghost crew-remove" style="float:right;padding:4px 10px">Hapus Crew</button>
-<label>Nama Crew<input class="crew-name" name="crew_members[{{ $i }}][name]" value="{{ old('crew_members.'.$i.'.name', $c[0]) }}" required maxlength="100" placeholder="cth. Kang Asep"></label>
-<label>No HP Crew<input class="crew-phone" name="crew_members[{{ $i }}][phone]" value="{{ old('crew_members.'.$i.'.phone', $c[1]) }}" maxlength="30" placeholder="08xx-xxxx-xxxx"></label>
-<label>Jabatan Crew<input class="crew-role" name="crew_members[{{ $i }}][role]" value="{{ old('crew_members.'.$i.'.role', $c[2]) }}" maxlength="60" placeholder="TOUR GUIDE / DOKUMENTASI"></label>
-<input type="hidden" class="crew-ref" name="crew_photo_refs[{{ $i }}]" value="{{ $guidebook->crewPhoto($i) ? $i : -1 }}">
+<label>Nama Crew<input class="crew-name" name="crew_members[{{ $i }}][name]" value="{{ $c['name'] }}" required maxlength="100" placeholder="cth. Kang Asep"></label>
+<label>No HP Crew<input class="crew-phone" name="crew_members[{{ $i }}][phone]" value="{{ $c['phone'] }}" maxlength="30" placeholder="08xx-xxxx-xxxx"></label>
+<label>Jabatan Crew<input class="crew-role" name="crew_members[{{ $i }}][role]" value="{{ $c['role'] }}" maxlength="60" placeholder="TOUR GUIDE / DOKUMENTASI"></label>
+<input type="hidden" class="crew-ref" name="crew_photo_refs[{{ $i }}]" value="{{ $c['ref'] }}">
 <label>Foto Crew<input type="file" class="crew-photo" name="crew_photos[{{ $i }}]" accept="image/jpeg,image/png,image/webp"></label>
+@if($c['photo'])
+<label class="crew-photo-remove-wrap" style="display:flex;align-items:center;gap:8px;font-weight:400"><input type="checkbox" class="crew-photo-remove" name="crew_photo_remove[{{ $i }}]" value="1" @checked($c['remove_photo']) style="width:auto"> Hapus foto crew ini <img src="{{ $c['photo'] }}" alt="" style="height:36px;border-radius:6px"></label>
+@endif
 </div>
 @endforeach
 </div>
 <button type="button" class="btn" id="crew-add">＋ Tambah Crew</button>
 <span class="muted" id="crew-count-note"></span>
 </fieldset>
-<p><button class="btn" type="submit">Simpan</button>
+<p><button class="btn" type="submit" id="gb-submit">Simpan</button>
 @if($guidebook->exists)
 <a class="btn yellow" href="{{ route('guidebooks.print',$guidebook) }}" target="_blank" rel="noopener">Unduh PDF</a>
 <a class="btn ghost" href="{{ route('guidebooks.docx',$guidebook) }}">Unduh DOCX</a>
@@ -86,13 +123,22 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
 
 (function(){
   var editor=document.getElementById('seat-editor'); if(!editor) return;
-  var initial=@json($guidebook->participantNames());
+  // Isian terakhir (old input) menang atas data tersimpan setelah
+  // error validasi. Nama disimpan di array persisten: total kursi
+  // yang mengecil sementara (51 -> 4 -> kosong) TIDAK menghapus
+  // nama di atas total itu; nama muncul lagi saat total dinaikkan.
+  var seatValues=@json(array_values(old('seat_names', $guidebook->participantNames())));
   var totalEl=document.querySelector('[data-preview="total_seats"]');
-  function names(){ return Array.prototype.map.call(editor.querySelectorAll('.seat-name'),function(el){return el.value.trim();}); }
-  function preview(){ var total=parseInt(totalEl.value)||51; if(window.gbRenderSeats) window.gbRenderSeats(total,names()); }
+  function capture(){
+    Array.prototype.forEach.call(editor.querySelectorAll('.seat-name'),function(el,i){
+      seatValues[i]=el.value;
+    });
+  }
+  function preview(){ capture(); var total=Math.max(1,Math.min(80,parseInt(totalEl.value)||51));
+    if(window.gbRenderSeats) window.gbRenderSeats(total,seatValues.map(function(v){return (v||'').trim();})); }
   function build(){
+    capture();
     var total=Math.max(1,Math.min(80,parseInt(totalEl.value)||51));
-    var cur=names().length?names():initial;
     editor.innerHTML='';
     for(var i=1;i<=total;i++){
       var label=document.createElement('label');
@@ -100,7 +146,7 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
       label.innerHTML='<span style="flex:0 0 52px;font-weight:700">Kursi '+i+'</span>';
       var input=document.createElement('input');
       input.className='seat-name'; input.name='seat_names['+(i-1)+']'; input.maxLength=100;
-      input.placeholder='Nama peserta kursi '+i; input.value=cur[i-1]||'';
+      input.placeholder='Nama peserta kursi '+i; input.value=seatValues[i-1]||'';
       input.addEventListener('input',preview);
       label.appendChild(input); editor.appendChild(label);
     }
@@ -116,7 +162,7 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
   function renderPreview(){
     var wrap=document.getElementById('gb-crew'); if(!wrap) return;
     var es=entries();
-    wrap.className='gb-crew gb-crew-count-'+es.length;
+    wrap.className='gb-crew gb-crew-count-'+Math.min(6,es.length);
     wrap.innerHTML=es.map(function(e){
       var photo=e.getAttribute('data-photo');
       var img=photo?'<img class="gb-crew-img" src="'+esc(photo)+'" alt="">':'<div class="gb-crew-photo">👤</div>';
@@ -132,6 +178,8 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
       e.querySelector('.crew-role').name='crew_members['+i+'][role]';
       e.querySelector('.crew-ref').name='crew_photo_refs['+i+']';
       e.querySelector('.crew-photo').name='crew_photos['+i+']';
+      var removePhoto=e.querySelector('.crew-photo-remove');
+      if(removePhoto) removePhoto.name='crew_photo_remove['+i+']';
       e.querySelector('.crew-remove').disabled = es.length<=1;
       e.querySelector('.crew-remove').style.opacity = es.length<=1 ? .4 : 1;
     });
@@ -145,6 +193,19 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
     e.querySelector('.crew-photo').addEventListener('change',function(ev){
       if(ev.target.files&&ev.target.files[0]){ e.setAttribute('data-photo',URL.createObjectURL(ev.target.files[0])); renderPreview(); }
     });
+    var removePhoto=e.querySelector('.crew-photo-remove');
+    if(removePhoto){
+      if(removePhoto.checked){ e.setAttribute('data-orig-photo',e.getAttribute('data-photo')||''); e.setAttribute('data-photo',''); }
+      removePhoto.addEventListener('change',function(){
+        if(removePhoto.checked){
+          e.setAttribute('data-orig-photo',e.getAttribute('data-photo')||'');
+          e.setAttribute('data-photo','');
+        } else {
+          e.setAttribute('data-photo',e.getAttribute('data-orig-photo')||'');
+        }
+        renderPreview();
+      });
+    }
     e.querySelector('.crew-remove').addEventListener('click',function(){
       if(entries().length<=1) return;
       e.remove(); renumber();
@@ -157,6 +218,8 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
     e.setAttribute('data-photo','');
     e.querySelector('.crew-name').value=''; e.querySelector('.crew-phone').value=''; e.querySelector('.crew-role').value='';
     e.querySelector('.crew-ref').value='-1'; e.querySelector('.crew-photo').value='';
+    var removeWrap=e.querySelector('.crew-photo-remove-wrap');
+    if(removeWrap) removeWrap.remove();
     list.appendChild(e); bind(e); renumber();
     e.querySelector('.crew-name').focus();
   });
@@ -169,5 +232,24 @@ document.querySelectorAll('[data-photo-preview]').forEach(function(el){
     img.src=URL.createObjectURL(el.files[0]); img.style.display='block'; if(img.id==='gb-hotel-photo') document.getElementById('gb-rooms-page').style.display='block';
   });
 });
+document.querySelectorAll('[data-remove-preview]').forEach(function(el){
+  var img=document.getElementById(el.getAttribute('data-remove-preview'));
+  if(img&&el.checked) img.style.display='none';
+  el.addEventListener('change',function(){
+    if(img) img.style.display=el.checked?'none':'block';
+  });
+});
+// Cegah submit dobel: tombol dikunci setelah kiriman pertama
+// (server juga menjaga lewat token _idem).
+(function(){
+  var form=document.getElementById('gb-form'); if(!form) return;
+  var submitted=false;
+  form.addEventListener('submit',function(ev){
+    if(submitted){ ev.preventDefault(); return; }
+    submitted=true;
+    var btn=document.getElementById('gb-submit');
+    if(btn){ btn.disabled=true; btn.textContent='Menyimpan…'; }
+  });
+})();
 </script>
 @endsection

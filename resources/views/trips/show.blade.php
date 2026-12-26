@@ -10,6 +10,7 @@
 <p class="muted" style="margin:0"><a href="{{ route('trips.index') }}">← Semua trip</a></p>
 <h1>{{ $trip->name }}</h1>
 <p class="muted">{{ $trip->departure_date->translatedFormat('l, d F Y') }} • {{ Rupiah::format($trip->price_per_person) }}/orang
+@if ($trip->destination) <br>Tujuan: {{ $trip->destination }} @endif
 @if ($trip->notes) <br>{{ $trip->notes }} @endif</p>
 @if ($trip->photoUrl())
 <div class="trip-hero">
@@ -49,7 +50,7 @@
                     <div class="muted">{{ $p->whatsapp }} • {{ $p->pax }} orang{{ $p->meeting_point ? ' • '.$p->meeting_point : '' }} • Sumber: {{ $p->lead_source }}{{ $p->seatNumbers() ? ' • Kursi '.$p->seatNumbers() : '' }}</div>
                 </div>
                 <div class="row">
-                @if ($p->totalPaid() > 0)
+                @if ($p->netPaid() > 0)
                     <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->invoiceLink() }}"
                        @unless ($p->invoice_no) data-confirm-link="Invoice {{ $p->name }} BELUM TERBIT (masih draft tanpa nomor). Tetap kirim via WA?" @endunless>Kirim Invoice WA{{ $p->invoice_no ? '' : ' (draft)' }}</a>
                 @endif
@@ -61,7 +62,7 @@
                         data-preview-draft="{{ $p->invoice_no ? '' : '1' }}">Pratinjau Invoice</button>
                 <a class="btn ghost small" href="{{ route('participants.invoice', $p) }}">Invoice</a>
                 @if (! $p->isRefunded())
-                <a class="btn {{ $p->totalPaid() > 0 ? 'yellow' : 'ghost' }} small" href="{{ route('participants.seats.pick', $p) }}">{{ $p->seatNumbers() ? 'Kursi '.$p->seatNumbers().' • Ganti' : 'Pilih Kursi' }}{{ $p->totalPaid() <= 0 ? ' ⚠ Belum DP' : '' }}</a>
+                <a class="btn {{ $p->netPaid() > 0 ? 'yellow' : 'ghost' }} small" href="{{ route('participants.seats.pick', $p) }}">{{ $p->seatNumbers() ? 'Kursi '.$p->seatNumbers().' • Ganti' : 'Pilih Kursi' }}{{ $p->netPaid() <= 0 ? ' ⚠ Belum DP' : '' }}</a>
                 @endif
                 @if ($p->balance() > 0)
                     <a class="btn wa small" target="_blank" rel="noopener" href="{{ $p->billingLink() }}">Tagih via WA</a>
@@ -70,7 +71,7 @@
             </div>
             <div class="money">
                 <span>Tagihan <b>{{ Rupiah::format($p->totalDue()) }}</b></span>
-                <span>Terbayar <b>{{ Rupiah::format($p->totalPaid()) }}</b></span>
+                <span>Terbayar <b>{{ Rupiah::format($p->netPaid()) }}</b></span>
                 <span>Sisa <b>{{ Rupiah::format($p->balance()) }}</b></span>
             </div>
 
@@ -160,9 +161,9 @@
                 @foreach ($p->histories as $h)<div>• {{ $h->created_at->translatedFormat('d M Y') }} — {{ $h->type === 'refund' ? 'Refund '.Rupiah::format($h->amount) : 'Reschedule '.($h->fromTrip->name ?? '?').' → '.($h->toTrip->name ?? '?') }}{{ $h->note ? ' · '.$h->note : '' }}</div>@endforeach</div>
                 @endif
                 @if (! $p->isRefunded())
-                <form method="POST" action="{{ route('participants.refund', $p) }}" style="margin-top:14px" data-confirm-summary="Catat refund untuk {{ $p->name }}? Total terbayar {{ Rupiah::format($p->totalPaid()) }}, kursi akan dibebaskan.">
+                <form method="POST" action="{{ route('participants.refund', $p) }}" style="margin-top:14px" data-confirm-summary="Catat refund untuk {{ $p->name }}? Total terbayar {{ Rupiah::format($p->netPaid()) }}, kursi akan dibebaskan.">
                     @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}"><div class="grid">
-                    <div><label>Nominal refund (Rp)</label><input type="number" name="refund_amount" min="0" step="1" max="{{ $p->totalPaid() }}" value="{{ $p->totalPaid() }}" required></div>
+                    <div><label>Nominal refund (Rp)</label><input type="number" name="refund_amount" min="0" step="1" max="{{ $p->netPaid() }}" value="{{ $p->netPaid() }}" required></div>
                     <div><label>Alasan refund</label><input name="refund_note" placeholder="Batal ikut / sakit"></div></div>
                     <div style="margin-top:8px"><button class="btn danger small" type="submit">Catat Refund</button></div>
                 </form>
