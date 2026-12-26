@@ -12,7 +12,6 @@
 @php $fields=[
  'cover_title'=>'Judul Cover (baris baru = baris baru)','cover_subtitle'=>'Nama Rombongan',
  'destination'=>'Destinasi','date_text'=>'Tanggal',
- 'crew'=>'Crew (satu baris: Nama | No HP | Jabatan)',
  'itinerary_title'=>'Label Itinerary','itinerary_route'=>'Rute Itinerary',
  'itinerary'=>'Itinerary (satu baris: Waktu | Agenda | Keterangan)','itinerary_note'=>'Catatan Itinerary',
  'participants'=>'Peserta (satu nama per baris, urut nomor kursi)','total_seats'=>'Total Kursi Bus',
@@ -24,9 +23,24 @@
 <label>Foto Bus (tampil di halaman denah duduk)<input type="file" name="bus_photo" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-bus-photo"></label>
 <label>Foto Cover 1 (hexagon besar)<input type="file" name="cover_photo_1" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-cover-photo-1"></label>
 <label>Foto Cover 2 (hexagon kecil)<input type="file" name="cover_photo_2" accept="image/jpeg,image/png,image/webp" data-photo-preview="gb-cover-photo-2"></label>
-@for($i=0;$i<4;$i++)
-<label>Foto Crew {{ $i+1 }} (sesuai urutan baris crew)<input type="file" name="crew_photos[{{ $i }}]" accept="image/jpeg,image/png,image/webp"></label>
-@endfor
+<fieldset style="border:1px solid #E2E8F0;border-radius:12px;padding:14px;margin:14px 0">
+<legend><b>Crew On Duty</b> <span class="muted">(1–6 orang, kadang 4)</span></legend>
+<div id="crew-list">
+@foreach($guidebook->crewRows() ?: [['','','']] as $i => $c)
+<div class="crew-entry" data-photo="{{ $guidebook->crewPhoto($i) ?? '' }}" style="border-top:1px solid #E2E8F0;padding:10px 0">
+<b class="crew-title">Crew {{ $i+1 }}</b>
+<button type="button" class="btn ghost crew-remove" style="float:right;padding:4px 10px">Hapus Crew</button>
+<label>Nama Crew<input class="crew-name" name="crew_members[{{ $i }}][name]" value="{{ old('crew_members.'.$i.'.name', $c[0]) }}" required maxlength="100" placeholder="cth. Kang Asep"></label>
+<label>No HP Crew<input class="crew-phone" name="crew_members[{{ $i }}][phone]" value="{{ old('crew_members.'.$i.'.phone', $c[1]) }}" maxlength="30" placeholder="08xx-xxxx-xxxx"></label>
+<label>Jabatan Crew<input class="crew-role" name="crew_members[{{ $i }}][role]" value="{{ old('crew_members.'.$i.'.role', $c[2]) }}" maxlength="60" placeholder="TOUR GUIDE / DOKUMENTASI"></label>
+<input type="hidden" class="crew-ref" name="crew_photo_refs[{{ $i }}]" value="{{ $guidebook->crewPhoto($i) ? $i : -1 }}">
+<label>Foto Crew<input type="file" class="crew-photo" name="crew_photos[{{ $i }}]" accept="image/jpeg,image/png,image/webp"></label>
+</div>
+@endforeach
+</div>
+<button type="button" class="btn" id="crew-add">＋ Tambah Crew</button>
+<span class="muted" id="crew-count-note"></span>
+</fieldset>
 <p><button class="btn" type="submit">Simpan</button>
 @if($guidebook->exists)
 <a class="btn yellow" href="{{ route('guidebooks.print',$guidebook) }}" target="_blank" rel="noopener">Unduh PDF</a>
@@ -50,14 +64,6 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
         out+='<tr><td>'+esc(p[0]||'')+'</td><td>'+esc(p[1]||'')+'</td><td>'+esc(p[2]||'')+'</td></tr>'; });
       tb.innerHTML=out;
     }
-    if(key==='crew'){
-      var wrap=document.getElementById('gb-crew'); var old=wrap.querySelectorAll('.gb-crew-card'); var out='';
-      el.value.split('\n').forEach(function(line,idx){ if(!line.trim())return;
-        var p=line.split('|').map(function(x){return x.trim()});
-        var photo=old[idx]&&old[idx].querySelector('.gb-crew-img')?old[idx].querySelector('.gb-crew-img').outerHTML:'<div class="gb-crew-photo">👤</div>';
-        out+='<div class="gb-crew-card">'+photo+'<div class="gb-crew-name">'+esc(p[0]||'')+'</div><div class="gb-crew-phone">'+esc(p[1]||'')+'</div><div class="gb-crew-role">'+esc(p[2]||'')+'</div></div>'; });
-      wrap.innerHTML=out;
-    }
     if(key==='rooms'){
       var page=document.getElementById('gb-rooms-page');
       var tb2=document.querySelector('#gb-rooms tbody'); var out2='';
@@ -73,6 +79,60 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
     }
   });
 });
+
+(function(){
+  var list=document.getElementById('crew-list'); if(!list) return;
+  var addBtn=document.getElementById('crew-add');
+  function entries(){return Array.prototype.slice.call(list.querySelectorAll('.crew-entry'));}
+  function renderPreview(){
+    var wrap=document.getElementById('gb-crew'); if(!wrap) return;
+    var es=entries();
+    wrap.className='gb-crew gb-crew-count-'+es.length;
+    wrap.innerHTML=es.map(function(e){
+      var photo=e.getAttribute('data-photo');
+      var img=photo?'<img class="gb-crew-img" src="'+esc(photo)+'" alt="">':'<div class="gb-crew-photo">👤</div>';
+      return '<div class="gb-crew-card">'+img+'<div class="gb-crew-name">'+esc(e.querySelector('.crew-name').value)+'</div><div class="gb-crew-phone">'+esc(e.querySelector('.crew-phone').value)+'</div><div class="gb-crew-role">'+esc(e.querySelector('.crew-role').value)+'</div></div>';
+    }).join('');
+  }
+  function renumber(){
+    var es=entries();
+    es.forEach(function(e,i){
+      e.querySelector('.crew-title').textContent='Crew '+(i+1);
+      e.querySelector('.crew-name').name='crew_members['+i+'][name]';
+      e.querySelector('.crew-phone').name='crew_members['+i+'][phone]';
+      e.querySelector('.crew-role').name='crew_members['+i+'][role]';
+      e.querySelector('.crew-ref').name='crew_photo_refs['+i+']';
+      e.querySelector('.crew-photo').name='crew_photos['+i+']';
+      e.querySelector('.crew-remove').disabled = es.length<=1;
+      e.querySelector('.crew-remove').style.opacity = es.length<=1 ? .4 : 1;
+    });
+    addBtn.disabled = es.length>=6;
+    addBtn.style.opacity = es.length>=6 ? .4 : 1;
+    document.getElementById('crew-count-note').textContent = es.length+' crew (maksimal 6)';
+    renderPreview();
+  }
+  function bind(e){
+    e.querySelectorAll('.crew-name,.crew-phone,.crew-role').forEach(function(el){ el.addEventListener('input',renderPreview); });
+    e.querySelector('.crew-photo').addEventListener('change',function(ev){
+      if(ev.target.files&&ev.target.files[0]){ e.setAttribute('data-photo',URL.createObjectURL(ev.target.files[0])); renderPreview(); }
+    });
+    e.querySelector('.crew-remove').addEventListener('click',function(){
+      if(entries().length<=1) return;
+      e.remove(); renumber();
+    });
+  }
+  entries().forEach(bind);
+  addBtn.addEventListener('click',function(){
+    if(entries().length>=6) return;
+    var e=entries()[0].cloneNode(true);
+    e.setAttribute('data-photo','');
+    e.querySelector('.crew-name').value=''; e.querySelector('.crew-phone').value=''; e.querySelector('.crew-role').value='';
+    e.querySelector('.crew-ref').value='-1'; e.querySelector('.crew-photo').value='';
+    list.appendChild(e); bind(e); renumber();
+    e.querySelector('.crew-name').focus();
+  });
+  renumber();
+})();
 document.querySelectorAll('[data-photo-preview]').forEach(function(el){
   el.addEventListener('change',function(){
     if(!el.files||!el.files[0])return;

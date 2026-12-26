@@ -29,7 +29,7 @@
   <section class="gb-page gb-tatib">
     <img class="gb-tatib-img" src="{{ asset('images/guidebook-fixed/tatib.jpg') }}" alt="Tata tertib">
     <h2 class="gb-crew-h">CREW ON DUTY</h2>
-    <div class="gb-crew" id="gb-crew">
+    <div class="gb-crew gb-crew-count-{{ max(1, min(6, count($guidebook->crewRows()))) }}" id="gb-crew">
       @foreach($guidebook->crewRows() as $i => $c)
       <div class="gb-crew-card">
         @if($guidebook->crewPhoto($i))<img class="gb-crew-img" src="{{ $guidebook->crewPhoto($i) }}" alt="{{ $c[0] }}">@else<div class="gb-crew-photo">👤</div>@endif
@@ -125,8 +125,18 @@
 .gb-tatib{background:linear-gradient(160deg,#0B2C4E,#072F52);padding:0;display:flex;flex-direction:column}
 .gb-tatib-img{width:100%;display:block;object-fit:cover}
 .gb-crew-h{color:#FFD23F;font-size:6.5cqw;font-weight:800;text-align:center;margin:1% 0}
-.gb-crew{display:flex;gap:6%;justify-content:center;flex-wrap:wrap;padding:0 6% 3%;flex:1;align-items:flex-start}
-.gb-crew-card{text-align:center;color:#fff;flex:0 1 38%}
+.gb-crew{display:grid;gap:3% 4%;justify-content:center;padding:0 6% 3%;flex:1;align-items:start;align-content:start}
+.gb-crew-card{text-align:center;color:#fff;min-width:0}
+.gb-crew-count-1{grid-template-columns:38%}
+.gb-crew-count-2{grid-template-columns:38% 38%}
+.gb-crew-count-3{grid-template-columns:repeat(3,29%)}
+.gb-crew-count-4{grid-template-columns:repeat(4,21.5%)}
+.gb-crew-count-5,.gb-crew-count-6{grid-template-columns:repeat(3,27%)}
+.gb-crew-count-4 .gb-crew-img{height:19cqw}
+.gb-crew-count-5 .gb-crew-img,.gb-crew-count-6 .gb-crew-img{height:16cqw}
+.gb-crew-count-4 .gb-crew-name{font-size:2.2cqw}
+.gb-crew-count-5 .gb-crew-name,.gb-crew-count-6 .gb-crew-name{font-size:2.3cqw}
+.gb-crew-count-4 .gb-crew-phone,.gb-crew-count-4 .gb-crew-role{font-size:1.9cqw}
 .gb-crew-img{height:26cqw;width:100%;object-fit:cover;object-position:top center;filter:drop-shadow(0 0 18px rgba(0,170,255,.55))}
 .gb-crew-photo{font-size:14cqw;line-height:1.1}
 .gb-crew-name{background:#F7BE00;color:#fff;font-weight:800;font-size:3cqw;padding:1cqw 2cqw;clip-path:polygon(4% 0,96% 0,100% 50%,96% 100%,4% 100%,0 50%)}

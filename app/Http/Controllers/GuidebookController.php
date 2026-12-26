@@ -94,7 +94,13 @@ class GuidebookController extends Controller
             'cover_photo_1' => SecureImageUpload::rules(5120),
             'cover_photo_2' => SecureImageUpload::rules(5120),
             'bus_photo' => SecureImageUpload::rules(5120),
-            'crew_photos' => ['nullable', 'array', 'max:10'],
+            'crew_photos' => ['nullable', 'array', 'max:6'],
+            'crew_members' => ['nullable', 'array', 'min:1', 'max:6'],
+            'crew_members.*.name' => ['required_with:crew_members', 'string', 'max:100'],
+            'crew_members.*.phone' => ['nullable', 'string', 'max:30'],
+            'crew_members.*.role' => ['nullable', 'string', 'max:60'],
+            'crew_photo_refs' => ['nullable', 'array', 'max:6'],
+            'crew_photo_refs.*' => ['nullable', 'integer', 'min:-1', 'max:5'],
             'crew_photos.*' => SecureImageUpload::rules(5120),
         ];
         foreach (Guidebook::EDITABLE as $key) {
@@ -120,14 +126,37 @@ class GuidebookController extends Controller
             $name = SecureImageUpload::store($request->file('bus_photo'), public_path('images/guidebooks'), 'bus_photo');
             $content['bus_photo'] = 'images/guidebooks/'.$name;
         }
-        $crewPhotos = is_array($content['crew_photos'] ?? null) ? $content['crew_photos'] : [];
-        foreach ((array) $request->file('crew_photos', []) as $i => $file) {
-            if ($file) {
-                $name = SecureImageUpload::store($file, public_path('images/guidebooks'), 'crew_photos.'.$i);
-                $crewPhotos[(int) $i] = 'images/guidebooks/'.$name;
+        // Crew dinamis 1-6: simpan tetap format baris teks lama
+        // "Nama | HP | Jabatan" agar data lama & DOCX/PDF tetap jalan.
+        $oldCrewPhotos = is_array($existing?->content['crew_photos'] ?? null) ? $existing->content['crew_photos'] : [];
+        if (! empty($data['crew_members'] ?? null)) {
+            $clean = fn ($v) => trim(str_replace(['|', "\r", "\n"], ' ', (string) $v));
+            $lines = [];
+            $crewPhotos = [];
+            foreach (array_values($data['crew_members']) as $i => $m) {
+                $lines[] = $clean($m['name'] ?? '').' | '.$clean($m['phone'] ?? '').' | '.$clean($m['role'] ?? '');
+                $ref = $data['crew_photo_refs'][$i] ?? -1;
+                $crewPhotos[$i] = ($ref !== null && (int) $ref >= 0 && isset($oldCrewPhotos[(int) $ref]))
+                    ? $oldCrewPhotos[(int) $ref] : '';
+                $file = $request->file('crew_photos.'.$i);
+                if ($file) {
+                    $name = SecureImageUpload::store($file, public_path('images/guidebooks'), 'crew_photos.'.$i);
+                    $crewPhotos[$i] = 'images/guidebooks/'.$name;
+                }
             }
+            $content['crew'] = implode("\n", $lines);
+            $content['crew_photos'] = $crewPhotos;
+        } else {
+            // Jalur lama: form tanpa crew_members, crew teks + foto per indeks.
+            $crewPhotos = is_array($content['crew_photos'] ?? null) ? $content['crew_photos'] : [];
+            foreach ((array) $request->file('crew_photos', []) as $i => $file) {
+                if ($file && (int) $i < 6) {
+                    $name = SecureImageUpload::store($file, public_path('images/guidebooks'), 'crew_photos.'.$i);
+                    $crewPhotos[(int) $i] = 'images/guidebooks/'.$name;
+                }
+            }
+            $content['crew_photos'] = array_slice($crewPhotos, 0, 6, true);
         }
-        $content['crew_photos'] = $crewPhotos;
         return ['title' => $data['title'], 'content' => $content];
     }
     private function imageXml(?string $rId, int $cx, int $cy): string

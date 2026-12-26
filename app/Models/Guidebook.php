@@ -70,6 +70,7 @@ class Guidebook extends Model
             if (trim($line) === '') continue;
             $p = array_map('trim', explode('|', $line));
             $rows[] = [$p[0] ?? '', $p[1] ?? '', $p[2] ?? ''];
+            if (count($rows) >= 6) break;
         }
         return $rows;
     }

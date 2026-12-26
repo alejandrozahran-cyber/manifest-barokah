@@ -27,6 +27,19 @@ class GuidebookTest extends TestCase
         $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->assertSee('DENAH DUDUK')->assertSee('guidebook-fixed/doa1.jpg', false)->assertSee('DENAH KAMAR')->assertSee('Hotel Uji')->assertSee('guidebook-fixed/logo-barokah.png', false);
         $this->actingAs($user)->get("/buku-panduan/{$g->id}/docx")->assertOk();
     }
+    public function test_crew_dinamis_empat_orang_dan_batas_enam(): void
+    {
+        $user = $this->operasional();
+        $crew = collect(range(1, 4))->map(fn ($i) => ['name' => "Crew {$i}", 'phone' => "0812-000{$i}", 'role' => $i === 1 ? 'TOUR GUIDE' : 'DOKUMENTASI'])->all();
+        $this->actingAs($user)->post('/buku-panduan', ['title' => 'Panduan Crew', 'crew_members' => $crew])->assertRedirect();
+        $g = Guidebook::first();
+        $this->assertCount(4, $g->crewRows());
+        $this->assertSame('Crew 4', $g->crewRows()[3][0]);
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/edit")->assertOk()->assertSee('Tambah Crew')->assertSee('Crew 4');
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->assertSee('gb-crew-count-4', false);
+        $tujuh = collect(range(1, 7))->map(fn ($i) => ['name' => "Crew {$i}"])->all();
+        $this->actingAs($user)->post('/buku-panduan', ['title' => 'Terlalu Banyak', 'crew_members' => $tujuh])->assertSessionHasErrors('crew_members');
+    }
     public function test_tamu_ditolak(): void
     {
         $this->get('/buku-panduan')->assertRedirect('/login');
