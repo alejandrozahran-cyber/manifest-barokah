@@ -44,7 +44,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
   *{box-sizing:border-box}
-  body{margin:0;background:linear-gradient(165deg,#FFFFFF,#F2F7FA 55%,#E8F2F8);overflow-x:hidden;font-family:'Poppins',Arial,sans-serif;color:#12303f;font-size:15px}
+  body{margin:0;background:radial-gradient(820px 460px at 92% -12%,rgba(0,170,255,.22),transparent 60%),linear-gradient(165deg,#F7FCFF,#E8F6FF 48%,#DDF1FE);overflow-x:hidden;font-family:'Poppins',Arial,sans-serif;color:#12303f;font-size:15px}
   .toolbar{max-width:980px;margin:14px auto 0;padding:0 14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:10px 16px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
   .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}

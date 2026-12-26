@@ -177,6 +177,36 @@
     .login-overlay.journey .traveler,.login-overlay.journey .scene,
     .login-overlay.journey h2,.login-overlay.journey p{animation-duration:.01s!important}
   }
+
+  /* Redesign opsi E login: frosted glass vivid azure, aksen pink Elena,
+     mode gelap nyaman lembur. Fungsi/animasi login tidak berubah. */
+  .login-shell{border-radius:34px;border:1px solid rgba(255,255,255,.75);
+    box-shadow:0 26px 64px rgba(0,90,150,.20),inset 0 1px 0 rgba(255,255,255,.95)}
+  .login-hero{background:
+      radial-gradient(90% 70% at 88% 108%,rgba(244,166,193,.34),transparent 62%),
+      radial-gradient(120% 90% at 50% -10%,rgba(255,255,255,.92),transparent 55%),
+      linear-gradient(168deg,#EAF7FF 0%,#CDEFFF 48%,#A8E0FF 100%)}
+  .login-form{background:linear-gradient(168deg,rgba(255,255,255,.78),rgba(232,247,255,.58));
+    backdrop-filter:blur(16px) saturate(170%);-webkit-backdrop-filter:blur(16px) saturate(170%)}
+  .login-logo{height:40px;width:auto;max-width:170px;object-fit:contain;margin-bottom:14px}
+  .login-form input{border-radius:999px;padding:14px 20px}
+  .login-form .btn{border-radius:999px}
+  html[data-theme="dark"] .login-shell{border-color:rgba(140,205,245,.28);
+    box-shadow:0 26px 64px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.10)}
+  html[data-theme="dark"] .login-hero{background:
+      radial-gradient(90% 70% at 88% 108%,rgba(217,108,155,.22),transparent 62%),
+      radial-gradient(120% 90% at 50% -10%,rgba(0,170,255,.28),transparent 55%),
+      linear-gradient(168deg,#0C324E 0%,#0A2A42 55%,#071E30 100%)}
+  html[data-theme="dark"] .login-hero h2{color:#F2F9FD}
+  html[data-theme="dark"] .login-hero p{color:#A9C4D4}
+  html[data-theme="dark"] .login-hero .cloud{background:rgba(140,205,245,.16)}
+  html[data-theme="dark"] .login-form{background:linear-gradient(168deg,rgba(16,50,72,.78),rgba(10,34,52,.62));color:#E6F2F9}
+  html[data-theme="dark"] .login-form h1{color:#F2F9FD}
+  html[data-theme="dark"] .login-form .muted{color:#A9C4D4}
+  html[data-theme="dark"] .login-form label{color:#C7DFEC}
+  html[data-theme="dark"] .login-form input{color:#E6F2F9;background:rgba(8,28,42,.92);border-color:rgba(140,205,245,.28)}
+  html[data-theme="dark"] .login-form input:focus{background:rgba(10,36,54,.96)}
+  @media (max-width:760px){.login-form{backdrop-filter:blur(12px) saturate(160%);-webkit-backdrop-filter:blur(12px) saturate(160%)}}
 </style>
 
 <div class="login-shell" id="login-shell">
@@ -198,6 +228,7 @@
   </section>
 
   <section class="login-form">
+    <img class="login-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" width="744" height="194" loading="eager" decoding="async" onerror="this.style.display='none'">
     <span class="eyebrow">Admin Barokah</span>
     <h1>Log in</h1>
     <p class="muted">Masuk untuk mengelola manifest peserta Barokah Tour Indonesia.</p>

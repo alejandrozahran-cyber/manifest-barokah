@@ -2,7 +2,7 @@
      Variabel: $chatUrl (endpoint POST), $aiConfigured, $chatMessages (opsional),
      $chatHint (opsional). Harga tetap hanya dari Harga Vendor; hitungan server. --}}
 <section class="card elena-chat" id="elena-chat" aria-label="Chat Elena Travel ✈️"
-    style="border:2px solid var(--azure);background:linear-gradient(150deg,#EAF7FF,#FFFFFF 55%,#FFF7E0)">
+    style="border:2px solid var(--azure)">
     <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
         <div class="elena-avatar-wrap" aria-hidden="true">
             <img class="elena-avatar" src="{{ asset('images/elena-travel.svg') }}" alt="" width="384" height="384" loading="lazy" decoding="async">
@@ -19,12 +19,12 @@
         @forelse($chatMessages ?? [] as $m)
             <div style="max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-line;overflow-wrap:anywhere;
                 {{ ($m['role'] ?? '') === 'assistant'
-                    ? 'align-self:flex-start;background:#fff;border:1px solid var(--line)'
+                    ? 'align-self:flex-start;background:var(--field);border:1px solid var(--line)'
                     : 'align-self:flex-end;background:var(--azure);color:#fff' }}">
                 <strong>{{ ($m['role'] ?? '') === 'assistant' ? 'Elena Travel ✈️' : 'Kamu' }}:</strong> {{ $m['content'] ?? '' }}
             </div>
         @empty
-            <div style="align-self:flex-start;max-width:88%;padding:10px 14px;border-radius:16px;background:#fff;border:1px solid var(--line)">
+            <div style="align-self:flex-start;max-width:88%;padding:10px 14px;border-radius:16px;background:var(--field);border:1px solid var(--line)">
                 <strong>Elena Travel ✈️:</strong> Halo! Ceritakan paket yang mau dibuat: destinasi, durasi, jumlah peserta, kota berangkat. Nanti aku susun itinerary, include/exclude, dan rincian biayanya.
             </div>
         @endforelse
@@ -73,7 +73,7 @@
         var d=document.createElement('div');
         d.style.cssText='max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-line;overflow-wrap:anywhere;'
             +(mine?'align-self:flex-end;background:var(--azure);color:#fff'
-                  :'align-self:flex-start;background:#fff;border:1px solid var(--line)');
+                  :'align-self:flex-start;background:var(--field);border:1px solid var(--line)');
         var s=document.createElement('strong');s.textContent=who+': ';
         d.appendChild(s);d.appendChild(document.createTextNode(text));
         log.appendChild(d);log.scrollTop=log.scrollHeight;

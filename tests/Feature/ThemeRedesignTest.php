@@ -1,0 +1,32 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class ThemeRedesignTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_login_punya_toggle_mode_gelap_dan_logo_barokah(): void
+    {
+        $this->get('/login')->assertOk()
+            ->assertSee('data-theme-toggle', false)
+            ->assertSee('manifest-theme', false)
+            ->assertSee('logo-barokah.png', false)
+            ->assertSee('Log in');
+    }
+
+    public function test_halaman_app_punya_toggle_mode_gelap_tersimpan(): void
+    {
+        $user = User::create(['name' => 'Syifa', 'username' => 'syifa',
+            'email' => 'syifa@example.test', 'password' => bcrypt('rahasia-uji'), 'role' => 'operasional']);
+
+        $this->actingAs($user)->get('/')->assertOk()
+            ->assertSee('data-theme-toggle', false)
+            ->assertSee('html[data-theme="dark"]', false)
+            ->assertSee('Daftar Trip');
+    }
+}

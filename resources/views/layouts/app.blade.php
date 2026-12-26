@@ -3,12 +3,13 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#F2F7FA">
+    <meta name="theme-color" content="#EAF6FF">
+    <script>try{var t=localStorage.getItem("manifest-theme");if(t==="dark"||(!t&&window.matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
     <meta name="robots" content="noindex, nofollow">
     <title>@yield('title', 'Barokah Manifest') — Barokah Tour Indonesia</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         /* Barokah Manifest — Premium Apple Glass TERANG.
            Latar putih/abu sangat muda, kartu glass putih, aksen
@@ -334,6 +335,138 @@
             pre.report{background:#f7fcff;color:#12303f;box-shadow:none}
             .eyebrow{color:#0077CC}
         }
+
+        /* ============================================================
+           REDESIGN opsi E — Vivid Azure #00AAFF, frosted glass blur,
+           aksen pink Elena secukupnya, ikon garis tipis lingkaran kaca.
+           Kunci: fungsional, cepat dibaca, tidak bikin pusing dipakai
+           lama/lembur. Hanya tampilan; semua fungsi & backend utuh.
+           Blur hanya di header/nav (sticky) agar HP RAM 4GB ringan;
+           kartu memakai kaca semi-transparan tanpa backdrop-filter.
+           ============================================================ */
+        :root{
+            --pink:#F4A6C1;--pink-deep:#D96C9B;
+            --ink:#0E2E42;--muted:#3F6073;--faint:#5F7E8F;
+            --line:rgba(0,105,170,.16);--line-soft:rgba(0,105,170,.10);
+            --glass-top:rgba(255,255,255,.88);--glass-mid:rgba(255,255,255,.74);--glass-low:rgba(240,249,255,.62);
+            --field:rgba(255,255,255,.96);--field-line:rgba(0,105,170,.22);
+            --nav-ink:#24506B;--hover-bg:#E3F4FF;
+            --shadow:0 12px 32px rgba(0,90,150,.10),0 2px 8px rgba(0,90,150,.05);
+        }
+        body{
+            font-size:15.5px;line-height:1.6;
+            background:
+                radial-gradient(900px 520px at 96% -14%,rgba(0,170,255,.30),transparent 62%),
+                radial-gradient(680px 460px at -8% 30%,rgba(244,166,193,.20),transparent 62%),
+                radial-gradient(760px 520px at 55% 112%,rgba(0,170,255,.16),transparent 64%),
+                linear-gradient(165deg,#F7FCFF 0%,#E8F6FF 48%,#DDF1FE 100%);
+            background-attachment:fixed;
+        }
+        header,main{max-width:1120px}
+        main{padding:24px 18px 76px}
+        header{padding:16px 22px;border-radius:30px}
+        .glass-surface,nav.mainnav{
+            background:linear-gradient(150deg,rgba(255,255,255,.72),rgba(255,255,255,.46) 55%,rgba(224,244,255,.40));
+            border:1px solid rgba(255,255,255,.75);
+            backdrop-filter:blur(16px) saturate(170%);-webkit-backdrop-filter:blur(16px) saturate(170%);
+            box-shadow:0 14px 36px rgba(0,90,150,.13),inset 0 1px 0 rgba(255,255,255,.95);
+        }
+        h1{font-size:clamp(28px,4vw,38px);font-weight:700;letter-spacing:-.03em}
+        h2{font-size:19px;margin:28px 0 12px}
+        .muted{font-size:14px}
+        .card,.stat{padding:24px;border-radius:26px}
+        .card:hover,.stat:hover{transform:none;border-color:rgba(0,170,255,.42)}
+        .stat:hover,.trip-card:hover,.content-card:hover{transform:none}
+        .stat::before{background:linear-gradient(90deg,var(--azure),var(--pink))}
+        .btn{padding:12px 22px;font-weight:600}
+        .btn.ghost{background:rgba(255,255,255,.78)}
+        input,select,textarea{background:var(--field);border-color:var(--field-line);border-radius:16px;padding:13px 16px}
+        label{font-weight:600;margin:18px 0 7px}
+        nav.mainnav{border-radius:999px;padding:7px}
+        nav.mainnav a,nav.mainnav .nav-toggle{color:var(--nav-ink);padding:10px 17px}
+        nav.mainnav a svg,nav.mainnav .nav-toggle svg{stroke-width:1.6}
+        nav.mainnav a:hover,nav.mainnav .nav-toggle:hover{background:rgba(255,255,255,.75)}
+        .nav-sub a{background:rgba(255,255,255,.72)}
+        .bell,.logout{background:rgba(255,255,255,.72);color:var(--nav-ink);border-color:rgba(255,255,255,.8)}
+        .bell:hover,.logout:hover{background:#fff}
+        /* Toggle terang/gelap: ikon garis tipis lingkaran kaca */
+        .theme-toggle{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:999px;cursor:pointer;
+            color:var(--nav-ink);border:1px solid rgba(255,255,255,.8);background:rgba(255,255,255,.72);
+            box-shadow:0 4px 14px rgba(0,90,150,.08),inset 0 1px 0 rgba(255,255,255,.9);
+            transition:background .25s var(--ease),transform .25s var(--ease)}
+        .theme-toggle:hover{background:#fff;transform:translateY(-1px)}
+        .theme-toggle svg{width:20px;height:20px}
+        .theme-toggle .icon-sun{display:none}
+        html[data-theme="dark"] .theme-toggle .icon-sun{display:block}
+        html[data-theme="dark"] .theme-toggle .icon-moon{display:none}
+        table{border-collapse:collapse}
+        th,td{padding:10px 12px}
+        /* ---------- MODE GELAP: nyaman lembur, kontras lembut ---------- */
+        html[data-theme="dark"]{
+            --ink:#E6F2F9;--navy:#F2F9FD;--muted:#A9C4D4;--faint:#87A6B8;
+            --line:rgba(140,205,245,.20);--line-soft:rgba(140,205,245,.12);
+            --glass-top:rgba(16,44,64,.88);--glass-mid:rgba(13,38,56,.80);--glass-low:rgba(10,32,48,.72);
+            --field:rgba(8,28,42,.92);--field-line:rgba(140,205,245,.28);
+            --nav-ink:#C7DFEC;--hover-bg:rgba(0,170,255,.16);
+            --shadow:0 12px 32px rgba(0,0,0,.35),0 2px 8px rgba(0,0,0,.25);
+            --spec:inset 0 1px 0 rgba(255,255,255,.10);
+            --ok:#4ADE9E;--warn:#FFD34D;--bad:#FF8FA8;
+            color-scheme:dark;
+        }
+        html[data-theme="dark"] body{
+            background:
+                radial-gradient(900px 520px at 96% -14%,rgba(0,170,255,.22),transparent 62%),
+                radial-gradient(680px 460px at -8% 30%,rgba(217,108,155,.14),transparent 62%),
+                linear-gradient(165deg,#071E30 0%,#0A2A42 52%,#0C324E 100%);
+            background-attachment:fixed;
+        }
+        html[data-theme="dark"] .glass-surface,html[data-theme="dark"] nav.mainnav{
+            background:linear-gradient(150deg,rgba(18,50,72,.72),rgba(12,38,56,.55) 55%,rgba(10,34,52,.46));
+            border-color:rgba(140,205,245,.24);
+            box-shadow:0 14px 36px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.10);
+        }
+        html[data-theme="dark"] header .brand-text{color:#F2F9FD}
+        html[data-theme="dark"] .card,html[data-theme="dark"] .stat{border-color:var(--line)}
+        html[data-theme="dark"] .card.highlight{background:linear-gradient(150deg,rgba(84,62,8,.55),rgba(13,38,56,.82) 55%);border-color:rgba(255,211,77,.35)}
+        html[data-theme="dark"] label{color:#C7DFEC}
+        html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{color:var(--ink)}
+        html[data-theme="dark"] input:focus,html[data-theme="dark"] select:focus,html[data-theme="dark"] textarea:focus{background:rgba(10,36,54,.96)}
+        html[data-theme="dark"] select option{color:#E6F2F9;background:#0C2C42}
+        html[data-theme="dark"] .btn.ghost{background:rgba(16,50,72,.85);color:#7FD4FF;border-color:rgba(0,170,255,.45)}
+        html[data-theme="dark"] .btn.ghost:hover{background:rgba(0,170,255,.18)}
+        html[data-theme="dark"] .btn.danger{background:rgba(120,20,45,.35);color:#FFB3C4;border-color:rgba(255,143,168,.4)}
+        html[data-theme="dark"] .bell,html[data-theme="dark"] .logout,html[data-theme="dark"] .theme-toggle{
+            background:rgba(16,50,72,.72);color:var(--nav-ink);border-color:rgba(140,205,245,.24)}
+        html[data-theme="dark"] .bell:hover,html[data-theme="dark"] .logout:hover,html[data-theme="dark"] .theme-toggle:hover{background:rgba(0,170,255,.20)}
+        html[data-theme="dark"] nav.mainnav a:hover,html[data-theme="dark"] nav.mainnav .nav-toggle:hover{background:rgba(0,170,255,.16);color:#BDE9FF}
+        html[data-theme="dark"] .nav-sub a{background:rgba(16,50,72,.80)}
+        html[data-theme="dark"] a{color:#7FD4FF}
+        html[data-theme="dark"] a:hover{color:#BDE9FF}
+        html[data-theme="dark"] .flash{background:rgba(6,80,52,.45);border-color:rgba(74,222,158,.4);color:#A7F3D0}
+        html[data-theme="dark"] .errors{background:rgba(120,20,45,.42);border-color:rgba(255,143,168,.4);color:#FFC9D4}
+        html[data-theme="dark"] .badge.belum,html[data-theme="dark"] .badge.overdue{background:rgba(160,30,60,.4);color:#FFC9D4;border-color:rgba(255,143,168,.4)}
+        html[data-theme="dark"] .badge.dp{background:rgba(120,86,0,.45);color:#FFE29A;border-color:rgba(255,211,77,.4)}
+        html[data-theme="dark"] .badge.lunas,html[data-theme="dark"] .badge.posted{background:rgba(6,90,58,.45);color:#A7F3D0;border-color:rgba(74,222,158,.4)}
+        html[data-theme="dark"] .badge.refund,html[data-theme="dark"] .badge.draft{background:rgba(60,90,110,.4);color:#C7DFEC}
+        html[data-theme="dark"] .badge.scheduled{background:rgba(0,90,150,.45);color:#BDE9FF;border-color:rgba(127,212,255,.4)}
+        html[data-theme="dark"] .progress{background:rgba(8,28,42,.8)}
+        html[data-theme="dark"] table.cal td{background:rgba(13,38,56,.75)}
+        html[data-theme="dark"] table.cal td.today{background:linear-gradient(160deg,rgba(84,62,8,.55),rgba(13,38,56,.85))}
+        html[data-theme="dark"] table.cal .chip{background:rgba(0,90,150,.5);color:#BDE9FF;border-color:rgba(127,212,255,.35)}
+        html[data-theme="dark"] pre.report{background:rgba(8,28,42,.85);color:var(--ink)}
+        html[data-theme="dark"] .note{background:rgba(13,38,56,.7)}
+        html[data-theme="dark"] .note.important{background:linear-gradient(150deg,rgba(84,62,8,.5),rgba(13,38,56,.78));border-color:rgba(255,211,77,.35)}
+        html[data-theme="dark"] .empty-icon{background:rgba(0,90,150,.4);border-color:rgba(127,212,255,.3);color:#BDE9FF}
+        html[data-theme="dark"] dialog.invoice-preview{background:rgba(10,34,52,.98);color:var(--ink)}
+        html[data-theme="dark"] .money b{color:#F2F9FD}
+        html[data-theme="dark"] ::-webkit-scrollbar-thumb{background:rgba(140,205,245,.35);border:2px solid transparent;background-clip:content-box}
+        @media (max-width:700px){
+            body{background-attachment:scroll}
+            .glass-surface,nav.mainnav{backdrop-filter:blur(12px) saturate(160%);-webkit-backdrop-filter:blur(12px) saturate(160%)}
+            nav.mainnav{border-radius:24px}
+            .theme-toggle{width:40px;height:40px}
+            main{padding:20px 12px 60px}
+        }
     </style>
     @include('partials.frontend-guard')
 </head>
@@ -353,6 +486,11 @@
                 ? \App\Models\AdminNotification::unreadCount() : 0;
         @endphp
         <div class="header-actions">
+        <button type="button" class="theme-toggle" data-theme-toggle aria-label="Ganti mode terang/gelap" title="Mode terang/gelap">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z"/></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19"/></svg>
+        </button>
+        
         @if (auth()->user()->isOperasional())
         <a class="bell" href="{{ route('notifications.index') }}" aria-label="Notifikasi admin{{ $unreadNotifications ? ', '.$unreadNotifications.' belum dibaca' : '' }}" title="Notifikasi admin">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
@@ -368,6 +506,12 @@
                 Keluar<span class="logout-name">&nbsp;({{ auth()->user()->name }})</span>
             </button>
         </form>
+        </div>
+    @else
+    <div class="header-actions"><button type="button" class="theme-toggle" data-theme-toggle aria-label="Ganti mode terang/gelap" title="Mode terang/gelap">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z"/></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19"/></svg>
+        </button>
         </div>
     @endauth
 </header>
@@ -527,5 +671,16 @@ document.querySelectorAll('[data-nav-toggle]').forEach(function (btn) {
 </script>
 @endif
 @endauth
+<script>
+// Toggle terang/gelap: tersimpan di perangkat, berlaku semua halaman.
+document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        var dark = document.documentElement.dataset.theme === 'dark';
+        if (dark) { delete document.documentElement.dataset.theme; }
+        else { document.documentElement.dataset.theme = 'dark'; }
+        try { localStorage.setItem('manifest-theme', dark ? 'light' : 'dark'); } catch (e) {}
+    });
+});
+</script>
 </body>
 </html>

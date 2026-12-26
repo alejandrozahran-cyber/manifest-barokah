@@ -39,7 +39,7 @@
 @include('invoices._sheet-style')
 <style>
   *{box-sizing:border-box}
-  body{margin:0;background:linear-gradient(165deg,#FFFFFF,#F6FAFC 46%,#EEF4F8);font-family:'Poppins',Arial,Helvetica,sans-serif;color:#12303F;font-size:15px;overflow-x:hidden}
+  body{margin:0;background:radial-gradient(820px 460px at 92% -12%,rgba(0,170,255,.22),transparent 60%),linear-gradient(165deg,#F7FCFF,#E8F6FF 48%,#DDF1FE);font-family:'Poppins',Arial,Helvetica,sans-serif;color:#12303F;font-size:15px;overflow-x:hidden}
   .actions{max-width:820px;margin:0 auto 26px;display:flex;gap:10px;flex-wrap:wrap}
   .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
   .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}
