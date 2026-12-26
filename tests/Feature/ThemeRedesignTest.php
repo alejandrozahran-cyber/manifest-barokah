@@ -33,7 +33,10 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('header-search', false)
             ->assertSee('dock-primary', false)
             ->assertSee('dock-secondary', false)
-            ->assertSee('dock-more-links', false);
+            ->assertSee('dock-more-links', false)
+            ->assertSee('PREMIUM v7', false)
+            ->assertSee('seat-progress', false)
+            ->assertSee('prefers-reduced-motion', false);
 
         $this->actingAs($user)->get('/daftar-trip')->assertOk()
             ->assertSee('Daftar Trip')

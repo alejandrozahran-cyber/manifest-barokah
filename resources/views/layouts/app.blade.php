@@ -1013,6 +1013,57 @@
             .live-search-cancel{padding:11px 15px}
         }
         @media print{.live-search{display:none!important}}
+
+        /* PREMIUM v7 — tanpa 3D: glass blur, hover lift, animasi
+           masuk halus, shimmer skeleton, progres kursi. Cepat
+           dibaca, tidak pusing lembur, reduced-motion dihormati. */
+        @keyframes premiumIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+        @keyframes seatFill{from{width:0}to{width:var(--seat-pct,0%)}}
+        @keyframes elenaFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+        main .page-head,main .grid,main .menu-grid,main .card,main h2{animation:premiumIn .55s var(--ease) both}
+        main .menu-grid{animation-delay:.06s} main .card{animation-delay:.1s}
+        .card,.stat,.menu-card{backdrop-filter:blur(16px) saturate(165%);-webkit-backdrop-filter:blur(16px) saturate(165%);
+            transition:transform .28s var(--ease),box-shadow .28s var(--ease),border-color .28s var(--ease)}
+        @media (hover:hover){
+            .card:hover,.stat:hover,.menu-card:hover{transform:translateY(-4px);
+                box-shadow:0 24px 48px rgba(0,92,155,.18),inset 0 1px 0 #fff;border-color:rgba(255,255,255,.95)}
+            .menu-card:hover .menu-icon{transform:scale(1.06)}
+            .btn:hover{transform:translateY(-2px)}
+        }
+        .menu-icon{transition:transform .28s var(--ease)}
+        .btn{transition:transform .22s var(--ease),box-shadow .22s var(--ease),background .22s var(--ease)}
+        .btn:active,.menu-card:active{transform:translateY(0) scale(.985)}
+        .skeleton{border-radius:22px;min-height:96px;
+            background:linear-gradient(100deg,rgba(255,255,255,.55) 40%,rgba(255,255,255,.95) 50%,rgba(255,255,255,.55) 60%);
+            background-size:200% 100%;animation:shimmer 1.4s linear infinite}
+        html[data-theme="dark"] .skeleton{
+            background:linear-gradient(100deg,rgba(255,255,255,.10) 40%,rgba(255,255,255,.28) 50%,rgba(255,255,255,.10) 60%);
+            background-size:200% 100%}
+        .seat-progress{margin-top:14px}
+        .seat-progress-head{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--muted);margin-bottom:7px}
+        .seat-progress-head b{color:var(--navy);font-variant-numeric:tabular-nums}
+        html[data-theme="dark"] .seat-progress-head b{color:#fff}
+        .seat-track{height:10px;border-radius:999px;overflow:hidden;background:rgba(0,105,170,.14);
+            box-shadow:inset 0 1px 3px rgba(0,70,120,.18)}
+        html[data-theme="dark"] .seat-track{background:rgba(255,255,255,.18)}
+        .seat-fill{height:100%;width:var(--seat-pct,0%);border-radius:999px;
+            background:linear-gradient(90deg,var(--azure),#2EBDFF 55%,var(--pink));
+            box-shadow:0 2px 10px rgba(0,170,255,.45);animation:seatFill .9s var(--ease) both}
+        .seat-fill.nearly-full{background:linear-gradient(90deg,#FFBC11,#FF8A5B)}
+        .elena-avatar,.elena-float{animation:elenaFloat 4.5s ease-in-out infinite}
+        /* Tombol Keluar sidebar: tidak melebar keluar panel */
+        body.app-shell .logout{max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis}
+        @media (min-width:1100px){
+            body.app-shell header .logout{flex:0 1 auto;min-width:0}
+            body.app-shell .logout .logout-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+        }
+        @media (prefers-reduced-motion:reduce){
+            *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
+                transition-duration:.01ms!important;scroll-behavior:auto!important}
+            .card:hover,.stat:hover,.menu-card:hover,.btn:hover{transform:none}
+        }
+        @media print{.seat-fill{animation:none}}
     </style>
     @include('partials.frontend-guard')
 </head>

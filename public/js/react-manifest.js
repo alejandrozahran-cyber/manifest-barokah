@@ -29,6 +29,10 @@
         <span>Masuk <b>${rp(t.moneyIn)}</b></span>
         <span>Belum lunas <b>${rp(t.outstanding)}</b></span>
       </div>
+      ${function(){var pct=t.quota>0?Math.min(100,Math.round((t.seatsTaken||0)/t.quota*100)):0;
+        return html`<div class="seat-progress" role="progressbar" aria-label=${'Kursi terisi '+t.name} aria-valuenow=${pct} aria-valuemin="0" aria-valuemax="100">
+          <div class="seat-progress-head"><span>Kursi terisi</span><span><b>${t.seatsTaken||0}/${t.quota}</b> · sisa ${t.seatsLeft} · ${pct}%</span></div>
+          <div class="seat-track"><div class=${'seat-fill'+(pct>=85?' nearly-full':'')} style=${'--seat-pct:'+pct+'%'}></div></div></div>`;}()}
     </div>`;
   }
   function Dashboard() {
@@ -44,5 +48,7 @@
             <p class="muted">Buat trip pertama dari template di bawah, atau trip baru dari nol.</p></div>`}
     </div>`;
   }
-  window.ReactDOM.createRoot(mount).render(html`<${Dashboard} />`);
+  var root = window.ReactDOM.createRoot(mount);
+  root.render(html`<div><div class="grid"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div><div class="skeleton" style=${'margin-top:14px;min-height:150px'}></div></div>`);
+  window.requestAnimationFrame(function(){ root.render(html`<${Dashboard} />`); });
 })();

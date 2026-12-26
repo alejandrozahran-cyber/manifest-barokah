@@ -38,6 +38,11 @@
             <span>Masuk <b>{{ Rupiah::format($trip->moneyIn()) }}</b></span>
             <span>Belum lunas <b>{{ Rupiah::format($trip->moneyOutstanding()) }}</b></span>
         </div>
+        @php $seatPct = $trip->seat_quota > 0 ? min(100, (int) round($trip->seatsTaken() / $trip->seat_quota * 100)) : 0; @endphp
+        <div class="seat-progress" role="progressbar" aria-label="Kursi terisi {{ $trip->name }}" aria-valuenow="{{ $seatPct }}" aria-valuemin="0" aria-valuemax="100">
+            <div class="seat-progress-head"><span>Kursi terisi</span><span><b>{{ $trip->seatsTaken() }}/{{ $trip->seat_quota }}</b> · sisa {{ $trip->seatsLeft() }} · {{ $seatPct }}%</span></div>
+            <div class="seat-track"><div class="seat-fill{{ $seatPct >= 85 ? ' nearly-full' : '' }}" style="--seat-pct:{{ $seatPct }}%"></div></div>
+        </div>
     </div>
 @empty
     <div class="card empty">
@@ -63,6 +68,7 @@
             'photo' => $trip->photoUrl(),
             'participants' => $trip->participants_count.' nama ('.$trip->seatsTaken().' org)',
             'seatsLeft' => $trip->seatsLeft(),
+            'seatsTaken' => $trip->seatsTaken(),
             'quota' => $trip->seat_quota,
             'moneyIn' => $trip->moneyIn(),
             'outstanding' => $trip->moneyOutstanding(),
@@ -73,7 +79,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
-<script defer src="{{ asset('js/react-manifest.js') }}?v=1"></script>
+<script defer src="{{ asset('js/react-manifest.js') }}?v=2"></script>
 
 <h2>Buat dari template</h2>
 @foreach ($templates as $i => $template)
