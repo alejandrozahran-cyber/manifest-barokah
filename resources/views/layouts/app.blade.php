@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#EAF6FF">
-    <script>try{if(localStorage.getItem("manifest-theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
+    <script>try{localStorage.removeItem("manifest-theme");if(localStorage.getItem("manifest-theme-v2")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
     <meta name="robots" content="noindex, nofollow">
     <title>@yield('title', 'Barokah Manifest') — Barokah Tour Indonesia</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -676,6 +676,107 @@
         }
         html[data-theme="dark"] body.app-shell nav.mainnav a,
         html[data-theme="dark"] body.app-shell nav.mainnav .nav-toggle{color:#D7E9F3}
+
+        /* ============================================================
+           REDESIGN v4 — perbaikan dari screenshot HP user:
+           1) Default TERANG sungguhan (kunci tema baru, abaikan
+              sistem gelap & pilihan lama yang tersimpan gelap).
+           2) Gelap LEMBUT premium: slate terang + kaca putih
+              transparan, bukan biru gelap dominan.
+           3) Dock HP rapih: maks 5 ikon utama + Lainnya, label
+              pendek terbaca, tidak ada yang kepotong.
+           4) Ikon pencarian di header atas.
+           ============================================================ */
+        html{color-scheme:light}
+        html[data-theme="dark"]{color-scheme:dark}
+        body{background:linear-gradient(160deg,#BDE9FF 0%,#E1F5FF 36%,#F7FCFF 64%,#FFF3F8 100%);
+            background-attachment:fixed}
+        .header-search{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:999px;
+            flex:0 0 auto;color:var(--navy);text-decoration:none;
+            background:rgba(255,255,255,.78);border:1px solid rgba(255,255,255,.95);
+            box-shadow:0 6px 16px rgba(0,92,155,.10),inset 0 1px 0 #fff;
+            transition:background .25s var(--ease),transform .25s var(--ease)}
+        .header-search:hover{background:#fff;transform:translateY(-1px)}
+        .header-search.active{background:linear-gradient(145deg,#2EBDFF,#0086D6);color:#fff;border-color:transparent}
+        .header-search svg{width:20px;height:20px}
+        .nav-label-short{display:none}
+        .dock-more-links{display:none}
+        @media (max-width:1099px){
+            .header-search{width:40px;height:40px}
+            body.app-shell nav.mainnav{left:10px;right:10px;bottom:10px;padding:8px 6px;
+                padding-bottom:calc(8px + env(safe-area-inset-bottom));border-radius:28px}
+            body.app-shell .nav-scroll{display:flex;gap:0;overflow:visible;padding:0}
+            body.app-shell nav.mainnav a.dock-primary,
+            body.app-shell nav.mainnav .nav-toggle.dock-primary{
+                flex:1 1 0;min-width:0;flex-direction:column;gap:4px;
+                padding:6px 2px;border-radius:20px;font-size:10.5px}
+            body.app-shell nav.mainnav .dock-secondary{display:none!important}
+            body.app-shell nav.mainnav a.dock-primary svg,
+            body.app-shell nav.mainnav .nav-toggle.dock-primary svg{
+                width:40px;height:40px;padding:10px}
+            .nav-label-full{display:none}
+            .nav-label-short{display:block}
+            .nav-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+            body.app-shell nav.mainnav .chev{display:none}
+            body.app-shell .nav-sub{left:10px;right:10px;bottom:calc(92px + env(safe-area-inset-bottom));
+                max-height:62dvh;overflow-y:auto}
+            .dock-more-links{display:contents}
+            body.app-shell main{padding-bottom:calc(118px + env(safe-area-inset-bottom))}
+        }
+        /* ---------- Gelap lembut premium ---------- */
+        html[data-theme="dark"]{--navy:#FFFFFF;--ink:#F2F8FC;--muted:#D9EAF4;--faint:#B9D2E0}
+        html[data-theme="dark"] body{
+            background:linear-gradient(160deg,#5B8DB4 0%,#40719A 40%,#315E83 72%,#3D5A7E 100%);
+            background-attachment:fixed}
+        html[data-theme="dark"] body::before{background:radial-gradient(circle,rgba(246,168,200,.50),rgba(246,168,200,0) 68%)}
+        html[data-theme="dark"] body::after{background:radial-gradient(circle,rgba(0,190,255,.45),rgba(0,190,255,0) 68%)}
+        html[data-theme="dark"] .glass-surface,html[data-theme="dark"] nav.mainnav{
+            background:linear-gradient(155deg,rgba(255,255,255,.30),rgba(255,255,255,.16));
+            border-color:rgba(255,255,255,.42);
+            box-shadow:0 20px 48px rgba(10,44,70,.30),inset 0 1px 0 rgba(255,255,255,.35)}
+        html[data-theme="dark"] .card,html[data-theme="dark"] .stat{
+            background:linear-gradient(155deg,rgba(255,255,255,.26),rgba(255,255,255,.14));
+            border-color:rgba(255,255,255,.38)}
+        html[data-theme="dark"] .card:hover,html[data-theme="dark"] .stat:hover{border-color:rgba(255,255,255,.6)}
+        html[data-theme="dark"] header .brand-text{color:#fff}
+        html[data-theme="dark"] nav.mainnav a,html[data-theme="dark"] nav.mainnav .nav-toggle{color:#EFF7FC}
+        html[data-theme="dark"] nav.mainnav a svg,html[data-theme="dark"] nav.mainnav .nav-toggle svg{
+            background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.40)}
+        html[data-theme="dark"] nav.mainnav a:hover,html[data-theme="dark"] nav.mainnav .nav-toggle:hover{
+            background:rgba(255,255,255,.20);color:#fff}
+        html[data-theme="dark"] .bell,html[data-theme="dark"] .logout,
+        html[data-theme="dark"] .theme-toggle,html[data-theme="dark"] .header-search{
+            background:rgba(255,255,255,.22);color:#fff;border-color:rgba(255,255,255,.40)}
+        html[data-theme="dark"] .bell:hover,html[data-theme="dark"] .logout:hover,
+        html[data-theme="dark"] .theme-toggle:hover,html[data-theme="dark"] .header-search:hover{
+            background:rgba(255,255,255,.34)}
+        html[data-theme="dark"] .btn.ghost{background:rgba(255,255,255,.20);color:#fff;border-color:rgba(255,255,255,.42)}
+        html[data-theme="dark"] .btn.ghost:hover{background:rgba(255,255,255,.32)}
+        html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{
+            background:rgba(18,52,78,.55);border-color:rgba(255,255,255,.36);color:#fff}
+        html[data-theme="dark"] input::placeholder,html[data-theme="dark"] textarea::placeholder{color:#BCD6E6}
+        html[data-theme="dark"] label{color:#EFF7FC}
+        html[data-theme="dark"] .nav-sub a{background:rgba(255,255,255,.20);color:#fff}
+        @media (max-width:1099px){
+            html[data-theme="dark"] body.app-shell .nav-sub{
+                background:linear-gradient(155deg,rgba(96,140,172,.94),rgba(64,108,142,.94));
+                border-color:rgba(255,255,255,.42)}
+            html[data-theme="dark"] body.app-shell nav.mainnav a.dock-primary.active,
+            html[data-theme="dark"] body.app-shell nav.mainnav .nav-toggle.dock-primary.active{color:#fff}
+        }
+        @media (min-width:1100px){
+            html[data-theme="dark"] body.app-shell nav.mainnav{
+                background:linear-gradient(155deg,rgba(255,255,255,.28),rgba(255,255,255,.15));
+                border-color:rgba(255,255,255,.42)}
+            html[data-theme="dark"] body.app-shell nav.mainnav a.active,
+            html[data-theme="dark"] body.app-shell nav.mainnav .nav-toggle.active{
+                background:rgba(255,255,255,.94);color:#0A2E47}
+        }
+        @media (max-width:560px){
+            header .bell{display:none}
+            header .brand-text{font-size:16px}
+            header .brand-text small{letter-spacing:.07em}
+        }
     </style>
     @include('partials.frontend-guard')
 </head>
@@ -695,6 +796,9 @@
                 ? \App\Models\AdminNotification::unreadCount() : 0;
         @endphp
         <div class="header-actions">
+        <a class="header-search {{ request()->routeIs('search.*') ? 'active' : '' }}" href="{{ route('search.index') }}" aria-label="Cari" title="Cari">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+        </a>
         <button type="button" class="theme-toggle" data-theme-toggle aria-label="Ganti mode terang/gelap" title="Mode terang/gelap">
             <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z"/></svg>
             <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19"/></svg>
@@ -732,48 +836,45 @@
     <nav class="mainnav" aria-label="Navigasi utama">
         <div class="nav-scroll">
         @if (auth()->user()->isOperasional())
-        <a href="{{ route('trips.index') }}" class="{{ request()->routeIs('trips.*', 'seat-maps.*', 'participants.seats.*') ? 'active' : '' }}" title="Peserta &amp; Denah Duduk ada di dalam tiap trip: buka trip, lalu Manifest Peserta / Denah Duduk">
+        <a href="{{ route('trips.index') }}" class="dock-primary {{ request()->routeIs('trips.*', 'seat-maps.*', 'participants.seats.*') ? 'active' : '' }}" title="Peserta &amp; Denah Duduk ada di dalam tiap trip: buka trip, lalu Manifest Peserta / Denah Duduk">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.5 5.6 7.8A2 2 0 0 1 7.6 6.2h8.8a2 2 0 0 1 2 1.6L20 16.5"/><path d="M3.5 16.5h17v2.2a1.3 1.3 0 0 1-1.3 1.3H4.8a1.3 1.3 0 0 1-1.3-1.3Z"/><circle cx="7.4" cy="13.2" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.6" cy="13.2" r="1.1" fill="currentColor" stroke="none"/></svg>
-            Daftar Trip
+            <span class="nav-label nav-label-full">Daftar Trip</span><span class="nav-label nav-label-short">Trip</span>
         </a>
-        <a href="{{ route('guidebooks.index') }}" class="{{ request()->routeIs('guidebooks.*') ? 'active' : '' }}">
+        <a href="{{ route('guidebooks.index') }}" class="dock-primary {{ request()->routeIs('guidebooks.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>
-            Buku Panduan
+            <span class="nav-label nav-label-full">Buku Panduan</span><span class="nav-label nav-label-short">Panduan</span>
         </a>
-        <a href="{{ route('packages.index') }}" class="{{ request()->routeIs('packages.*', 'vendor-prices.*') ? 'active' : '' }}">
+        <a href="{{ route('packages.index') }}" class="dock-primary {{ request()->routeIs('packages.*', 'vendor-prices.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><rect x="7" y="7" width="10" height="10" rx="3"/><circle cx="10" cy="11" r=".6" fill="currentColor"/><circle cx="14" cy="11" r=".6" fill="currentColor"/><path d="M10 14.5c.6.5 1.3.8 2 .8s1.4-.3 2-.8"/></svg>
-            Buat Paket
+            <span class="nav-label nav-label-full">Buat Paket</span><span class="nav-label nav-label-short">Paket</span>
         </a>
-        <a href="{{ route('keuangan.index') }}" class="{{ request()->routeIs('keuangan.*') ? 'active' : '' }}">
+        <a href="{{ route('keuangan.index') }}" class="dock-primary {{ request()->routeIs('keuangan.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
-            Keuangan
+            <span class="nav-label nav-label-full">Keuangan</span><span class="nav-label nav-label-short">Keuangan</span>
         </a>
-        <a href="{{ route('reminders.index') }}" class="{{ request()->routeIs('reminders.*') ? 'active' : '' }}">
+        <a href="{{ route('reminders.index') }}" class="dock-secondary {{ request()->routeIs('reminders.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M9.5 2.8h5"/></svg>
             Reminder H-5
         </a>
-        <a href="{{ route('notifications.index') }}" class="{{ request()->routeIs('notifications.*') ? 'active' : '' }}">
+        <a href="{{ route('notifications.index') }}" class="dock-secondary {{ request()->routeIs('notifications.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
             Notifikasi
             @if (($unreadNotifications ?? 0) > 0)<span class="nav-badge" id="nav-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>@endif
         </a>
-        <button type="button" class="nav-toggle {{ $invoiceRoutes ? 'active' : '' }}" data-nav-toggle="nav-invoice" aria-expanded="{{ $invoiceRoutes ? 'true' : 'false' }}" aria-controls="nav-invoice">
+        <button type="button" class="nav-toggle dock-secondary {{ $invoiceRoutes ? 'active' : '' }}" data-nav-toggle="nav-invoice" aria-expanded="{{ $invoiceRoutes ? 'true' : 'false' }}" aria-controls="nav-invoice">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12V21l-2-1.4-2 1.4-2-1.4L10 21l-2-1.4L6 21Z"/><path d="m9 12.5 2 2 4-4.5"/></svg>
             Invoice <span class="chev" aria-hidden="true">▾</span>
         </button>
         @endif
         @if (auth()->user()->isMarketing())
-        <a href="{{ route('marketing.index') }}" class="{{ request()->routeIs('marketing.*') ? 'active' : '' }}">
+        <a href="{{ route('marketing.index') }}" class="dock-primary {{ request()->routeIs('marketing.*') ? 'active' : '' }}">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 11 14-5.5v13L3.5 13Z"/><path d="M7 13.2V18a2 2 0 0 0 4 0v-3.4"/><path d="M20.5 9.5a4.4 4.4 0 0 1 0 5"/></svg>
-            Digital Marketing
+            <span class="nav-label nav-label-full">Digital Marketing</span><span class="nav-label nav-label-short">Marketing</span>
         </a>
         @endif
-        <a href="{{ route('search.index') }}" class="{{ request()->routeIs('search.*') ? 'active' : '' }}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-            Cari
-        </a>
-        <button type="button" class="nav-toggle {{ $otherRoutes ? 'active' : '' }}" data-nav-toggle="nav-lainnya" aria-expanded="{{ $otherRoutes ? 'true' : 'false' }}" aria-controls="nav-lainnya">
-            Lainnya <span class="chev" aria-hidden="true">▾</span>
+        <button type="button" class="nav-toggle dock-primary {{ ($otherRoutes || $invoiceRoutes || request()->routeIs('reminders.*', 'notifications.*')) ? 'active' : '' }}" data-nav-toggle="nav-lainnya" aria-expanded="{{ $otherRoutes ? 'true' : 'false' }}" aria-controls="nav-lainnya">
+            <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
+            <span class="nav-label">Lainnya</span> <span class="chev" aria-hidden="true">▾</span>
         </button>
         </div>
         @if (auth()->user()->isOperasional())
@@ -789,6 +890,15 @@
         </div>
         @endif
         <div class="nav-sub {{ $otherRoutes ? 'open' : '' }}" id="nav-lainnya" aria-label="Submenu lainnya">
+            @if (auth()->user()->isOperasional())
+            <span class="dock-more-links">
+                <a href="{{ route('reminders.index') }}" class="{{ request()->routeIs('reminders.*') ? 'active' : '' }}">Reminder H-5</a>
+                <a href="{{ route('notifications.index') }}" class="{{ request()->routeIs('notifications.*') ? 'active' : '' }}">Notifikasi</a>
+                <a href="{{ route('invoices.dashboard') }}" class="{{ request()->routeIs('invoices.dashboard', 'participants.invoice*') ? 'active' : '' }}">Invoice Peserta</a>
+                <a href="{{ route('invoices.advance.index') }}" class="{{ request()->routeIs('invoices.advance.*') ? 'active' : '' }}">Invoice Lanjutan</a>
+                <a href="{{ route('invoices.advance.estimates.index') }}">Penawaran</a>
+            </span>
+            @endif
             @if (auth()->user()->isOperasional())
             <a href="{{ route('backups.index') }}" class="{{ request()->routeIs('backups.*') ? 'active' : '' }}">Cadangan Data</a>
             <a href="{{ route('audit-log.index') }}" class="{{ request()->routeIs('audit-log.*') ? 'active' : '' }}">Audit Log</a>
@@ -888,7 +998,7 @@ document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
         var dark = document.documentElement.dataset.theme === 'dark';
         if (dark) { delete document.documentElement.dataset.theme; }
         else { document.documentElement.dataset.theme = 'dark'; }
-        try { localStorage.setItem('manifest-theme', dark ? 'light' : 'dark'); } catch (e) {}
+        try { localStorage.setItem('manifest-theme-v2', dark ? 'light' : 'dark'); } catch (e) {}
     });
 });
 </script>

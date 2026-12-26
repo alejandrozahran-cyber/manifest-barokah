@@ -14,7 +14,7 @@ class ThemeRedesignTest extends TestCase
     {
         $this->get('/login')->assertOk()
             ->assertSee('data-theme-toggle', false)
-            ->assertSee('manifest-theme', false)
+            ->assertSee('manifest-theme-v2', false)
             ->assertSee('logo-barokah.png', false)
             ->assertSee('Log in');
     }
@@ -31,6 +31,10 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('app-shell', false)
             ->assertSee('tailwind-utilities.css', false)
             ->assertSee('react-trip-dashboard', false)
-            ->assertSee('react-manifest.js', false);
+            ->assertSee('react-manifest.js', false)
+            ->assertSee('header-search', false)
+            ->assertSee('dock-primary', false)
+            ->assertSee('dock-secondary', false)
+            ->assertSee('dock-more-links', false);
     }
 }
