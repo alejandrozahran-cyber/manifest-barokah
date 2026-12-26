@@ -4,6 +4,7 @@ use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\FinanceController;
+use App\Http\Controllers\GuidebookController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\InvoiceDashboardController;
 use App\Http\Controllers\InvoiceSettingController;
@@ -53,6 +54,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index');
     Route::get('/', [TripController::class, 'index'])->name('trips.index');
     Route::get('/keuangan', [FinanceController::class, 'index'])->name('keuangan.index');
+    // Buku Panduan peserta: isi bisa diganti keseluruhan, pratinjau live, unduh PDF/DOCX.
+    Route::get('/buku-panduan', [GuidebookController::class, 'index'])->name('guidebooks.index');
+    Route::get('/buku-panduan/buat', [GuidebookController::class, 'create'])->name('guidebooks.create');
+    Route::post('/buku-panduan', [GuidebookController::class, 'store'])->name('guidebooks.store');
+    Route::get('/buku-panduan/{guidebook}/edit', [GuidebookController::class, 'edit'])->name('guidebooks.edit');
+    Route::put('/buku-panduan/{guidebook}', [GuidebookController::class, 'update'])->name('guidebooks.update');
+    Route::delete('/buku-panduan/{guidebook}', [GuidebookController::class, 'destroy'])->name('guidebooks.destroy');
+    Route::get('/buku-panduan/{guidebook}/cetak', [GuidebookController::class, 'print'])->name('guidebooks.print');
+    Route::get('/buku-panduan/{guidebook}/docx', [GuidebookController::class, 'docx'])->name('guidebooks.docx');
     Route::get('/trips/create', [TripController::class, 'create'])->name('trips.create');
     Route::post('/trips', [TripController::class, 'store'])->name('trips.store');
     Route::get('/trips/{trip}', [TripController::class, 'show'])->name('trips.show');
