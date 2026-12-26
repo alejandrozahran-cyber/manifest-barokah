@@ -1,0 +1,241 @@
+<?php
+namespace App\Http\Controllers;
+
+use App\Models\TourPackage;
+use App\Models\VendorPrice;
+use App\Support\AiPackageAssistant;
+use App\Support\PackageAdvisor;
+use App\Support\PackageCalculator;
+use App\Support\Rupiah;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+class TourPackageController extends Controller
+{
+    public function index()
+    {
+        return view('packages.index', ['packages' => TourPackage::with('items')->latest()->get()]);
+    }
+
+    public function create(Request $request)
+    {
+        $template = PackageAdvisor::templates()[$request->query('template')] ?? [];
+        unset($template['label']);
+
+        return view('packages.form', ['templates' => PackageAdvisor::templates(), 'package' => new TourPackage($template + [
+            'participants' => 38, 'days' => 3, 'nights' => 1, 'margin_type' => 'percent_price',
+            'margin_value' => 10, 'fee_type' => 'none', 'dp_type' => 'percent', 'dp_value' => 30,
+            'child_percent' => 75, 'rounding' => 5000,
+        ]), 'vendors' => $this->vendors()]);
+    }
+
+    public function store(Request $request)
+    {
+        $data = $this->validated($request);
+        $items = $data['items'] ?? [];
+        unset($data['items']);
+        $data['created_by'] = $request->user()->id;
+        $package = TourPackage::create($data);
+        $this->syncItems($package, $items);
+
+        return redirect()->route('packages.show', $package)->with('success', 'Paket tersimpan, harga dihitung server.');
+    }
+
+    public function show(TourPackage $package)
+    {
+        $package->load('items.vendorPrice');
+
+        $calc = PackageCalculator::forPackage($package);
+
+        return view('packages.show', [
+            'package' => $package,
+            'calc' => $calc,
+            'advisor' => PackageAdvisor::analyze($package, $calc),
+            'aiConfigured' => AiPackageAssistant::configured(),
+        ]);
+    }
+
+    public function edit(TourPackage $package)
+    {
+        $package->load('items');
+
+        return view('packages.form', ['package' => $package, 'vendors' => $this->vendors()]);
+    }
+
+    public function update(Request $request, TourPackage $package)
+    {
+        $data = $this->validated($request);
+        $items = $data['items'] ?? [];
+        unset($data['items']);
+        $package->update($data);
+        $this->syncItems($package, $items);
+
+        return redirect()->route('packages.show', $package)->with('success', 'Paket diperbarui, harga dihitung ulang server.');
+    }
+
+    public function destroy(TourPackage $package)
+    {
+        $package->delete();
+
+        return redirect()->route('packages.index')->with('success', 'Paket dihapus.');
+    }
+
+    public function duplicate(TourPackage $package)
+    {
+        $copy = $package->replicate(['ai_messages']);
+        $copy->title = $package->title.' (salinan)';
+        $copy->status = 'draft';
+        $copy->save();
+        foreach ($package->items as $item) {
+            $copy->items()->create($item->only(['vendor_price_id', 'category', 'name', 'unit', 'unit_price',
+                'capacity', 'occupancy', 'quantity', 'multiplier', 'source_vendor', 'source_date', 'sort']));
+        }
+
+        return redirect()->route('packages.edit', $copy)->with('success', 'Paket diduplikat, sesuaikan untuk pelanggan lain.');
+    }
+
+    /** Export PDF (cetak) DIBLOKIR bila ada harga kosong/sumber tidak jelas/harga lama. */
+    public function print(TourPackage $package)
+    {
+        $package->load('items');
+        if (! $package->canExport()) {
+            return redirect()->route('packages.show', $package)
+                ->withErrors(['export' => 'Export PDF diblokir: ada item yang harganya belum ada, sumbernya belum jelas, atau harganya >30 hari. Cek ke vendor dan update Harga Vendor dulu.']);
+        }
+
+        return view('packages.print', ['package' => $package, 'calc' => PackageCalculator::forPackage($package)]);
+    }
+
+    public function whatsapp(TourPackage $package)
+    {
+        $package->load('items');
+        $calc = PackageCalculator::forPackage($package);
+        $lines = [
+            '*Penawaran Paket '.$package->title.'*',
+            trim(($package->duration_text ?? '').' '.($package->destination ?? '')),
+            'Harga: '.Rupiah::format($calc['price_per_pax']).'/pax (min. '.$package->participants.' pax)',
+            'DP: '.Rupiah::format($calc['dp_per_pax']).'/pax',
+            '', '*Include:*', (string) $package->includes,
+            '', '*Exclude:*', (string) $package->excludes,
+        ];
+        if (! $package->canExport()) {
+            $lines[] = '';
+            $lines[] = 'CATATAN INTERNAL: ada harga belum terverifikasi, jangan kirim sebelum dicek vendor.';
+        }
+
+        return response(implode("\n", $lines))->header('Content-Type', 'text/plain; charset=utf-8');
+    }
+
+    /** AI chat: revisi itinerary/item lewat chat. Harga snapshot selalu dari DB. */
+    public function aiChat(Request $request, TourPackage $package)
+    {
+        $request->validate(['message' => 'required|string|max:4000']);
+        $messages = $package->ai_messages ?? [];
+        $messages[] = ['role' => 'user', 'content' => $request->message];
+
+        try {
+            $result = AiPackageAssistant::chat($messages, $package->only([
+                'title', 'destination', 'departure_city', 'duration_text', 'participants',
+                'foc', 'crew', 'days', 'nights', 'itinerary', 'includes', 'excludes', 'notes',
+            ]));
+        } catch (\RuntimeException $e) {
+            return response()->json(['error' => $e->getMessage()], 422);
+        }
+
+        $data = $result['data'];
+        $messages[] = ['role' => 'assistant', 'content' => (string) ($data['reply'] ?? '')];
+        $package->update([
+            'ai_messages' => array_slice($messages, -40),
+            'itinerary' => $data['itinerary'] ?? $package->itinerary,
+            'includes' => $data['includes'] ?? $package->includes,
+            'excludes' => $data['excludes'] ?? $package->excludes,
+            'notes' => $data['notes'] ?? $package->notes,
+        ]);
+        if (! empty($data['items']) && is_array($data['items'])) {
+            $this->syncItems($package, $data['items']);
+        }
+        $package->load('items');
+
+        return response()->json([
+            'provider' => $result['provider'],
+            'reply' => $data['reply'] ?? '',
+            'calc' => PackageCalculator::forPackage($package),
+            'blocking' => $package->blockingItems()->map(fn ($i) => $i->name.': '.$i->problem())->values(),
+        ]);
+    }
+
+    private function vendors()
+    {
+        return VendorPrice::where('is_active', true)->orderBy('category')->orderBy('name')->get();
+    }
+
+    /**
+     * Snapshot harga+sumber dari Harga Vendor. Item manual tanpa vendor
+     * boleh disimpan sebagai draft, tetapi tidak terverifikasi dan
+     * memblokir export. Angka harga kiriman form/AI tidak dipercaya
+     * bila vendor_price_id valid: selalu ambil dari database.
+     */
+    private function syncItems(TourPackage $package, array $items): void
+    {
+        $package->items()->delete();
+        foreach (array_values($items) as $idx => $item) {
+            if (empty($item['name'])) {
+                continue;
+            }
+            $vendor = ! empty($item['vendor_price_id']) ? VendorPrice::find($item['vendor_price_id']) : null;
+            $package->items()->create([
+                'vendor_price_id' => $vendor?->id,
+                'category' => in_array($item['category'] ?? '', VendorPrice::CATEGORIES, true) ? $item['category'] : 'lainnya',
+                'name' => $vendor?->name ?? $item['name'],
+                'unit' => $vendor?->unit ?? (in_array($item['unit'] ?? '', VendorPrice::UNITS, true) ? $item['unit'] : 'per_pax'),
+                'unit_price' => $vendor?->price ?? 0,
+                'capacity' => $item['capacity'] ?? null,
+                'occupancy' => $item['occupancy'] ?? null,
+                'quantity' => $item['quantity'] ?? 1,
+                'multiplier' => max(1, (int) ($item['multiplier'] ?? 1)),
+                'source_vendor' => $vendor?->vendor_name,
+                'source_date' => $vendor?->verified_at,
+                'sort' => $idx,
+            ]);
+        }
+    }
+
+    private function validated(Request $request): array
+    {
+        return $request->validate([
+            'title' => 'required|string|max:191',
+            'destination' => 'nullable|string|max:191',
+            'departure_city' => 'nullable|string|max:191',
+            'customer_name' => 'nullable|string|max:191',
+            'duration_text' => 'nullable|string|max:50',
+            'participants' => 'required|integer|min:1|max:1000',
+            'foc' => 'nullable|integer|min:0|max:100',
+            'crew' => 'nullable|integer|min:0|max:100',
+            'days' => 'required|integer|min:1|max:60',
+            'nights' => 'nullable|integer|min:0|max:60',
+            'itinerary' => 'nullable|string|max:20000',
+            'includes' => 'nullable|string|max:10000',
+            'excludes' => 'nullable|string|max:10000',
+            'notes' => 'nullable|string|max:10000',
+            'margin_type' => ['required', Rule::in(['percent_price', 'percent_cost', 'per_pax', 'total', 'none'])],
+            'margin_value' => 'nullable|numeric|min:0',
+            'fee_type' => ['required', Rule::in(['percent_price', 'percent_cost', 'per_pax', 'total', 'none'])],
+            'fee_value' => 'nullable|numeric|min:0',
+            'dp_type' => ['required', Rule::in(['percent', 'fixed'])],
+            'dp_value' => 'nullable|numeric|min:0',
+            'child_percent' => 'nullable|numeric|min:0|max:100',
+            'single_supplement' => 'nullable|integer|min:0',
+            'rounding' => 'nullable|integer|min:1',
+            'status' => ['nullable', Rule::in(['draft', 'sent', 'deal'])],
+            'items' => 'nullable|array|max:100',
+            'items.*.name' => 'nullable|string|max:191',
+            'items.*.category' => 'nullable|string|max:30',
+            'items.*.vendor_price_id' => 'nullable|integer|exists:vendor_prices,id',
+            'items.*.unit' => 'nullable|string|max:30',
+            'items.*.capacity' => 'nullable|integer|min:1|max:500',
+            'items.*.occupancy' => 'nullable|integer|min:1|max:20',
+            'items.*.quantity' => 'nullable|numeric|min:0',
+            'items.*.multiplier' => 'nullable|integer|min:1|max:100',
+        ]);
+    }
+}

@@ -1,0 +1,144 @@
+<?php
+namespace Tests\Feature;
+
+use App\Models\TourPackage;
+use App\Models\User;
+use App\Models\VendorPrice;
+use App\Support\PackageAdvisor;
+use App\Support\PackageCalculator;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class TourPackageTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function operasional(): User
+    {
+        return User::create(['name' => 'Syifa', 'username' => 'adminuji', 'email' => 'a@example.test',
+            'password' => bcrypt('rahasia-uji'), 'role' => 'operasional']);
+    }
+
+    private function vendor(array $over = []): VendorPrice
+    {
+        return VendorPrice::create($over + [
+            'category' => 'tiket', 'name' => 'Tiket Pahawang', 'destination' => 'Lampung',
+            'vendor_name' => 'Andreas Resort', 'unit' => 'per_pax', 'price' => 300000,
+            'verified_at' => now()->format('Y-m-d'),
+        ]);
+    }
+
+    public function test_kalkulator_harga_margin_fee_bep_skenario(): void
+    {
+        $items = [
+            ['unit' => 'per_pax', 'unit_price' => 300000, 'multiplier' => 1],
+            ['unit' => 'per_vehicle_day', 'unit_price' => 3000000, 'capacity' => 50, 'multiplier' => 1],
+            ['unit' => 'per_room_night', 'unit_price' => 400000, 'occupancy' => 2, 'multiplier' => 1],
+        ];
+        $calc = PackageCalculator::calculate($items, [
+            'participants' => 38, 'foc' => 2, 'crew' => 2, 'days' => 3, 'nights' => 1,
+            'margin_type' => 'percent_price', 'margin_value' => 10,
+            'fee_type' => 'per_pax', 'fee_value' => 50000,
+            'dp_type' => 'percent', 'dp_value' => 30, 'child_percent' => 75, 'rounding' => 5000,
+        ]);
+        // tiket 40x300rb=12jt, bus 1 unit x3 hari=9jt, kamar 20x400rb=8jt
+        $this->assertSame(29000000, $calc['total_cost']);
+        $this->assertGreaterThan(0, $calc['profit']);
+        $this->assertNotNull($calc['bep']);
+        $this->assertArrayHasKey(40, $calc['scenarios']);
+        $this->assertSame(200000, $calc['single_supplement']);
+        $this->assertGreaterThan(0, $calc['dp_per_pax']);
+    }
+
+    public function test_harga_vendor_dan_paket_snapshot_dari_database(): void
+    {
+        $user = $this->operasional();
+        $this->actingAs($user)->post('/harga-vendor', [
+            'category' => 'tiket', 'name' => 'Tiket Pahawang', 'destination' => 'Lampung',
+            'vendor_name' => 'Andreas Resort', 'unit' => 'per_pax', 'price' => 300000,
+            'verified_at' => now()->format('Y-m-d'), 'source_note' => 'WA vendor',
+        ])->assertRedirect();
+        $vendor = VendorPrice::first();
+        $this->assertSame($user->id, $vendor->updated_by);
+
+        $this->actingAs($user)->post('/buat-paket', [
+            'title' => 'Pulau Pahawang', 'destination' => 'Lampung', 'departure_city' => 'Jakarta',
+            'duration_text' => '3H1M', 'participants' => 38, 'days' => 3, 'nights' => 1,
+            'margin_type' => 'percent_price', 'margin_value' => 10,
+            'fee_type' => 'none', 'fee_value' => 0, 'dp_type' => 'percent', 'dp_value' => 30,
+            'items' => [['name' => 'diabaikan', 'category' => 'tiket', 'vendor_price_id' => $vendor->id]],
+        ])->assertRedirect();
+        $package = TourPackage::first();
+        $this->assertSame(300000, $package->items->first()->unit_price);
+        $this->assertSame('Andreas Resort', $package->items->first()->source_vendor);
+        $this->assertTrue($package->canExport());
+        $this->actingAs($user)->get("/buat-paket/{$package->id}")->assertOk()->assertSee('Masbro AI');
+        $this->actingAs($user)->get("/buat-paket/{$package->id}/cetak")->assertOk()->assertSee('Penawaran Paket');
+    }
+
+    public function test_export_diblokir_harga_belum_ada_dan_basi(): void
+    {
+        $user = $this->operasional();
+        $stale = $this->vendor(['verified_at' => now()->subDays(45)->format('Y-m-d')]);
+        $package = TourPackage::create(['title' => 'Uji', 'participants' => 30, 'days' => 1]);
+        $package->items()->create(['vendor_price_id' => $stale->id, 'category' => 'tiket',
+            'name' => $stale->name, 'unit' => 'per_pax', 'unit_price' => $stale->price,
+            'source_vendor' => $stale->vendor_name, 'source_date' => $stale->verified_at]);
+        $package->items()->create(['category' => 'hotel', 'name' => 'Hotel belum dicek',
+            'unit' => 'per_room_night', 'unit_price' => 0]);
+        $package->load('items');
+        $this->assertFalse($package->canExport());
+        $this->actingAs($user)->get("/buat-paket/{$package->id}/cetak")
+            ->assertRedirect("/buat-paket/{$package->id}")->assertSessionHasErrors('export');
+    }
+
+    public function test_ai_fallback_gemini_gagal_groq_sukses_dan_harga_ai_diabaikan(): void
+    {
+        config(['services.ai.gemini_key' => 'kunci-uji-gemini', 'services.ai.groq_key' => 'kunci-uji-groq',
+            'services.ai.openrouter_key' => null]);
+        $user = $this->operasional();
+        $vendor = $this->vendor();
+        $package = TourPackage::create(['title' => 'Pahawang', 'participants' => 38, 'days' => 3, 'nights' => 1]);
+        $aiJson = json_encode(['reply' => 'Siap, paket disusun.', 'itinerary' => 'DAY 1: 19.00 Check in',
+            'includes' => 'Bus', 'excludes' => 'Tipping', 'notes' => '',
+            'items' => [
+                ['name' => 'Tiket', 'category' => 'tiket', 'vendor_price_id' => $vendor->id, 'unit_price' => 1],
+                ['name' => 'Hotel misterius', 'category' => 'hotel', 'vendor_price_id' => null, 'unit' => 'per_room_night'],
+            ]]);
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response('kuota habis', 429),
+            'api.groq.com/*' => Http::response(['choices' => [['message' => ['content' => $aiJson]]]]),
+        ]);
+        $this->actingAs($user)->postJson("/buat-paket/{$package->id}/ai-chat", ['message' => 'Buatkan paket'])
+            ->assertOk()->assertJsonPath('provider', 'groq');
+        $items = $package->fresh()->items;
+        $this->assertSame(300000, $items[0]->unit_price); // bukan angka karangan AI
+        $this->assertSame(0, $items[1]->unit_price); // belum ada harga = perlu cek
+        $this->assertFalse($package->fresh()->load('items')->canExport());
+    }
+
+    public function test_ai_tanpa_key_menjelaskan_env(): void
+    {
+        config(['services.ai.gemini_key' => null, 'services.ai.groq_key' => null, 'services.ai.openrouter_key' => null]);
+        $package = TourPackage::create(['title' => 'Uji', 'participants' => 10, 'days' => 1]);
+        $this->actingAs($this->operasional())->postJson("/buat-paket/{$package->id}/ai-chat", ['message' => 'Halo'])
+            ->assertStatus(422)->assertJsonPath('error', fn ($e) => str_contains($e, 'GEMINI_API_KEY'));
+    }
+
+    public function test_advisor_jadwal_dan_variasi(): void
+    {
+        $problems = PackageAdvisor::scheduleProblems("DAY 1: 01.00 Berangkat wisata | 23.00 Selesai");
+        $this->assertNotEmpty($problems);
+        $this->assertNotEmpty(PackageAdvisor::templates());
+    }
+
+    public function test_marketing_dan_tamu_ditolak(): void
+    {
+        $marketing = User::create(['name' => 'Zahran', 'username' => 'marketinguji', 'email' => 'm@example.test',
+            'password' => bcrypt('rahasia-uji'), 'role' => 'marketing']);
+        $this->actingAs($marketing)->get('/buat-paket')->assertForbidden();
+        auth()->logout();
+        $this->get('/buat-paket')->assertRedirect('/login');
+    }
+}

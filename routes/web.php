@@ -26,6 +26,8 @@ use App\Http\Controllers\SeatMapController;
 use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\TrashController;
 use App\Http\Controllers\TripController;
+use App\Http\Controllers\TourPackageController;
+use App\Http\Controllers\VendorPriceController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
@@ -54,6 +56,22 @@ Route::middleware('auth')->group(function () {
     Route::middleware('role:operasional')->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index');
     Route::get('/', [TripController::class, 'index'])->name('trips.index');
+    // Buat Paket: AI wisata + kalkulator harga + database Harga Vendor.
+    Route::get('/buat-paket', [TourPackageController::class, 'index'])->name('packages.index');
+    Route::get('/buat-paket/baru', [TourPackageController::class, 'create'])->name('packages.create');
+    Route::post('/buat-paket', [TourPackageController::class, 'store'])->name('packages.store');
+    Route::get('/buat-paket/{package}', [TourPackageController::class, 'show'])->name('packages.show');
+    Route::get('/buat-paket/{package}/edit', [TourPackageController::class, 'edit'])->name('packages.edit');
+    Route::put('/buat-paket/{package}', [TourPackageController::class, 'update'])->name('packages.update');
+    Route::delete('/buat-paket/{package}', [TourPackageController::class, 'destroy'])->name('packages.destroy');
+    Route::post('/buat-paket/{package}/duplikat', [TourPackageController::class, 'duplicate'])->name('packages.duplicate');
+    Route::get('/buat-paket/{package}/cetak', [TourPackageController::class, 'print'])->name('packages.print');
+    Route::get('/buat-paket/{package}/whatsapp', [TourPackageController::class, 'whatsapp'])->name('packages.whatsapp');
+    Route::post('/buat-paket/{package}/ai-chat', [TourPackageController::class, 'aiChat'])->middleware('throttle:20,1')->name('packages.ai-chat');
+    Route::get('/harga-vendor', [VendorPriceController::class, 'index'])->name('vendor-prices.index');
+    Route::post('/harga-vendor', [VendorPriceController::class, 'store'])->name('vendor-prices.store');
+    Route::put('/harga-vendor/{vendorPrice}', [VendorPriceController::class, 'update'])->name('vendor-prices.update');
+    Route::delete('/harga-vendor/{vendorPrice}', [VendorPriceController::class, 'destroy'])->name('vendor-prices.destroy');
     Route::get('/keuangan', [FinanceController::class, 'index'])->name('keuangan.index');
     // Buku Panduan peserta: isi bisa diganti keseluruhan, pratinjau live, unduh PDF/DOCX.
     Route::get('/buku-panduan', [GuidebookController::class, 'index'])->name('guidebooks.index');
