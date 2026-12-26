@@ -4,7 +4,7 @@
 <span class="eyebrow">Operasional</span>
 <h1>{{ $guidebook->exists ? 'Ubah Buku Panduan' : 'Buat Buku Panduan' }}</h1>
 <p class="muted">Yang bisa diganti hanya nama trip, destinasi, tanggal, foto, itinerary, peserta, crew, dan bus. About Us, doa-doa, tata tertib, dan kontak terkunci persis contoh. Ketik di kiri, pratinjau di kanan langsung berubah.</p>
-<div style="display:grid;grid-template-columns:minmax(320px,1fr) 1.2fr;gap:22px;align-items:start">
+<div style="display:grid;grid-template-columns:minmax(300px,.85fr) 1.15fr;gap:22px;align-items:start">
 <form method="POST" enctype="multipart/form-data" action="{{ $guidebook->exists ? route('guidebooks.update',$guidebook) : route('guidebooks.store') }}" id="gb-form">
 @csrf @if($guidebook->exists) @method('PUT') @endif
 <div class="card">
@@ -33,7 +33,7 @@
 <a class="btn ghost" href="{{ route('guidebooks.index') }}">Kembali</a></p>
 </div>
 </form>
-<div>@include('guidebooks._sheet')</div>
+<div style="min-width:0;width:100%">@include('guidebooks._sheet')</div>
 </div>
 <script>
 function esc(s){return s.replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
