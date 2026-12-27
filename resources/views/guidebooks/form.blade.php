@@ -49,12 +49,15 @@
 <legend><b>Nama Peserta per Kursi</b> <span class="muted">(kosongkan bila kursi kosong; mengubah total kursi sementara tidak menghapus nama yang sudah diketik)</span></legend>
 <div id="seat-editor" class="gb-seat-editor"></div>
 </fieldset>
-@foreach([
- 'hotel_photo' => ['Foto Hotel (tampil di halaman denah kamar)', $guidebook->hotelPhoto(), 'gb-hotel-photo'],
- 'bus_photo' => ['Foto Bus (tampil di halaman denah duduk)', $guidebook->busPhoto(), 'gb-bus-photo'],
- 'cover_photo_1' => ['Foto Cover 1 (hexagon besar)', $guidebook->coverPhoto(1), 'gb-cover-photo-1'],
- 'cover_photo_2' => ['Foto Cover 2 (hexagon kecil)', $guidebook->coverPhoto(2), 'gb-cover-photo-2'],
-] as $photoKey => [$photoLabel, $photoUrl, $photoPreviewId])
+@php
+    $photoFields = [
+        'hotel_photo' => ['Foto Hotel (tampil di halaman denah kamar)', $guidebook->hotelPhoto(), 'gb-hotel-photo'],
+        'bus_photo' => ['Foto Bus (tampil di halaman denah duduk)', $guidebook->busPhoto(), 'gb-bus-photo'],
+        'cover_photo_1' => ['Foto Cover 1 (hexagon besar)', $guidebook->coverPhoto(1), 'gb-cover-photo-1'],
+        'cover_photo_2' => ['Foto Cover 2 (hexagon kecil)', $guidebook->coverPhoto(2), 'gb-cover-photo-2'],
+    ];
+@endphp
+@foreach($photoFields as $photoKey => [$photoLabel, $photoUrl, $photoPreviewId])
 <label>{{ $photoLabel }}<input type="file" name="{{ $photoKey }}" accept="image/jpeg,image/png,image/webp" data-photo-preview="{{ $photoPreviewId }}"></label>
 @if($photoUrl)
 <label style="display:flex;align-items:center;gap:8px;font-weight:400"><input type="checkbox" name="remove_photos[{{ $photoKey }}]" value="1" data-remove-preview="{{ $photoPreviewId }}" @checked(old('remove_photos.'.$photoKey)) style="width:auto"> Hapus foto ini <img src="{{ $photoUrl }}" alt="" style="height:36px;border-radius:6px"></label>

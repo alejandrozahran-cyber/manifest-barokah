@@ -207,6 +207,25 @@ class TourPackageTest extends TestCase
             ->assertSee("/buat-paket/{$package->id}/ai-chat", false);
     }
 
+    public function test_blade_tidak_memakai_direktif_array_multi_baris(): void
+    {
+        // Regresi 500 "unexpected end of file" di detail paket: array untuk
+        // @include/@json/@foreach harus disiapkan di blok @php, direktifnya
+        // sendiri satu baris dengan variabel.
+        $views = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(resource_path('views')));
+        foreach ($views as $file) {
+            if (! $file->isFile() || ! str_ends_with($file->getFilename(), '.blade.php')) {
+                continue;
+            }
+            $source = file_get_contents($file->getPathname());
+            $this->assertDoesNotMatchRegularExpression(
+                '/@(include|json|foreach|forelse)\([^)\n]*\[[^\n]*\n/',
+                $source,
+                $file->getPathname().' masih memakai direktif array multi-baris'
+            );
+        }
+    }
+
     public function test_chat_dari_halaman_baru_membuat_draft_paket(): void
     {
         config(['services.ai.gemini_key' => null, 'services.ai.gemini_keys' => null,

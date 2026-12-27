@@ -4,12 +4,24 @@
 <span class="eyebrow">Buat Paket</span>
 <h1>{{ $package->exists ? 'Ubah Paket' : 'Buat Paket Baru' }}</h1>
 @if($package->exists)
-@include('packages._masbro-chat', ['chatUrl' => route('packages.ai-chat', $package), 'aiConfigured' => $aiConfigured ?? false,
-    'chatMessages' => $package->ai_messages ?? [],
-    'chatHint' => 'Chat untuk merevisi paket ini, misalnya ganti hotel lebih murah atau tambah hari. Hasil revisi langsung tersimpan, kolom form di bawah ikut berubah.'])
+@php
+    $chatData = [
+        'chatUrl' => route('packages.ai-chat', $package),
+        'aiConfigured' => $aiConfigured ?? false,
+        'chatMessages' => $package->ai_messages ?? [],
+        'chatHint' => 'Chat untuk merevisi paket ini, misalnya ganti hotel lebih murah atau tambah hari. Hasil revisi langsung tersimpan, kolom form di bawah ikut berubah.',
+    ];
+@endphp
+@include('packages._masbro-chat', $chatData)
 @else
-@include('packages._masbro-chat', ['chatUrl' => route('packages.ai-chat-draft'), 'aiConfigured' => $aiConfigured ?? false,
-    'chatHint' => 'Mulai dari chat saja: ceritakan destinasi, durasi, peserta, dan kota berangkat. Elena menyusun paketnya dan menyimpannya sebagai draft. Atau isi kolom form manual di bawah.'])
+@php
+    $chatData = [
+        'chatUrl' => route('packages.ai-chat-draft'),
+        'aiConfigured' => $aiConfigured ?? false,
+        'chatHint' => 'Mulai dari chat saja: ceritakan destinasi, durasi, peserta, dan kota berangkat. Elena menyusun paketnya dan menyimpannya sebagai draft. Atau isi kolom form manual di bawah.',
+    ];
+@endphp
+@include('packages._masbro-chat', $chatData)
 @endif
 @if(!empty($templates))
 <div class="card"><strong>Template destinasi</strong> <span class="muted">(kerangka itinerary saja, tanpa harga)</span>

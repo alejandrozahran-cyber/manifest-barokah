@@ -19,10 +19,8 @@
 
     <div id="chat-log" role="log" aria-live="polite" aria-atomic="false" aria-label="Riwayat chat Elena" style="display:flex;flex-direction:column;gap:8px;margin:14px 0;max-height:320px;overflow-y:auto;overscroll-behavior:contain">
         @forelse($chatMessages ?? [] as $m)
-            <div style="max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-line;overflow-wrap:anywhere;
-                {{ ($m['role'] ?? '') === 'assistant'
-                    ? 'align-self:flex-start;background:var(--field);border:1px solid rgba(0,105,170,.22)'
-                    : 'align-self:flex-end;background:linear-gradient(145deg,#0077CC,#006BA8);color:#fff' }}">
+            @php($bubbleStyle = ($m['role'] ?? '') === 'assistant' ? 'align-self:flex-start;background:var(--field);border:1px solid rgba(0,105,170,.22)' : 'align-self:flex-end;background:linear-gradient(145deg,#0077CC,#006BA8);color:#fff')
+            <div style="max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-line;overflow-wrap:anywhere;{{ $bubbleStyle }}">
                 <strong>{{ ($m['role'] ?? '') === 'assistant' ? 'Elena Travel ✈️' : 'Kamu' }}:</strong> {{ $m['content'] ?? '' }}
             </div>
         @empty
