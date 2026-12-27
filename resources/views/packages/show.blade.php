@@ -13,9 +13,15 @@
 <form method="POST" action="{{ route('packages.destroy',$package) }}" data-confirm="Hapus paket ini?">@csrf @method('DELETE')<button class="btn danger small">Hapus</button></form>
 </p>
 
-@include('packages._masbro-chat', ['chatUrl' => route('packages.ai-chat', $package), 'aiConfigured' => $aiConfigured ?? false,
-    'chatMessages' => $package->ai_messages ?? [],
-    'chatHint' => 'Chat untuk merevisi paket ini: itinerary, jadwal tidak realistis, saran hemat, variasi hemat/standar/premium. Harga tetap hanya dari Harga Vendor; hitungan server.'])
+@php
+    $chatData = [
+        'chatUrl' => route('packages.ai-chat', $package),
+        'aiConfigured' => $aiConfigured ?? false,
+        'chatMessages' => $package->ai_messages ?? [],
+        'chatHint' => 'Chat untuk merevisi paket ini: itinerary, jadwal tidak realistis, saran hemat, variasi hemat/standar/premium. Harga tetap hanya dari Harga Vendor; hitungan server.',
+    ];
+@endphp
+@include('packages._masbro-chat', $chatData)
 
 <div class="grid">
 <div class="stat"><div class="label">Harga / pax</div><div class="value">{{ \App\Support\Rupiah::format($calc['price_per_pax']) }}</div></div>

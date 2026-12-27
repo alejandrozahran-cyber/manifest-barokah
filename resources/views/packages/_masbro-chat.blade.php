@@ -22,7 +22,7 @@
             <div style="max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-line;overflow-wrap:anywhere;
                 {{ ($m['role'] ?? '') === 'assistant'
                     ? 'align-self:flex-start;background:var(--field);border:1px solid rgba(0,105,170,.22)'
-                    : 'align-self:flex-end;background:#00629E;color:#fff' }}">
+                    : 'align-self:flex-end;background:linear-gradient(145deg,#0077CC,#006BA8);color:#fff' }}">
                 <strong>{{ ($m['role'] ?? '') === 'assistant' ? 'Elena Travel ✈️' : 'Kamu' }}:</strong> {{ $m['content'] ?? '' }}
             </div>
         @empty
@@ -78,7 +78,7 @@
     function add(who,text,mine){
         var d=document.createElement('div');
         d.style.cssText='max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-line;overflow-wrap:anywhere;'
-            +(mine?'align-self:flex-end;background:#00629E;color:#fff'
+            +(mine?'align-self:flex-end;background:linear-gradient(145deg,#0077CC,#006BA8);color:#fff'
                   :'align-self:flex-start;background:var(--field);border:1px solid rgba(0,105,170,.22)');
         var s=document.createElement('strong');s.textContent=who+': ';
         d.appendChild(s);d.appendChild(document.createTextNode(text));

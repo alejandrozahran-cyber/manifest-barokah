@@ -1187,6 +1187,66 @@
             header .brand-logo{max-width:52px}
             header .brand-text{font-size:14.5px}
         }
+
+        /* ============================================================
+           FRONTEND v11 — biru diterangin dikit + poles premium.
+           Latar terang lebih airy (azure muda), gelap lembut lebih
+           terang; teks tombol tetap kontras AA (gradien azure
+           #0077CC→#006BA8, putih >=4,66:1). Spacing/kartu/header/
+           dock/panel/invoice/Elena dirapikan tanpa ubah fungsi.
+           ============================================================ */
+        body{background:
+            radial-gradient(860px 480px at 92% -12%,rgba(0,170,255,.16),transparent 62%),
+            radial-gradient(680px 440px at -8% 30%,rgba(246,168,200,.14),transparent 62%),
+            linear-gradient(160deg,#DDF2FF 0%,#EDF8FF 38%,#F9FDFF 66%,#FFF5F9 100%);
+            background-attachment:fixed}
+        .glass-surface,header.glass-surface{
+            background:linear-gradient(155deg,rgba(255,255,255,.94),rgba(255,255,255,.78));
+            border-color:rgba(255,255,255,.95);
+            box-shadow:0 18px 44px rgba(0,105,170,.13),inset 0 1px 0 #fff}
+        .card,.stat,.menu-card{
+            background:linear-gradient(155deg,rgba(255,255,255,.94),rgba(255,255,255,.76));
+            border-color:rgba(255,255,255,.95);
+            box-shadow:0 16px 40px rgba(0,105,170,.11),inset 0 1px 0 #fff}
+        .grid{gap:16px}
+        .btn{background:linear-gradient(145deg,#0077CC,#006BA8);
+            box-shadow:0 10px 24px rgba(0,119,204,.30),inset 0 1px 0 rgba(255,255,255,.55)}
+        .btn:hover{background:linear-gradient(145deg,#006BA8,#005E94)}
+        .menu-icon,.live-search-cancel,.live-search-avatar,.header-search.active,
+        nav.mainnav a.active .nav-icon,nav.mainnav .nav-toggle.active .nav-icon,
+        .more-item.active,.menu-editor-item.checked .nav-icon,
+        .menu-editor-item.checked .menu-editor-check{
+            background:linear-gradient(145deg,#2EBDFF,#0077CC)}
+        .menu-card .menu-arrow{transition:transform .25s var(--ease)}
+        @media (hover:hover){.menu-card:hover .menu-arrow{transform:translateX(4px)}}
+        input,select,textarea{border-color:rgba(0,105,170,.20)}
+        input:focus,select:focus,textarea:focus{border-color:#33BEFF;
+            box-shadow:0 0 0 4px rgba(51,190,255,.22)}
+        .seat-fill{background:linear-gradient(90deg,#33BEFF,#00AAFF 55%,var(--pink))}
+        @media (max-width:1099px){
+            body.app-shell nav.mainnav{
+                background:linear-gradient(155deg,rgba(255,255,255,.94),rgba(240,249,255,.86));
+                border-color:rgba(255,255,255,.95);
+                box-shadow:0 20px 48px rgba(0,105,170,.20),inset 0 1px 0 #fff}
+            body.app-shell nav.mainnav a.dock-primary.active,
+            body.app-shell nav.mainnav .nav-toggle.dock-primary.active{color:#00629E;font-weight:800}
+            body.app-shell nav.mainnav a.dock-primary.active .nav-icon,
+            body.app-shell nav.mainnav .nav-toggle.dock-primary.active .nav-icon{
+                color:#fff;background:linear-gradient(145deg,#2EBDFF,#0077CC);border-color:transparent;
+                box-shadow:0 10px 22px rgba(0,140,220,.36),inset 0 1px 0 rgba(255,255,255,.55)}
+        }
+        html[data-theme="dark"] body{background:
+            radial-gradient(860px 480px at 92% -12%,rgba(51,190,255,.28),transparent 62%),
+            radial-gradient(680px 440px at -8% 30%,rgba(246,168,200,.20),transparent 62%),
+            linear-gradient(160deg,#6FA3C4 0%,#5587AC 42%,#42749B 74%,#4E6E96 100%);
+            background-attachment:fixed}
+        html[data-theme="dark"] .card,html[data-theme="dark"] .stat,
+        html[data-theme="dark"] .menu-card,html[data-theme="dark"] .more-item{
+            background:linear-gradient(155deg,rgba(255,255,255,.30),rgba(255,255,255,.17));
+            border-color:rgba(255,255,255,.44)}
+        html[data-theme="dark"] .glass-surface,html[data-theme="dark"] nav.mainnav{
+            background:linear-gradient(155deg,rgba(255,255,255,.32),rgba(255,255,255,.18));
+            border-color:rgba(255,255,255,.46)}
     </style>
     @include('partials.frontend-guard')
 </head>

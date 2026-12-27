@@ -5,7 +5,7 @@
   /* ============================================================
      Login Barokah Manifest — premium ringan (HP RAM 4GB lancar).
      Latar gradasi art bersih, maskot berfisika pegas mengikuti
-     kursor. Berhasil: Berangkat. Salah: Terkunci + sound meme.
+     kursor. Berhasil: flash kamera singkat lalu langsung masuk. Salah: Terkunci + sound meme.
      Tanpa logo di dekat maskot, tanpa doodle, tanpa bumi hologram.
      ============================================================ */
   .login-shell{position:relative;z-index:1;max-width:960px;margin:24px auto;display:grid;
@@ -88,53 +88,23 @@
   .login-error.show{display:block;animation:errIn .35s cubic-bezier(.22,1,.36,1)}
   @keyframes errIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
 
-  /* ===== Overlay sinematik: Berangkat / Terkunci ===== */
+  /* ===== Overlay Terkunci saja (login salah); berhasil langsung masuk ===== */
   .login-overlay{position:fixed;inset:0;z-index:90;display:none;place-items:center;overflow:hidden;
     color:#fff;text-align:center}
   .login-overlay.show{display:grid}
-  .login-overlay .flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:5}
-  .login-overlay.journey{background:linear-gradient(180deg,#8FE0FF 0%,#33BEFF 36%,#00AAFF 60%,#0068B8 100%)}
-  .login-overlay.journey .flash{animation:flashOut 2.3s ease-out forwards}
-  @keyframes flashOut{0%{opacity:.5}18%{opacity:.16}45%,100%{opacity:0}}
-  .login-overlay .scene{position:relative;width:min(860px,94vw);height:380px;
     transform-origin:50% 70%}
-  .login-overlay.journey .scene{animation:cameraZoom 2.3s cubic-bezier(.22,1,.36,1) forwards}
-  @keyframes cameraZoom{from{transform:scale(.92) translateY(14px)}to{transform:scale(1.06) translateY(0)}}
-  .login-overlay .sun{position:absolute;top:6px;right:11%;width:92px;height:92px;border-radius:50%;
     background:radial-gradient(circle,#FFF8D6,#FFD34D 55%,rgba(255,188,17,0) 72%)}
-  .login-overlay.journey .sun{animation:sunPulse 2.3s ease-out forwards}
-  @keyframes sunPulse{0%{box-shadow:0 0 40px 8px rgba(255,211,77,.35)}
-    45%{box-shadow:0 0 110px 42px rgba(255,211,77,.75)}100%{box-shadow:0 0 80px 28px rgba(255,211,77,.55)}}
-  .login-overlay .layer{position:absolute;left:-6%;width:112%;bottom:52px;pointer-events:none}
-  .login-overlay.journey .layer-back{animation:parallaxSlow 2.3s cubic-bezier(.22,1,.36,1) forwards}
-  .login-overlay.journey .layer-front{animation:parallaxFast 2.3s cubic-bezier(.22,1,.36,1) forwards}
-  @keyframes parallaxSlow{from{transform:translateX(26px)}to{transform:translateX(-14px)}}
-  @keyframes parallaxFast{from{transform:translateX(52px)}to{transform:translateX(-30px)}}
-  .login-overlay .sea{position:absolute;left:0;right:0;bottom:0;height:66px;
     background:repeating-linear-gradient(178deg,rgba(255,255,255,.4) 0 3px,transparent 3px 16px),
       linear-gradient(180deg,#1FC2F2,#006FB8)}
-  .login-overlay.journey .sea{animation:seaMove 1.1s linear infinite}
-  @keyframes seaMove{from{background-position:0 0,0 0}to{background-position:0 16px,0 0}}
-  .login-overlay .traveler{position:absolute;bottom:46px;left:-18%;height:205px;width:auto;z-index:3;
     }
-  .login-overlay.journey .traveler{animation:berangkat 2.05s cubic-bezier(.45,.05,.25,1) forwards}
-  @keyframes berangkat{
-    0%{left:-18%;transform:translateY(26px) rotate(-7deg) scale(.94)}
     32%{transform:translateY(-64px) rotate(4deg) scale(1.02)}
     58%{transform:translateY(-30px) rotate(-2deg) scale(1.05)}
     82%{transform:translateY(-52px) rotate(2deg) scale(1.08)}
     100%{left:72%;transform:translateY(-14px) rotate(0) scale(1.1)}}
-  .login-overlay .trail{position:absolute;z-index:2;color:#fff;pointer-events:none;
     opacity:0}
-  .login-overlay.journey .trail{animation:trailPop 1.15s ease-out forwards}
-  @keyframes trailPop{0%{opacity:0;transform:scale(.4) rotate(0)}
-    30%{opacity:1}100%{opacity:0;transform:scale(1.5) translateY(-34px) rotate(50deg)}}
   .login-overlay h2{position:relative;z-index:4;margin:6px 0 0;font-size:clamp(32px,5.4vw,48px);
     letter-spacing:-.03em;text-shadow:0 4px 26px rgba(0,50,100,.5)}
-  .login-overlay.journey h2{animation:titleReveal 1s cubic-bezier(.22,1,.36,1) .25s both}
   .login-overlay p{position:relative;z-index:4;margin:8px 0 0;font-weight:600;color:rgba(255,255,255,.95)}
-  .login-overlay.journey p{animation:titleReveal 1s cubic-bezier(.22,1,.36,1) .45s both}
-  @keyframes titleReveal{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}
 
   .login-overlay.locked{background:
     radial-gradient(70% 60% at 50% 42%,rgba(230,70,100,.22),transparent 65%),
@@ -174,8 +144,6 @@
     .login-hero::after,.login-hero .cloud,
     .login-form .btn::after,.login-shell.shake,.login-overlay.locked .lock-badge,
     .login-overlay.locked .lock-ring,.login-overlay.locked h2{animation:none!important}
-    .login-overlay.journey .traveler,.login-overlay.journey .scene,
-    .login-overlay.journey h2,.login-overlay.journey p{animation-duration:.01s!important}
   }
 
   /* Redesign opsi E login: frosted glass vivid azure, aksen pink Elena,
@@ -312,7 +280,7 @@
   .login-form .btn:hover{background:linear-gradient(145deg,#22B8FF,#0086D6)}
   html[data-theme="dark"] body:has(.login-shell){
     background:radial-gradient(900px 560px at 18% 8%,rgba(0,170,255,.26),transparent 62%),
-      linear-gradient(155deg,#315E83 0%,#244E74 52%,#173A57 100%)}
+      linear-gradient(155deg,#5587AC 0%,#42749B 52%,#315E83 100%)}
   html[data-theme="dark"] .login-hero{background:transparent}
   html[data-theme="dark"] .login-form{
     background:linear-gradient(168deg,rgba(38,72,98,.92),rgba(24,54,78,.88));
@@ -335,7 +303,7 @@
     background:
       radial-gradient(720px 460px at 86% -6%,rgba(255,236,170,.55),transparent 62%),
       radial-gradient(900px 560px at 14% 4%,rgba(255,255,255,.42),transparent 62%),
-      linear-gradient(180deg,#BFE6FF 0%,#6FC4F7 30%,#1E9BE0 58%,#0077CC 82%,#005B9E 100%);
+      linear-gradient(180deg,#DDF2FF 0%,#A8DEFF 30%,#55BDF2 58%,#1E9BE0 82%,#0077CC 100%);
     background-attachment:fixed}
   .login-shell{max-width:1080px;margin:26px auto;border-radius:44px;overflow:hidden;
     grid-template-columns:1.12fr .88fr;
@@ -485,30 +453,18 @@
 
 <div class="login-camera-flash" id="login-camera-flash" aria-hidden="true"></div>
 
-{{-- Overlay animasi: berangkat (berhasil) / terkunci (salah) --}}
+{{-- Overlay terkunci (login salah) saja; berhasil langsung masuk --}}
 <div class="login-overlay" id="login-overlay" aria-hidden="true">
   <div class="flash"></div>
   <div>
-    <div class="scene" id="overlay-scene">
-      <div class="sun"></div>
-      <svg class="layer layer-back" viewBox="0 0 760 200" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 200 130 74l70 64 104-112 108 100 80-58 268 132Z" fill="rgba(6,90,150,.42)"/>
-      </svg>
-      <svg class="layer layer-front" viewBox="0 0 760 190" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 190 150 58l74 70 108-118 112 104 84-62 232 138Z" fill="rgba(3,58,96,.55)"/>
-        <path d="M306 38l26-28 28 30-16 12-12-8-12 8Z" fill="rgba(255,255,255,.92)"/>
-      </svg>
-      <div class="sea"></div>
-      <img class="traveler" src="{{ asset('images/maskot-barokah.png') }}" alt="" onerror="this.style.display='none'">
-    </div>
     <div class="lock-stage" id="lock-stage" style="display:none">
       <div class="lock-ring"></div><div class="lock-ring r2"></div>
       <div class="lock-badge" id="lock-badge">
         <svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 7.8-1.2"/><circle cx="12" cy="15" r="1.6" fill="#EAF2FA" stroke="none"/><path d="M12 16.4v1.6"/></svg>
       </div>
     </div>
-    <h2 id="overlay-title">Berangkat!</h2>
-    <p id="overlay-text">Login berhasil, menuju dashboard…</p>
+    <h2 id="overlay-title">Terkunci!</h2>
+    <p id="overlay-text">Username atau password salah, coba lagi ya.</p>
   </div>
 </div>
 
@@ -642,35 +598,6 @@
       });
     } catch (e) { /* audio diblokir: animasi tetap jalan */ }
   }
-  // Berangkat: whoosh lembut + arpeggio naik berkilau.
-  function bunyiBerangkat() {
-    try {
-      var ac = ctxAudio(), t = ac.currentTime + .02;
-      var noise = ac.createBuffer(1, ac.sampleRate * .8, ac.sampleRate);
-      var data = noise.getChannelData(0);
-      for (var i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
-      var src = ac.createBufferSource(); src.buffer = noise;
-      var bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.1;
-      bp.frequency.setValueAtTime(420, t);
-      bp.frequency.exponentialRampToValueAtTime(2600, t + .65);
-      var ng = ac.createGain();
-      ng.gain.setValueAtTime(0, t);
-      ng.gain.linearRampToValueAtTime(.11, t + .3);
-      ng.gain.exponentialRampToValueAtTime(.001, t + .8);
-      src.connect(bp); bp.connect(ng); ng.connect(ac.destination); src.start(t);
-      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach(function (freq, i) {
-        var osc = ac.createOscillator(), gain = ac.createGain();
-        osc.type = 'triangle'; osc.frequency.value = freq;
-        var m = t + .12 + i * .12;
-        gain.gain.setValueAtTime(0, m);
-        gain.gain.linearRampToValueAtTime(.13, m + .03);
-        gain.gain.exponentialRampToValueAtTime(.001, m + .42);
-        osc.connect(gain); gain.connect(ac.destination);
-        osc.start(m); osc.stop(m + .45);
-      });
-    } catch (e) {}
-  }
-
   /* ---------- Kamera Eagle: flash + suara foto realistis ----------
      Jepret saat maskot/kamera diklik dan saat login berhasil.
      Suara HANYA setelah interaksi user (klik/ketik/submit),
@@ -755,7 +682,6 @@
   function tampilTerkunci(pesan, judul) {
     if (!judul) bunyiMemeTerkunci();
     shell.classList.remove('shake'); void shell.offsetWidth; shell.classList.add('shake');
-    document.getElementById('overlay-scene').style.display = 'none';
     document.getElementById('lock-stage').style.display = 'grid';
     document.getElementById('overlay-title').textContent = judul || 'Terkunci!';
     document.getElementById('overlay-text').textContent = pesan || 'Username atau password salah, coba lagi ya.';
@@ -764,27 +690,12 @@
     setTimeout(function () {
       overlay.className = 'login-overlay';
       overlay.setAttribute('aria-hidden', 'true');
-      document.getElementById('overlay-scene').style.display = '';
       document.getElementById('lock-stage').style.display = 'none';
       errorBox.textContent = pesan || 'Username atau password salah.';
       errorBox.classList.add('show');
       var pw = document.getElementById('password');
       pw.value = ''; pw.focus();
     }, reduced ? 600 : 1900);
-  }
-
-  function taburJejak() {
-    var scene = document.getElementById('overlay-scene');
-    if (!scene || reduced) return;
-    for (var i = 0; i < 8; i++) {
-      var s = document.createElement('span');
-      s.className = 'trail'; s.textContent = '✦';
-      s.style.left = (8 + i * 10) + '%';
-      s.style.bottom = (90 + Math.sin(i / 7 * Math.PI) * 130 + (i % 3) * 16) + 'px';
-      s.style.fontSize = (13 + (i % 4) * 6) + 'px';
-      s.style.animationDelay = (i * .16) + 's';
-      scene.appendChild(s);
-    }
   }
 
   // Login via fetch supaya animasi bisa jalan dulu; tanpa JS form biasa.
@@ -841,21 +752,13 @@
           }
           return;
         }
+        // Berhasil: flash kamera singkat, lalu LANGSUNG masuk.
+        // Overlay animasi Berangkat dihapus atas permintaan user.
         userSudahInteraksi = true;
         jepretKamera();
-        setTimeout(bunyiBerangkat, reduced ? 0 : 260);
-        document.getElementById('overlay-title').textContent = 'Berangkat!';
-        document.getElementById('overlay-text').textContent = tujuanHilang
-          ? 'Login berhasil, halaman tujuan sudah tidak ada — menuju dashboard…'
-          : 'Login berhasil, menuju dashboard…';
-        setTimeout(function () {
-          taburJejak();
-          overlay.className = 'login-overlay show journey';
-          overlay.setAttribute('aria-hidden', 'false');
-        }, reduced ? 60 : 80);
         setTimeout(function () {
           window.location.href = tujuanHilang ? dashboardUrl : res.url;
-        }, reduced ? 240 : 2250);
+        }, reduced ? 0 : 340);
       }).catch(function () {
         btn.disabled = false; btn.textContent = 'Masuk sebagai Admin';
         form.submit();

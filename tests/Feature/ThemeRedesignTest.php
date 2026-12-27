@@ -54,6 +54,7 @@ class ThemeRedesignTest extends TestCase
             // Batch2: sidebar desktop semua menu, panel Lainnya
             // scroll, label dashboard total (bukan "hari ini").
             ->assertSee('BATCH2 v8', false)
+            ->assertSee('FRONTEND v11', false)
             ->assertSee('sidebar-extra', false)
             ->assertSee('nav-toggle-lainnya', false)
             ->assertSee('Ringkasan operasional keseluruhan')
