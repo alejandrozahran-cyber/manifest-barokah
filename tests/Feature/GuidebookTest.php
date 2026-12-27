@@ -26,8 +26,27 @@ class GuidebookTest extends TestCase
         $this->assertArrayNotHasKey('about', $g->content);
         $this->actingAs($user)->get('/buku-panduan')->assertOk()->assertSee('Buku Panduan');
         $this->actingAs($user)->get("/buku-panduan/{$g->id}/edit")->assertOk()->assertSee('ROMBONGAN UJI');
-        $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->assertSee('DENAH DUDUK')->assertSee('guidebook-fixed/doa1.jpg', false)->assertSee('DENAH KAMAR')->assertSee('Hotel Uji')->assertSee('guidebook-fixed/logo-barokah.png', false);
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->assertSee('DENAH DUDUK')->assertSee('guidebook-fixed/doa1.jpg', false)->assertSee('DENAH KAMAR')->assertSee('Hotel Uji')->assertSee('css/guidebook-bg.css', false);
         $this->actingAs($user)->get("/buku-panduan/{$g->id}/docx")->assertOk();
+    }
+
+    public function test_tampilan_persis_pdf_contoh(): void
+    {
+        // Latar cover/halaman putih asli PDF tertanam di CSS (logo
+        // ASITA/Wonderful Indonesia + bingkai hexagon ikut), teks PT
+        // tidak dobel, font Tahoma seperti PDF, baris kursi belakang
+        // 5 menyatu. Regresi: sebelumnya cover tanpa logo ASITA,
+        // subjudul ketutup foto, logo PT dobel, halaman crew meluber.
+        $css = file_get_contents(public_path('css/guidebook-bg.css'));
+        $this->assertStringContainsString('.gb-cover{background-image:url("data:image/jpeg;base64,', $css);
+        $this->assertStringContainsString('.gb-white{background-image:url("data:image/jpeg;base64,', $css);
+        $user = $this->operasional();
+        $g = Guidebook::create(['title' => 'Panduan Persis', 'content' => Guidebook::defaultContent()]);
+        $html = $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->getContent();
+        $this->assertStringContainsString('font-family:Tahoma', $html);
+        $this->assertStringNotContainsString('gb-pt', $html);
+        $this->assertStringContainsString('total>=20 ? total-5 : total', $html);
+        $this->assertStringContainsString('gb-hex1', $html);
     }
     public function test_crew_dinamis_empat_orang_dan_batas_enam(): void
     {
