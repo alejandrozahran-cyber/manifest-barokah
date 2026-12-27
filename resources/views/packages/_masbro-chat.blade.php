@@ -1,62 +1,66 @@
-{{-- Panel chat Elena Travel ✈️: tampil mencolok di daftar, baru, edit, dan detail paket.
+{{-- Panel chat Elena Travel ✈️: ringkas di daftar, baru, edit, dan detail paket.
      Variabel: $chatUrl (endpoint POST), $aiConfigured, $chatMessages (opsional),
      $chatHint (opsional). Harga tetap hanya dari Harga Vendor; hitungan server. --}}
-<section class="card elena-chat" id="elena-chat" aria-label="Chat Elena Travel ✈️"
-    style="border:2px solid var(--azure)">
+<section class="card elena-chat" id="elena-chat" aria-label="Chat Elena Travel ✈️">
     <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">
         <div class="elena-avatar-wrap" aria-hidden="true">
             <img class="elena-avatar" src="{{ asset('images/elena-travel.svg') }}" alt="" width="384" height="384" loading="lazy" decoding="async">
-            <span class="elena-online"></span>
         </div>
         <div style="flex:1 1 220px;min-width:0">
-            <h2 style="margin:0">Chat Elena Travel ✈️</h2>
+            <h2 style="margin:0;font-size:18px">Chat Elena Travel ✈️</h2>
+            {{-- Status jujur dari konfigurasi server, bukan titik
+                 hijau "online" yang selalu menyala. Nama variabel
+                 lingkungan tidak ditampilkan ke pengguna. --}}
+            <p class="muted" style="margin:2px 0 0;font-weight:600">{{ !empty($aiConfigured) ? 'Siap membantu menyusun paket.' : 'AI belum aktif di server.' }}</p>
             <p class="muted" style="margin:4px 0 0">{{ $chatHint ?? 'Minta Elena menyusun paket baru atau merevisi paket ini. Contoh: “Buatkan paket Pahawang 3H1M 38 orang dari Jakarta”. Harga hanya dari Harga Vendor, hitungan dihitung server.' }}
-            @if(empty($aiConfigured))<br><strong>AI belum dikonfigurasi:</strong> isi GEMINI_API_KEYS, GROQ_API_KEYS, atau OPENROUTER_API_KEYS di .env server.@endif</p>
+            @if(empty($aiConfigured))<br><strong>Chat AI belum bisa dipakai.</strong> Hubungi admin untuk mengaktifkannya; form manual di halaman ini tetap bisa dipakai seperti biasa.@endif</p>
         </div>
     </div>
 
-    <div id="chat-log" style="display:flex;flex-direction:column;gap:8px;margin:14px 0;max-height:420px;overflow-y:auto">
+    <div id="chat-log" role="log" aria-live="polite" aria-atomic="false" aria-label="Riwayat chat Elena" style="display:flex;flex-direction:column;gap:8px;margin:14px 0;max-height:320px;overflow-y:auto;overscroll-behavior:contain">
         @forelse($chatMessages ?? [] as $m)
             <div style="max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-line;overflow-wrap:anywhere;
                 {{ ($m['role'] ?? '') === 'assistant'
-                    ? 'align-self:flex-start;background:var(--field);border:1px solid var(--line)'
-                    : 'align-self:flex-end;background:var(--azure);color:#fff' }}">
+                    ? 'align-self:flex-start;background:var(--field);border:1px solid rgba(0,105,170,.22)'
+                    : 'align-self:flex-end;background:#00629E;color:#fff' }}">
                 <strong>{{ ($m['role'] ?? '') === 'assistant' ? 'Elena Travel ✈️' : 'Kamu' }}:</strong> {{ $m['content'] ?? '' }}
             </div>
         @empty
-            <div style="align-self:flex-start;max-width:88%;padding:10px 14px;border-radius:16px;background:var(--field);border:1px solid var(--line)">
+            <div style="align-self:flex-start;max-width:88%;padding:10px 14px;border-radius:16px;background:var(--field);border:1px solid rgba(0,105,170,.22)">
                 <strong>Elena Travel ✈️:</strong> Halo! Ceritakan paket yang mau dibuat: destinasi, durasi, jumlah peserta, kota berangkat. Nanti aku susun itinerary, include/exclude, dan rincian biayanya.
             </div>
         @endforelse
     </div>
 
-    <p class="row" style="margin:0 0 10px">
+    <div class="elena-quick-row" role="group" aria-label="Prompt cepat Elena">
         @foreach(['Buatkan paket Pahawang 3H1M 38 orang dari Jakarta','Susun itinerary lengkap paket ini','Cek jadwal yang tidak realistis dan perbaiki','Kasih saran hemat tanpa turun kualitas','Buat variasi hemat, standar, premium'] as $q)
-            <button type="button" class="btn ghost small elena-quick">{{ $q }}</button>
+            <button type="button" class="btn ghost small elena-quick" aria-label="Kirim prompt: {{ $q }}" @disabled(empty($aiConfigured))>{{ $q }}</button>
         @endforeach
-    </p>
+    </div>
 
     <label for="chat-input">Pesan untuk Elena Travel ✈️</label>
     <div class="elena-chat-row" style="display:flex;gap:10px;align-items:flex-end">
-        <textarea id="chat-input" rows="3" style="flex:1 1 auto;min-width:0"
+        <textarea id="chat-input" rows="3" style="flex:1 1 auto;min-width:0" @disabled(empty($aiConfigured))
             placeholder="Contoh: Buatkan paket Pahawang 3H1M 38 orang dari Jakarta, hotelnya yang lebih murah"></textarea>
-        <button type="button" class="btn elena-send" id="chat-send" style="flex:0 0 auto">Kirim ke Elena Travel ✈️</button>
+        <button type="button" class="btn elena-send" id="chat-send" style="flex:0 0 auto" @disabled(empty($aiConfigured))>Kirim ke Elena Travel ✈️</button>
     </div>
     <p class="muted" style="margin:8px 0 0">Enter untuk kirim, Shift+Enter untuk baris baru. Hasil chat tersimpan otomatis sebagai paket dan bisa diedit manual di kolom form.</p>
+    <p class="sr-only" id="chat-status" role="status" aria-live="polite"></p>
 </section>
 <style>
     /* Avatar Elena Travel ✈️: animasi ringan (transform/opacity saja) untuk HP RAM 4GB. */
-    .elena-avatar-wrap{position:relative;flex:0 0 auto;width:76px;height:76px}
-    .elena-avatar{width:76px;height:76px;border-radius:50%;object-fit:cover;display:block;
-        border:3px solid #fff;box-shadow:0 8px 20px rgba(0,110,180,.28);
+    #elena-chat{padding:20px}
+    .elena-avatar-wrap{position:relative;flex:0 0 auto;width:54px;height:54px}
+    .elena-avatar{width:54px;height:54px;border-radius:50%;object-fit:cover;display:block;
+        border:2px solid #fff;box-shadow:0 6px 16px rgba(0,110,180,.24);
         animation:elena-float 3.6s ease-in-out infinite;transform-origin:50% 60%}
-    .elena-online{position:absolute;right:3px;bottom:5px;width:15px;height:15px;border-radius:50%;
-        background:#22c55e;border:3px solid #fff;animation:elena-pulse 2.2s ease-in-out infinite}
     @keyframes elena-float{0%,100%{transform:translateY(0) rotate(-1.2deg)}50%{transform:translateY(-5px) rotate(1.2deg)}}
-    @keyframes elena-pulse{0%,100%{opacity:1}50%{opacity:.45}}
-    @media (prefers-reduced-motion:reduce){.elena-avatar,.elena-online{animation:none}}
+    .elena-quick-row{display:flex;gap:8px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+        margin:0 0 10px;padding-bottom:4px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+    .elena-quick{flex:0 0 auto;white-space:nowrap}
+    @media (prefers-reduced-motion:reduce){.elena-avatar{animation:none}}
     @media (max-width:640px){
-        .elena-avatar-wrap,.elena-avatar{width:64px;height:64px}
+        .elena-avatar-wrap,.elena-avatar{width:48px;height:48px}
         #elena-chat{padding:16px}
         #elena-chat .elena-chat-row{flex-direction:column;align-items:stretch}
         #elena-chat .elena-send{width:100%}
@@ -66,14 +70,16 @@
 <script>
 (function(){
     var log=document.getElementById('chat-log'),input=document.getElementById('chat-input'),
-        sendBtn=document.getElementById('chat-send');
+        sendBtn=document.getElementById('chat-send'),
+        status=document.getElementById('chat-status');
     if(!log||!input||!sendBtn)return;
+    function announce(text){ if(status) status.textContent=text; }
     log.scrollTop=log.scrollHeight;
     function add(who,text,mine){
         var d=document.createElement('div');
         d.style.cssText='max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-line;overflow-wrap:anywhere;'
-            +(mine?'align-self:flex-end;background:var(--azure);color:#fff'
-                  :'align-self:flex-start;background:var(--field);border:1px solid var(--line)');
+            +(mine?'align-self:flex-end;background:#00629E;color:#fff'
+                  :'align-self:flex-start;background:var(--field);border:1px solid rgba(0,105,170,.22)');
         var s=document.createElement('strong');s.textContent=who+': ';
         d.appendChild(s);d.appendChild(document.createTextNode(text));
         log.appendChild(d);log.scrollTop=log.scrollHeight;
@@ -90,7 +96,7 @@
     function send(){
         var msg=input.value.trim();if(!msg||sendBtn.disabled)return;
         input.value='';add('Kamu',msg,true);
-        var waiting=add('Elena Travel ✈️','lagi mikir...',false);
+        var waiting=add('Elena Travel ✈️','lagi mikir...',false);announce('Elena lagi mikir.');
         sendBtn.disabled=true;sendBtn.textContent='Elena lagi mikir...';
         fetch(@json($chatUrl),{method:'POST',
             headers:{'Content-Type':'application/json','X-CSRF-TOKEN':'{{ csrf_token() }}','Accept':'application/json'},
@@ -98,12 +104,12 @@
         .then(function(r){return r.json().catch(function(){return{error:'Jawaban server tidak terbaca, coba lagi.'};});})
         .then(function(d){
             waiting.remove();
-            if(d.error){add('Elena Travel ✈️',d.error,false);return;}
+            if(d.error){add('Elena Travel ✈️',d.error,false);announce('Elena: '+d.error);return;}
             var text=d.reply||'Siap.';
             if(d.provider)text+=' (via '+d.provider+')';
             if(d.calc&&d.calc.price_per_pax!==undefined)
                 text+='\nHarga/pax sekarang Rp'+Number(d.calc.price_per_pax).toLocaleString('id-ID')+'.';
-            add('Elena Travel ✈️',text,false);
+            add('Elena Travel ✈️',text,false);announce('Elena membalas.');
             if(d.blocking&&d.blocking.length)
                 add('Elena Travel ✈️','Perlu dicek ke vendor: '+d.blocking.join('; '),false);
             if(d.redirect_url){
@@ -113,7 +119,7 @@
                 setTimeout(function(){location.reload();},1800);
             }
         })
-        .catch(function(){waiting.remove();add('Elena Travel ✈️','Koneksi gagal, coba lagi.',false);})
+        .catch(function(){waiting.remove();add('Elena Travel ✈️','Koneksi gagal, coba lagi.',false);announce('Koneksi gagal, coba lagi.');})
         .finally(function(){sendBtn.disabled=false;sendBtn.textContent='Kirim ke Elena Travel ✈️';input.focus();});
     }
     document.querySelectorAll('.elena-quick').forEach(function(b){

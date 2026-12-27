@@ -1071,6 +1071,122 @@
             .card:hover,.stat:hover,.menu-card:hover,.btn:hover{transform:none}
         }
         @media print{.seat-fill{animation:none}}
+
+        /* ============================================================
+           BATCH2 v8 — shell/UX: sidebar desktop tidak tumpang tindih,
+           panel Lainnya HP bisa scroll, kontras AA, header HP ringkas,
+           sidebar desktop menampilkan semua menu (dock HP tetap
+           4 menu pilihan user + Lainnya).
+           ============================================================ */
+        .sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;
+            overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+        /* Kontras: putih di atas #00AAFF hanya 2,56:1. Tombol utama
+           memakai azure gelap (putih 4,66–6,48:1); #00AAFF tetap
+           aksen dekoratif (border/ikon besar), bukan latar teks. */
+        .btn{background:linear-gradient(145deg,#0077CC,#00629E)}
+        .btn:hover{background:linear-gradient(145deg,#00629E,#00527F)}
+        .btn.yellow:hover{background:linear-gradient(145deg,#FFE29A,#FFBC11 48%,#F5A400)}
+        .btn.wa:hover{background:linear-gradient(145deg,#5CF2BC,#25D366 55%,#12B76A)}
+        .btn.ghost:hover{background:#EAF7FF}
+        .btn.danger:hover{background:#FFE3EA}
+        a{color:#00629E}
+        summary{color:#00629E}
+        .eyebrow{color:#A61E5E}
+        .eyebrow::before{background:linear-gradient(90deg,#A61E5E,transparent)}
+        input::placeholder,textarea::placeholder{color:#47687C;opacity:1}
+        .live-search-bar input::placeholder{color:#47687C;opacity:1}
+        .live-search-cancel,.live-search-avatar,.menu-icon,.header-search.active,
+        nav.mainnav a.active .nav-icon,nav.mainnav .nav-toggle.active .nav-icon,
+        .more-item.active,.menu-editor-item.checked .nav-icon,
+        .menu-editor-item.checked .menu-editor-check{
+            background:linear-gradient(145deg,#0077CC,#00629E)}
+        html[data-theme="dark"] .eyebrow{color:#FFC2D9}
+        html[data-theme="dark"] .eyebrow::before{background:linear-gradient(90deg,#FFC2D9,transparent)}
+        html[data-theme="dark"] input::placeholder,
+        html[data-theme="dark"] textarea::placeholder{color:#E3F1F9;opacity:1}
+        html[data-theme="dark"] .live-search-bar input::placeholder{color:#D7EAF5;opacity:1}
+        html[data-theme="dark"] a{color:#BDE9FF}
+        /* Menu tambahan hanya untuk sidebar desktop. */
+        .sidebar-extra,.sidebar-section{display:none!important}
+        @media (min-width:1100px){
+            /* Header tingginya dikunci: nav mulai di bawahnya dengan
+               jarak pasti (dulu top:196px menebak tinggi header yang
+               berubah mengikuti logo/nama, jadi bisa tumpang tindih). */
+            body.app-shell header{height:176px;padding:18px;gap:12px;overflow:hidden}
+            body.app-shell header .brand{flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+            body.app-shell header .brand-logo{height:28px;max-width:150px}
+            body.app-shell header .brand-text{font-size:19px;white-space:nowrap}
+            body.app-shell .header-actions{order:initial;margin-top:auto;flex-wrap:nowrap;
+                justify-content:flex-start;gap:8px;width:100%}
+            body.app-shell .header-search,body.app-shell .theme-toggle,
+            body.app-shell .bell{width:40px;height:40px}
+            body.app-shell .header-actions form{flex:1 1 auto;min-width:0;margin:0}
+            body.app-shell header .logout{display:flex;width:100%;min-width:0;justify-content:center;
+                padding:10px 8px;font-size:12.5px}
+            body.app-shell .logout .logout-name{display:none}
+            body.app-shell nav.mainnav{top:206px;bottom:18px;overflow-y:auto;overflow-x:hidden;
+                overscroll-behavior:contain;scrollbar-width:thin}
+            body.app-shell .sidebar-extra{display:inline-flex!important}
+            body.app-shell .sidebar-section{display:block!important;margin:14px 12px 4px;
+                font-size:10.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+            html[data-theme="dark"] body.app-shell .sidebar-section{color:#C9DEEA}
+            /* Semua menu sudah tampil di sidebar: tombol/panel Lainnya
+               (khusus dock HP) tidak dipakai di desktop. */
+            body.app-shell .nav-toggle-lainnya{display:none!important}
+            body.app-shell .nav-sub{display:none!important}
+        }
+        @media (max-width:1099px){
+            /* Panel Lainnya: tinggi dibatasi dan benar-benar scroll.
+               frontend-guard lama memaksa overflow:visible !important
+               sehingga panel meluber keluar layar di tablet/HP besar. */
+            body.app-shell .nav-sub#nav-lainnya{max-height:min(64dvh,calc(100dvh - 148px));
+                overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+                -webkit-overflow-scrolling:touch;scrollbar-width:thin}
+            /* Aturan lama .dock-more-links{display:contents} tidak
+               boleh menghidupkan panel yang sedang tertutup. */
+            body.app-shell .nav-sub#nav-lainnya{display:none}
+            body.app-shell .nav-sub#nav-lainnya.open{display:block}
+            body.app-shell .nav-sub#nav-lainnya{
+                background:linear-gradient(155deg,rgba(255,255,255,.97),rgba(240,249,255,.95))}
+            /* Kolom grid harus boleh menyusut di bawah lebar label
+               terpanjang, kalau tidak panel overflow ke kanan. */
+            .more-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+            .more-item{font-size:12px;padding:14px 6px 11px;min-width:0;overflow-wrap:anywhere}
+            .more-item>span{min-width:0}
+        }
+        @media (max-width:340px){
+            .more-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+        }
+        @media (max-width:1099px){
+            html[data-theme="dark"] body.app-shell .nav-sub#nav-lainnya{
+                background:linear-gradient(155deg,rgba(58,98,128,.97),rgba(40,74,100,.96))}
+        }
+        /* Header HP: brand tidak kepotong — lonceng pindah ke
+           Lainnya/Dashboard, Keluar jadi ikon saja di layar sempit
+           (nama tetap ada di title/aria-label). */
+        @media (max-width:700px){
+            body.app-shell header,body:not(.app-shell) header{gap:8px;padding:11px 12px}
+            header .brand{gap:8px;min-width:0}
+            header .brand-logo{height:20px;max-width:64px}
+            header .brand-text{font-size:15px}
+            header .brand-text small{font-size:9.5px;letter-spacing:.06em}
+            header .bell{display:none}
+            .header-actions{gap:7px}
+            .header-search,.theme-toggle{width:40px;height:40px}
+            .logout{padding:10px 12px}
+            .trip-dashboard .grid{grid-template-columns:repeat(3,1fr);gap:8px}
+            .trip-dashboard .stat{padding:14px 12px;border-radius:22px}
+            .trip-dashboard .stat .label{font-size:9.5px;letter-spacing:.08em}
+            .trip-dashboard .stat .value{font-size:16.5px}
+        }
+        @media (max-width:640px){
+            .logout .logout-label,.logout .logout-name{display:none}
+            .logout{width:44px;height:44px;padding:0;justify-content:center}
+        }
+        @media (max-width:400px){
+            header .brand-logo{max-width:52px}
+            header .brand-text{font-size:14.5px}
+        }
     </style>
     @include('partials.frontend-guard')
 </head>
@@ -1110,7 +1226,7 @@
             @csrf
             <button class="logout" type="submit" title="Keluar ({{ auth()->user()->name }})" aria-label="Keluar ({{ auth()->user()->name }})">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="m10 16 4-4-4-4M14 12H4"/></svg>
-                Keluar<span class="logout-name">&nbsp;({{ auth()->user()->name }})</span>
+                <span class="logout-label">Keluar</span><span class="logout-name">&nbsp;({{ auth()->user()->name }})</span>
             </button>
         </form>
         </div>
@@ -1159,18 +1275,58 @@
         @foreach ($mainMenuKeys as $key)
             @php $item = $menuItems[$key]; @endphp
             <a href="{{ route($item['route']) }}" class="dock-primary {{ request()->routeIs(...$item['active']) ? 'active' : '' }}"
+               @if (request()->routeIs(...$item['active'])) aria-current="page" @endif
                @if ($key === 'trips') title="Peserta &amp; Denah Duduk ada di dalam tiap trip: buka trip, lalu Manifest Peserta / Denah Duduk" @endif>
                 <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $item['icon'] !!}</svg></span>
                 <span class="nav-label nav-label-full">{{ $item['label'] }}</span><span class="nav-label nav-label-short">{{ $item['short'] }}</span>
                 @if ($key === 'notifications' && ($unreadNotifications ?? 0) > 0)<span class="nav-badge" id="nav-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>@endif
             </a>
         @endforeach
-        <button type="button" class="nav-toggle dock-primary {{ $moreActive ? 'active' : '' }}" data-nav-toggle="nav-lainnya" aria-expanded="false" aria-controls="nav-lainnya">
+
+        {{-- Desktop: sidebar menampilkan SEMUA menu katalog (bukan
+             hanya 4 menu utama). Di HP item ini disembunyikan dan
+             tetap diakses lewat panel Lainnya di dock bawah. --}}
+        @if ($moreMenuKeys !== [])
+            <span class="sidebar-section" aria-hidden="true">Menu Lainnya</span>
+            @foreach ($moreMenuKeys as $key)
+                @php $item = $menuItems[$key]; @endphp
+                <a href="{{ route($item['route']) }}" class="dock-secondary sidebar-extra {{ request()->routeIs(...$item['active']) ? 'active' : '' }}"
+                   @if (request()->routeIs(...$item['active'])) aria-current="page" @endif>
+                    <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $item['icon'] !!}</svg></span>
+                    <span class="nav-label nav-label-full">{{ $item['label'] }}</span>
+                    @if ($key === 'notifications' && ($unreadNotifications ?? 0) > 0)<span class="nav-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>@endif
+                </a>
+            @endforeach
+        @endif
+        @if ($menuUser->isOperasional())
+            <span class="sidebar-section" aria-hidden="true">Invoice</span>
+            <a href="{{ route('invoices.advance.create') }}" class="dock-secondary sidebar-extra">
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>
+                <span class="nav-label nav-label-full">Buat Invoice Lanjutan</span>
+            </a>
+            <a href="{{ route('invoices.advance.purchase-orders.index') }}" class="dock-secondary sidebar-extra {{ request()->routeIs('invoices.advance.purchase-orders.*') ? 'active' : '' }}" @if (request()->routeIs('invoices.advance.purchase-orders.*')) aria-current="page" @endif>
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5 12 3.5l8 4v9l-8 4-8-4Z"/><path d="M4 7.5 12 11.5l8-4M12 11.5v9"/></svg></span>
+                <span class="nav-label nav-label-full">Pesanan Vendor</span>
+            </a>
+            <a href="{{ route('invoices.advance.inventory.index') }}" class="dock-secondary sidebar-extra {{ request()->routeIs('invoices.advance.inventory.*') ? 'active' : '' }}" @if (request()->routeIs('invoices.advance.inventory.*')) aria-current="page" @endif>
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V9.5L12 4l8 5.5V20"/><path d="M8.5 20v-6h7v6"/></svg></span>
+                <span class="nav-label nav-label-full">Stok Barang</span>
+            </a>
+            <a href="{{ route('invoices.advance.receipts.index') }}" class="dock-secondary sidebar-extra {{ request()->routeIs('invoices.advance.receipts.*') ? 'active' : '' }}" @if (request()->routeIs('invoices.advance.receipts.*')) aria-current="page" @endif>
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12V21l-2-1.4-2 1.4-2-1.4L10 21l-2-1.4L6 21Z"/><path d="M9.5 8.5h5M9.5 12h5"/></svg></span>
+                <span class="nav-label nav-label-full">Kwitansi</span>
+            </a>
+            <a href="{{ route('invoice-settings.edit') }}" class="dock-secondary sidebar-extra {{ request()->routeIs('invoice-settings.*', 'invoice-signers.*') ? 'active' : '' }}" @if (request()->routeIs('invoice-settings.*', 'invoice-signers.*')) aria-current="page" @endif>
+                <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h9M18 7h1M5 12h3M12 12h7M5 17h11M20 17h-1"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></span>
+                <span class="nav-label nav-label-full">Pengaturan Invoice</span>
+            </a>
+        @endif
+        <button type="button" class="nav-toggle nav-toggle-lainnya dock-primary {{ $moreActive ? 'active' : '' }}" data-nav-toggle="nav-lainnya" aria-expanded="false" aria-controls="nav-lainnya">
             <span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></span>
             <span class="nav-label">Lainnya</span> <span class="chev" aria-hidden="true">▾</span>
         </button>
         </div>
-        <div class="nav-sub" id="nav-lainnya" aria-label="Menu lainnya">
+        <div class="nav-sub dock-more-links" id="nav-lainnya" aria-label="Menu lainnya">
             <div class="more-grid">
             @foreach ($moreMenuKeys as $key)
                 @php $item = $menuItems[$key]; @endphp
@@ -1206,7 +1362,7 @@
             @endif
             </div>
         </div>
-        <noscript><style>.nav-sub{display:flex}</style></noscript>
+        <noscript><style>@media (max-width:1099px){.nav-sub{display:block;position:static;max-height:none;margin-top:8px}}</style></noscript>
     </nav>
     @endauth
 
@@ -1232,26 +1388,33 @@
 // supaya panel tidak menimpa konten secara jelek.
 (function () {
     var backdrop = document.getElementById('nav-backdrop');
-    function closeAll() {
+    var lastToggle = null;
+    function closeAll(restoreFocus) {
         document.querySelectorAll('.nav-sub').forEach(function (el) { el.classList.remove('open'); });
         document.querySelectorAll('[data-nav-toggle]').forEach(function (b) { b.setAttribute('aria-expanded', 'false'); });
         if (backdrop) backdrop.classList.remove('show');
+        document.body.style.overflow = '';
+        if (restoreFocus && lastToggle) lastToggle.focus();
     }
     document.querySelectorAll('[data-nav-toggle]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             var target = document.getElementById(btn.dataset.navToggle);
             var willOpen = target && !target.classList.contains('open');
-            closeAll();
+            closeAll(false);
             if (willOpen) {
+                lastToggle = btn;
                 target.classList.add('open');
                 btn.setAttribute('aria-expanded', 'true');
                 if (backdrop) backdrop.classList.add('show');
+                // Panel sendiri yang scroll; halaman di belakang diam.
+                if (window.innerWidth <= 1099) document.body.style.overflow = 'hidden';
+                target.scrollTop = 0;
             }
         });
     });
-    if (backdrop) backdrop.addEventListener('click', closeAll);
+    if (backdrop) backdrop.addEventListener('click', function () { closeAll(true); });
     document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') closeAll();
+        if (e.key === 'Escape') closeAll(true);
     });
 })();
 </script>
@@ -1303,6 +1466,7 @@
 <script>
 // Toggle terang/gelap: tersimpan di perangkat, berlaku semua halaman.
 document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+    btn.dataset.themeBound = '1';
     btn.addEventListener('click', function () {
         var dark = document.documentElement.dataset.theme === 'dark';
         if (dark) { delete document.documentElement.dataset.theme; }

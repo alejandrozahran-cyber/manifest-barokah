@@ -50,11 +50,45 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('PREMIUM v7', false)
             ->assertSee('seat-progress', false)
             ->assertSee('prefers-reduced-motion', false)
-            ->assertSee('Tombol Keluar sidebar', false);
+            ->assertSee('Tombol Keluar sidebar', false)
+            // Batch2: sidebar desktop semua menu, panel Lainnya
+            // scroll, label dashboard total (bukan "hari ini").
+            ->assertSee('BATCH2 v8', false)
+            ->assertSee('sidebar-extra', false)
+            ->assertSee('nav-toggle-lainnya', false)
+            ->assertSee('Ringkasan operasional keseluruhan')
+            ->assertDontSee('Ringkasan operasional hari ini')
+            ->assertSee('Belum ada keberangkatan terdekat');
 
+        // Island React CDN dihapus (CSP script-src 'self'):
+        // daftar trip murni Blade, tanpa script pihak ketiga.
         $this->actingAs($user)->get('/daftar-trip')->assertOk()
             ->assertSee('Daftar Trip')
-            ->assertSee('react-trip-dashboard', false)
-            ->assertSee('react-manifest.js', false);
+            ->assertSee('trip-dashboard', false)
+            ->assertDontSee('cdn.jsdelivr.net', false)
+            ->assertDontSee('react-manifest.js', false)
+            ->assertDontSee('react-trip', false);
+
+        // Form Buku Panduan responsif, tanpa kolom 300px yang overflow.
+        $this->actingAs($user)->get(route('guidebooks.create'))->assertOk()
+            ->assertSee('gb-layout', false)
+            ->assertSee('gb-seat-editor', false)
+            ->assertDontSee('minmax(300px', false);
+
+        // Panel Elena: tanpa titik online palsu & nama env var,
+        // chat diumumkan ke screen reader.
+        $this->actingAs($user)->get(route('packages.index'))->assertOk()
+            ->assertSee('aria-live="polite"', false)
+            ->assertDontSee('elena-online', false)
+            ->assertDontSee('GEMINI_API_KEYS', false)
+            ->assertDontSee('GROQ_API_KEYS', false)
+            ->assertDontSee('OPENROUTER_API_KEYS', false);
+
+        // Shell invoice mandiri: bar brand + cari + toggle tema.
+        $this->actingAs($user)->get(route('invoices.advance.create'))->assertOk()
+            ->assertSee('invoice-standalone', false)
+            ->assertSee('invoice-shell-bar', false)
+            ->assertSee('data-theme-toggle', false)
+            ->assertSee(route('search.index'), false);
     }
 }

@@ -4,7 +4,27 @@
 <span class="eyebrow">Operasional</span>
 <h1>{{ $guidebook->exists ? 'Ubah Buku Panduan' : 'Buat Buku Panduan' }}</h1>
 <p class="muted">Yang bisa diganti hanya nama trip, destinasi, tanggal, foto, itinerary, peserta, crew, dan bus. About Us, doa-doa, tata tertib, dan kontak terkunci persis contoh. Ketik di kiri, pratinjau di kanan langsung berubah.</p>
-<div style="display:grid;grid-template-columns:minmax(300px,.85fr) 1.15fr;gap:22px;align-items:start">
+<style>
+/* Form + pratinjau: dua kolom di layar lebar, bertumpuk di HP.
+   minmax(0,...) mencegah kolom 300px lama meluber di layar sempit. */
+.gb-layout{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:22px;align-items:start}
+.gb-layout>*{min-width:0}
+.gb-layout fieldset{min-width:0}
+.gb-seat-editor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 14px}
+.gb-seat-editor label{min-width:0}
+.gb-seat-editor input{min-width:0}
+.gb-preview{min-width:0;width:100%}
+@media (max-width:900px){
+  .gb-layout{grid-template-columns:minmax(0,1fr)}
+  .gb-preview{order:2}
+}
+@media (max-width:560px){
+  .gb-seat-editor{grid-template-columns:minmax(0,1fr)}
+  .gb-layout .card{padding:18px 14px}
+  .gb-layout fieldset{padding:12px 10px!important}
+}
+</style>
+<div class="gb-layout">
 <form method="POST" enctype="multipart/form-data" action="{{ $guidebook->exists ? route('guidebooks.update',$guidebook) : route('guidebooks.store') }}" id="gb-form">
 @csrf @if($guidebook->exists) @method('PUT') @endif
 <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
@@ -27,7 +47,7 @@
 @endforeach
 <fieldset style="border:1px solid #E2E8F0;border-radius:12px;padding:14px;margin:14px 0">
 <legend><b>Nama Peserta per Kursi</b> <span class="muted">(kosongkan bila kursi kosong; mengubah total kursi sementara tidak menghapus nama yang sudah diketik)</span></legend>
-<div id="seat-editor" style="display:grid;grid-template-columns:1fr 1fr;gap:6px 14px"></div>
+<div id="seat-editor" class="gb-seat-editor"></div>
 </fieldset>
 @foreach([
  'hotel_photo' => ['Foto Hotel (tampil di halaman denah kamar)', $guidebook->hotelPhoto(), 'gb-hotel-photo'],
@@ -95,7 +115,7 @@
 <a class="btn ghost" href="{{ route('guidebooks.index') }}">Kembali</a></p>
 </div>
 </form>
-<div style="min-width:0;width:100%">@include('guidebooks._sheet')</div>
+<div class="gb-preview">@include('guidebooks._sheet')</div>
 </div>
 <script>
 function esc(s){return s.replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}

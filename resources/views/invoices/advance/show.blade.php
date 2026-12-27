@@ -11,7 +11,7 @@
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:radial-gradient(820px 460px at 92% -12%,rgba(0,170,255,.22),transparent 60%),linear-gradient(165deg,#F7FCFF,#E8F6FF 48%,#DDF1FE);font-family:'Poppins',Arial,Helvetica,sans-serif;color:#12303F;font-size:15px;overflow-x:hidden}
-  .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
+  .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;background:#00629E;color:#fff;text-decoration:none}
   .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}
   .btn.danger{background:#FFF1F4;color:#B4233F;border:1px solid #F3B8C6}
   .topactions{max-width:820px;margin:18px auto 0;padding:0 18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
@@ -33,7 +33,8 @@
 </style>
 @include('partials.frontend-guard')
 </head>
-<body>
+<body class="invoice-standalone">
+@include('invoices._shell-bar', ['shellMax' => '820px'])
 <nav class="mainnav-standalone no-print" aria-label="Navigasi utama">
   <a href="{{ route('trips.index') }}">Daftar Trip</a>
   <a href="{{ route('reminders.index') }}">Reminder H-5</a>

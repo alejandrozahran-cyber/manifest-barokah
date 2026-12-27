@@ -3,6 +3,7 @@
      finansial, disable tombol saat submit, error validasi per-field,
      pemulihan isian form (old) ke form yang benar, label for/id,
      pattern WhatsApp. Tidak mengubah matematika/validasi server. --}}
+<script>try{if(localStorage.getItem("manifest-theme-v2")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <style>
   *,*::before,*::after{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .btn,button,input,select,textarea,summary{min-height:44px}
@@ -12,8 +13,12 @@
   label.checkline,.checkline{min-height:44px}
   summary{display:flex;align-items:center;padding:6px 0}
   nav.mainnav a,nav.mainnav .nav-toggle,.nav-sub a{min-height:44px}
-  /* Submenu Invoice/Lainnya: wrap, bukan scroll horizontal yang overflow. */
-  .nav-sub{flex-wrap:wrap!important;overflow-x:visible!important;overflow-y:visible!important}
+  /* Submenu Invoice/Lainnya: wrap, bukan scroll horizontal.
+     JANGAN overflow:visible !important di sini: panel Lainnya HP
+     (fixed di atas dock) jadi meluber keluar layar dan tidak bisa
+     scroll. Panel dibatasi tingginya + overflow-y:auto di layout;
+     guard hanya memastikan tidak ada scroll horizontal. */
+  .nav-sub{flex-wrap:wrap;overflow-x:hidden}
   .bell{width:44px!important;height:44px!important}
   .logout{min-height:44px}
   table.cal .chip{min-height:44px;display:flex;align-items:center}
@@ -34,7 +39,7 @@
     padding:8px 13px;border:1px solid rgba(0,119,204,.35);border-radius:12px;background:#fff;
     color:#0077CC;text-decoration:none;font-weight:600;box-sizing:border-box}
   nav[aria-label="Pagination Navigation"] a:hover{background:#EAF7FF}
-  nav[aria-label="Pagination Navigation"] span[aria-current]{background:#00AAFF;color:#fff;border-color:#00AAFF}
+  nav[aria-label="Pagination Navigation"] span[aria-current]{background:#00629E;color:#fff;border-color:#00629E}
   nav[aria-label="Pagination Navigation"] span[aria-disabled]{opacity:.45;color:#4E6B7A}
   nav[aria-label="Pagination Navigation"] svg{width:18px;height:18px}
   @media (max-width:640px){
@@ -47,7 +52,7 @@
   .pagination{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:18px 0}
   .pagination .page-link{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;
     padding:8px 13px;border:1px solid rgba(0,119,204,.35);border-radius:12px;background:#fff;color:#0077CC;text-decoration:none}
-  .pagination .active .page-link{background:#00AAFF;color:#fff}
+  .pagination .active .page-link{background:#00629E;color:#fff}
 
   /* --- Rapih umum: kata panjang, fokus, tap target, badge status --- */
   .card,.stat,.participant,.notif,.muted,.money,.list-row{overflow-wrap:anywhere}
@@ -87,11 +92,74 @@
   .doc-sign .sign-name{font-weight:700}
   .print-only{display:none}
   input[readonly].auto-amount{background:#EEF4F8;color:#4E6B7A}
+  @media (max-width:1099px){
+    /* Panel Lainnya di atas dock: selalu bisa scroll sendiri,
+       tidak meluber ke atas layar (HP maupun tablet). */
+    .nav-sub{max-height:min(64dvh,calc(100dvh - 148px));overflow-y:auto!important;
+      overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  }
   @media (max-width:640px){
-    /* Submenu sticky tidak memakan separuh layar HP. */
-    .nav-sub{max-height:36dvh;overflow-y:auto!important}
     .page-head>.btn{margin-top:0}
   }
+
+  /* --- Shell halaman invoice mandiri: bar atas (brand + cari +
+     tema) dan mode gelap untuk chrome di sekeliling lembar.
+     Lembar invoice (.sheet) sendiri tetap putih seperti kertas,
+     termasuk saat dicetak. --- */
+  .invoice-shell-bar{max-width:1420px;margin:14px auto 0;padding:10px 14px;
+    width:calc(100% - 36px);display:flex;align-items:center;gap:10px;
+    background:rgba(255,255,255,.88);border:1px solid rgba(11,60,90,.14);
+    border-radius:26px;box-shadow:0 10px 26px rgba(11,60,90,.10);
+    font-family:'Poppins',Arial,sans-serif;box-sizing:border-box}
+  .invoice-shell-bar .shell-brand{flex:1 1 auto;min-width:0;font-weight:800;
+    color:#0B2B40;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .invoice-shell-bar .shell-brand small{display:block;font-weight:500;font-size:11px;
+    letter-spacing:.12em;text-transform:uppercase;color:#47687C}
+  .invoice-shell-bar .shell-action{flex:0 0 auto;display:inline-grid;place-items:center;
+    width:44px;height:44px;border-radius:999px;cursor:pointer;color:#0B2B40;
+    background:rgba(255,255,255,.9);border:1px solid rgba(11,60,90,.18);
+    text-decoration:none;font-family:inherit;padding:0}
+  .invoice-shell-bar .shell-action svg{width:20px;height:20px}
+  .invoice-shell-bar .icon-sun{display:none}
+  html[data-theme="dark"] .invoice-shell-bar .icon-sun{display:block}
+  html[data-theme="dark"] .invoice-shell-bar .icon-moon{display:none}
+  body.embed .invoice-shell-bar{display:none}
+  input::placeholder,textarea::placeholder{opacity:1}
+  html[data-theme="dark"] body.invoice-standalone{
+    background:linear-gradient(165deg,#315E83,#1E4767 55%,#173A57);color:#F2F8FC}
+  html[data-theme="dark"] body.invoice-standalone .invoice-shell-bar,
+  html[data-theme="dark"] body.invoice-standalone .mainnav-standalone{
+    background:rgba(38,72,98,.92);border-color:rgba(190,228,250,.36)}
+  html[data-theme="dark"] body.invoice-standalone .shell-brand{color:#fff}
+  html[data-theme="dark"] body.invoice-standalone .shell-brand small{color:#C9DEEA}
+  html[data-theme="dark"] body.invoice-standalone .shell-action{
+    background:rgba(255,255,255,.16);color:#fff;border-color:rgba(190,228,250,.4)}
+  html[data-theme="dark"] body.invoice-standalone .mainnav-standalone a{color:#EFF7FC}
+  html[data-theme="dark"] body.invoice-standalone .mainnav-standalone a:hover{
+    background:rgba(255,255,255,.16);color:#fff}
+  html[data-theme="dark"] body.invoice-standalone .mainnav-standalone a.active{
+    background:linear-gradient(145deg,#0077CC,#00629E);color:#fff}
+  html[data-theme="dark"] body.invoice-standalone .editpanel{
+    background:rgba(38,72,98,.94);color:#F2F8FC;box-shadow:0 12px 32px rgba(4,26,42,.35)}
+  html[data-theme="dark"] body.invoice-standalone .editpanel input,
+  html[data-theme="dark"] body.invoice-standalone .editpanel select,
+  html[data-theme="dark"] body.invoice-standalone .editpanel textarea{
+    background:rgba(16,44,66,.85);border-color:rgba(190,228,250,.36);color:#fff}
+  html[data-theme="dark"] body.invoice-standalone .editpanel input::placeholder,
+  html[data-theme="dark"] body.invoice-standalone .editpanel textarea::placeholder{
+    color:#E3F1F9;opacity:1}
+  html[data-theme="dark"] body.invoice-standalone .editpanel a{color:#BDE9FF}
+  html[data-theme="dark"] body.invoice-standalone .hint,
+  html[data-theme="dark"] body.invoice-standalone .topactions h1{color:#EFF7FC}
+  html[data-theme="dark"] body.invoice-standalone .totals-box{
+    background:rgba(16,44,66,.72);border-color:rgba(190,228,250,.32)}
+  html[data-theme="dark"] body.invoice-standalone .btn.ghost{
+    background:rgba(255,255,255,.16);color:#fff;border-color:rgba(190,228,250,.42)}
+  @media (max-width:640px){
+    .invoice-shell-bar{width:calc(100% - 24px);padding:9px 12px;border-radius:22px}
+    .invoice-shell-bar .shell-brand{font-size:14.5px}
+  }
+  @media print{.invoice-shell-bar{display:none!important}}
   @page{margin:10mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);
     font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#555}}
   @media print{
@@ -596,7 +664,24 @@
     confirmPw.addEventListener('input', check);
   }
 
+  function setupThemeToggles() {
+    // Halaman layout utama sudah mengikat tombolnya sendiri
+    // (data-theme-bound); halaman invoice mandiri diikat di sini
+    // supaya tidak terjadi toggle ganda yang saling meniadakan.
+    document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+      if (btn.dataset.themeBound) return;
+      btn.dataset.themeBound = '1';
+      btn.addEventListener('click', function () {
+        var dark = document.documentElement.dataset.theme === 'dark';
+        if (dark) { delete document.documentElement.dataset.theme; }
+        else { document.documentElement.dataset.theme = 'dark'; }
+        try { localStorage.setItem('manifest-theme-v2', dark ? 'light' : 'dark'); } catch (e) {}
+      });
+    });
+  }
+
   function init() {
+    setupThemeToggles();
     setupMoneyInputs();
     associateLabels();
     waPatterns();

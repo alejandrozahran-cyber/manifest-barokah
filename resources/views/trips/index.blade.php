@@ -13,7 +13,7 @@
 </div>
 
 
-<div id="react-trip-dashboard">
+<div class="trip-dashboard">
 <div class="grid">
     <div class="stat"><div class="label">Total uang masuk</div><div class="value">{{ Rupiah::format($totalMoneyIn) }}</div></div>
     <div class="stat"><div class="label">Total belum lunas</div><div class="value">{{ Rupiah::format($totalOutstanding) }}</div></div>
@@ -54,33 +54,9 @@
 @endforelse
 </div>
 {{ $trips->links() }}
-@php
-    $reactTripData = [
-        'totalMoneyIn' => $totalMoneyIn,
-        'totalOutstanding' => $totalOutstanding,
-        'totalTrips' => $trips->total(),
-        'trips' => $trips->map(fn ($trip) => [
-            'id' => $trip->id,
-            'name' => $trip->name,
-            'date' => $trip->departure_date->translatedFormat('l, d F Y'),
-            'price' => $trip->price_per_person,
-            'url' => route('trips.show', $trip),
-            'photo' => $trip->photoUrl(),
-            'participants' => $trip->participants_count.' nama ('.$trip->seatsTaken().' org)',
-            'seatsLeft' => $trip->seatsLeft(),
-            'seatsTaken' => $trip->seatsTaken(),
-            'quota' => $trip->seat_quota,
-            'moneyIn' => $trip->moneyIn(),
-            'outstanding' => $trip->moneyOutstanding(),
-        ])->values(),
-    ];
-@endphp
-<script type="application/json" id="react-trip-data">@json($reactTripData)</script>
-<script defer src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
-<script defer src="{{ asset('js/react-manifest.js') }}?v=2"></script>
-
+{{-- Daftar trip dirender Blade langsung. Island React via CDN
+     jsdelivr dihapus: CSP script-src 'self' memblokirnya, dan
+     tampilannya sama persis dengan Blade di atas. --}}
 <h2>Buat dari template</h2>
 @foreach ($templates as $i => $template)
     <div class="card">

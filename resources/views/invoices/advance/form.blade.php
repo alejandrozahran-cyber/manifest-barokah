@@ -19,7 +19,7 @@
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:radial-gradient(820px 460px at 92% -12%,rgba(0,170,255,.22),transparent 60%),linear-gradient(165deg,#F7FCFF,#E8F6FF 48%,#DDF1FE);font-family:'Poppins',Arial,Helvetica,sans-serif;color:#12303F;font-size:15px;overflow-x:hidden}
-  .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;background:#00AAFF;color:#fff;text-decoration:none}
+  .btn{display:inline-block;border:0;cursor:pointer;font-family:inherit;font-weight:700;font-size:14px;padding:11px 18px;border-radius:10px;background:#00629E;color:#fff;text-decoration:none}
   .btn.wa{background:#25D366;color:#06351a}.btn.yellow{background:#FFBC11;color:#4a3500}
   .btn.ghost{background:#fff;color:#0077CC;border:1.5px solid #9fdcff}
   .btn.danger{background:#FFF1F4;color:#B4233F;border:1px solid #F3B8C6;padding:8px 12px}
@@ -50,7 +50,7 @@
   .mainnav-standalone a{display:inline-flex;align-items:center;flex:0 0 auto;min-height:44px;
     padding:10px 16px;border-radius:999px;color:#33566B;text-decoration:none;font-weight:600;font-size:13.5px;white-space:nowrap}
   .mainnav-standalone a:hover{background:#EAF7FF;color:#0077CC}
-  .mainnav-standalone a.active{color:#fff;font-weight:700;background:linear-gradient(145deg,#33BEFF,#00AAFF 45%,#0077CC)}
+  .mainnav-standalone a.active{color:#fff;font-weight:700;background:linear-gradient(145deg,#0077CC,#00629E)}
   @media print{.mainnav-standalone{display:none}}
   .topactions h1{font-size:24px;margin:0 12px 0 0;color:#0B2B40}
   @media (max-width:980px){.editwrap{grid-template-columns:minmax(0,1fr)}}
@@ -75,7 +75,8 @@
 @include('partials.frontend-guard')
 <style>#print-blocked-msg{display:none}@media print{body.print-blocked .sheet,body.print-blocked .hint{display:none!important}body.print-blocked #print-blocked-msg{display:block!important;font-family:Arial,sans-serif;padding:24px}}</style>
 </head>
-<body>
+<body class="invoice-standalone">
+@include('invoices._shell-bar', ['shellMax' => '1420px'])
 <nav class="mainnav-standalone no-print" aria-label="Navigasi utama">
   <a href="{{ route('trips.index') }}">Daftar Trip</a>
   <a href="{{ route('reminders.index') }}">Reminder H-5</a>

@@ -62,7 +62,7 @@
 </div>
 
 <div class="card"><h2 style="margin-top:0">Media Promosi Elena Travel ✈️</h2>
-<p class="muted">Gambar promosi digenerate Gemini (stacking key), tanpa harga/fasilitas karangan. Video: prompt siap pakai untuk Google Flow/Veo; generate video otomatis belum aktif karena provider video gratis via API belum terbukti tersedia.</p>
+<p class="muted">Gambar promosi dibuat dengan AI, tanpa harga/fasilitas karangan. Video: prompt siap pakai untuk Google Flow/Veo; generate video otomatis belum aktif.</p>
 @if($errors->has('media'))<p class="badge belum">{{ $errors->first('media') }}</p>@endif
 <p class="row">
 <form method="POST" action="{{ route('packages.ai-image',$package) }}">@csrf<button class="btn small">Generate Gambar Promosi</button></form>
