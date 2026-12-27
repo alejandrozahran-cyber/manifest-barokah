@@ -65,6 +65,12 @@ class DatabaseBackup
         'marketing_monthly_stats' => [],
         'marketing_follower_snapshots' => [],
         'guidebooks' => [],
+        // Modul Buat Paket (Elena): harga vendor, paket + item
+        // snapshot-nya, dan memori AI ikut backup/restore.
+        'vendor_prices' => [],
+        'tour_packages' => [],
+        'tour_package_items' => [],
+        'ai_memories' => [],
         'audit_logs' => [],
     ];
 
@@ -115,23 +121,44 @@ class DatabaseBackup
 
     public static function create(): string
     {
+        $lock = self::acquireLock();
+        try {
+            return self::createLocked();
+        } finally {
+            self::releaseLock($lock);
+        }
+    }
+
+    /**
+     * Buat backup dengan lock sudah dipegang pemanggil (restore
+     * memakainya untuk backup pra-restore tanpa deadlock lock).
+     * $tolerateMissingFiles hanya untuk pra-restore: file yang
+     * dirujuk data tapi sudah hilang/kegedean dicatat di
+     * missing_files, bukan menggagalkan backup data-nya — keadaan
+     * rusak justru saat restore paling dibutuhkan.
+     */
+    private static function createLocked(
+        string $label = '', bool $tolerateMissingFiles = false, ?string $protectPath = null): string
+    {
         if (self::encryptionKey() === null) {
             throw new \RuntimeException(
                 'APP_KEY kosong: backup ditolak supaya data peserta '
                 .'tidak tersimpan plaintext. Isi APP_KEY dulu.');
         }
-        $lock = self::acquireLock();
         try {
             File::ensureDirectoryExists(self::directory());
-            $stamp = now()->format('Ymd-His').'-'.Str::lower(Str::random(6));
+            $stamp = ($label !== '' ? $label.'-' : '')
+                .now()->format('Ymd-His').'-'.Str::lower(Str::random(6));
             [$data, $counts, $skipped] = self::exportTables();
-            $files = self::collectFiles($data);
+            $missingFiles = [];
+            $files = self::collectFiles($data, $tolerateMissingFiles, $missingFiles);
             $payload = [
                 'app' => 'Barokah Manifest',
                 'format' => 'json',
                 'created_at' => now()->toIso8601String(),
                 'data' => $data,
                 'files' => $files,
+                'missing_files' => $missingFiles,
             ];
             $json = json_encode($payload, JSON_UNESCAPED_UNICODE);
             if ($json === false) {
@@ -159,6 +186,8 @@ class DatabaseBackup
             $checksum = hash_file('sha256', $target);
             $meta = [
                 'app' => 'Barokah Manifest',
+                'label' => $label !== '' ? $label : null,
+                'missing_files' => $missingFiles,
                 'created_at' => $createdAt,
                 'format' => 'json',
                 'encrypted' => true,
@@ -174,14 +203,12 @@ class DatabaseBackup
             File::put($target.'.sha256', $checksum.'  '.basename($target)."\n");
             File::put($target.'.meta.json', json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 
-            self::prune();
+            self::prune(protect: $protectPath !== null ? [$protectPath] : []);
 
             return $target;
         } catch (\Throwable $e) {
             Log::error('Backup database gagal: '.$e->getMessage(), ['exception' => $e]);
             throw $e;
-        } finally {
-            self::releaseLock($lock);
         }
     }
 
@@ -235,13 +262,13 @@ class DatabaseBackup
      * backup seperti itu baru ketahuan tidak lengkap saat restore,
      * ketika file aslinya mungkin sudah tidak ada lagi.
      */
-    private static function collectFiles(array $data): array
+    private static function collectFiles(array $data, bool $tolerateMissing = false, array &$missingFiles = []): array
     {
         $files = [];
         $problems = [];
         $totalBytes = 0;
         $add = function (string $kind, ?string $path, ?string $full)
-        use (&$files, &$problems, &$totalBytes) {
+        use (&$files, &$problems, &$totalBytes, $tolerateMissing) {
             if (! $path || ! $full) {
                 return;
             }
@@ -260,21 +287,36 @@ class DatabaseBackup
             }
             $size = filesize($full);
             if ($size === false || $size > self::MAX_FILE_BYTES) {
+                if ($tolerateMissing) {
+                    $problems[$path] = $path.' (file melebihi batas backup, dilewati di backup pra-restore)';
+
+                    return;
+                }
                 throw new \RuntimeException(
                     'Backup ditolak: file '.$path.' berukuran '
                     .round(($size ?: 0) / 1048576, 1).' MB, melebihi batas '
                     .(self::MAX_FILE_BYTES / 1048576).' MB per file supaya backup '
                     .'tetap bisa di-restore. Perkecil/ganti foto itu dulu.');
             }
-            $totalBytes += $size;
-            if ($totalBytes > self::MAX_TOTAL_FILE_BYTES) {
+            if ($totalBytes + $size > self::MAX_TOTAL_FILE_BYTES) {
+                if ($tolerateMissing) {
+                    $problems[$path] = $path.' (total file melebihi batas backup, dilewati di backup pra-restore)';
+
+                    return;
+                }
                 throw new \RuntimeException(
                     'Backup ditolak: total foto/TTD melebihi batas '
                     .(self::MAX_TOTAL_FILE_BYTES / 1048576).' MB supaya backup '
                     .'tetap bisa di-restore. Hapus foto lama yang tidak dipakai dulu.');
             }
+            $totalBytes += $size;
             $bytes = file_get_contents($full);
             if ($bytes === false) {
+                if ($tolerateMissing) {
+                    $problems[$path] = $path.' (file tidak bisa dibaca, dilewati di backup pra-restore)';
+
+                    return;
+                }
                 throw new \RuntimeException('Backup ditolak: file '.$path.' tidak bisa dibaca.');
             }
             $files[] = [
@@ -309,6 +351,18 @@ class DatabaseBackup
                 }
             }
         }
+        foreach ($data['tour_packages'] ?? [] as $package) {
+            $path = $package['promo_image_path'] ?? null;
+            if (! is_string($path) || trim($path) === '') {
+                continue;
+            }
+            // Gambar promo Elena di disk public: package-media/...
+            if (self::relativeAfterPrefix($path, 'package-media/') !== null) {
+                $add('package_promo', $path, storage_path('app/public/'.$path));
+            } else {
+                $problems[$path] = $path.' (path gambar promo tidak dikenal/tidak aman)';
+            }
+        }
         $signaturePaths = [];
         foreach ($data['invoice_signers'] ?? [] as $signer) {
             $signaturePaths[] = $signer['signature_path'] ?? null;
@@ -335,6 +389,13 @@ class DatabaseBackup
             }
         }
 
+        if ($problems !== [] && $tolerateMissing) {
+            // Backup pra-restore: catat yang hilang, data tetap
+            // ter-backup; restore backup ini nanti tahu file mana
+            // yang memang sudah tidak ada sebelum restore.
+            $missingFiles = array_keys($problems);
+            $problems = [];
+        }
         if ($problems !== []) {
             $daftar = array_values($problems);
             $tampil = implode('; ', array_slice($daftar, 0, 20));
@@ -532,6 +593,36 @@ class DatabaseBackup
         // File divalidasi + distaging SEBELUM database disentuh:
         // file .php/traversal/collision tidak pernah sampai disk tujuan.
         $stagedFiles = self::stageRestoreFiles($payload['files'] ?? []);
+        // Gambar promo yang dirujuk data wajib ikut di backup
+        // (kecuali tercatat missing_files di backup pra-restore,
+        // artinya file itu memang sudah hilang sebelum restore).
+        $stagedPaths = array_column($stagedFiles, 'path');
+        $knownMissing = is_array($payload['missing_files'] ?? null) ? $payload['missing_files'] : [];
+        foreach ($data['tour_packages'] ?? [] as $package) {
+            $promo = $package['promo_image_path'] ?? null;
+            if (is_string($promo) && trim($promo) !== ''
+                && ! in_array($promo, $stagedPaths, true)
+                && ! in_array($promo, $knownMissing, true)) {
+                self::discardStagedFiles($stagedFiles);
+                throw new \RuntimeException(
+                    'Backup tidak lengkap: gambar promo '.$promo
+                    .' dirujuk paket tetapi tidak ada di file backup. Restore ditolak sebelum data disentuh.');
+            }
+        }
+        // Restore itu destruktif (semua tabel dikosongkan): buat
+        // backup keadaan saat ini DULU. Gagal membuat pra-backup =
+        // restore dibatalkan sebelum apa pun dihapus. File yang
+        // sudah hilang ditoleransi+dicatat (missing_files) supaya
+        // keadaan rusak tetap bisa di-restore.
+        try {
+            $preRestoreBackup = self::createLocked(
+                label: 'pre-restore', tolerateMissingFiles: true, protectPath: $path);
+        } catch (\Throwable $e) {
+            self::discardStagedFiles($stagedFiles);
+            throw new \RuntimeException(
+                'Restore dibatalkan: backup pra-restore gagal dibuat ('.$e->getMessage()
+                .'). Data saat ini tidak disentuh.', 0, $e);
+        }
 
         // Password user saat ini dipertahankan (tidak ada di backup).
         // Pencocokan identitas dulu: username/email ternormalisasi
@@ -680,19 +771,45 @@ class DatabaseBackup
                 'Database sudah dipulihkan tetapi file foto/TTD gagal ditulis: '
                 .$e->getMessage().' Periksa izin folder lalu restore ulang.', 0, $e);
         }
-        self::deleteOrphanRestoredFiles($data);
-        // Token idempotency web (cache) tidak bisa dienumerasi:
-        // naikkan versi namespace-nya supaya token lama tidak berlaku.
-        \Illuminate\Support\Facades\Cache::forever(
-            'idem:web:version',
-            (int) \Illuminate\Support\Facades\Cache::get('idem:web:version', 1) + 1);
-        AuditLog::record('backup.restored',
-            'Backup dipulihkan dari '.basename($path).' ('.array_sum($counts).' baris, '
-            .$filesWritten.' file).',
-            details: ['file' => basename($path), 'tables' => $counts, 'files' => $filesWritten],
-            strict: true);
+        // Titik ini database+file SUDAH ter-commit. Kegagalan
+        // langkah pasca-commit (orphan sweep, cache, audit) tidak
+        // boleh dilaporkan sebagai restore gagal — pengguna akan
+        // mengulang restore destruktif yang sebenarnya sukses.
+        // Catat sebagai peringatan di hasil + log.
+        $warnings = [];
+        try {
+            self::deleteOrphanRestoredFiles($data);
+        } catch (\Throwable $e) {
+            $warnings[] = 'Pembersihan file yatim gagal: '.$e->getMessage();
+            Log::warning('Restore: orphan sweep gagal', ['exception' => $e]);
+        }
+        try {
+            // Token idempotency web (cache) tidak bisa dienumerasi:
+            // naikkan versi namespace-nya supaya token lama tidak berlaku.
+            \Illuminate\Support\Facades\Cache::forever(
+                'idem:web:version',
+                (int) \Illuminate\Support\Facades\Cache::get('idem:web:version', 1) + 1);
+        } catch (\Throwable $e) {
+            $warnings[] = 'Invalidasi token idempotency gagal: '.$e->getMessage();
+            Log::warning('Restore: cache idempotency gagal', ['exception' => $e]);
+        }
+        $auditRecorded = true;
+        try {
+            AuditLog::record('backup.restored',
+                'Backup dipulihkan dari '.basename($path).' ('.array_sum($counts).' baris, '
+                .$filesWritten.' file). Backup pra-restore: '.basename($preRestoreBackup).'.',
+                details: ['file' => basename($path), 'tables' => $counts, 'files' => $filesWritten,
+                    'pre_restore_backup' => basename($preRestoreBackup)],
+                strict: true);
+        } catch (\Throwable $e) {
+            $auditRecorded = false;
+            $warnings[] = 'Restore BERHASIL tetapi audit log gagal dicatat: '.$e->getMessage();
+            Log::error('Restore berhasil, audit log gagal', ['exception' => $e]);
+        }
 
-        return ['tables' => $counts, 'files' => $filesWritten];
+        return ['tables' => $counts, 'files' => $filesWritten,
+            'pre_restore_backup' => basename($preRestoreBackup),
+            'audit_recorded' => $auditRecorded, 'warnings' => $warnings];
     }
 
     /** Normalisasi identitas user: trim + huruf kecil ('' bila kosong). */
@@ -833,6 +950,12 @@ class DatabaseBackup
             'purchase_order_items' => [['purchase_order_id', 'purchase_orders'], ['inventory_item_id', 'inventory_items']],
             'inventory_movements' => [['inventory_item_id', 'inventory_items'], ['purchase_order_id', 'purchase_orders']],
             'receipts' => [['manual_invoice_id', 'manual_invoices']],
+            'vendor_prices' => [['updated_by', 'users']],
+            'tour_packages' => [['created_by', 'users']],
+            'tour_package_items' => [
+                ['tour_package_id', 'tour_packages'], ['vendor_price_id', 'vendor_prices'],
+            ],
+            'ai_memories' => [['user_id', 'users'], ['tour_package_id', 'tour_packages']],
         ];
         foreach ($references as $table => $columns) {
             if (! array_key_exists($table, $data)) {
@@ -971,6 +1094,9 @@ class DatabaseBackup
                 } elseif ($kind === 'guidebook_photo'
                     && ($relative = self::relativeAfterPrefix($path, 'images/guidebooks/')) !== null) {
                     $target = public_path('images/guidebooks/'.$relative);
+                } elseif ($kind === 'package_promo'
+                    && ($relative = self::relativeAfterPrefix($path, 'package-media/')) !== null) {
+                    $target = storage_path('app/public/package-media/'.$relative);
                 } elseif ($kind === 'signature'
                     && ($relative = self::relativeAfterPrefix($path, 'private/signatures/')) !== null) {
                     $target = storage_path('app/private/signatures/'.$relative);
@@ -1028,6 +1154,7 @@ class DatabaseBackup
                 }
                 unset($bytes);
                 $staged[] = [
+                    'path' => $path,
                     'target' => $target, 'staged' => $stagedPath,
                     'signature_from' => $signatureFrom, 'signature_to' => $signatureTo,
                 ];
@@ -1156,9 +1283,19 @@ class DatabaseBackup
                 }
             }
         };
+        $referencedPromos = [];
+        foreach ($data['tour_packages'] ?? [] as $package) {
+            $relative = is_string($package['promo_image_path'] ?? null)
+                ? self::relativeAfterPrefix($package['promo_image_path'], 'package-media/')
+                : null;
+            if ($relative !== null) {
+                $referencedPromos[$relative] = true;
+            }
+        }
         $sweep(public_path('images/trips'), $referencedPhotos);
         $sweep(public_path('images/guidebooks'), $referencedGuidebookPhotos);
         $sweep(storage_path('app/private/signatures'), $referencedSignatures);
+        $sweep(storage_path('app/public/package-media'), $referencedPromos);
     }
 
     /** Verifikasi checksum file backup terhadap file .sha256 pendamping. */
@@ -1188,7 +1325,7 @@ class DatabaseBackup
      * 30 hari terakhir. Membuat banyak backup dalam satu hari tidak
      * bisa menggeser keluar backup hari-hari sebelumnya.
      */
-    public static function prune(int $keep = 12): void
+    public static function prune(int $keep = 12, array $protect = []): void
     {
         if (! File::exists(self::directory())) {
             return;
@@ -1197,6 +1334,15 @@ class DatabaseBackup
             ->reject(fn ($f) => self::isSidecarOrTemp($f->getFilename()))
             ->sortByDesc(fn ($f) => $f->getMTime())->values();
         $keepPaths = $backups->take($keep)->map(fn ($f) => $f->getPathname())->all();
+        // File yang sedang di-restore tidak boleh ter-prune oleh
+        // pembuatan backup pra-restore.
+        foreach ($protect as $protected) {
+            $keepPaths[] = $protected;
+            $real = realpath($protected);
+            if ($real !== false) {
+                $keepPaths[] = $real;
+            }
+        }
         $seenDays = [];
         $cutoff = now()->subDays(30)->timestamp;
         foreach ($backups as $f) {

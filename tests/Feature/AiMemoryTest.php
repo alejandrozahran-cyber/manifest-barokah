@@ -42,7 +42,7 @@ class AiMemoryTest extends TestCase
         foreach ([
             'WA peserta 081234567890 minta dihubungi',
             'Rekening pembayaran 1234567890123 atas nama pelanggan',
-            'API key gemini AIzaSyContohKunciRahasia123',
+            'API key gemini contoh-kunci-palsu
             'Password admin jangan lupa',
         ] as $content) {
             $this->actingAs($user)->post('/memori-elena', [
@@ -108,7 +108,13 @@ class AiMemoryTest extends TestCase
 
         $this->actingAs($user)->postJson("/buat-paket/{$package->id}/ai-chat", ['message' => 'Buatkan paket sekolah'])
             ->assertOk()->assertJson(['memories_saved' => 1]);
-        $this->assertDatabaseHas('ai_memories', ['content' => 'Rombongan sekolah minta makan 3x.', 'source' => 'ai']);
+        // Usulan AI = draft nonaktif milik user, belum masuk prompt
+        // sampai diaktifkan manual (anti prompt injection).
+        $this->assertDatabaseHas('ai_memories', ['content' => 'Rombongan sekolah minta makan 3x.',
+            'source' => 'ai', 'scope' => 'user', 'is_active' => 0]);
+        $this->assertSame([], array_filter(
+            AiMemoryService::relevantFor($user, []),
+            fn ($m) => str_contains($m['content'], 'makan 3x')));
         $this->assertSame(0, AiMemory::where('content', 'like', '%081234567890%')->count());
         Http::assertSent(fn ($request) => str_contains($request->body(), 'jangan tawarkan rafting untuk TK'));
     }

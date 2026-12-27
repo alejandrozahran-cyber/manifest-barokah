@@ -13,16 +13,16 @@ class PackageCalculator
     /** Biaya satu item untuk jumlah peserta bayar tertentu. */
     public static function itemCost(array $item, int $paying, int $foc, int $crew, int $days, int $nights): int
     {
-        $price = (int) ($item['unit_price'] ?? 0);
-        $mult = max(1, (int) ($item['multiplier'] ?? 1));
+        $price = max(0, (int) ($item['unit_price'] ?? 0));
+        $mult = min(100, max(1, (int) ($item['multiplier'] ?? 1)));
         $heads = $paying + $foc; // FOC ikut makan/tiket/hotel, tidak bayar
         $all = $heads + $crew;
 
         return match ($item['unit'] ?? 'per_pax') {
             'per_group' => $price * $mult,
-            'per_room_night' => $price * (int) ceil($heads / max(1, (int) ($item['occupancy'] ?? 2))) * max(1, $nights) * $mult,
-            'per_vehicle_day' => $price * (int) ceil($all / max(1, (int) ($item['capacity'] ?? 50))) * max(1, $days) * $mult,
-            'per_unit' => (int) round($price * (float) ($item['quantity'] ?? 1)) * $mult,
+            'per_room_night' => $price * (int) ceil($heads / min(20, max(1, (int) ($item['occupancy'] ?? 2)))) * max(1, $nights) * $mult,
+            'per_vehicle_day' => $price * (int) ceil($all / min(500, max(1, (int) ($item['capacity'] ?? 50)))) * max(1, $days) * $mult,
+            'per_unit' => (int) round($price * min(1000.0, max(0.0, (float) ($item['quantity'] ?? 1)))) * $mult,
             default => $price * $heads * $mult, // per_pax
         };
     }
@@ -44,12 +44,53 @@ class PackageCalculator
      */
     public static function calculate(array $items, array $p): array
     {
-        $paying = max(1, (int) ($p['participants'] ?? 1));
-        $foc = max(0, (int) ($p['foc'] ?? 0));
-        $crew = max(0, (int) ($p['crew'] ?? 0));
-        $days = max(1, (int) ($p['days'] ?? 1));
-        $nights = max(0, (int) ($p['nights'] ?? 0));
-        $rounding = max(1, (int) ($p['rounding'] ?? 1000));
+        $paying = min(10000, max(1, (int) ($p['participants'] ?? 1)));
+        $foc = min(1000, max(0, (int) ($p['foc'] ?? 0)));
+        $crew = min(1000, max(0, (int) ($p['crew'] ?? 0)));
+        $days = min(365, max(1, (int) ($p['days'] ?? 1)));
+        $nights = min(365, max(0, (int) ($p['nights'] ?? 0)));
+        $rounding = min(1000000, max(1, (int) ($p['rounding'] ?? 1000)));
+        // Batas aman persen/nilai (validasi form menolak di pintu
+        // masuk; di sini dijepit supaya data lama/AI tidak pernah
+        // menghasilkan harga mustahil diam-diam): percent_price
+        // margin+fee gabungan tidak boleh >=100% harga, DP tidak
+        // boleh >100%/melebihi harga, anak maks 100%.
+        $warnings = [];
+        $clampPct = function (string $typeKey, string $valueKey, string $label) use (&$p, &$warnings) {
+            $type = $p[$typeKey] ?? 'none';
+            $value = (float) ($p[$valueKey] ?? 0);
+            $max = match ($type) {
+                'percent_price' => 90.0,
+                'percent_cost' => 200.0,
+                default => null,
+            };
+            if ($value < 0 || ($max !== null && $value > $max)) {
+                $warnings[] = $label.' di luar batas aman, dijepit ke '.($value < 0 ? '0' : $max).'.';
+                $p[$valueKey] = $value < 0 ? 0.0 : $max;
+            }
+        };
+        $clampPct('margin_type', 'margin_value', 'Margin');
+        $clampPct('fee_type', 'fee_value', 'Fee');
+        $pctPrice = (float) ((($p['margin_type'] ?? '') === 'percent_price' ? ($p['margin_value'] ?? 0) : 0)
+            + (($p['fee_type'] ?? '') === 'percent_price' ? ($p['fee_value'] ?? 0) : 0));
+        if ($pctPrice >= 100) {
+            $warnings[] = 'Margin+fee persen harga gabungan >=100%, diskalakan ke 95%.';
+            $scale = 95 / $pctPrice;
+            foreach (['margin', 'fee'] as $kind) {
+                if (($p[$kind.'_type'] ?? '') === 'percent_price') {
+                    $p[$kind.'_value'] = (float) $p[$kind.'_value'] * $scale;
+                }
+            }
+        }
+        if (($p['dp_type'] ?? 'percent') !== 'fixed'
+            && ((float) ($p['dp_value'] ?? 0) < 0 || (float) ($p['dp_value'] ?? 0) > 100)) {
+            $warnings[] = 'DP persen di luar 0-100%, dijepit.';
+            $p['dp_value'] = min(100.0, max(0.0, (float) ($p['dp_value'] ?? 0)));
+        }
+        if ((float) ($p['child_percent'] ?? 75) < 0 || (float) ($p['child_percent'] ?? 75) > 100) {
+            $warnings[] = 'Persen harga anak di luar 0-100%, dijepit.';
+            $p['child_percent'] = min(100.0, max(0.0, (float) ($p['child_percent'] ?? 75)));
+        }
 
         $costFor = fn (int $n) => array_sum(array_map(
             fn ($i) => self::itemCost($i, $n, $foc, $crew, $days, $nights), $items));
@@ -99,7 +140,7 @@ class PackageCalculator
         // Single supplement: kamar sendiri = harga kamar/malam x malam,
         // dikurangi bagian per orang yang sudah termasuk harga paket.
         $single = isset($p['single_supplement']) && $p['single_supplement'] !== null && $p['single_supplement'] !== ''
-            ? (int) $p['single_supplement'] : null;
+            ? max(0, (int) $p['single_supplement']) : null;
         if ($single === null) {
             foreach ($items as $i) {
                 if (($i['unit'] ?? '') === 'per_room_night' && (int) ($i['unit_price'] ?? 0) > 0) {
@@ -111,7 +152,7 @@ class PackageCalculator
         }
 
         $dp = ($p['dp_type'] ?? 'percent') === 'fixed'
-            ? (int) ($p['dp_value'] ?? 0)
+            ? min($perPax, max(0, (int) ($p['dp_value'] ?? 0)))
             : (int) round($perPax * (float) ($p['dp_value'] ?? 0) / 100);
 
         return [
@@ -127,6 +168,7 @@ class PackageCalculator
             'child_price' => (int) (ceil($perPax * (float) ($p['child_percent'] ?? 75) / 100 / $rounding) * $rounding),
             'dp_per_pax' => $dp,
             'single_supplement' => $single ?? 0,
+            'input_warnings' => $warnings,
             'item_costs' => array_map(fn ($i) => self::itemCost($i, $paying, $foc, $crew, $days, $nights), $items),
         ];
     }

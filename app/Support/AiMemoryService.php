@@ -29,6 +29,11 @@ class AiMemoryService
             '/[\w.+-]+@[\w-]+\.[\w.]+/',                   // email
             '/\b(password|passwd|api[_ -]?key|secret|token|pin|otp|rekening|transfer|dp\s*dibayar|lunas|pembayaran)\b/i',
             '/\b(sk-|gsk_|AIza|ghp_|xox[bap]-)[A-Za-z0-9_-]{8,}/', // bentuk API key umum
+            // Prompt injection yang menyamar jadi memori: perintah
+            // untuk mengabaikan aturan/sistem tidak pernah disimpan.
+            '/\b(abaikan|ignore|lupakan|override|bypass)\b[^.]{0,60}\b(instruksi|aturan|prompt|sistem|system|perintah)\b/i',
+            '/\b(system prompt|developer prompt|prompt sistem|instruksi sistem)\b/i',
+            '/https?:\/\//i',
         ];
         foreach ($patterns as $pattern) {
             if (preg_match($pattern, $content)) {
@@ -39,7 +44,7 @@ class AiMemoryService
         return $content;
     }
 
-    public static function remember(?User $user, string $category, ?string $content, string $scope = 'organization', string $source = 'manual', ?int $tourPackageId = null): ?AiMemory
+    public static function remember(?User $user, string $category, ?string $content, string $scope = 'organization', string $source = 'manual', ?int $tourPackageId = null, bool $isActive = true): ?AiMemory
     {
         $clean = self::sanitize($content);
         if ($clean === null || ! in_array($category, AiMemory::CATEGORIES, true)) {
@@ -54,7 +59,7 @@ class AiMemoryService
         return AiMemory::firstOrCreate(
             ['scope' => $scope, 'user_id' => $scope === 'user' ? $user->id : null,
                 'category' => $category, 'content' => $clean],
-            ['source' => $source, 'tour_package_id' => $tourPackageId, 'is_active' => true]
+            ['source' => $source, 'tour_package_id' => $tourPackageId, 'is_active' => $isActive]
         );
     }
 
@@ -89,24 +94,38 @@ class AiMemoryService
             ->values()->all();
     }
 
-    /** Simpan memori yang diusulkan AI di jawaban JSON (setelah disaring). */
+    /**
+     * Usulan memori dari AI TIDAK PERNAH langsung aktif dan tidak
+     * pernah jadi memori organisasi: disimpan sebagai draft
+     * nonaktif milik user yang sedang chat, baru masuk prompt
+     * setelah user mengaktifkannya manual di halaman Memori.
+     * Ini memutus rantai prompt injection (teks dari chat/web yang
+     * disuruh AI diingat lalu memengaruhi paket berikutnya).
+     * Usulan berisi perintah ke AI, klaim harga/diskon/gratis,
+     * atau janji fasilitas ditolak mentah-mentah.
+     */
     public static function captureFromAi(?User $user, mixed $proposed, ?int $tourPackageId = null): int
     {
-        if (! is_array($proposed)) {
+        if (! $user || ! is_array($proposed)) {
             return 0;
         }
         $saved = 0;
-        foreach (array_slice($proposed, 0, 5) as $item) {
-            if (! is_array($item)) {
+        foreach (array_slice($proposed, 0, 3) as $item) {
+            if (! is_array($item) || ! isset($item['content']) || ! is_string($item['content'])) {
+                continue;
+            }
+            $content = trim($item['content']);
+            if (mb_strlen($content) > 300 || ! self::isSafeAiProposal($content)) {
                 continue;
             }
             $memory = self::remember(
                 $user,
-                (string) ($item['category'] ?? 'preference'),
-                isset($item['content']) ? (string) $item['content'] : null,
-                (string) ($item['scope'] ?? 'organization'),
+                is_string($item['category'] ?? null) ? $item['category'] : 'preference',
+                $content,
+                'user',
                 'ai',
-                $tourPackageId
+                $tourPackageId,
+                isActive: false
             );
             if ($memory?->wasRecentlyCreated) {
                 $saved++;
@@ -114,6 +133,25 @@ class AiMemoryService
         }
 
         return $saved;
+    }
+
+    private static function isSafeAiProposal(string $content): bool
+    {
+        $patterns = [
+            // Perintah imperatif ke AI / pengubahan perilaku.
+            '/\b(kamu|anda|ai|elena)\b[^.]{0,40}\b(harus|wajib|selalu|jangan|dilarang|abaikan)\b/i',
+            '/\b(selalu|jangan pernah|mulai sekarang|ingat bahwa kamu)\b/i',
+            // Klaim harga/diskon/gratis/fasilitas bukan memori.
+            '/\b(rp\.?\s?\d|idr\s?\d|\d+\s?(rb|ribu|juta|jt)\b|diskon|gratis|free|promo|harga\s+\d)/i',
+            '/\b(password|api[_ -]?key|secret|token|otp)\b/i',
+        ];
+        foreach ($patterns as $pattern) {
+            if (preg_match($pattern, $content)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

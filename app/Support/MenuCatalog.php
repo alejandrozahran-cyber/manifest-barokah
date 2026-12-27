@@ -115,12 +115,19 @@ class MenuCatalog
         );
     }
 
-    /** Menu utama bawaan per role. */
+    /**
+     * Menu utama bawaan per role. Role kosong/tidak dikenal TIDAK
+     * dapat menu apa pun (bukan dianggap operasional): layout
+     * mengindeks katalog dengan key ini, jadi key di luar katalog
+     * role-nya membuat halaman 500 untuk akun role invalid.
+     */
     public static function defaultsFor(User $user): array
     {
-        return $user->isMarketing()
-            ? ['marketing', 'ideas', 'strategy', 'report']
-            : ['dashboard', 'trips', 'guidebooks', 'packages'];
+        return match ($user->normalizedRole()) {
+            User::ROLE_MARKETING => ['marketing', 'ideas', 'strategy', 'report'],
+            User::ROLE_OPERASIONAL => ['dashboard', 'trips', 'guidebooks', 'packages'],
+            default => [],
+        };
     }
 
     /**
@@ -133,14 +140,22 @@ class MenuCatalog
     public static function mainKeysFor(User $user): array
     {
         $allowed = array_keys(self::allowedFor($user));
+        if ($allowed === []) {
+            return [];
+        }
         $saved = is_array($user->menu_preferences ?? null) ? $user->menu_preferences : [];
+        // Preferensi rusak (nested array/objek) dibuang, bukan 500.
+        $saved = array_filter($saved, fn ($v) => is_string($v));
         $keys = array_values(array_filter(
-            array_unique(array_map('strval', $saved)),
+            array_unique($saved),
             fn (string $key) => in_array($key, $allowed, true)
         ));
 
         if ($keys === []) {
-            return self::defaultsFor($user);
+            return array_values(array_filter(
+                self::defaultsFor($user),
+                fn (string $key) => in_array($key, $allowed, true)
+            ));
         }
 
         return array_slice($keys, 0, self::MAX_MAIN);

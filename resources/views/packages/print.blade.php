@@ -13,16 +13,15 @@ td,th{border:1px solid #d7e5ee;padding:8px;text-align:left}.no-print{margin-bott
 @if($package->customer_name)• untuk {{ $package->customer_name }}@endif</div></div>
 <p>Assalamualaikum wr. wb. Dengan hormat, kami sampaikan penawaran paket wisata berikut. Harga dan fasilitas fleksibel menyesuaikan kebutuhan Bapak/Ibu.</p>
 @if($package->promo_image_path)<p><img src="{{ asset('storage/'.$package->promo_image_path) }}" alt="" style="max-width:100%;border-radius:12px"></p>@endif
-<h2>Itinerary</h2><p style="white-space:pre-line">{{ $package->itinerary }}</p>
+<h2>Itinerary</h2><p style="white-space:pre-line">{{ \App\Support\AiPackageAssistant::stripPriceClaims((string) $package->itinerary) }}</p>
 <p><em>Agenda sewaktu-waktu dapat berubah menyesuaikan kondisi di lapangan.</em></p>
 <h2>Harga Paket</h2>
 <p class="price">{{ \App\Support\Rupiah::format($calc['price_per_pax']) }} / pax</p>
 <p>Minimal {{ $package->participants }} pax • DP {{ \App\Support\Rupiah::format($calc['dp_per_pax']) }}/pax •
 Harga anak {{ \App\Support\Rupiah::format($calc['child_price']) }} •
 Single supplement {{ \App\Support\Rupiah::format($calc['single_supplement']) }}</p>
-<h2>Include</h2><p style="white-space:pre-line">{{ $package->includes }}</p>
-<h2>Exclude</h2><p style="white-space:pre-line">{{ $package->excludes }}</p>
-@if($package->notes)<h2>Catatan</h2><p style="white-space:pre-line">{{ $package->notes }}</p>@endif
+<h2>Include</h2><p style="white-space:pre-line">{{ \App\Support\AiPackageAssistant::stripPriceClaims((string) $package->includes) }}</p>
+<h2>Exclude</h2><p style="white-space:pre-line">{{ \App\Support\AiPackageAssistant::stripPriceClaims((string) $package->excludes) }}</p>
 <p>Harga terhitung dari wilayah {{ $package->departure_city ?: 'titik berangkat' }}, belum termasuk pajak, dan dapat berubah sesuai jumlah peserta, lokasi wisata, hotel, dan musim. Pembayaran hanya melalui rekening perusahaan PT Bina Barokah Sejahtera.</p>
 <p>Hormat kami,<br><strong>Barokah Tour Indonesia</strong><br>WA 0859-3000-5544 • @barokahtour_indonesia</p>
 <script>window.addEventListener('load',function(){setTimeout(function(){window.print()},400)});</script>

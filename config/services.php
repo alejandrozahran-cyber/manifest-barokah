@@ -33,7 +33,7 @@ return [
         'gemini_key' => env('GEMINI_API_KEY'),
         'gemini_keys' => env('GEMINI_API_KEYS'),
         'gemini_image_model' => env('GEMINI_IMAGE_MODEL', 'gemini-2.5-flash-image'),
-        'gemini_model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
+        'gemini_model' => env('GEMINI_MODEL', 'gemini-flash-latest'),
         'groq_key' => env('GROQ_API_KEY'),
         'groq_keys' => env('GROQ_API_KEYS'),
         'groq_model' => env('GROQ_MODEL', 'llama-3.3-70b-versatile'),

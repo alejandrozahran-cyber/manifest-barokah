@@ -26,7 +26,7 @@ class TourPackageTest extends TestCase
         return VendorPrice::create($over + [
             'category' => 'tiket', 'name' => 'Tiket Pahawang', 'destination' => 'Lampung',
             'vendor_name' => 'Andreas Resort', 'unit' => 'per_pax', 'price' => 300000,
-            'verified_at' => now()->format('Y-m-d'),
+            'source_note' => 'WA vendor uji', 'verified_at' => now()->format('Y-m-d'),
         ]);
     }
 
@@ -58,7 +58,7 @@ class TourPackageTest extends TestCase
         $this->actingAs($user)->post('/harga-vendor', [
             'category' => 'tiket', 'name' => 'Tiket Pahawang', 'destination' => 'Lampung',
             'vendor_name' => 'Andreas Resort', 'unit' => 'per_pax', 'price' => 300000,
-            'verified_at' => now()->format('Y-m-d'), 'source_note' => 'WA vendor',
+            'source_note' => 'WA vendor uji', 'verified_at' => now()->format('Y-m-d'), 'source_note' => 'WA vendor',
         ])->assertRedirect();
         $vendor = VendorPrice::first();
         $this->assertSame($user->id, $vendor->updated_by);

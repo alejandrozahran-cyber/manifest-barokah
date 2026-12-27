@@ -22,8 +22,34 @@ class VendorPrice extends Model
         return ! $this->verified_at || $this->verified_at->lt(now()->subDays(self::STALE_DAYS)->startOfDay());
     }
 
+    /**
+     * Terverifikasi hanya bila harga, vendor, DAN catatan sumbernya
+     * jelas (mis. "WA vendor, untuk 38 pax"), masih segar, dan aktif.
+     * source_note kosong = belum terverifikasi walau verified_at baru.
+     */
     public function isVerified(): bool
     {
-        return $this->price > 0 && trim((string) $this->vendor_name) !== '' && ! $this->isStale();
+        return $this->is_active && $this->price > 0
+            && trim((string) $this->vendor_name) !== ''
+            && trim((string) $this->source_note) !== ''
+            && ! $this->isStale();
+    }
+
+    public function problem(): ?string
+    {
+        if (! $this->is_active) {
+            return 'harga vendor nonaktif';
+        }
+        if ($this->price <= 0) {
+            return 'harga belum ada — perlu cek vendor';
+        }
+        if (trim((string) $this->vendor_name) === '' || trim((string) $this->source_note) === '') {
+            return 'sumber/catatan sumber belum jelas — belum terverifikasi';
+        }
+        if ($this->isStale()) {
+            return 'harga lama >30 hari — cek lagi ke vendor';
+        }
+
+        return null;
     }
 }
