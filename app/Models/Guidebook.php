@@ -16,7 +16,7 @@ class Guidebook extends Model
     public const EDITABLE = [
         'cover_title','cover_subtitle','destination','date_text',
         'crew','itinerary_title','itinerary_route','itinerary','itinerary_note',
-        'participants','total_seats','bus_facilities','bus_name','hotel_name','rooms',
+        'participants','total_seats','seat_start','seats_left','seats_right','back_row_seats','bus_facilities','bus_name','hotel_name','rooms',
     ];
 
     public static function defaultContent(): array
@@ -33,6 +33,10 @@ class Guidebook extends Model
             'itinerary_note' => "NB : Agenda suatu saat dapat berubah menyesuaikan kondisi dilapangan\n*B: Breakfast, L: Lunch, D: Dinner",
             'participants' => '',
             'total_seats' => '51',
+            'seat_start' => '1',
+            'seats_left' => '2',
+            'seats_right' => '2',
+            'back_row_seats' => '5',
             'bus_facilities' => "AC\nTV LCD\nKaraoke\nReclining Seat\nCharger HP",
             'bus_name' => 'CITY TRANS UTAMA',
             'hotel_name' => '',
@@ -60,6 +64,33 @@ class Guidebook extends Model
         $total = (int) $this->field('total_seats');
         if ($total === 0) return self::DEFAULT_TOTAL_SEATS;
         return max(self::MIN_TOTAL_SEATS, min(self::MAX_TOTAL_SEATS, $total));
+    }
+    /**
+     * Pengaturan nomor kursi denah duduk, bisa disesuaikan per bus:
+     * nomor awal (bus yang penomorannya tidak mulai 1), kursi kiri/
+     * kanan lorong (2-2, 2-3, 3-2, dst), dan kursi baris belakang
+     * menyatu. Data lama/rusak dijepit ke batas wajar.
+     */
+    public function seatConfig(): array
+    {
+        $clamp = function (string $key, int $min, int $max, int $default) {
+            $v = trim($this->field($key));
+            return max($min, min($max, is_numeric($v) ? (int) $v : $default));
+        };
+        $left = $clamp('seats_left', 0, 4, 2);
+        $right = $clamp('seats_right', 0, 4, 2);
+        if ($left + $right < 1) { $left = 2; $right = 2; }
+        return [
+            'start' => $clamp('seat_start', 1, 99, 1),
+            'left' => $left,
+            'right' => $right,
+            'back' => max(0, min(8, (int) $this->field('back_row_seats'))),
+        ];
+    }
+    /** Nomor kursi tampil untuk posisi ke-$pos (1 = kursi pertama). */
+    public function seatNumber(int $pos): int
+    {
+        return $this->seatConfig()['start'] + $pos - 1;
     }
     public function coverPhoto(int $n): ?string
     {

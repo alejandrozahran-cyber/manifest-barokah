@@ -198,6 +198,11 @@ class GuidebookController extends Controller
         // merender ribuan kursi. Batas sama dengan editor kursi.
         $rules['content.total_seats'] = ['nullable', 'integer',
             'min:'.Guidebook::MIN_TOTAL_SEATS, 'max:'.Guidebook::MAX_TOTAL_SEATS];
+        // Pengaturan nomor kursi per bus, sama-sama angka berbatas.
+        $rules['content.seat_start'] = ['nullable', 'integer', 'min:1', 'max:99'];
+        $rules['content.seats_left'] = ['nullable', 'integer', 'min:0', 'max:4'];
+        $rules['content.seats_right'] = ['nullable', 'integer', 'min:0', 'max:4'];
+        $rules['content.back_row_seats'] = ['nullable', 'integer', 'min:0', 'max:8'];
         $data = $request->validate($rules);
         // Hanya field trip yang diterima; bagian tetap tidak bisa diubah dari form.
         $content = array_merge(Guidebook::defaultContent(), $existing?->content ?? []);
@@ -214,6 +219,17 @@ class GuidebookController extends Controller
         $content['total_seats'] = (string) max(Guidebook::MIN_TOTAL_SEATS,
             min(Guidebook::MAX_TOTAL_SEATS,
                 (int) ($content['total_seats'] ?? Guidebook::DEFAULT_TOTAL_SEATS) ?: Guidebook::DEFAULT_TOTAL_SEATS));
+        $probe = new Guidebook(['content' => $content]);
+        $cfg = $probe->seatConfig();
+        if ((int) ($content['seats_left'] ?? 2) + (int) ($content['seats_right'] ?? 2) < 1
+            && array_key_exists('seats_left', $data['content'] ?? [])) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'content.seats_left' => 'Kursi kiri + kanan lorong minimal 1.']);
+        }
+        $content['seat_start'] = (string) $cfg['start'];
+        $content['seats_left'] = (string) $cfg['left'];
+        $content['seats_right'] = (string) $cfg['right'];
+        $content['back_row_seats'] = (string) min($cfg['back'], (int) $content['total_seats']);
         $removePhotos = (array) ($data['remove_photos'] ?? []);
         foreach ([1, 2] as $n) {
             if ($request->hasFile('cover_photo_'.$n)) {
@@ -381,7 +397,7 @@ class GuidebookController extends Controller
             .$p($g->field('itinerary_note'), true, 20).$page
             .$p('DENAH DUDUK', true, 52, '00ADED');
         $names = $g->participantNames(); $total = $g->totalSeats(); $half = (int) ceil($total / 2); $rows = [];
-        for ($i = 1; $i <= $half; $i++) { $j = $i + $half; $rows[] = [$i, $names[$i - 1] ?? '', $j <= $total ? $j : '', $names[$j - 1] ?? '']; }
+        for ($i = 1; $i <= $half; $i++) { $j = $i + $half; $rows[] = [$g->seatNumber($i), $names[$i - 1] ?? '', $j <= $total ? $g->seatNumber($j) : '', $names[$j - 1] ?? '']; }
         $body .= $table(['NO', 'NAMA', 'NO', 'NAMA'], $rows)
             .$p('FASILITAS BUS :', true, 24).$p($g->field('bus_facilities'))
             .$this->imageXml($busPhoto, 4572000, 2286000)

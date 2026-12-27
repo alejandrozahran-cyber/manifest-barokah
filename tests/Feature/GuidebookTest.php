@@ -45,8 +45,42 @@ class GuidebookTest extends TestCase
         $html = $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->getContent();
         $this->assertStringContainsString('font-family:Tahoma', $html);
         $this->assertStringNotContainsString('gb-pt', $html);
-        $this->assertStringContainsString('total>=20 ? total-5 : total', $html);
+        $this->assertStringContainsString('cfg.back', $html);
+        $this->assertStringContainsString('gb-hex1{left:49.9%;top:23.7%', $html);
         $this->assertStringContainsString('gb-hex1', $html);
+    }
+    public function test_nomor_kursi_bisa_disesuaikan_per_bus(): void
+    {
+        $user = $this->operasional();
+        // Bus penomoran mulai 5, konfigurasi 2-3, belakang 6.
+        $this->actingAs($user)->post('/buku-panduan', [
+            'title' => 'Panduan Kursi Custom',
+            'content' => ['total_seats' => '40', 'seat_start' => '5',
+                'seats_left' => '2', 'seats_right' => '3', 'back_row_seats' => '6'],
+            'seat_names' => ['Peserta Awal'],
+        ])->assertRedirect();
+        $g = Guidebook::first();
+        $this->assertSame(['start' => 5, 'left' => 2, 'right' => 3, 'back' => 6], $g->seatConfig());
+        $this->assertSame(5, $g->seatNumber(1));
+        $this->assertSame(44, $g->seatNumber(40));
+        $html = $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()->getContent();
+        $this->assertStringContainsString('"start":5', $html);
+        $this->actingAs($user)->get("/buku-panduan/{$g->id}/edit")->assertOk()
+            ->assertSee('Nomor Kursi Awal')->assertSee('Kursi Baris Belakang');
+        $xml = $this->docxXml($user, $g);
+        $this->assertStringContainsString('>44<', $xml);
+        // Kiri+kanan 0 ditolak, nilai di luar batas ditolak.
+        $this->actingAs($user)->post('/buku-panduan', [
+            'title' => 'Kursi Nol',
+            'content' => ['seats_left' => '0', 'seats_right' => '0'],
+        ])->assertSessionHasErrors('content.seats_left');
+        $this->actingAs($user)->post('/buku-panduan', [
+            'title' => 'Kursi Mustahil',
+            'content' => ['seat_start' => '100'],
+        ])->assertSessionHasErrors('content.seat_start');
+        // Data lama tanpa pengaturan tetap bawaan PDF 1 / 2-2 / 5.
+        $lama = new Guidebook(['content' => ['total_seats' => '51']]);
+        $this->assertSame(['start' => 1, 'left' => 2, 'right' => 2, 'back' => 5], $lama->seatConfig());
     }
     public function test_crew_dinamis_empat_orang_dan_batas_enam(): void
     {

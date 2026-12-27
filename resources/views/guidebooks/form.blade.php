@@ -35,12 +35,13 @@
  'destination'=>'Destinasi','date_text'=>'Tanggal',
  'itinerary_title'=>'Label Itinerary','itinerary_route'=>'Rute Itinerary',
  'itinerary'=>'Itinerary (satu baris: Waktu | Agenda | Keterangan)','itinerary_note'=>'Catatan Itinerary',
- 'total_seats'=>'Total Kursi Bus',
+ 'total_seats'=>'Total Kursi Bus','seat_start'=>'Nomor Kursi Awal','seats_left'=>'Kursi Kiri Lorong','seats_right'=>'Kursi Kanan Lorong','back_row_seats'=>'Kursi Baris Belakang',
  'bus_facilities'=>'Fasilitas Bus (satu per baris)','bus_name'=>'Nama Bus',
  'hotel_name'=>'Nama Hotel (opsional)','rooms'=>'Denah Kamar (opsional, satu baris: Kamar | Penghuni)'] @endphp
 @foreach($fields as $key=>$label)
-@if($key==='total_seats')
-<label>{{ $label }} ({{ \App\Models\Guidebook::MIN_TOTAL_SEATS }}–{{ \App\Models\Guidebook::MAX_TOTAL_SEATS }})<input type="number" name="content[{{ $key }}]" value="{{ old('content.'.$key,$guidebook->totalSeats()) }}" min="{{ \App\Models\Guidebook::MIN_TOTAL_SEATS }}" max="{{ \App\Models\Guidebook::MAX_TOTAL_SEATS }}" step="1" data-preview="{{ $key }}"></label>
+@if(in_array($key,['total_seats','seat_start','seats_left','seats_right','back_row_seats']))
+@php $seatRanges=['total_seats'=>[\App\Models\Guidebook::MIN_TOTAL_SEATS,\App\Models\Guidebook::MAX_TOTAL_SEATS,$guidebook->totalSeats()],'seat_start'=>[1,99,$guidebook->seatConfig()['start']],'seats_left'=>[0,4,$guidebook->seatConfig()['left']],'seats_right'=>[0,4,$guidebook->seatConfig()['right']],'back_row_seats'=>[0,8,$guidebook->seatConfig()['back']]]; @endphp
+<label>{{ $label }} ({{ $seatRanges[$key][0] }}–{{ $seatRanges[$key][1] }})<input type="number" name="content[{{ $key }}]" value="{{ old('content.'.$key,$seatRanges[$key][2]) }}" min="{{ $seatRanges[$key][0] }}" max="{{ $seatRanges[$key][1] }}" step="1" data-preview="{{ $key }}"></label>
 @else
 <label>{{ $label }}<textarea name="content[{{ $key }}]" rows="{{ in_array($key,['itinerary','participants','rooms']) ? 8 : 3 }}" data-preview="{{ $key }}">{{ old('content.'.$key,$guidebook->field($key)) }}</textarea></label>
 @endif
@@ -175,13 +176,20 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
   // nama di atas total itu; nama muncul lagi saat total dinaikkan.
   var seatValues=@json(array_values(old('seat_names', $guidebook->participantNames())));
   var totalEl=document.querySelector('[data-preview="total_seats"]');
+  function seatCfg(){
+    function v(key,def,min,max){ var el=document.querySelector('[data-preview="'+key+'"]');
+      var n=el?parseInt(el.value):NaN; if(isNaN(n)) n=def; return Math.max(min,Math.min(max,n)); }
+    var cfg={start:v('seat_start',1,1,99),left:v('seats_left',2,0,4),right:v('seats_right',2,0,4),back:v('back_row_seats',5,0,8)};
+    if(cfg.left+cfg.right<1){ cfg.left=2; cfg.right=2; }
+    return cfg;
+  }
   function capture(){
     Array.prototype.forEach.call(editor.querySelectorAll('.seat-name'),function(el,i){
       seatValues[i]=el.value;
     });
   }
   function preview(){ capture(); var total=Math.max(1,Math.min(80,parseInt(totalEl.value)||51));
-    if(window.gbRenderSeats) window.gbRenderSeats(total,seatValues.map(function(v){return (v||'').trim();})); }
+    if(window.gbRenderSeats) window.gbRenderSeats(total,seatValues.map(function(v){return (v||'').trim();}),seatCfg()); }
   function build(){
     capture();
     var total=Math.max(1,Math.min(80,parseInt(totalEl.value)||51));
@@ -189,16 +197,20 @@ document.querySelectorAll('[data-preview]').forEach(function(el){
     for(var i=1;i<=total;i++){
       var label=document.createElement('label');
       label.style.cssText='display:flex;align-items:center;gap:8px;margin:0';
-      label.innerHTML='<span style="flex:0 0 52px;font-weight:700">Kursi '+i+'</span>';
+      label.innerHTML='<span style="flex:0 0 52px;font-weight:700">Kursi '+(seatCfg().start+i-1)+'</span>';
       var input=document.createElement('input');
       input.className='seat-name'; input.name='seat_names['+(i-1)+']'; input.maxLength=100;
-      input.placeholder='Nama peserta kursi '+i; input.value=seatValues[i-1]||'';
+      input.placeholder='Nama peserta kursi '+(seatCfg().start+i-1); input.value=seatValues[i-1]||'';
       input.addEventListener('input',preview);
       label.appendChild(input); editor.appendChild(label);
     }
     preview();
   }
   totalEl.addEventListener('input',build);
+  ['seat_start','seats_left','seats_right','back_row_seats'].forEach(function(key){
+    var el=document.querySelector('[data-preview="'+key+'"]');
+    if(el) el.addEventListener('input',build);
+  });
   build();
 })();
 (function(){

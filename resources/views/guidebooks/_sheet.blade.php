@@ -123,8 +123,8 @@
 .gb-cover-sub{position:absolute;left:3.6%;top:24.6%;z-index:2;font-size:3.6cqw;font-weight:700;text-transform:uppercase;max-width:62%;text-shadow:1px 2px 3px rgba(0,0,0,.4)}
 .gb-hex{position:absolute;z-index:1}
 .gb-hex img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
-.gb-hex1{left:42.5%;top:20.5%;width:57.5%;height:37.5%;clip-path:polygon(12% 0,100% 0,100% 100%,12% 100%,0 50%)}
-.gb-hex2{left:49.5%;top:64%;width:33%;height:20.5%;clip-path:polygon(15% 0,85% 0,100% 50%,85% 100%,15% 100%,0 50%)}
+.gb-hex1{left:49.9%;top:23.7%;width:50.1%;height:45.5%;clip-path:polygon(28% 0,100% 0,100% 100%,23% 100%,0 50%)}
+.gb-hex2{left:53%;top:73.5%;width:38.5%;height:21%;clip-path:polygon(23% 0,77% 0,100% 50%,77% 100%,23% 100%,0 50%)}
 .gb-plane-img{position:absolute;left:2%;top:44%;width:19%;z-index:2}
 .gb-dest{position:absolute;left:3.6%;top:66.6%;z-index:2;font-size:4.2cqw;font-weight:700;text-transform:uppercase}
 .gb-date{position:absolute;left:3.6%;top:70%;z-index:2;color:#FFC000;font-size:4cqw;font-weight:700}
@@ -140,9 +140,9 @@
 .gb-crew-count-3{grid-template-columns:repeat(3,29%)}
 .gb-crew-count-4{grid-template-columns:repeat(4,21.5%)}
 .gb-crew-count-5,.gb-crew-count-6{grid-template-columns:repeat(3,27%)}
-.gb-crew-img{height:17.5cqw;width:100%;object-fit:cover;object-position:top center}
-.gb-crew-count-4 .gb-crew-img{height:13cqw}
-.gb-crew-count-5 .gb-crew-img,.gb-crew-count-6 .gb-crew-img{height:9.5cqw}
+.gb-crew-img{height:21cqw;width:100%;object-fit:contain;object-position:bottom center;display:block}
+.gb-crew-count-4 .gb-crew-img{height:15cqw}
+.gb-crew-count-5 .gb-crew-img,.gb-crew-count-6 .gb-crew-img{height:11cqw}
 .gb-crew-photo{font-size:11cqw;line-height:1.1}
 .gb-crew-name{background:#FFC000;color:#fff;font-weight:700;font-size:2.7cqw;padding:.7cqw 1.5cqw;margin-top:-1.2cqw;position:relative;clip-path:polygon(4% 0,96% 0,100% 50%,96% 100%,4% 100%,0 50%)}
 .gb-crew-count-4 .gb-crew-name,.gb-crew-count-5 .gb-crew-name,.gb-crew-count-6 .gb-crew-name{font-size:2.1cqw}
@@ -173,13 +173,13 @@
 .gb-bus-box .blk{flex:1;display:flex;gap:.6cqw}.gb-bus-box .aisle{width:3cqw}
 .gb-bus-box .seat{flex:1;border:1.5px solid #00AFEF;text-align:center;font-weight:700;padding:.72cqw 0;font-size:1.7cqw}
 .gb-names{flex:1}.gb-names th{font-size:1.8cqw;padding:.6cqw}.gb-names td{padding:.3cqw .8cqw;font-size:1.6cqw;line-height:1.2}
-.gb-bus-foot{position:relative;min-height:20cqw;margin-top:1cqw}
+.gb-bus-foot{position:relative;min-height:24cqw;margin-top:2cqw}
 .gb-fac-wrap{position:absolute;left:31%;bottom:4cqw;font-size:1.9cqw}
 .gb-fac{margin-left:2.2cqw;font-weight:400;line-height:1.45}
 .gb-bus-right{position:absolute;right:0;bottom:2.5cqw;width:52%;text-align:center}
-.gb-bus-photo{width:100%;height:17cqw;object-fit:cover;display:block}
+.gb-bus-photo{width:100%;height:19cqw;object-fit:contain;object-position:bottom center;display:block}
 .gb-bus-name{background:#FFC000;color:#fff;font-weight:700;font-size:3.3cqw;padding:1cqw 3cqw;margin:-2.2cqw 6% 0;position:relative;clip-path:polygon(4% 0,96% 0,100% 50%,96% 100%,4% 100%,0 50%)}
-.gb-hotel-photo{width:100%;height:26cqw;object-fit:cover;display:block;margin:2cqw 0}
+.gb-hotel-photo{width:100%;height:32cqw;object-fit:cover;object-position:center;display:block;margin:2cqw 0}
 .gb-rooms td{padding:1.1cqw 1.5cqw;font-size:2cqw}
 @media print{.gb-page{border-radius:0;margin:0;width:210mm;height:296mm;aspect-ratio:auto}.gb-page.gb-white{height:auto;min-height:296mm;overflow:visible}@page{size:A4 portrait;margin:0}body{margin:0}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 </style>
@@ -188,33 +188,38 @@
 (function(){
   var total = {{ $guidebook->totalSeats() }};
   var names = @json($guidebook->participantNames());
+  var cfg = @json($guidebook->seatConfig());
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  function num(pos){ return cfg.start + pos - 1; }
   function renderSeats(){
     var bus=document.getElementById('gb-bus'); if(!bus) return;
     var html='<div class="dash">DASHBOARD</div><div class="crewrow"><div>CO DRIVER</div><div>TL</div><div>DRIVER</div></div>';
     var rows=[]; var n=1;
-    // PDF contoh: baris paling belakang 5 kursi menyatu (51 50 49 48 47),
-    // baris di atasnya sisa 2 kursi (46 45) di sisi kanan.
-    var mainTotal = total>=20 ? total-5 : total;
+    // Nomor kursi bisa disesuaikan per bus: nomor awal, kursi
+    // kiri/kanan lorong, baris belakang menyatu (PDF contoh
+    // 51 50 49 48 47, baris di atasnya sisa di sisi kanan).
+    var back = (cfg.back>0 && total>cfg.back) ? cfg.back : 0;
+    var mainTotal = total - back;
     while(n<=mainTotal){ var left=[],right=[];
-      for(var i=0;i<2&&n<=mainTotal;i++) left.push(n++);
-      for(var j=0;j<2&&n<=mainTotal;j++) right.push(n++);
+      for(var i=0;i<cfg.left&&n<=mainTotal;i++) left.push(n++);
+      for(var j=0;j<cfg.right&&n<=mainTotal;j++) right.push(n++);
+      if(!left.length && !right.length) break;
       rows.push([left,right]); }
-    if(total>=20){ var back=[]; for(var b=total;b>total-5;b--) back.push(b); rows.push([back,[]]); }
+    if(back){ var b=[]; for(var k=total;k>total-back;k--) b.push(k); rows.push([b,[]]); }
     rows.forEach(function(r,idx){
-      if(idx===rows.length-1 && r[0].length+r[1].length>=4){
-        html+='<div class="srow">'+r[0].concat(r[1]).map(function(s){return '<div class="seat">'+s+'</div>'}).join('')+'</div>';
+      if(idx===rows.length-1 && back){
+        html+='<div class="srow">'+r[0].map(function(s){return '<div class="seat">'+num(s)+'</div>'}).join('')+'</div>';
       } else {
-        html+='<div class="srow"><div class="blk">'+r[1].slice().reverse().map(function(s){return '<div class="seat">'+s+'</div>'}).join('')+'</div><div class="aisle"></div><div class="blk">'+r[0].slice().reverse().map(function(s){return '<div class="seat">'+s+'</div>'}).join('')+'</div></div>';
+        html+='<div class="srow"><div class="blk">'+r[1].slice().reverse().map(function(s){return '<div class="seat">'+num(s)+'</div>'}).join('')+'</div><div class="aisle"></div><div class="blk">'+r[0].slice().reverse().map(function(s){return '<div class="seat">'+num(s)+'</div>'}).join('')+'</div></div>';
       }
     });
     bus.innerHTML=html;
     var tb=document.querySelector('#gb-names tbody'); var half=Math.ceil(total/2); var out='';
     for(var i=1;i<=half;i++){ var j=i+half;
-      out+='<tr><td>'+i+'</td><td>'+esc(names[i-1]||'')+'</td><td>'+(j<=total?j:'')+'</td><td>'+esc(names[j-1]||'')+'</td></tr>'; }
+      out+='<tr><td>'+num(i)+'</td><td>'+esc(names[i-1]||'')+'</td><td>'+(j<=total?num(j):'')+'</td><td>'+esc(names[j-1]||'')+'</td></tr>'; }
     tb.innerHTML=out;
   }
-  window.gbRenderSeats=function(t,nm){ total=t||total; names=nm||names; renderSeats(); };
+  window.gbRenderSeats=function(t,nm,c){ total=t||total; names=nm||names; if(c) cfg=c; renderSeats(); };
   renderSeats();
 })();
 </script>
