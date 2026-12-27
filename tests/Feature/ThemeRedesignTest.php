@@ -56,6 +56,8 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('BATCH2 v8', false)
             ->assertSee('FRONTEND v11', false)
             ->assertSee('THEME-ANIM v1', false)
+            ->assertSee('NAV-HP v12', false)
+            ->assertSee('viewport-fit=cover', false)
             ->assertSee('startViewTransition', false)
             ->assertSee('theme-animating', false)
             ->assertSee('sidebar-extra', false)

@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#EAF6FF">
     <script>try{localStorage.removeItem("manifest-theme");if(localStorage.getItem("manifest-theme-v2")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
     <meta name="robots" content="noindex, nofollow">
@@ -1281,6 +1281,91 @@
             .theme-toggle svg{transition:none}
             .theme-toggle:active svg{transform:none}
             ::view-transition-old(root),::view-transition-new(root){animation:none!important}
+        }
+
+        /* ============================================================
+           NAV-HP v12 — rapikan header atas + dock bawah di HP
+           (screenshot user 27 Des): dock meluber ke kanan karena
+           width:100% + left:18px, ikon/label pudar di kaca terang
+           mode gelap, spacing header tidak rata. Dock kini grid
+           5 kolom sama lebar di dalam layar, ikon lingkaran putih
+           pekat dengan glyph azure tegas, label terbaca, safe-area
+           atas/bawah dihormati (viewport-fit=cover).
+           ============================================================ */
+        @media (max-width:1099px){
+            body.app-shell header{top:calc(10px + env(safe-area-inset-top));
+                margin:calc(10px + env(safe-area-inset-top)) auto 0;
+                width:calc(100% - 24px);padding:10px 12px;border-radius:24px;gap:10px}
+            body.app-shell header .brand{gap:8px;flex:1 1 auto;min-width:0}
+            body.app-shell header .brand-text{font-size:15.5px;line-height:1.15}
+            body.app-shell header .brand-text small{font-size:8.5px;letter-spacing:.13em;margin-top:2px}
+            body.app-shell .header-actions{gap:6px;flex:0 0 auto}
+            body.app-shell .header-search,body.app-shell .theme-toggle,
+            body.app-shell .bell,body.app-shell .logout{
+                width:40px;height:40px;min-height:40px;padding:0;flex:0 0 auto;
+                display:inline-grid;place-items:center;border-radius:50%;
+                background:#fff;color:#0A2E47;border:1px solid rgba(0,105,170,.14);
+                box-shadow:0 4px 14px rgba(0,92,155,.12),inset 0 1px 0 #fff}
+            body.app-shell .header-search svg,body.app-shell .theme-toggle svg,
+            body.app-shell .bell svg,body.app-shell .logout svg{width:19px;height:19px}
+            body.app-shell .header-search.active{color:#fff;
+                background:linear-gradient(145deg,#2EBDFF,#0077CC);border-color:transparent}
+            body.app-shell nav.mainnav{width:auto;max-width:none;box-sizing:border-box;
+                left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));
+                padding:8px 6px;border-radius:26px}
+            body.app-shell .nav-scroll{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+                gap:2px;overflow:visible;padding:0}
+            body.app-shell nav.mainnav a.dock-primary,
+            body.app-shell nav.mainnav .nav-toggle.dock-primary{
+                min-width:0;width:100%;padding:4px 0 2px;gap:3px;border-radius:18px;
+                font-size:10.5px;font-weight:600;color:#33566B;background:transparent}
+            body.app-shell nav.mainnav .nav-icon{width:40px;height:40px;color:#00629E;
+                background:#fff;border:1px solid rgba(0,105,170,.12);
+                box-shadow:0 4px 12px rgba(0,92,155,.12),inset 0 1px 0 #fff}
+            body.app-shell nav.mainnav .nav-icon svg{width:20px;height:20px;stroke-width:1.9}
+            body.app-shell nav.mainnav a.dock-primary.active,
+            body.app-shell nav.mainnav .nav-toggle.dock-primary.active{color:#00629E;font-weight:800}
+            body.app-shell nav.mainnav a.dock-primary.active .nav-icon,
+            body.app-shell nav.mainnav .nav-toggle.dock-primary.active .nav-icon{color:#fff;
+                background:linear-gradient(145deg,#2EBDFF,#0077CC);border-color:transparent;
+                box-shadow:0 8px 18px rgba(0,140,220,.38),inset 0 1px 0 rgba(255,255,255,.55)}
+            body.app-shell .nav-label{max-width:100%;text-align:center}
+            body.app-shell .nav-sub#nav-lainnya{left:12px;right:12px;
+                bottom:calc(96px + env(safe-area-inset-bottom))}
+            body.app-shell main{padding:22px 16px calc(112px + env(safe-area-inset-bottom))}
+            /* Mode gelap: header/dock slate pekat supaya ikon dan
+               label putih kontras, tidak pudar di kaca putih. */
+            html[data-theme="dark"] body.app-shell header,
+            html[data-theme="dark"] body.app-shell nav.mainnav{
+                background:linear-gradient(155deg,rgba(30,68,98,.94),rgba(20,52,78,.92));
+                border-color:rgba(190,228,250,.36);
+                box-shadow:0 18px 44px rgba(6,32,52,.42),inset 0 1px 0 rgba(255,255,255,.16)}
+            html[data-theme="dark"] body.app-shell header .brand-text{color:#fff}
+            html[data-theme="dark"] body.app-shell header .brand-text small{color:#C9DEEA}
+            html[data-theme="dark"] body.app-shell .header-search,
+            html[data-theme="dark"] body.app-shell .theme-toggle,
+            html[data-theme="dark"] body.app-shell .bell,
+            html[data-theme="dark"] body.app-shell .logout{
+                background:rgba(255,255,255,.16);color:#fff;
+                border-color:rgba(190,228,250,.40);box-shadow:none}
+            html[data-theme="dark"] body.app-shell .header-search.active{
+                background:linear-gradient(145deg,#2EBDFF,#0077CC);border-color:transparent}
+            html[data-theme="dark"] body.app-shell nav.mainnav a.dock-primary,
+            html[data-theme="dark"] body.app-shell nav.mainnav .nav-toggle.dock-primary{color:#D7EAF5}
+            html[data-theme="dark"] body.app-shell nav.mainnav .nav-icon{color:#BDE9FF;
+                background:rgba(255,255,255,.16);border-color:rgba(190,228,250,.36);box-shadow:none}
+            html[data-theme="dark"] body.app-shell nav.mainnav a.dock-primary.active,
+            html[data-theme="dark"] body.app-shell nav.mainnav .nav-toggle.dock-primary.active{color:#fff}
+            html[data-theme="dark"] body.app-shell nav.mainnav a.dock-primary.active .nav-icon,
+            html[data-theme="dark"] body.app-shell nav.mainnav .nav-toggle.dock-primary.active .nav-icon{
+                color:#fff;background:linear-gradient(145deg,#2EBDFF,#0077CC);border-color:transparent}
+        }
+        @media (max-width:360px){
+            body.app-shell header .brand-text{font-size:14px}
+            body.app-shell header .brand-text small{display:none}
+            body.app-shell nav.mainnav .nav-icon{width:36px;height:36px}
+            body.app-shell nav.mainnav a.dock-primary,
+            body.app-shell nav.mainnav .nav-toggle.dock-primary{font-size:10px}
         }
     </style>
     @include('partials.frontend-guard')
