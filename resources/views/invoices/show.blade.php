@@ -32,7 +32,9 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#DDF2FF">
+<link rel="stylesheet" href="{{ asset('css/tailwind-utilities.css') }}?v=2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
 <title>Invoice {{ $participant->invoice_no ?: 'Belum Terbit' }} — {{ $setting->brand_name ?? $setting->company_name }}</title>
@@ -77,7 +79,7 @@
   <a href="{{ route('trips.index') }}">Daftar Trip</a>
   <a href="{{ route('reminders.index') }}">Reminder H-5</a>
   <a href="{{ route('notifications.index') }}">Notifikasi</a>
-  <a href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
+  <a class="active" aria-current="page" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
   <a href="{{ route('invoices.advance.index') }}">Invoice Lanjutan</a>
   <a href="{{ route('invoices.advance.estimates.index') }}">Penawaran</a>
   <a href="{{ route('invoices.advance.purchase-orders.index') }}">Pesanan Vendor</a>
@@ -103,7 +105,7 @@
 <div class="editwrap">
   @unless ($embed ?? false)
   <aside class="editpanel">
-    @if (session('success'))<div class="flash no-print" style="background:#e2f6ec;border-radius:10px;padding:10px 14px;margin-bottom:12px">{{ session('success') }}</div>@endif
+    @if (session('success'))<div class="flash no-print" role="status" style="background:#e2f6ec;border-radius:10px;padding:10px 14px;margin-bottom:12px">{{ session('success') }}</div>@endif
     <b>Edit / Sesuaikan invoice ini</b>
     <div style="color:#5b7a8a;font-size:13px;margin:4px 0 4px">
       Pratinjau invoice berubah langsung mengikuti editan, sebelum disimpan (di layar lebar di samping form, di layar sempit di bawah form).

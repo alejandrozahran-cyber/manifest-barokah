@@ -99,10 +99,31 @@
         fetch(@json($chatUrl),{method:'POST',
             headers:{'Content-Type':'application/json','X-CSRF-TOKEN':'{{ csrf_token() }}','Accept':'application/json'},
             body:JSON.stringify({message:msg,context:formContext()})})
-        .then(function(r){return r.json().catch(function(){return{error:'Jawaban server tidak terbaca, coba lagi.'};});})
-        .then(function(d){
+        .then(function(r){
+            return r.json().catch(function(){return{};}).then(function(d){
+                return {ok:r.ok,status:r.status,data:d||{}};
+            });
+        })
+        .then(function(res){
+            var d=res.data;
             waiting.remove();
-            if(d.error){add('Elena Travel ✈️',d.error,false);announce('Elena: '+d.error);return;}
+            // Error validasi 422 (mis. peserta) & error server lain
+            // WAJIB tampil apa adanya, bukan dianggap berhasil.
+            var pesanError=d.error||null;
+            if(!pesanError&&d.errors){
+                var pertama=Object.keys(d.errors)[0];
+                var daftar=pertama?d.errors[pertama]:null;
+                pesanError=Array.isArray(daftar)?daftar[0]:daftar;
+            }
+            if(!pesanError&&!res.ok){
+                pesanError=d.message||('Permintaan gagal ('+res.status+'). Coba lagi ya.');
+            }
+            if(pesanError){
+                add('Elena Travel ✈️',pesanError,false);
+                announce('Elena: '+pesanError);
+                input.value=text;
+                return;
+            }
             var text=d.reply||'Siap.';
             if(d.provider)text+=' (via '+d.provider+')';
             if(d.calc&&d.calc.price_per_pax!==undefined)
@@ -117,7 +138,7 @@
                 setTimeout(function(){location.reload();},1800);
             }
         })
-        .catch(function(){waiting.remove();add('Elena Travel ✈️','Koneksi gagal, coba lagi.',false);announce('Koneksi gagal, coba lagi.');})
+        .catch(function(){waiting.remove();add('Elena Travel ✈️','Koneksi gagal, coba lagi.',false);announce('Koneksi gagal, coba lagi.');input.value=text;})
         .finally(function(){sendBtn.disabled=false;sendBtn.textContent='Kirim ke Elena Travel ✈️';input.focus();});
     }
     document.querySelectorAll('.elena-quick').forEach(function(b){

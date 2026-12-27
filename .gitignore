@@ -1,8 +1,8 @@
 *.log
 .DS_Store
 .env
-.env.backup
-.env.production
+.env.*
+!.env.example
 .phpactor.json
 .phpunit.result.cache
 /.codex
@@ -40,3 +40,19 @@ Thumbs.db
 !/public/images/guidebooks/.gitignore
 !/public/images/guidebooks/.htaccess
 !/public/images/guidebooks/index.html
+
+# Tanda tangan pribadi: file server saja, JANGAN pernah commit
+# (repo publik). Letakkan manual di resources/private/ di server
+# atau upload lewat menu profil penanda tangan invoice.
+/resources/private/
+
+# Aset publik hasil restore base64 (tool/restore_invoice_images.py):
+# sumbernya teks di tool itu, hasil binernya tidak di-commit.
+/public/images/logo-barokah.png
+/public/images/logo-barokah-invoice.jpg
+/public/images/maskot-barokah.png
+
+# Keystore/signing Android: hanya di GitHub Actions secrets / lokal
+*.jks
+*.keystore
+key.properties

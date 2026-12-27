@@ -22,6 +22,43 @@ class RoleAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    // Seeder fail-closed: password akun baru wajib dari env
+    // (tidak ada bawaan di repo publik). Tes memasang password
+    // khusus tes lalu mengembalikan env asli sesudahnya.
+    private const PASSWORD_SYIFA = 'password-uji-syifa-bukan-live';
+
+    private const PASSWORD_ZAHRAN = 'password-uji-zahran-bukan-live';
+
+    /** @var array<string, string|false> */
+    private array $envAsli = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        foreach (['ADMIN_SYIFA_PASSWORD' => self::PASSWORD_SYIFA,
+            'ADMIN_ZAHRAN_PASSWORD' => self::PASSWORD_ZAHRAN] as $key => $value) {
+            $this->envAsli[$key] = getenv($key);
+            $_ENV[$key] = $value;
+            $_SERVER[$key] = $value;
+            putenv($key.'='.$value);
+        }
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->envAsli as $key => $value) {
+            if ($value === false) {
+                unset($_ENV[$key], $_SERVER[$key]);
+                putenv($key);
+            } else {
+                $_ENV[$key] = $value;
+                $_SERVER[$key] = $value;
+                putenv($key.'='.$value);
+            }
+        }
+        parent::tearDown();
+    }
+
     public function test_seeder_dua_akun_bukan_duplikat_dan_role_benar(): void
     {
         (new DatabaseSeeder)->run();
@@ -96,12 +133,12 @@ class RoleAccessTest extends TestCase
         (new DatabaseSeeder)->run();
 
         $this->post('/login', [
-            'username' => 'adminzahran', 'password' => 'adminzahran',
+            'username' => 'adminzahran', 'password' => self::PASSWORD_ZAHRAN,
         ])->assertRedirect(route('marketing.index'));
         $this->post(route('logout'));
 
         $this->post('/login', [
-            'username' => 'adminsyifa', 'password' => 'adminsyifa',
+            'username' => 'adminsyifa', 'password' => self::PASSWORD_SYIFA,
         ])->assertRedirect(route('dashboard'));
     }
 

@@ -1,12 +1,20 @@
 /* Tailwind CSS v4 — subset utilities terkompilasi statis untuk Manifest.
-   Dipakai layout/dashboard/login tanpa runtime CDN dan tanpa build di
-   Hostinger (ringan, HP RAM 4GB). Sumber tema: resources/css/app.css.
-   Preflight TIDAK disertakan agar halaman lama/invoice cetak tidak berubah. */
+   Dipakai layout/dashboard/login/invoice tanpa runtime CDN dan tanpa
+   build di Hostinger (ringan, HP RAM 4GB). Sumber tema: resources/css/app.css.
+   Preflight TIDAK disertakan agar halaman lama/invoice cetak tidak berubah.
+   MIGRASI BERTAHAP: satu halaman/komponen per tahap, tampilan tidak
+   berubah. Utility hanya menggantikan deklarasi CSS yang persis sama
+   (primitif layout); warna/state/responsif/tema tetap CSS komponen
+   sampai halaman itu dimigrasi penuh. Tambah utility di sini hanya
+   bila benar-benar dipakai, lalu naikkan ?v= pada link stylesheet.
+   Kontras AA: .text-azure/.bg-azure (#00AAFF) dekoratif saja, bukan
+   latar/teks kecil (putih di atasnya 2,56:1); teks memakai #0077CC+. */
 .flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.block{display:block}.hidden{display:none}
 .flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}
 .items-end{align-items:flex-end}.items-start{align-items:flex-start}
 .justify-between{justify-content:space-between}.justify-center{justify-content:center}
 .gap-2{gap:.5rem}.gap-3{gap:.75rem}.gap-4{gap:1rem}.gap-5{gap:1.25rem}
+.shrink-0{flex-shrink:0}.min-h-11{min-height:2.75rem}
 .w-full{width:100%}.max-w-full{max-width:100%}.min-w-0{min-width:0}
 .rounded-full{border-radius:999px}.rounded-3xl{border-radius:1.5rem}
 .font-medium{font-weight:500}.font-semibold{font-weight:600}.font-bold{font-weight:700}

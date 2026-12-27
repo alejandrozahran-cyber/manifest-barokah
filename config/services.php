@@ -40,6 +40,13 @@ return [
         'openrouter_key' => env('OPENROUTER_API_KEY'),
         'openrouter_keys' => env('OPENROUTER_API_KEYS'),
         'openrouter_model' => env('OPENROUTER_MODEL', 'meta-llama/llama-3.3-70b-instruct:free'),
+        // Kuota harian AI per user + deadline total satu request AI
+        // (detik) supaya rotasi banyak key/provider tidak melewati
+        // batas waktu eksekusi Hostinger.
+        'daily_chat_quota' => (int) env('AI_DAILY_CHAT_QUOTA', 200),
+        'daily_image_quota' => (int) env('AI_DAILY_IMAGE_QUOTA', 50),
+        'deadline_seconds' => (int) env('AI_DEADLINE_SECONDS', 55),
+        'image_deadline_seconds' => (int) env('AI_IMAGE_DEADLINE_SECONDS', 85),
     ],
 
     'slack' => [

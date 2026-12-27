@@ -1,47 +1,55 @@
-<laravel-boost-guidelines>
-# Laravel Application
+# Panduan Agen — Barokah Manifest
 
-This repository contains a Laravel application. Complete the following setup before working on the user's request.
+Aplikasi internal Barokah Tour Indonesia: Laravel 13 (PHP 8.3+,
+produksi 8.4) + Flutter, database SQLite/MySQL. Web admin +
+API JSON untuk aplikasi Flutter. Baca `README.md` untuk fitur,
+API, dan cara menjalankan; `docs/` untuk runbook deploy.
 
-## Prerequisites
+## Aturan yang tidak boleh dilanggar
 
-Verify that PHP and Composer are available:
+- **Repo ini publik.** Jangan pernah commit: password/secret/API
+  key, file `.env` (selain `.env.example` tanpa nilai rahasia),
+  tanda tangan pribadi (`resources/private/`), keystore Android,
+  data peserta asli (nama, nomor WA, pembayaran), atau backup
+  database. Secret hanya di `.env` server / GitHub Actions secrets.
+- **Tidak ada password bawaan.** Seeder fail-closed: akun admin
+  baru hanya dibuat bila `ADMIN_SYIFA_PASSWORD` /
+  `ADMIN_ZAHRAN_PASSWORD` terisi di `.env` (kuat, beda dari
+  username). Jangan tambahkan fallback password di kode, tes,
+  atau dokumentasi. Akun yang sudah ada tidak ditimpa seeder.
+- **Data open trip asli tidak boleh dihapus.** Data contoh/dummy
+  hanya yang jelas ditandai uji (mis. AUDIT-TEST) dan itu pun
+  hanya dengan persetujuan pemilik.
+- **Jangan sentuh situs guidebook** (`barokahevent.com`) dari
+  repo ini; Manifest berdiri sendiri di
+  `manifest.barokahevent.com`.
+- Keputusan produk pemilik: tidak ada QR/check-in peserta,
+  pendaftaran publik, guidebook di dalam Manifest, atau log lead
+  manual. Jangan usulkan ulang tanpa diminta.
+- Harga/fasilitas/jadwal paket tidak boleh dikarang: hanya dari
+  database Harga Vendor yang terverifikasi; harga basi/belum ada
+  memblokir export. Pesan error ke pengguna harus ramah dan tidak
+  membocorkan nama variabel env/detail server.
 
-```sh
-php -v
-composer -V
-```
+## Cara kerja di repo ini
 
-If either command is unavailable, detect the user's operating system and install the prerequisites with the appropriate command:
-
-macOS:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/mac/8.5)"
-```
-
-Windows PowerShell:
-
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://php.new/install/windows/8.5'))
-```
-
-Linux:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/linux/8.5)"
-```
-
-After installation, ask the user to restart their terminal. If the agent needs the restarted shell to continue, ask the user to reopen their terminal and rerun their original prompt.
-
-## Agent Setup
-
-Install Laravel Boost from the application root before making application changes:
-
-```sh
-composer require laravel/boost --dev
-php artisan boost:install
-```
-
-Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
-</laravel-boost-guidelines>
+- Dua role saja: `operasional` (adminsyifa) dan `marketing`
+  (adminzahran, hanya Digital Marketing). Ditegakkan middleware
+  web + API, bukan cuma menu — perubahan akses wajib tes role.
+- Nominal uang integer rupiah; total invoice/paket dihitung
+  ulang di server, jangan percaya angka dari klien/AI.
+- Setelah clone: `python3 tool/restore_invoice_images.py` untuk
+  logo/maskot asli (biner, sumber base64 di tool itu; hasilnya
+  di-`.gitignore`). Tanda tangan tidak ikut — file server saja.
+- Tes: `php artisan test` (database testing terpisah). Tambahkan
+  tes regresi untuk setiap perbaikan bug/keamanan; jangan
+  melemahkan assert yang bermakna supaya tes hijau.
+- CI: `.github/workflows/test-laravel.yml` satu-satunya job tes
+  Laravel; `build-apk.yml` hanya build APK Flutter. Jangan
+  duplikasi job. Pin action ke SHA hanya bila SHA terverifikasi
+  dari rilis resminya — jangan mengarang SHA.
+- Backup sebelum deploy; jangan deploy/push tanpa persetujuan
+  pemilik. Perubahan skema lewat migration, bukan edit manual DB.
+- Bahasa UI/dokumentasi: Bahasa Indonesia. Warna brand Vivid
+  Azure `#00AAFF`, aksen kuning `#FFBC11`, font Poppins; logo
+  asli jangan digambar ulang.

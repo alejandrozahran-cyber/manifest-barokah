@@ -78,7 +78,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/buat-paket/baru', [TourPackageController::class, 'create'])->name('packages.create');
     Route::post('/buat-paket', [TourPackageController::class, 'store'])->name('packages.store');
     // Chat Elena Travel ✈️ sebelum paket ada (daftar & halaman baru): hasil chat jadi draft paket.
-    Route::post('/buat-paket/ai-chat', [TourPackageController::class, 'aiChatDraft'])->middleware('throttle:20,1')->name('packages.ai-chat-draft');
+    Route::post('/buat-paket/ai-chat', [TourPackageController::class, 'aiChatDraft'])->middleware('throttle:ai-chat')->name('packages.ai-chat-draft');
     Route::get('/buat-paket/{package}', [TourPackageController::class, 'show'])->name('packages.show');
     Route::get('/buat-paket/{package}/edit', [TourPackageController::class, 'edit'])->name('packages.edit');
     Route::put('/buat-paket/{package}', [TourPackageController::class, 'update'])->name('packages.update');
@@ -86,10 +86,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/buat-paket/{package}/duplikat', [TourPackageController::class, 'duplicate'])->name('packages.duplicate');
     Route::get('/buat-paket/{package}/cetak', [TourPackageController::class, 'print'])->name('packages.print');
     Route::get('/buat-paket/{package}/whatsapp', [TourPackageController::class, 'whatsapp'])->name('packages.whatsapp');
-    Route::post('/buat-paket/{package}/ai-image', [TourPackageController::class, 'aiImage'])->middleware('throttle:10,1')->name('packages.ai-image');
-    Route::post('/buat-paket/{package}/ai-video-prompt', [TourPackageController::class, 'aiVideoPrompt'])->name('packages.ai-video-prompt');
-    Route::get('/buat-paket/{package}/promo-image', [TourPackageController::class, 'promoImage'])->name('packages.promo-image');
-    Route::post('/buat-paket/{package}/ai-chat', [TourPackageController::class, 'aiChat'])->middleware('throttle:20,1')->name('packages.ai-chat');
+    Route::post('/buat-paket/{package}/ai-image', [TourPackageController::class, 'aiImage'])->middleware('throttle:ai-image')->name('packages.ai-image');
+    Route::post('/buat-paket/{package}/ai-video-prompt', [TourPackageController::class, 'aiVideoPrompt'])->middleware('throttle:sensitive-web')->name('packages.ai-video-prompt');
+    Route::get('/buat-paket/{package}/promo-image', [TourPackageController::class, 'promoImage'])->middleware('throttle:sensitive-web')->name('packages.promo-image');
+    Route::post('/buat-paket/{package}/ai-chat', [TourPackageController::class, 'aiChat'])->middleware('throttle:ai-chat')->name('packages.ai-chat');
     // Memori Elena Travel ✈️: preferensi/gaya/koreksi/riwayat deal, bisa dilihat & dihapus user.
     Route::get('/memori-elena', [AiMemoryController::class, 'index'])->name('ai-memories.index');
     Route::post('/memori-elena', [AiMemoryController::class, 'store'])->name('ai-memories.store');
@@ -186,10 +186,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/notifikasi/{notification}/baca', [NotificationController::class, 'markRead'])->name('notifications.read');
     Route::get('/backups', [BackupController::class, 'index'])->name('backups.index');
     Route::post('/backups', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('backups.store');
-    Route::get('/backups/{name}/download', [BackupController::class, 'download'])->name('backups.download');
+    Route::get('/backups/{name}/download', [BackupController::class, 'download'])->middleware('throttle:backup-download')->name('backups.download');
     Route::get('/trips/{trip}/import/template', [ParticipantImportController::class, 'template'])->name('participants.import.template');
-    Route::post('/trips/{trip}/import/preview', [ParticipantImportController::class, 'preview'])->name('participants.import.preview');
-    Route::post('/trips/{trip}/import', [ParticipantImportController::class, 'store'])->name('participants.import.store');
+    Route::post('/trips/{trip}/import/preview', [ParticipantImportController::class, 'preview'])->middleware('throttle:sensitive-web')->name('participants.import.preview');
+    Route::post('/trips/{trip}/import', [ParticipantImportController::class, 'store'])->middleware('throttle:sensitive-web')->name('participants.import.store');
     Route::post('/participants/{participant}/refund', [ParticipantController::class, 'refund'])->name('participants.refund');
     Route::post('/participants/{participant}/reschedule', [ParticipantController::class, 'reschedule'])->name('participants.reschedule');
     Route::get('/participants/{participant}/pilih-kursi', [SeatMapController::class, 'pick'])->name('participants.seats.pick');

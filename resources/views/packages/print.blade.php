@@ -2,17 +2,17 @@
 <html lang="id"><head><meta charset="utf-8"><title>Penawaran {{ $package->title }}</title>
 <style>body{font-family:Poppins,Arial,sans-serif;color:#12303F;max-width:820px;margin:32px auto;padding:0 24px;line-height:1.6}
 h1{color:#0B2B40}h2{color:#0077CC;border-bottom:3px solid #FFBC11;padding-bottom:4px}
-.head{background:linear-gradient(135deg,#00AAFF,#0077CC);color:#fff;padding:24px;border-radius:16px}
+.head{background:linear-gradient(135deg,#0077CC,#005E94);color:#fff;padding:24px;border-radius:16px}
 .price{font-size:28px;font-weight:800;color:#0077CC}table{width:100%;border-collapse:collapse}
 td,th{border:1px solid #d7e5ee;padding:8px;text-align:left}.no-print{margin-bottom:16px}
 @media print{.no-print{display:none}}</style></head><body>
-<div class="no-print"><button onclick="window.print()" style="background:#00AAFF;color:#fff;border:0;border-radius:8px;padding:11px 22px;font-weight:700;cursor:pointer">Cetak / Simpan PDF</button></div>
+<div class="no-print"><button onclick="window.print()" style="background:#0077CC;color:#fff;border:0;border-radius:8px;padding:11px 22px;min-height:44px;font-weight:700;cursor:pointer">Cetak / Simpan PDF</button></div>
 <div class="head"><div style="font-size:13px;letter-spacing:.15em">BAROKAH TOUR INDONESIA</div>
 <h1 style="color:#fff;margin:6px 0">Penawaran Paket {{ $package->title }}</h1>
 <div>{{ $package->duration_text }} • {{ $package->destination }} • berangkat {{ $package->departure_city }}
 @if($package->customer_name)• untuk {{ $package->customer_name }}@endif</div></div>
 <p>Assalamualaikum wr. wb. Dengan hormat, kami sampaikan penawaran paket wisata berikut. Harga dan fasilitas fleksibel menyesuaikan kebutuhan Bapak/Ibu.</p>
-@if($package->promo_image_path)<p><img src="{{ asset('storage/'.$package->promo_image_path) }}" alt="" style="max-width:100%;border-radius:12px"></p>@endif
+@if($package->promo_image_path)<p><img src="{{ route('packages.promo-image', $package) }}" alt="Gambar promosi {{ $package->title }}" style="max-width:100%;border-radius:12px"></p>@endif
 <h2>Itinerary</h2><p style="white-space:pre-line">{{ \App\Support\AiPackageAssistant::stripPriceClaims((string) $package->itinerary) }}</p>
 <p><em>Agenda sewaktu-waktu dapat berubah menyesuaikan kondisi di lapangan.</em></p>
 <h2>Harga Paket</h2>

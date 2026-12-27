@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\TourPackage;
 use App\Models\VendorPrice;
 use App\Support\AiMemoryService;
@@ -29,8 +30,10 @@ class TourPackageController extends Controller
         $template = PackageAdvisor::templates()[$request->query('template')] ?? [];
         unset($template['label']);
 
+        // Peserta TIDAK diisi default karangan: user wajib mengisi
+        // jumlah peserta bayar sendiri (validasi required).
         return view('packages.form', ['templates' => PackageAdvisor::templates(), 'package' => new TourPackage($template + [
-                'participants' => 38, 'days' => 3, 'nights' => 1, 'margin_type' => 'percent_price',
+                'days' => 3, 'nights' => 1, 'margin_type' => 'percent_price',
             'margin_value' => 10, 'fee_type' => 'none', 'dp_type' => 'percent', 'dp_value' => 30,
                 'child_percent' => 75, 'rounding' => 5000,
         ]), 'vendors' => $this->vendors(), 'aiConfigured' => AiPackageAssistant::configured()]);
@@ -91,7 +94,13 @@ class TourPackageController extends Controller
 
     public function destroy(TourPackage $package)
     {
-        $package->delete();
+        // Soft-delete (status 'deleted', disembunyikan global scope
+        // model): data paket + item + gambar promo tidak hilang
+        // permanen dan tercatat di audit log.
+        DB::transaction(function () use ($package) {
+            $package->update(['status' => 'deleted']);
+            AuditLog::record('package.deleted', 'Paket dihapus (soft-delete): '.$package->title, $package);
+        });
 
         return redirect()->route('packages.index')->with('success', 'Paket dihapus.');
     }
@@ -184,10 +193,21 @@ class TourPackageController extends Controller
         }
 
         $data = $result['data'];
-        $package = DB::transaction(function () use ($data, $context, $messages, $request) {
+        // Jumlah peserta tidak boleh dikarang (dulu default 30):
+        // bila user & Elena sama-sama tidak menyebutnya, minta
+        // klarifikasi dan JANGAN buat paket dengan angka tebakan.
+        $participants = $this->aiInt($data, 'participants', 1, 1000)
+            ?? (isset($context['participants']) ? (int) $context['participants'] : null);
+        if ($participants === null) {
+            return response()->json([
+                'error' => 'Jumlah peserta belum disebut. Sebutkan dulu berapa peserta bayarnya (mis. "untuk 38 peserta"), baru Elena susun paketnya — jumlah peserta tidak ditebak.',
+                'reply' => $data['reply'] ?? '',
+            ], 422);
+        }
+        $package = DB::transaction(function () use ($data, $context, $messages, $request, $participants) {
             $package = TourPackage::create($this->aiMeta($data, $context) + [
                 'title' => $this->aiText($data, 'title') ?? ($context['title'] ?? 'Paket Baru Elena Travel ✈️'),
-                'participants' => $this->aiInt($data, 'participants', 1, 1000) ?? (int) ($context['participants'] ?? 30),
+                'participants' => $participants,
                 'days' => $this->aiInt($data, 'days', 1, 60) ?? (int) ($context['days'] ?? 1),
                 'nights' => $this->aiInt($data, 'nights', 0, 60) ?? (int) ($context['nights'] ?? 0),
                 'margin_type' => 'percent_price', 'margin_value' => 10,
@@ -225,35 +245,132 @@ class TourPackageController extends Controller
             return response()->json(['error' => $e->getMessage()], 422);
         }
 
-        $this->applyAiResult($package, $result['data'], $messages);
+        $notice = $this->applyAiResult($package, $result['data'], $messages, $request->message);
+        if ($notice !== null) {
+            $result['data']['reply'] = trim(($result['data']['reply'] ?? '')."\n".$notice);
+        }
 
         return response()->json($this->aiChatPayload($request, $package, $result, $result['data']));
     }
 
-    /** Terapkan hasil AI ke paket: meta, itinerary, item (snapshot DB), riwayat chat. */
-    private function applyAiResult(TourPackage $package, array $data, array $messages): void
+    /**
+     * Terapkan hasil AI ke paket: meta, itinerary, item (snapshot DB),
+     * riwayat chat. Pengaman akurasi:
+     * - teks kosong dari AI TIDAK menimpa teks paket yang sudah ada;
+     * - jumlah peserta hanya berubah bila pesan user memang
+     *   menyebut peserta/pax/orang (AI tidak mengarang peserta);
+     * - item AI yang parsial TIDAK mengganti semua item lama:
+     *   item lama yang tidak disebut AI dipertahankan apa adanya
+     *   (snapshot harga/sumbernya utuh), item baru ditambahkan,
+     *   item yang sama diperbarui jumlahnya. Menghapus item
+     *   tetap lewat form manual, bukan diam-diam lewat chat.
+     *
+     * @return string|null catatan untuk ditampilkan ke pengguna
+     */
+    private function applyAiResult(TourPackage $package, array $data, array $messages, ?string $userMessage = null): ?string
     {
         $data = AiPackageAssistant::sanitizeAiData($data);
         $messages[] = ['role' => 'assistant', 'content' => mb_substr((string) ($data['reply'] ?? ''), 0, 4000)];
         $update = $this->aiMeta($data, []);
         foreach (['itinerary' => 20000, 'includes' => 10000, 'excludes' => 10000, 'notes' => 10000] as $field => $max) {
-            if (isset($data[$field]) && is_string($data[$field])) {
+            if (isset($data[$field]) && is_string($data[$field]) && trim($data[$field]) !== '') {
                 $update[$field] = mb_substr($data[$field], 0, $max);
             }
         }
-        foreach (['participants' => [1, 1000], 'days' => [1, 60], 'nights' => [0, 60]] as $field => [$min, $max]) {
+        foreach (['days' => [1, 60], 'nights' => [0, 60]] as $field => [$min, $max]) {
             $value = $this->aiInt($data, $field, $min, $max);
             if ($value !== null) {
                 $update[$field] = $value;
             }
         }
+        $participants = $this->aiInt($data, 'participants', 1, 1000);
+        if ($participants !== null && ($userMessage === null
+            || preg_match('/\b(peserta|pax|orang|rombongan|siswa|murid|karyawan|peserta bayar)\b/iu', $userMessage))) {
+            $update['participants'] = $participants;
+        }
         $update['ai_messages'] = array_slice($messages, -40);
-        DB::transaction(function () use ($package, $update, $data) {
+        $notice = null;
+        DB::transaction(function () use ($package, $update, $data, &$notice) {
             $package->update($update);
             if (! empty($data['items']) && is_array($data['items'])) {
-                $this->syncItems($package, $data['items']);
+                $existing = $package->items()->get();
+                if ($existing->isEmpty()) {
+                    $this->syncItems($package, $data['items']);
+                } else {
+                    [$merged, $omitted] = $this->mergeAiItems($existing, $data['items']);
+                    $this->syncItems($package, $merged, allowPreserve: true);
+                    if ($omitted > 0) {
+                        $notice = 'Catatan: '.$omitted.' item lama yang tidak disebut Elena tetap dipertahankan '
+                            .'(tidak dihapus otomatis lewat chat). Hapus manual di form bila memang tidak dipakai.';
+                    }
+                }
             }
         });
+
+        return $notice;
+    }
+
+    /**
+     * Gabungkan item AI ke item lama (diff aman): item lama selalu
+     * dipertahankan dengan snapshot harga/sumber persis seperti
+     * semula; item AI yang sama (vendor sama / nama+kategori sama)
+     * hanya memperbarui capacity/occupancy/quantity/multiplier;
+     * item AI baru ditambahkan di akhir.
+     *
+     * @return array{0: array, 1: int} [item gabungan, jumlah item lama yang tidak disebut AI]
+     */
+    private function mergeAiItems($existing, array $aiItems): array
+    {
+        $signature = fn ($vendorId, $category, $name) => is_numeric($vendorId) && (int) $vendorId > 0
+            ? 'v'.(int) $vendorId
+            : mb_strtolower(trim((string) $category).'|'.trim((string) $name));
+        $merged = [];
+        $indexBySignature = [];
+        foreach ($existing as $item) {
+            $indexBySignature[$signature($item->vendor_price_id, $item->category, $item->name)] = count($merged);
+            $merged[] = [
+                'vendor_price_id' => $item->vendor_price_id,
+                'category' => $item->category,
+                'name' => $item->name,
+                'unit' => $item->unit,
+                'capacity' => $item->capacity,
+                'occupancy' => $item->occupancy,
+                'quantity' => $item->quantity,
+                'multiplier' => $item->multiplier,
+                '_preserve' => true,
+                '_unit_price' => $item->unit_price,
+                '_source_vendor' => $item->source_vendor,
+                '_source_date' => $item->source_date?->format('Y-m-d'),
+            ];
+        }
+        $mentioned = [];
+        foreach (array_slice(array_values($aiItems), 0, 100) as $aiItem) {
+            if (! is_array($aiItem) || ! is_string($aiItem['name'] ?? null) || trim($aiItem['name']) === '') {
+                continue;
+            }
+            $sig = $signature($aiItem['vendor_price_id'] ?? null, $aiItem['category'] ?? '', $aiItem['name']);
+            if (isset($indexBySignature[$sig])) {
+                $mentioned[$sig] = true;
+                $idx = $indexBySignature[$sig];
+                foreach (['capacity', 'occupancy', 'quantity', 'multiplier'] as $field) {
+                    if (isset($aiItem[$field]) && is_numeric($aiItem[$field])) {
+                        $merged[$idx][$field] = $aiItem[$field];
+                    }
+                }
+            } else {
+                $indexBySignature[$sig] = count($merged);
+                $mentioned[$sig] = true;
+                $merged[] = $aiItem;
+            }
+        }
+        $omitted = 0;
+        foreach ($existing as $item) {
+            if (! isset($mentioned[$signature($item->vendor_price_id, $item->category, $item->name)])) {
+                $omitted++;
+            }
+        }
+
+        return [array_slice($merged, 0, 100), $omitted];
     }
 
     /** Field teks paket dari jawaban AI (atau konteks form), dibersihkan. */
@@ -306,19 +423,36 @@ class TourPackageController extends Controller
         } catch (\RuntimeException $e) {
             return back()->withErrors(['media' => $e->getMessage()]);
         }
-        $ext = str_contains($img['mime'], 'jpeg') ? 'jpg' : 'png';
-        $path = 'package-media/package-'.$package->id.'-'.now()->format('YmdHis').'.'.$ext;
-        Storage::disk('public')->put($path, $img['bytes']);
+        // Byte sudah divalidasi MIME/ukuran + di-resize di
+        // AiPackageAssistant::validatePromoImage. Simpan di disk
+        // PRIVAT dengan nama acak (bukan public + timestamp yang
+        // bisa ditebak); akses hanya lewat route promoImage.
+        $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$img['mime']] ?? 'png';
+        $path = 'package-media/package-'.$package->id.'-'.\Illuminate\Support\Str::random(32).'.'.$ext;
+        $oldPath = $package->promo_image_path;
+        if (! Storage::disk('local')->put($path, $img['bytes'])) {
+            return back()->withErrors(['media' => 'Gambar promosi gagal disimpan di server.']);
+        }
         $package->update(['promo_image_path' => $path]);
+        if ($oldPath && $oldPath !== $path) {
+            Storage::disk('local')->delete($oldPath);
+            Storage::disk('public')->delete($oldPath); // file lama pra-privat
+        }
 
         return back()->with('success', 'Gambar promosi Elena Travel ✈️ jadi, bisa diunduh dan ikut di PDF.');
     }
 
     public function promoImage(TourPackage $package)
     {
-        abort_unless($package->promo_image_path && Storage::disk('public')->exists($package->promo_image_path), 404);
-
-        return Storage::disk('public')->download($package->promo_image_path);
+        // Disk privat utama; fallback public hanya untuk file lama
+        // sebelum gambar promo dipindah ke privat.
+        abort_unless($package->promo_image_path, 404);
+        foreach (['local', 'public'] as $disk) {
+            if (Storage::disk($disk)->exists($package->promo_image_path)) {
+                return Storage::disk($disk)->download($package->promo_image_path);
+            }
+        }
+        abort(404);
     }
 
     /**
@@ -344,12 +478,12 @@ class TourPackageController extends Controller
      * memblokir export. Angka harga kiriman form/AI tidak dipercaya
      * bila vendor_price_id valid: selalu ambil dari database.
      */
-    private function syncItems(TourPackage $package, array $items): void
+    private function syncItems(TourPackage $package, array $items, bool $allowPreserve = false): void
     {
         // Hapus+isi ulang dalam SATU transaksi: kegagalan di tengah
         // tidak meninggalkan paket tanpa item. Item AI divalidasi
         // setara form manual (whitelist, batas angka, maks 100).
-        DB::transaction(function () use ($package, $items) {
+        DB::transaction(function () use ($package, $items, $allowPreserve) {
             $package->items()->delete();
             foreach (array_slice(array_values($items), 0, 100) as $idx => $item) {
                 if (! is_array($item) || ! is_string($item['name'] ?? null) || trim($item['name']) === '') {
@@ -361,19 +495,38 @@ class TourPackageController extends Controller
                     : null;
                 $intIn = fn ($v, int $min, int $max) => is_numeric($v) && (int) $v >= $min && (int) $v <= $max ? (int) $v : null;
                 $quantity = is_numeric($item['quantity'] ?? null) ? (float) $item['quantity'] : 1.0;
+                // Preserve HANYA dari merge chat server-side (item
+                // lama dari database): snapshot harga/sumber tidak
+                // diam-diam diperbarui ke harga vendor terbaru.
+                // Kiriman form/AI tidak bisa memakai jalur ini
+                // ($allowPreserve false di luar merge).
+                $preserve = $allowPreserve && ! empty($item['_preserve']);
                 $package->items()->create([
-                    'vendor_price_id' => $vendor?->id,
-                    'category' => $vendor?->category
-                        ?? (in_array($item['category'] ?? '', VendorPrice::CATEGORIES, true) ? $item['category'] : 'lainnya'),
-                    'name' => mb_substr($vendor?->name ?? trim($item['name']), 0, 191),
-                    'unit' => $vendor?->unit ?? (in_array($item['unit'] ?? '', VendorPrice::UNITS, true) ? $item['unit'] : 'per_pax'),
-                    'unit_price' => $vendor?->price ?? 0,
+                    'vendor_price_id' => $preserve
+                        ? (is_numeric($vendorId) && (int) $vendorId > 0 ? (int) $vendorId : null)
+                        : $vendor?->id,
+                    'category' => $preserve
+                        ? (in_array($item['category'] ?? '', VendorPrice::CATEGORIES, true) ? $item['category'] : 'lainnya')
+                        : ($vendor?->category
+                            ?? (in_array($item['category'] ?? '', VendorPrice::CATEGORIES, true) ? $item['category'] : 'lainnya')),
+                    'name' => mb_substr($preserve ? trim($item['name']) : ($vendor?->name ?? trim($item['name'])), 0, 191),
+                    'unit' => $preserve
+                        ? (in_array($item['unit'] ?? '', VendorPrice::UNITS, true) ? $item['unit'] : 'per_pax')
+                        : ($vendor?->unit ?? (in_array($item['unit'] ?? '', VendorPrice::UNITS, true) ? $item['unit'] : 'per_pax')),
+                    'unit_price' => $preserve ? max(0, (int) ($item['_unit_price'] ?? 0)) : ($vendor?->price ?? 0),
                     'capacity' => $intIn($item['capacity'] ?? null, 1, 500),
                     'occupancy' => $intIn($item['occupancy'] ?? null, 1, 20),
                     'quantity' => min(1000.0, max(0.01, $quantity)),
                     'multiplier' => $intIn($item['multiplier'] ?? 1, 1, 100) ?? 1,
-                    'source_vendor' => $vendor?->vendor_name,
-                    'source_date' => $vendor?->verified_at,
+                    // Snapshot nama vendor + catatan sumbernya ke
+                    // item (format dibaca TourPackageItem::
+                    // sourceVendorName/sourceNoteSnapshot).
+                    'source_vendor' => $preserve
+                        ? ($item['_source_vendor'] ?? null)
+                        : ($vendor ? mb_substr(trim((string) $vendor->vendor_name)
+                            .(trim((string) $vendor->source_note) !== ''
+                                ? ' | sumber: '.trim((string) $vendor->source_note) : ''), 0, 255) : null),
+                    'source_date' => $preserve ? ($item['_source_date'] ?? null) : $vendor?->verified_at,
                     'sort' => $idx,
                 ]);
             }
@@ -398,11 +551,11 @@ class TourPackageController extends Controller
             'excludes' => 'nullable|string|max:10000',
             'notes' => 'nullable|string|max:10000',
                 'margin_type' => ['required', Rule::in(['percent_price', 'percent_cost', 'per_pax', 'total', 'none'])],
-            'margin_value' => 'nullable|numeric|min:0',
+            'margin_value' => 'nullable|numeric|min:0|max:1000000000000',
                 'fee_type' => ['required', Rule::in(['percent_price', 'percent_cost', 'per_pax', 'total', 'none'])],
-            'fee_value' => 'nullable|numeric|min:0',
+            'fee_value' => 'nullable|numeric|min:0|max:1000000000000',
                 'dp_type' => ['required', Rule::in(['percent', 'fixed'])],
-            'dp_value' => 'nullable|numeric|min:0',
+            'dp_value' => 'nullable|numeric|min:0|max:1000000000',
                 'child_percent' => 'nullable|numeric|min:0|max:100',
             'single_supplement' => 'nullable|integer|min:0|max:1000000000000',
             'rounding' => 'nullable|integer|min:1|max:1000000',
@@ -433,6 +586,12 @@ class TourPackageController extends Controller
             }
             if ($type === 'percent_cost' && $value > 200) {
                 $errors[$kind.'_value'] = ucfirst($kind).' persen modal maksimal 200%.';
+            }
+            if ($type === 'per_pax' && $value > 1000000000) {
+                $errors[$kind.'_value'] = ucfirst($kind).' per pax maksimal Rp1 miliar.';
+            }
+            if ($type === 'total' && $value > 1000000000000) {
+                $errors[$kind.'_value'] = ucfirst($kind).' total maksimal Rp1 triliun.';
             }
         }
         if ($pctPrice >= 100) {

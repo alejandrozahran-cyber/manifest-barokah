@@ -1,9 +1,11 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
 use App\Models\VendorPrice;
 use App\Support\LikePattern;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class VendorPriceController extends Controller
@@ -30,7 +32,8 @@ class VendorPriceController extends Controller
     {
         $data = $this->validated($request);
         $data['updated_by'] = $request->user()->id;
-        VendorPrice::create($data);
+        $price = VendorPrice::create($data);
+        AuditLog::record('vendor_price.created', 'Harga vendor dibuat: '.$price->name.' ('.$price->vendor_name.')', $price);
 
         return back()->with('success', 'Harga vendor tersimpan dengan sumbernya.');
     }
@@ -40,15 +43,26 @@ class VendorPriceController extends Controller
         $data = $this->validated($request);
         $data['updated_by'] = $request->user()->id;
         $vendorPrice->update($data);
+        AuditLog::record('vendor_price.updated', 'Harga vendor diperbarui: '.$vendorPrice->name.' ('.$vendorPrice->vendor_name.')', $vendorPrice);
 
         return back()->with('success', 'Harga vendor diperbarui. Paket yang memakai harga lama akan ditandai perlu diperbarui sebelum export.');
     }
 
-    public function destroy(VendorPrice $vendorPrice)
+    public function destroy(Request $request, VendorPrice $vendorPrice)
     {
-        $vendorPrice->delete();
+        // Soft-delete tanpa kolom deleted_at: nonaktifkan, jangan
+        // hapus barisnya. Paket yang memakai harga ini langsung
+        // ditandai berubah/diblokir export (vendor nonaktif),
+        // snapshot + riwayat sumbernya tetap utuh untuk audit,
+        // dan bisa diaktifkan lagi lewat form edit.
+        DB::transaction(function () use ($request, $vendorPrice) {
+            $vendorPrice->update(['is_active' => false, 'updated_by' => $request->user()->id]);
+            AuditLog::record('vendor_price.deleted',
+                'Harga vendor dinonaktifkan (soft-delete): '.$vendorPrice->name.' ('.$vendorPrice->vendor_name.')',
+                $vendorPrice);
+        });
 
-        return back()->with('success', 'Harga vendor dihapus.');
+        return back()->with('success', 'Harga vendor dinonaktifkan. Paket yang memakai harga ini ditandai perlu diperbarui sebelum export; aktifkan lagi lewat edit bila perlu.');
     }
 
     private function validated(Request $request): array

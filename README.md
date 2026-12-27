@@ -234,14 +234,22 @@ cd manifest-barokah
 composer install
 cp .env.example .env
 php artisan key:generate
+# Pulihkan logo/maskot asli (biner) dari base64 di repo:
+python3 tool/restore_invoice_images.py
 touch database/database.sqlite
 php artisan migrate --seed
 php artisan serve
 ```
 
-Buka http://localhost:8000 lalu login dengan salah satu akun admin
-dari `.env`: username `adminsyifa` (Teh Syifa) atau `adminzahran`
-(Zahran), password awalnya sama dengan username-nya. Login memakai
+Sebelum `migrate --seed` pertama, isi `ADMIN_SYIFA_PASSWORD` dan
+`ADMIN_ZAHRAN_PASSWORD` di `.env` dengan password kuat pilihan
+sendiri (berbeda dari username). **Tidak ada password bawaan** —
+repo ini publik, jadi seeder fail-closed: env password kosong =
+seeder berhenti dengan error dan tidak membuat akun apa pun.
+
+Buka http://localhost:8000 lalu login dengan salah satu akun admin:
+username `adminsyifa` (Teh Syifa) atau `adminzahran` (Zahran),
+passwordnya sesuai yang diisi di `.env` tadi. Login memakai
 username, bukan email.
 
 Untuk MySQL: ubah `DB_CONNECTION=mysql` di `.env` dan isi
@@ -250,15 +258,22 @@ lalu jalankan ulang `php artisan migrate --seed`.
 
 ## Keamanan (penting)
 
-- **WAJIB ganti password kedua akun admin sebelum live beneran.**
-  Password bawaan `adminsyifa` / `adminzahran` tertulis di repo
-  publik ini, jadi siapa pun bisa membacanya. Ganti lewat `.env`
-  (`ADMIN_SYIFA_PASSWORD` / `ADMIN_ZAHRAN_PASSWORD`) SEBELUM
-  menjalankan `db:seed` di server asli.
-- Sudah terlanjur seed dengan password bawaan? Ganti lewat tinker:
-  `php artisan tinker` lalu
-  `App\Models\User::where('username', 'adminsyifa')->first()->update(['password' => Hash::make('password-baru')]);`
-  (lakukan juga untuk `adminzahran`).
+- **Tidak ada password bawaan di repo publik ini.** Password akun
+  admin baru wajib diisi lewat `.env` server
+  (`ADMIN_SYIFA_PASSWORD` / `ADMIN_ZAHRAN_PASSWORD`, kuat dan
+  berbeda dari username) SEBELUM `db:seed` pertama. Env kosong
+  atau sama dengan username = seeder berhenti dengan error jelas
+  dan tidak membuat akun setengah jadi.
+- Akun yang sudah ada tidak pernah ditimpa passwordnya oleh
+  seeder, jadi `db:seed` ulang di server live aman dan tidak
+  butuh env password lagi. Ganti password lewat menu
+  **Ganti Password** di aplikasi.
+- **Tanda tangan pribadi tidak ada di repo.** File tanda tangan
+  default hanya diletakkan manual di server pada
+  `resources/private/tanda-tangan-syifa.jpg` (masuk `.gitignore`,
+  jangan pernah di-commit), atau diupload lewat menu profil
+  penanda tangan invoice. Tool restore hanya memulihkan aset
+  publik (logo/maskot).
 - File `.env` **tidak pernah** di-commit (sudah masuk `.gitignore`).
 - Data peserta asli (nama, nomor WA, pembayaran) hanya ada di database
   aplikasi yang sudah ter-deploy — tidak pernah di-commit ke repo.
@@ -379,6 +394,7 @@ di `manifest.barokahevent.com` — alamat itu terkunci di aplikasi Flutter
 ## Tes
 
 ```bash
+python3 tool/restore_invoice_images.py   # sekali setelah clone
 php artisan test
 ```
 
@@ -394,5 +410,10 @@ ganti password + daftar/cabut token, Sampah soft-delete, idempotency, digital ma
 konten/KPI, pengingat posting, bank ide jadi konten, laporan bulanan +
 CSV, API marketing) di database testing
 terpisah — database utama tetap kosong dari data contoh.
-- Gambar logo & tanda tangan default invoice dipulihkan setelah clone:
-  `python3 tool/restore_invoice_images.py` (snapshot push hanya menerima teks).
+- Logo/maskot asli (biner) dipulihkan sekali setelah clone, sebelum
+  menjalankan aplikasi/tes: `python3 tool/restore_invoice_images.py`
+  (snapshot repo hanya menerima teks, jadi aset publik disimpan
+  base64 di tool itu; hasil restore-nya masuk `.gitignore`).
+  Tanda tangan pribadi sengaja tidak ikut: letakkan manual hanya
+  di server pada `resources/private/tanda-tangan-syifa.jpg` atau
+  upload lewat menu profil penanda tangan invoice.

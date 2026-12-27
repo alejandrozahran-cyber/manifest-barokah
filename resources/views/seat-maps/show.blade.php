@@ -37,7 +37,8 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#DDF2FF">
 @if ($public ?? false)<meta name="robots" content="noindex, nofollow">@endif
 <title>Denah Duduk {{ $seatMap->tripTitleText() }} — Barokah Tour Indonesia</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -223,8 +224,8 @@
 </div>
 @if (session('success') || $errors->any())
 <div class="flash no-print">
-  @if (session('success'))<div>{{ session('success') }}</div>@endif
-  @foreach ($errors->all() as $error)<div class="err">{{ $error }}</div>@endforeach
+  @if (session('success'))<div role="status">{{ session('success') }}</div>@endif
+  @foreach ($errors->all() as $error)<div class="err" role="alert">{{ $error }}</div>@endforeach
 </div>
 @endif
 @else

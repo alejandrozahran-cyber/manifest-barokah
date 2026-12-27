@@ -91,8 +91,26 @@ class AuditSecurityTest extends TestCase
             'name' => 'Teh Syifa', 'username' => 'adminsyifa',
             'email' => 'adminsyifa@barokahtour.local', 'password' => Hash::make('sudah-diganti'),
         ]);
-        (new DatabaseSeeder)->run();
-        (new DatabaseSeeder)->run();
+        // Akun zahran belum ada: seeder fail-closed butuh password
+        // env untuk membuatnya (tidak ada bawaan di repo publik).
+        // Akun syifa yang sudah ada tidak butuh env dan tidak ditimpa.
+        $envAsli = getenv('ADMIN_ZAHRAN_PASSWORD');
+        $_ENV['ADMIN_ZAHRAN_PASSWORD'] = 'password-uji-zahran-bukan-live';
+        $_SERVER['ADMIN_ZAHRAN_PASSWORD'] = 'password-uji-zahran-bukan-live';
+        putenv('ADMIN_ZAHRAN_PASSWORD=password-uji-zahran-bukan-live');
+        try {
+            (new DatabaseSeeder)->run();
+            (new DatabaseSeeder)->run();
+        } finally {
+            if ($envAsli === false) {
+                unset($_ENV['ADMIN_ZAHRAN_PASSWORD'], $_SERVER['ADMIN_ZAHRAN_PASSWORD']);
+                putenv('ADMIN_ZAHRAN_PASSWORD');
+            } else {
+                $_ENV['ADMIN_ZAHRAN_PASSWORD'] = $envAsli;
+                $_SERVER['ADMIN_ZAHRAN_PASSWORD'] = $envAsli;
+                putenv('ADMIN_ZAHRAN_PASSWORD='.$envAsli);
+            }
+        }
         $this->assertTrue(Hash::check('sudah-diganti', User::where('username', 'adminsyifa')->value('password')));
         $this->assertNotNull(User::where('username', 'adminzahran')->first());
     }

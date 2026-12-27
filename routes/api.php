@@ -37,7 +37,8 @@ Route::post('/login', [AuthController::class, 'login'])
     ->middleware('throttle:10,1')
     ->name('api.login');
 
-Route::middleware(['api.token', 'api.idempotency'])->group(function () {
+// throttle:api sesudah api.token: bucket per user, bukan per token/IP.
+Route::middleware(['api.token', 'api.idempotency', 'throttle:api'])->group(function () {
     Route::get('/me', [AuthController::class, 'me'])->name('api.me');
     Route::post('/logout', [AuthController::class, 'logout'])->name('api.logout');
     Route::post('/change-password', [AuthController::class, 'changePassword'])
@@ -195,10 +196,10 @@ Route::middleware(['api.token', 'api.idempotency'])->group(function () {
     Route::delete('/tokens/{token}', [AuthController::class, 'revokeToken'])->whereNumber('token')->name('api.tokens.destroy');
 
     Route::middleware('role:operasional')->group(function () {
-    Route::post('/import', [ImportController::class, 'store'])->name('api.import.store');
+    Route::post('/import', [ImportController::class, 'store'])->middleware('throttle:sensitive-web')->name('api.import.store');
     Route::post('/backup', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('api.backup.store');
     Route::get('/backups', [BackupController::class, 'index'])->name('api.backups.index');
     Route::post('/backups', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('api.backups.store');
-    Route::get('/backups/{name}/download', [BackupController::class, 'download'])->name('api.backups.download');
+    Route::get('/backups/{name}/download', [BackupController::class, 'download'])->middleware('throttle:backup-download')->name('api.backups.download');
     }); // akhir role operasional (import/backup)
 });

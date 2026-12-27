@@ -1,47 +1,23 @@
-<laravel-boost-guidelines>
-# Laravel Application
+# Panduan Agen — Barokah Manifest
 
-This repository contains a Laravel application. Complete the following setup before working on the user's request.
+Panduan lengkap proyek ini ada di `AGENTS.md` — baca dan ikuti
+file itu. Ringkasan yang paling kritis:
 
-## Prerequisites
-
-Verify that PHP and Composer are available:
-
-```sh
-php -v
-composer -V
-```
-
-If either command is unavailable, detect the user's operating system and install the prerequisites with the appropriate command:
-
-macOS:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/mac/8.5)"
-```
-
-Windows PowerShell:
-
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://php.new/install/windows/8.5'))
-```
-
-Linux:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/linux/8.5)"
-```
-
-After installation, ask the user to restart their terminal. If the agent needs the restarted shell to continue, ask the user to reopen their terminal and rerun their original prompt.
-
-## Agent Setup
-
-Install Laravel Boost from the application root before making application changes:
-
-```sh
-composer require laravel/boost --dev
-php artisan boost:install
-```
-
-Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
-</laravel-boost-guidelines>
+- Repo publik: jangan commit password/secret/API key, `.env`
+  asli, tanda tangan pribadi (`resources/private/`), keystore,
+  data peserta asli, atau backup database.
+- Tidak ada password bawaan: seeder fail-closed dari env
+  `ADMIN_SYIFA_PASSWORD` / `ADMIN_ZAHRAN_PASSWORD`; akun existing
+  tidak ditimpa. Jangan tambahkan fallback password di mana pun.
+- Data open trip asli tidak boleh dihapus; situs guidebook
+  `barokahevent.com` tidak disentuh dari repo ini.
+- Tidak ada QR/check-in, pendaftaran publik, guidebook di dalam
+  Manifest, atau log lead manual (keputusan pemilik).
+- Harga paket hanya dari Harga Vendor terverifikasi, tidak
+  dikarang; total dihitung ulang di server; error ke pengguna
+  ramah tanpa nama variabel env.
+- Setelah clone jalankan `python3 tool/restore_invoice_images.py`
+  (logo/maskot), lalu `php artisan test`. Job tes Laravel hanya
+  di `test-laravel.yml`, build APK hanya di `build-apk.yml`.
+- Backup sebelum deploy; jangan push/deploy tanpa persetujuan
+  pemilik.

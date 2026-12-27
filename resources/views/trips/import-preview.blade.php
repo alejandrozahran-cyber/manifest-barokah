@@ -4,7 +4,7 @@
 <p class="muted"><a href="{{ route('trips.show',$trip) }}">← Kembali ke manifest</a></p>
 <h1>Pratinjau Impor Peserta</h1>
 <p class="muted">{{ $trip->name }} — baris bermasalah tidak akan diimpor.</p>
-@if($importErrors)<div class="errors">@foreach($importErrors as $e)<div>{{ $e }}</div>@endforeach</div>@endif
+@if($importErrors)<div class="errors" role="alert">@foreach($importErrors as $e)<div>{{ $e }}</div>@endforeach</div>@endif
 <div class="card">
 @forelse($rows as $r)
 <div class="participant"><strong>Baris {{ $r['line'] }}: {{ $r['name'] ?: '(tanpa nama)' }}</strong>

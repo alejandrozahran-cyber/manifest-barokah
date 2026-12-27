@@ -8,7 +8,7 @@
      kursor. Berhasil: flash kamera singkat lalu langsung masuk. Salah: Terkunci + sound meme.
      Tanpa logo di dekat maskot, tanpa doodle, tanpa bumi hologram.
      ============================================================ */
-  .login-shell{position:relative;z-index:1;max-width:960px;margin:24px auto;display:grid;
+  .login-shell{position:relative;z-index:1;max-width:960px;margin:24px auto;
     grid-template-columns:1.06fr .94fr;border-radius:36px;overflow:hidden;
     box-shadow:0 24px 60px rgba(11,60,90,.16),0 0 0 1px rgba(11,60,90,.10),
       inset 0 1px 0 rgba(255,255,255,.9)}
@@ -31,8 +31,6 @@
       radial-gradient(34% 28% at 82% 30%,rgba(0,170,255,.14),transparent 70%),
       radial-gradient(40% 32% at 60% 88%,rgba(255,188,17,.16),transparent 70%);
     }
-  @keyframes auroraDrift{from{transform:translate3d(-2%,-1%,0) rotate(-2deg)}
-    to{transform:translate3d(2%,2%,0) rotate(2deg)}}
   .login-hero .cloud{position:absolute;z-index:1;background:rgba(255,255,255,.85);
     border-radius:999px}
   .login-hero .cloud::before,.login-hero .cloud::after{content:"";position:absolute;
@@ -44,7 +42,6 @@
 }
   .login-hero .c2::before{width:100px;height:100px;top:-48px;left:42px}
   .login-hero .c2::after{width:66px;height:66px;top:-28px;right:28px}
-  @keyframes cloudDrift{from{transform:translateX(-10px)}to{transform:translateX(16px)}}
 
   .login-hero .landscape{position:absolute;left:0;right:0;bottom:0;z-index:1;pointer-events:none}
   .login-hero .landscape svg{display:block;width:100%;height:112px}
@@ -81,7 +78,6 @@
   .login-form .btn::after{content:"";position:absolute;top:0;bottom:0;width:55%;left:-70%;
     background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);
     transform:skewX(-18deg)}
-  @keyframes btnShine{0%,55%{left:-70%}85%,100%{left:130%}}
   .login-form .btn:disabled{opacity:.75;transform:none}
   .login-error{display:none;margin-top:16px;padding:12px 15px;border-radius:14px;font-weight:600;
     font-size:13.5px;color:#8A1F33;background:rgba(255,122,144,.18);border:1px solid rgba(230,70,100,.45)}
@@ -92,16 +88,6 @@
   .login-overlay{position:fixed;inset:0;z-index:90;display:none;place-items:center;overflow:hidden;
     color:#fff;text-align:center}
   .login-overlay.show{display:grid}
-    transform-origin:50% 70%}
-    background:radial-gradient(circle,#FFF8D6,#FFD34D 55%,rgba(255,188,17,0) 72%)}
-    background:repeating-linear-gradient(178deg,rgba(255,255,255,.4) 0 3px,transparent 3px 16px),
-      linear-gradient(180deg,#1FC2F2,#006FB8)}
-    }
-    32%{transform:translateY(-64px) rotate(4deg) scale(1.02)}
-    58%{transform:translateY(-30px) rotate(-2deg) scale(1.05)}
-    82%{transform:translateY(-52px) rotate(2deg) scale(1.08)}
-    100%{left:72%;transform:translateY(-14px) rotate(0) scale(1.1)}}
-    opacity:0}
   .login-overlay h2{position:relative;z-index:4;margin:6px 0 0;font-size:clamp(32px,5.4vw,48px);
     letter-spacing:-.03em;text-shadow:0 4px 26px rgba(0,50,100,.5)}
   .login-overlay p{position:relative;z-index:4;margin:8px 0 0;font-weight:600;color:rgba(255,255,255,.95)}
@@ -397,9 +383,51 @@
     .camera-shot .eagle-camera-flash,.login-camera-flash.camera-shot,
     .camera-shot #login-maskot{animation:none!important}
   }
+  /* AUDIT v13 login: hero terang teks navy di atas scrim putih
+     lembut (bukan putih di atas langit terang), gradien teks
+     mulai #0077CC, blur berat form/shell dilepas, mode gelap
+     slate pekat pola dock v12. Overlay Berangkat sudah dibuang
+     seluruhnya; yang tersisa hanya overlay Terkunci. */
+  html:not([data-theme="dark"]) body:has(.login-shell) header{
+    background:rgba(255,255,255,.90);border-color:rgba(255,255,255,.95);color:#06283F}
+  html:not([data-theme="dark"]) body:has(.login-shell) header .brand-text{color:#06283F}
+  html:not([data-theme="dark"]) body:has(.login-shell) header .brand-text small{color:#33566B}
+  html:not([data-theme="dark"]) .login-hero h2{color:#06283F;text-shadow:none;
+    background:radial-gradient(120% 140% at 50% 40%,rgba(255,255,255,.78),rgba(255,255,255,0) 72%);
+    border-radius:24px;padding:10px 14px}
+  html:not([data-theme="dark"]) .login-hero h2 .grad{
+    background:linear-gradient(92deg,#0077CC,#005E94);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  html:not([data-theme="dark"]) .login-hero p{color:#17445F;font-weight:600;
+    background:radial-gradient(120% 160% at 50% 50%,rgba(255,255,255,.66),rgba(255,255,255,0) 74%);
+    border-radius:18px;padding:6px 12px}
+  .login-shell,.login-form{backdrop-filter:none;-webkit-backdrop-filter:none}
+  .login-form .btn{background:linear-gradient(145deg,#0077CC,#005E94)}
+  .login-form .btn:hover{background:linear-gradient(145deg,#006BA8,#00527F)}
+  .login-form .muted{color:#47687C}
+  .login-form input::placeholder{color:#47687C;opacity:1}
+  .login-form input:focus{outline:3px solid #0077CC;outline-offset:1px;border-color:#0077CC}
+  .eagle-stage:focus-visible{outline:3px solid #005E94;outline-offset:4px}
+  html[data-theme="dark"] body:has(.login-shell) header{
+    background:linear-gradient(155deg,rgba(30,68,98,.96),rgba(20,52,78,.94));
+    border-color:rgba(190,228,250,.38);color:#fff}
+  html[data-theme="dark"] .login-form{
+    background:linear-gradient(168deg,rgba(30,68,98,.97),rgba(20,52,78,.95));
+    border-color:rgba(190,228,250,.38);color:#F2F8FC}
+  html[data-theme="dark"] .login-form h1{color:#FFFFFF}
+  html[data-theme="dark"] .login-form .muted{color:#D9EAF4}
+  html[data-theme="dark"] .login-form .eyebrow{color:#BDE9FF}
+  html[data-theme="dark"] .login-form label{color:#EFF7FC}
+  html[data-theme="dark"] .login-form input{background:rgba(15,46,71,.96);
+    border-color:rgba(190,228,250,.42);color:#FFFFFF}
+  html[data-theme="dark"] .login-form input::placeholder{color:#D7EAF5;opacity:1}
+  html[data-theme="dark"] .login-form input:focus{outline:3px solid #FFBC11;outline-offset:1px}
+  html[data-theme="dark"] .eagle-stage:focus-visible{outline-color:#FFBC11}
+  html[data-theme="dark"] .login-hero h2{color:#FFFFFF;background:none}
+  html[data-theme="dark"] .login-hero p{color:#EFF7FC;background:none}
 </style>
 
-<div class="login-shell" id="login-shell">
+<div class="login-shell grid" id="login-shell">
   <div class="login-sea" aria-hidden="true">
     <span class="rays"></span>
     <svg class="wave" viewBox="0 0 1200 120" preserveAspectRatio="none"><path d="M0 64c100-34 200-34 300 0s200 34 300 0 200-34 300 0 200 34 300 0v56H0Z" fill="rgba(255,255,255,.35)"/></svg>
@@ -455,7 +483,6 @@
 
 {{-- Overlay terkunci (login salah) saja; berhasil langsung masuk --}}
 <div class="login-overlay" id="login-overlay" aria-hidden="true">
-  <div class="flash"></div>
   <div>
     <div class="lock-stage" id="lock-stage" style="display:none">
       <div class="lock-ring"></div><div class="lock-ring r2"></div>
@@ -472,6 +499,9 @@
 (function () {
   'use strict';
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function gerakDikurangi() {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
   var hero = document.getElementById('login-hero');
   var shell = document.getElementById('login-shell');
   var form = document.getElementById('login-form');
@@ -569,6 +599,7 @@
   }
   // Trombon meme "wah wah wah waaah": harmonik + vibrato + bend turun.
   function bunyiMemeTerkunci() {
+    if (gerakDikurangi()) return;
     try {
       var ac = ctxAudio(), t = ac.currentTime + .02;
       [[392, .22], [370, .22], [349, .22], [311, .52]].forEach(function (nada, i) {
@@ -610,7 +641,7 @@
   // Shutter kamera realistis: klik cermin + clack shutter + thunk
   // mekanik, disintesis WebAudio (tanpa file berhak cipta).
   function bunyiKamera() {
-    if (!userSudahInteraksi) return;
+    if (!userSudahInteraksi || gerakDikurangi()) return;
     try {
       var ac = ctxAudio(), t = ac.currentTime + .01;
       function letupan(mulai, dur, freq, vol, q) {
@@ -753,7 +784,6 @@
           return;
         }
         // Berhasil: flash kamera singkat, lalu LANGSUNG masuk.
-        // Overlay animasi Berangkat dihapus atas permintaan user.
         userSudahInteraksi = true;
         jepretKamera();
         setTimeout(function () {

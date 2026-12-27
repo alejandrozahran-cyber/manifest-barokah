@@ -19,6 +19,27 @@ class TourPackageItem extends Model
         return $this->belongsTo(VendorPrice::class);
     }
 
+    /**
+     * Snapshot sumber di kolom source_vendor berformat
+     * "Nama Vendor | sumber: <catatan sumber>" (skema item tidak
+     * punya kolom source_note sendiri; format ini menyimpan
+     * catatan sumber saat item dipilih, dibatasi panjang kolom).
+     * Item lama tanpa format ini: nama vendor apa adanya.
+     */
+    public function sourceVendorName(): string
+    {
+        $parts = explode(' | sumber: ', (string) $this->source_vendor, 2);
+
+        return trim($parts[0]);
+    }
+
+    public function sourceNoteSnapshot(): string
+    {
+        $parts = explode(' | sumber: ', (string) $this->source_vendor, 2);
+
+        return isset($parts[1]) ? trim($parts[1]) : '';
+    }
+
     public function isStale(): bool
     {
         return ! $this->source_date || $this->source_date->lt(now()->subDays(VendorPrice::STALE_DAYS)->startOfDay());
@@ -34,20 +55,30 @@ class TourPackageItem extends Model
     public function vendorSnapshotChanged(): bool
     {
         if (! $this->vendor_price_id) {
-            return false;
+            // Item pernah bersumber dari vendor (ada snapshot
+            // sumbernya) tetapi vendornya sudah dihapus permanen
+            // (FK jadi null): TIDAK boleh lolos export hanya
+            // karena snapshot lama terlihat lengkap. Wajib pilih
+            // ulang dari Harga Vendor yang masih ada.
+            return trim((string) $this->source_vendor) !== '' && (int) $this->unit_price > 0;
         }
         $vendor = $this->vendorPrice;
         if (! $vendor) {
             return true;
         }
+        $snapshotNote = $this->sourceNoteSnapshot();
 
         return ! $vendor->is_active
             || (int) $vendor->price !== (int) $this->unit_price
             || $vendor->name !== $this->name
             || $vendor->unit !== $this->unit
             || $vendor->category !== $this->category
-            || trim((string) $vendor->vendor_name) !== trim((string) $this->source_vendor)
+            || trim((string) $vendor->vendor_name) !== $this->sourceVendorName()
             || trim((string) $vendor->source_note) === ''
+            // Catatan sumber berubah sejak snapshot (snapshot boleh
+            // terpotong panjang kolom: bandingkan sebagai awalan).
+            || ($snapshotNote !== ''
+                && mb_substr(trim((string) $vendor->source_note), 0, mb_strlen($snapshotNote)) !== $snapshotNote)
             || ($vendor->verified_at?->format('Y-m-d')) !== ($this->source_date?->format('Y-m-d'));
     }
 
@@ -66,7 +97,9 @@ class TourPackageItem extends Model
             return 'sumber belum jelas — belum terverifikasi';
         }
         if ($this->vendorSnapshotChanged()) {
-            return 'harga vendor berubah sejak snapshot — perbarui item dari Harga Vendor sebelum export';
+            return ! $this->vendor_price_id
+                ? 'harga vendor sumber item ini sudah dihapus — pilih ulang dari Harga Vendor sebelum export'
+                : 'harga vendor berubah sejak snapshot — perbarui item dari Harga Vendor sebelum export';
         }
         if ($this->isStale()) {
             return 'harga lama >30 hari — cek lagi ke vendor';

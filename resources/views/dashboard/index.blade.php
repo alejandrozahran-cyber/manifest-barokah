@@ -162,6 +162,35 @@
         .dash-fin-side{flex-direction:row;flex-wrap:wrap;align-items:center}
         .dash-fin-status{flex:1 1 240px}
     }
+    /* AUDIT v13 grafik: tiap batang tab-stop bernama (aria-label),
+       tap di HP menampilkan nominal persis, batang mode gelap
+       terang bertepi agar terlihat di kartu slate pekat. */
+    .dash-fin-col{cursor:pointer;border-radius:10px}
+    .dash-fin-col:focus-visible{outline:3px solid #005E94;outline-offset:2px}
+    html[data-theme="dark"] .dash-fin-col:focus-visible{outline-color:#FFBC11}
+    .dash-fin-col.tapped .dash-fin-val{opacity:1;background:#06283F;color:#fff;
+        padding:3px 8px;border-radius:999px;z-index:2;box-shadow:0 6px 16px rgba(6,40,63,.35)}
+    .dash-fin-col.tapped .dash-fin-bar{filter:brightness(1.15) saturate(1.12)}
+    html[data-theme="dark"] .dash-fin-bar{
+        background:linear-gradient(180deg,#7FD4FF,#00AAFF 55%,#0077CC);
+        border:1px solid rgba(255,255,255,.55);
+        box-shadow:0 6px 16px rgba(0,170,255,.45),inset 0 1px 0 rgba(255,255,255,.7)}
+    html[data-theme="dark"] .dash-fin-bar.current{
+        background:linear-gradient(180deg,#FFC2D9,#F472B6 55%,#0077CC)}
+    html[data-theme="dark"] .dash-fin-bar.neg{
+        background:linear-gradient(180deg,#FFE29A,#FFBC11);border-color:rgba(255,255,255,.55)}
+    html[data-theme="dark"] .dash-fin-gridline{border-top-color:rgba(190,228,250,.38)}
+    html[data-theme="dark"] .dash-fin-gridline.zero{border-top-color:rgba(255,255,255,.65)}
+    html[data-theme="dark"] .dash-fin-y,html[data-theme="dark"] .dash-fin-months span,
+    html[data-theme="dark"] .dash-fin-legend,html[data-theme="dark"] .dash-fin-note,
+    html[data-theme="dark"] .dash-fin-status-row{color:#D9EAF4}
+    html[data-theme="dark"] .dash-fin-months span.current,
+    html[data-theme="dark"] .dash-fin-val,html[data-theme="dark"] .dash-fin-amounts b,
+    html[data-theme="dark"] .dash-fin-status-row b,
+    html[data-theme="dark"] .dash-fin-donut-center b{color:#FFFFFF}
+    html[data-theme="dark"] .dash-fin-donut::after{background:#1E4462}
+    html[data-theme="dark"] .dash-fin-donut-center small{color:#D9EAF4}
+    html[data-theme="dark"] .dash-fin-track{background:rgba(255,255,255,.24)}
     @media (max-width:560px){
         .dash-fin{padding:18px 14px}
         .dash-fin-chart{padding-left:40px}
@@ -185,8 +214,8 @@
 
     <div class="dash-fin-grid">
         <div>
-            <div class="dash-fin-chart" role="img"
-                 aria-label="Grafik batang uang masuk bersih per bulan, 12 bulan terakhir. Bulan ini {{ $finBulanIni ? Rupiah::format($finBulanIni['uang_masuk']) : Rupiah::format(0) }}. Tertinggi {{ $finPuncak ? $finPuncak['label'].' '.Rupiah::format($finPuncak['uang_masuk']) : '-' }}. Total uang masuk {{ Rupiah::format($finMasuk) }}, belum lunas {{ Rupiah::format($finBelum) }}.">
+            <div class="dash-fin-chart" role="group"
+                 aria-label="Grafik batang uang masuk bersih per bulan, 12 bulan terakhir. Bulan ini {{ $finBulanIni ? Rupiah::format($finBulanIni['uang_masuk']) : Rupiah::format(0) }}. Tertinggi {{ $finPuncak ? $finPuncak['label'].' '.Rupiah::format($finPuncak['uang_masuk']) : '-' }}. Total uang masuk {{ Rupiah::format($finMasuk) }}, belum lunas {{ Rupiah::format($finBelum) }}. Tab atau sentuh tiap batang untuk nominalnya.">
                 <div class="dash-fin-plot" style="--base:{{ $finGarisNol }}%">
                     <div class="dash-fin-gridline" style="bottom:100%"><span class="dash-fin-y">{{ $finRingkas($finMaksPos) }}</span></div>
                     <div class="dash-fin-gridline" style="bottom:{{ round($finGarisNol + (100 - $finGarisNol) / 2, 2) }}%"><span class="dash-fin-y">{{ $finRingkas((int) round($finMaksPos / 2)) }}</span></div>
@@ -202,10 +231,13 @@
                                     ? 'top:calc('.(100 - $finGarisNol).'% + '.$tinggi.'% + 4px)'
                                     : 'bottom:calc('.$finGarisNol.'% + '.$tinggi.'% + 4px)';
                             @endphp
-                            <div class="dash-fin-col" tabindex="0"
+                            <div class="dash-fin-col" tabindex="0" role="button" aria-pressed="false"
+                                 aria-label="{{ $b['label'] }}: uang masuk bersih {{ Rupiah::format($b['uang_masuk']) }}{{ $b['refund'] > 0 ? ', pembayaran '.Rupiah::format($b['pembayaran']).', refund '.Rupiah::format($b['refund']) : '' }}{{ $terkini ? ', bulan ini' : '' }}"
+                                 data-exact="{{ Rupiah::format($b['uang_masuk']) }}"
+                                 data-short="{{ $finRingkas($b['uang_masuk']) }}"
                                  title="{{ $b['label'] }}: {{ Rupiah::format($b['uang_masuk']) }}{{ $b['refund'] > 0 ? ' (pembayaran '.Rupiah::format($b['pembayaran']).', refund '.Rupiah::format($b['refund']).')' : '' }}">
-                                <span class="dash-fin-val{{ $terkini || $puncak ? ' always' : '' }}" style="{{ $labelBawah }}">{{ $finRingkas($b['uang_masuk']) }}</span>
-                                <div class="dash-fin-bar{{ $negatif ? ' neg' : '' }}{{ $terkini && ! $negatif ? ' current' : '' }}"
+                                <span class="dash-fin-val{{ $terkini || $puncak ? ' always' : '' }}" aria-hidden="true" style="{{ $labelBawah }}">{{ $finRingkas($b['uang_masuk']) }}</span>
+                                <div aria-hidden="true" class="dash-fin-bar{{ $negatif ? ' neg' : '' }}{{ $terkini && ! $negatif ? ' current' : '' }}"
                                      style="--h:{{ max(1.2, $tinggi) }}%"></div>
                             </div>
                         @endforeach
@@ -261,6 +293,37 @@
     <p class="dash-fin-note">Bersih setelah refund pada bulan yang sama. Arahkan kursor atau sentuh batang untuk nominal persisnya; rincian per trip dan metode bayar ada di halaman Keuangan.</p>
 </section>
 
+<script>
+// Tap/klik/Enter pada batang grafik: nominal persis tampil
+// (hover tidak ada di HP). Satu batang aktif dalam satu waktu.
+(function () {
+    var cols = document.querySelectorAll('.dash-fin-col');
+    function toggle(col) {
+        var was = col.classList.contains('tapped');
+        cols.forEach(function (c) {
+            c.classList.remove('tapped');
+            c.setAttribute('aria-pressed', 'false');
+            var v = c.querySelector('.dash-fin-val');
+            if (v) v.textContent = c.dataset.short;
+        });
+        if (!was) {
+            col.classList.add('tapped');
+            col.setAttribute('aria-pressed', 'true');
+            var val = col.querySelector('.dash-fin-val');
+            if (val) val.textContent = col.dataset.exact;
+        }
+    }
+    cols.forEach(function (col) {
+        col.addEventListener('click', function () { toggle(col); });
+        col.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault(); toggle(col);
+            }
+        });
+    });
+})();
+</script>
+
 <h2>Menu Utama</h2>
 @if ($dashMainKeys === [] && $dashMoreKeys === [])
     <div class="card empty">
@@ -272,7 +335,7 @@
     <div class="menu-grid">
         @foreach ($dashMainKeys as $key)
             @php $item = $dashItems[$key]; @endphp
-            <a class="menu-card" href="{{ route($item['route']) }}">
+            <a class="menu-card flex items-center" href="{{ route($item['route']) }}">
                 <span class="menu-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $item['icon'] !!}</svg></span>
                 <span class="menu-text"><strong>{{ $dashLabels[$key] ?? $item['label'] }}</strong><small>{{ $dashDescriptions[$key] ?? $item['label'] }}</small></span>
                 @if ($key === 'notifications' && $unreadNotifications > 0)<span class="nav-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>@endif
@@ -287,7 +350,7 @@
     <div class="menu-grid">
         @foreach ($dashMoreKeys as $key)
             @php $item = $dashItems[$key]; @endphp
-            <a class="menu-card" href="{{ route($item['route']) }}">
+            <a class="menu-card flex items-center" href="{{ route($item['route']) }}">
                 <span class="menu-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{!! $item['icon'] !!}</svg></span>
                 <span class="menu-text"><strong>{{ $dashLabels[$key] ?? $item['label'] }}</strong><small>{{ $dashDescriptions[$key] ?? $item['label'] }}</small></span>
                 @if ($key === 'notifications' && $unreadNotifications > 0)<span class="nav-badge">{{ $unreadNotifications > 99 ? '99+' : $unreadNotifications }}</span>@endif

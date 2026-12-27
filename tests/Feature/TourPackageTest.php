@@ -120,12 +120,18 @@ class TourPackageTest extends TestCase
         $this->assertFalse($package->fresh()->load('items')->canExport());
     }
 
-    public function test_ai_tanpa_key_menjelaskan_env(): void
+    public function test_ai_tanpa_key_memberi_pesan_ramah_tanpa_nama_env(): void
     {
         config(['services.ai.gemini_key' => null, 'services.ai.gemini_keys' => null, 'services.ai.groq_key' => null, 'services.ai.groq_keys' => null, 'services.ai.openrouter_key' => null, 'services.ai.openrouter_keys' => null]);
         $package = TourPackage::create(['title' => 'Uji', 'participants' => 10, 'days' => 1]);
+        // Pesan untuk pengguna harus ramah dan TIDAK membocorkan
+        // nama variabel env / detail konfigurasi server.
         $this->actingAs($this->operasional())->postJson("/buat-paket/{$package->id}/ai-chat", ['message' => 'Halo'])
-            ->assertStatus(422)->assertJsonPath('error', fn ($e) => str_contains($e, 'GEMINI_API_KEYS'));
+            ->assertStatus(422)
+            ->assertJsonPath('error', 'Elena belum aktif. Hubungi admin untuk mengaktifkan AI-nya ya.')
+            ->assertJsonPath('error', fn ($e) => ! str_contains($e, 'GEMINI_API_KEYS')
+                && ! str_contains($e, 'GROQ_API_KEYS')
+                && ! str_contains($e, 'OPENROUTER_API_KEYS'));
     }
 
     public function test_advisor_jadwal_dan_variasi(): void

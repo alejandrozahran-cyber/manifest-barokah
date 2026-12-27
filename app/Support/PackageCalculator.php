@@ -15,8 +15,10 @@ class PackageCalculator
     {
         $price = max(0, (int) ($item['unit_price'] ?? 0));
         $mult = min(100, max(1, (int) ($item['multiplier'] ?? 1)));
-        $heads = $paying + $foc; // FOC ikut makan/tiket/hotel, tidak bayar
-        $all = $heads + $crew;
+        // FOC dan crew sama-sama ikut makan/tiket/hotel/kendaraan
+        // walau tidak bayar: semua dihitung sebagai kepala biaya.
+        $heads = $paying + $foc + $crew;
+        $all = $heads;
 
         return match ($item['unit'] ?? 'per_pax') {
             'per_group' => $price * $mult,
@@ -59,10 +61,14 @@ class PackageCalculator
         $clampPct = function (string $typeKey, string $valueKey, string $label) use (&$p, &$warnings) {
             $type = $p[$typeKey] ?? 'none';
             $value = (float) ($p[$valueKey] ?? 0);
+            // Batas untuk SEMUA tipe, bukan hanya persen: per_pax
+            // dan total raksasa dari data lama/input liar dijepit.
             $max = match ($type) {
                 'percent_price' => 90.0,
                 'percent_cost' => 200.0,
-                default => null,
+                'per_pax' => 1000000000.0,
+                'total' => 1000000000000.0,
+                default => 0.0,
             };
             if ($value < 0 || ($max !== null && $value > $max)) {
                 $warnings[] = $label.' di luar batas aman, dijepit ke '.($value < 0 ? '0' : $max).'.';
@@ -86,6 +92,11 @@ class PackageCalculator
             && ((float) ($p['dp_value'] ?? 0) < 0 || (float) ($p['dp_value'] ?? 0) > 100)) {
             $warnings[] = 'DP persen di luar 0-100%, dijepit.';
             $p['dp_value'] = min(100.0, max(0.0, (float) ($p['dp_value'] ?? 0)));
+        }
+        if (($p['dp_type'] ?? 'percent') === 'fixed'
+            && ((float) ($p['dp_value'] ?? 0) < 0 || (float) ($p['dp_value'] ?? 0) > 1000000000)) {
+            $warnings[] = 'DP nominal di luar batas aman, dijepit.';
+            $p['dp_value'] = min(1000000000.0, max(0.0, (float) ($p['dp_value'] ?? 0)));
         }
         if ((float) ($p['child_percent'] ?? 75) < 0 || (float) ($p['child_percent'] ?? 75) > 100) {
             $warnings[] = 'Persen harga anak di luar 0-100%, dijepit.';

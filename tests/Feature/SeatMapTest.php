@@ -414,8 +414,27 @@ class SeatMapTest extends TestCase
             ->assertSee('header .brand-logo{height:30px', false)
             ->assertDontSee('brand-maskot')
             ->assertDontSee('images/maskot-barokah.png');
-        $this->assertFileExists(public_path('images/logo-barokah.png'));
-        $this->assertFileExists(public_path('images/maskot-barokah.png'));
+        // Logo/maskot asli adalah biner: sumbernya base64 di
+        // tool/restore_invoice_images.py (snapshot repo hanya teks),
+        // dipulihkan sekali setelah clone dengan
+        // `python3 tool/restore_invoice_images.py` (lihat README).
+        // Checkout bersih yang belum restore tidak boleh merah,
+        // tapi aset WAJIB terdaftar di tool restore itu, dan bila
+        // file hasil restore ada, isinya wajib PNG asli non-kosong.
+        $toolRestore = file_get_contents(base_path('tool/restore_invoice_images.py'));
+        foreach (['public/images/logo-barokah.png', 'public/images/maskot-barokah.png'] as $aset) {
+            $this->assertStringContainsString("'".$aset."':", $toolRestore,
+                $aset.' harus terdaftar di tool/restore_invoice_images.py');
+            $file = public_path(str_replace('public/', '', $aset));
+            if (is_file($file)) {
+                $this->assertGreaterThan(0, filesize($file), $aset.' hasil restore kosong');
+                $this->assertSame("\x89PNG", file_get_contents($file, false, null, 0, 4),
+                    $aset.' hasil restore bukan PNG');
+            }
+        }
+        // Tanda tangan pribadi tidak boleh ikut terdaftar di tool
+        // restore repo publik.
+        $this->assertStringNotContainsString("'resources/private/tanda-tangan-syifa.jpg':", $toolRestore);
         // Login ala onboarding: maskot besar bergerak mengikuti kursor.
         auth()->logout();
         $this->get(route('login'))->assertOk()

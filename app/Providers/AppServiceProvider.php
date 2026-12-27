@@ -37,5 +37,35 @@ class AppServiceProvider extends ServiceProvider
                 ? 'user:'.$request->user()->getAuthIdentifier()
                 : 'ip:'.$request->ip()
         ));
+
+        // Kunci bucket per user terautentikasi (bukan per IP/token):
+        // admin sekantor berbagi IP tidak saling mengunci, dan ganti
+        // token tidak memberi bucket baru. Tanpa user fallback per IP.
+        $byUser = fn (Request $request) => $request->user()
+            ? 'user:'.$request->user()->getAuthIdentifier()
+            : 'ip:'.$request->ip();
+
+        // Throttle umum API (Flutter): cukup longgar untuk polling
+        // notifikasi, menahan scraping/brute-force endpoint data.
+        RateLimiter::for('api', fn (Request $request) => Limit::perMinute(180)->by($byUser($request)));
+
+        // Kuota AI per user: batas per menit + kuota harian supaya
+        // satu akun tidak menghabiskan kuota/kredit provider.
+        // Percobaan gagal ikut terhitung (dihitung di pintu masuk).
+        RateLimiter::for('ai-chat', fn (Request $request) => [
+            Limit::perMinute(10)->by($byUser($request)),
+            Limit::perDay(max(1, (int) config('services.ai.daily_chat_quota', 200)))->by($byUser($request)),
+        ]);
+        RateLimiter::for('ai-image', fn (Request $request) => [
+            Limit::perMinute(3)->by($byUser($request)),
+            Limit::perDay(max(1, (int) config('services.ai.daily_image_quota', 50)))->by($byUser($request)),
+        ]);
+
+        // Endpoint web sensitif/berat: import CSV, prompt video,
+        // unduh gambar promo.
+        RateLimiter::for('sensitive-web', fn (Request $request) => Limit::perMinute(20)->by($byUser($request)));
+
+        // Unduh backup = eksfiltrasi database utuh: jauh lebih ketat.
+        RateLimiter::for('backup-download', fn (Request $request) => Limit::perHour(10)->by($byUser($request)));
     }
 }

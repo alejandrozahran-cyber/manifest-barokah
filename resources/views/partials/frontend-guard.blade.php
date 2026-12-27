@@ -3,7 +3,7 @@
      finansial, disable tombol saat submit, error validasi per-field,
      pemulihan isian form (old) ke form yang benar, label for/id,
      pattern WhatsApp. Tidak mengubah matematika/validasi server. --}}
-<script>try{if(localStorage.getItem("manifest-theme-v2")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}</script>
+<script>try{if(localStorage.getItem("manifest-theme-v2")==="dark"){document.documentElement.dataset.theme="dark";var m=document.querySelector('meta[name="theme-color"]');if(m)m.content="#173A57"}}catch(e){}</script>
 <style>
   *,*::before,*::after{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .btn,button,input,select,textarea,summary{min-height:44px}
@@ -57,8 +57,15 @@
   /* --- Rapih umum: kata panjang, fokus, tap target, badge status --- */
   .card,.stat,.participant,.notif,.muted,.money,.list-row{overflow-wrap:anywhere}
   img,table{max-width:100%}
-  input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,
-  [tabindex]:focus-visible{outline:3px solid rgba(0,170,255,.55);outline-offset:2px}
+  a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,
+  textarea:focus-visible,summary:focus-visible,[tabindex]:focus-visible{
+    outline:3px solid #005E94;outline-offset:2px}
+  html[data-theme="dark"] a:focus-visible,html[data-theme="dark"] button:focus-visible,
+  html[data-theme="dark"] input:focus-visible,html[data-theme="dark"] select:focus-visible,
+  html[data-theme="dark"] textarea:focus-visible,html[data-theme="dark"] summary:focus-visible,
+  html[data-theme="dark"] [tabindex]:focus-visible{outline:3px solid #FFBC11;outline-offset:2px}
+  .seat:focus-visible{outline:3px solid #0077CC;outline-offset:-3px}
+  button.swatch{min-width:44px;min-height:44px}
   label:has(>input[type="checkbox"]),label:has(>input[type="radio"]){
     display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}
   .participant a:not(.btn),.notif a:not(.btn),p.muted>a{
@@ -107,7 +114,7 @@
      Lembar invoice (.sheet) sendiri tetap putih seperti kertas,
      termasuk saat dicetak. --- */
   .invoice-shell-bar{max-width:1420px;margin:14px auto 0;padding:10px 14px;
-    width:calc(100% - 36px);display:flex;align-items:center;gap:10px;
+    width:calc(100% - 36px);gap:10px;box-sizing:border-box;
     background:rgba(255,255,255,.88);border:1px solid rgba(11,60,90,.14);
     border-radius:26px;box-shadow:0 10px 26px rgba(11,60,90,.10);
     font-family:'Poppins',Arial,sans-serif;box-sizing:border-box}
@@ -159,6 +166,52 @@
     .invoice-shell-bar{width:calc(100% - 24px);padding:9px 12px;border-radius:22px}
     .invoice-shell-bar .shell-brand{font-size:14.5px}
   }
+  /* AUDIT v13 invoice shell selaras: bar, nav, aksi & editor
+     berbagi tepi kiri/kanan yang sama (lebar calc(100%-36px),
+     max-width per halaman); mode gelap slate pekat pola dock
+     v12, lembar .sheet tetap putih seperti kertas. */
+  body.invoice-standalone .mainnav-standalone a.active{
+    background:linear-gradient(145deg,#0077CC,#005E94);color:#fff;font-weight:700}
+  body.invoice-standalone .topactions{width:calc(100% - 36px);box-sizing:border-box;
+    padding-left:0;padding-right:0}
+  body.invoice-standalone .editwrap{width:calc(100% - 36px);box-sizing:border-box;
+    padding-left:0;padding-right:0}
+  body.invoice-standalone .actions{width:calc(100% - 36px);box-sizing:border-box}
+  @media (max-width:640px){
+    body.invoice-standalone .topactions,body.invoice-standalone .editwrap,
+    body.invoice-standalone .actions{width:calc(100% - 24px)}
+  }
+  html[data-theme="dark"] body.invoice-standalone{
+    background:linear-gradient(165deg,#2A5878,#1E4767 55%,#173A57);color:#F2F8FC}
+  html[data-theme="dark"] body.invoice-standalone .invoice-shell-bar,
+  html[data-theme="dark"] body.invoice-standalone .mainnav-standalone,
+  html[data-theme="dark"] body.invoice-standalone .editpanel{
+    background:linear-gradient(155deg,rgba(30,68,98,.97),rgba(20,52,78,.95));
+    border-color:rgba(190,228,250,.38);color:#F2F8FC}
+  html[data-theme="dark"] body.invoice-standalone .shell-brand{color:#fff}
+  html[data-theme="dark"] body.invoice-standalone .shell-brand small{color:#D9EAF4}
+  html[data-theme="dark"] body.invoice-standalone .shell-action{
+    background:rgba(255,255,255,.16);color:#fff;border-color:rgba(190,228,250,.44)}
+  html[data-theme="dark"] body.invoice-standalone .mainnav-standalone a{color:#EFF7FC}
+  html[data-theme="dark"] body.invoice-standalone .mainnav-standalone a:hover{
+    background:rgba(255,255,255,.16);color:#fff}
+  html[data-theme="dark"] body.invoice-standalone .mainnav-standalone a.active{
+    background:linear-gradient(145deg,#0077CC,#005E94);color:#fff}
+  html[data-theme="dark"] body.invoice-standalone .editpanel input,
+  html[data-theme="dark"] body.invoice-standalone .editpanel select,
+  html[data-theme="dark"] body.invoice-standalone .editpanel textarea{
+    background:rgba(15,46,71,.96);border-color:rgba(190,228,250,.42);color:#fff}
+  html[data-theme="dark"] body.invoice-standalone .editpanel a{color:#BDE9FF}
+  html[data-theme="dark"] body.invoice-standalone .hint,
+  html[data-theme="dark"] body.invoice-standalone .topactions h1{color:#EFF7FC}
+  html[data-theme="dark"] body.invoice-standalone .totals-box{
+    background:rgba(15,46,71,.85);border-color:rgba(190,228,250,.38);color:#F2F8FC}
+  html[data-theme="dark"] body.invoice-standalone .btn.ghost{
+    background:rgba(255,255,255,.14);color:#fff;border-color:rgba(190,228,250,.48)}
+  html[data-theme="dark"] body.invoice-standalone .flash{
+    background:rgba(6,80,52,.72)!important;border-color:rgba(74,222,158,.55);color:#A7F3D0}
+  html[data-theme="dark"] body.invoice-standalone .errors{
+    background:rgba(120,20,45,.72);border-color:rgba(255,143,168,.55);color:#FFC9D4}
   @media print{.invoice-shell-bar{display:none!important}}
   @page{margin:10mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);
     font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#555}}
@@ -664,7 +717,16 @@
     confirmPw.addEventListener('input', check);
   }
 
+  function syncThemeUi() {
+    var dark = document.documentElement.dataset.theme === 'dark';
+    document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+      btn.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    });
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = dark ? '#173A57' : '#DDF2FF';
+  }
   function setupThemeToggles() {
+    syncThemeUi();
     // Halaman layout utama sudah mengikat tombolnya sendiri
     // (data-theme-bound); halaman invoice mandiri diikat di sini
     // supaya tidak terjadi toggle ganda yang saling meniadakan.
@@ -676,6 +738,7 @@
         if (dark) { delete document.documentElement.dataset.theme; }
         else { document.documentElement.dataset.theme = 'dark'; }
         try { localStorage.setItem('manifest-theme-v2', dark ? 'light' : 'dark'); } catch (e) {}
+        syncThemeUi();
       });
     });
   }

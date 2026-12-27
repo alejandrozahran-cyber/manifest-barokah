@@ -148,7 +148,7 @@
         <button class="btn ghost small">Buat Prompt Video</button>
     </form>
     @if ($package->promo_image_path)
-        <p><img src="{{ asset('storage/'.$package->promo_image_path) }}" alt="Gambar promosi {{ $package->title }}" style="max-width:100%;border-radius:12px"></p>
+        <p><img src="{{ route('packages.promo-image', $package) }}" alt="Gambar promosi {{ $package->title }}" loading="lazy" decoding="async" style="max-width:100%;border-radius:12px"></p>
         <p><a class="btn small" href="{{ route('packages.promo-image', $package) }}">Unduh Gambar</a></p>
     @endif
     @if ($package->promo_video_prompt)

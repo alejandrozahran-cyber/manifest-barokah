@@ -356,9 +356,11 @@ class DatabaseBackup
             if (! is_string($path) || trim($path) === '') {
                 continue;
             }
-            // Gambar promo Elena di disk public: package-media/...
+            // Gambar promo Elena di disk privat: package-media/...
+            // (file lama pra-privat masih mungkin di disk public).
             if (self::relativeAfterPrefix($path, 'package-media/') !== null) {
-                $add('package_promo', $path, storage_path('app/public/'.$path));
+                $private = storage_path('app/private/'.$path);
+                $add('package_promo', $path, is_file($private) ? $private : storage_path('app/public/'.$path));
             } else {
                 $problems[$path] = $path.' (path gambar promo tidak dikenal/tidak aman)';
             }
@@ -1096,7 +1098,7 @@ class DatabaseBackup
                     $target = public_path('images/guidebooks/'.$relative);
                 } elseif ($kind === 'package_promo'
                     && ($relative = self::relativeAfterPrefix($path, 'package-media/')) !== null) {
-                    $target = storage_path('app/public/package-media/'.$relative);
+                    $target = storage_path('app/private/package-media/'.$relative);
                 } elseif ($kind === 'signature'
                     && ($relative = self::relativeAfterPrefix($path, 'private/signatures/')) !== null) {
                     $target = storage_path('app/private/signatures/'.$relative);
@@ -1295,6 +1297,7 @@ class DatabaseBackup
         $sweep(public_path('images/trips'), $referencedPhotos);
         $sweep(public_path('images/guidebooks'), $referencedGuidebookPhotos);
         $sweep(storage_path('app/private/signatures'), $referencedSignatures);
+        $sweep(storage_path('app/private/package-media'), $referencedPromos);
         $sweep(storage_path('app/public/package-media'), $referencedPromos);
     }
 

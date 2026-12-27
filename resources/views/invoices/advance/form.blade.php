@@ -11,7 +11,9 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#DDF2FF">
+<link rel="stylesheet" href="{{ asset('css/tailwind-utilities.css') }}?v=2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
 <title>{{ $isEdit ? 'Edit' : 'Buat' }} Invoice Lanjutan — Barokah Tour Indonesia</title>
@@ -82,7 +84,7 @@
   <a href="{{ route('reminders.index') }}">Reminder H-5</a>
   <a href="{{ route('notifications.index') }}">Notifikasi</a>
   <a href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
-  <a class="active" href="{{ route('invoices.advance.index') }}">Invoice Lanjutan</a>
+  <a class="active" aria-current="page" href="{{ route('invoices.advance.index') }}">Invoice Lanjutan</a>
   <a href="{{ route('invoices.advance.estimates.index') }}">Penawaran</a>
   <a href="{{ route('invoices.advance.purchase-orders.index') }}">Pesanan Vendor</a>
   <a href="{{ route('invoices.advance.inventory.index') }}">Stok Barang</a>
@@ -100,7 +102,7 @@
 <div class="editwrap">
   <aside class="editpanel">
     @if ($errors->any())
-      <div class="errors">@foreach ($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>
+      <div class="errors" role="alert">@foreach ($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>
     @endif
     <b>{{ $isEdit ? 'Edit invoice ini' : 'Invoice bebas, satu per satu' }}</b>
     <div class="hint">

@@ -23,7 +23,7 @@ class PackageAdvisor
         foreach ($package->exportProblems() as $problem) {
             // Item sudah dirinci di atas; di sini janji Include
             // tanpa item biaya dan ketiadaan item sama sekali.
-            if (str_contains($problem, 'Include menjanjikan') || str_contains($problem, 'belum ada item biaya')) {
+            if (str_contains($problem, 'menjanjikan') || str_contains($problem, 'belum ada item biaya')) {
                 $warnings[] = 'Export diblokir: '.$problem.'.';
             }
         }
