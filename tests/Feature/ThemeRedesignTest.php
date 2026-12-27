@@ -55,6 +55,9 @@ class ThemeRedesignTest extends TestCase
             // scroll, label dashboard total (bukan "hari ini").
             ->assertSee('BATCH2 v8', false)
             ->assertSee('FRONTEND v11', false)
+            ->assertSee('THEME-ANIM v1', false)
+            ->assertSee('startViewTransition', false)
+            ->assertSee('theme-animating', false)
             ->assertSee('sidebar-extra', false)
             ->assertSee('nav-toggle-lainnya', false)
             ->assertSee('Ringkasan operasional keseluruhan')

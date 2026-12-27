@@ -1247,6 +1247,41 @@
         html[data-theme="dark"] .glass-surface,html[data-theme="dark"] nav.mainnav{
             background:linear-gradient(155deg,rgba(255,255,255,.32),rgba(255,255,255,.18));
             border-color:rgba(255,255,255,.46)}
+
+        /* ============================================================
+           THEME-ANIM v1 — klik mode gelap/terang beranimasi halus.
+           Lingkaran menyebar dari tombol (View Transitions) bila
+           browser mendukung; fallback transisi warna 550ms lewat
+           kelas .theme-animating yang hanya hidup sesaat, jadi
+           tidak ada biaya transisi permanen. Ikon bulan/matahari
+           berputar lembut. prefers-reduced-motion: ganti seketika.
+           ============================================================ */
+        .theme-toggle svg{transition:transform .55s var(--ease),opacity .3s var(--ease)}
+        .theme-toggle:active svg{transform:rotate(140deg) scale(.82)}
+        html.theme-animating body,html.theme-animating .card,html.theme-animating .stat,
+        html.theme-animating .menu-card,html.theme-animating .glass-surface,
+        html.theme-animating header,html.theme-animating nav.mainnav,
+        html.theme-animating .more-item,html.theme-animating .btn,
+        html.theme-animating input,html.theme-animating select,html.theme-animating textarea,
+        html.theme-animating .badge,html.theme-animating .nav-sub,
+        html.theme-animating .live-search-panel,html.theme-animating dialog{
+            transition:background-color .55s var(--ease),background .55s var(--ease),
+                color .45s var(--ease),border-color .55s var(--ease),
+                box-shadow .55s var(--ease),fill .45s var(--ease),stroke .45s var(--ease)}
+        html.theme-animating h1,html.theme-animating h2,html.theme-animating h3,
+        html.theme-animating p,html.theme-animating span,html.theme-animating strong,
+        html.theme-animating small,html.theme-animating a,html.theme-animating label,
+        html.theme-animating td,html.theme-animating th,html.theme-animating .muted{
+            transition:color .45s var(--ease)}
+        ::view-transition-old(root),::view-transition-new(root){
+            animation:none;mix-blend-mode:normal}
+        ::view-transition-old(root){z-index:1}
+        ::view-transition-new(root){z-index:2}
+        @media (prefers-reduced-motion:reduce){
+            .theme-toggle svg{transition:none}
+            .theme-toggle:active svg{transform:none}
+            ::view-transition-old(root),::view-transition-new(root){animation:none!important}
+        }
     </style>
     @include('partials.frontend-guard')
 </head>
@@ -1524,14 +1559,42 @@
 @endif
 @endauth
 <script>
-// Toggle terang/gelap: tersimpan di perangkat, berlaku semua halaman.
+// Toggle terang/gelap beranimasi premium (THEME-ANIM v1): lingkaran
+// menyebar dari tombol lewat View Transitions, fallback transisi
+// warna halus. Tersimpan di perangkat, berlaku semua halaman.
+// prefers-reduced-motion: ganti seketika tanpa animasi.
 document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
     btn.dataset.themeBound = '1';
-    btn.addEventListener('click', function () {
-        var dark = document.documentElement.dataset.theme === 'dark';
-        if (dark) { delete document.documentElement.dataset.theme; }
-        else { document.documentElement.dataset.theme = 'dark'; }
-        try { localStorage.setItem('manifest-theme-v2', dark ? 'light' : 'dark'); } catch (e) {}
+    btn.addEventListener('click', function (event) {
+        var root = document.documentElement;
+        var dark = root.dataset.theme === 'dark';
+        var apply = function () {
+            if (dark) { delete root.dataset.theme; }
+            else { root.dataset.theme = 'dark'; }
+            try { localStorage.setItem('manifest-theme-v2', dark ? 'light' : 'dark'); } catch (e) {}
+        };
+        var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced) { apply(); return; }
+        if (document.startViewTransition) {
+            var rect = btn.getBoundingClientRect();
+            var x = event.clientX || (rect.left + rect.width / 2);
+            var y = event.clientY || (rect.top + rect.height / 2);
+            var radius = Math.hypot(Math.max(x, window.innerWidth - x),
+                Math.max(y, window.innerHeight - y));
+            var transition = document.startViewTransition(apply);
+            transition.ready.then(function () {
+                root.animate(
+                    { clipPath: ['circle(0px at ' + x + 'px ' + y + 'px)',
+                        'circle(' + radius + 'px at ' + x + 'px ' + y + 'px)'] },
+                    { duration: 620, easing: 'cubic-bezier(.22,1,.36,1)',
+                      pseudoElement: '::view-transition-new(root)' }
+                );
+            }).catch(function () {});
+            return;
+        }
+        root.classList.add('theme-animating');
+        apply();
+        window.setTimeout(function () { root.classList.remove('theme-animating'); }, 600);
     });
 });
 </script>

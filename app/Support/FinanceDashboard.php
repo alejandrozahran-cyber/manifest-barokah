@@ -32,6 +32,20 @@ class FinanceDashboard
         ];
     }
 
+    /**
+     * Subset untuk grafik keuangan di beranda Dashboard: sumber
+     * query yang sama persis dengan halaman Keuangan, tanpa
+     * rincian per trip/metode yang tidak ditampilkan di beranda.
+     */
+    public static function beranda(): array
+    {
+        return [
+            'ringkasan' => self::ringkasan(),
+            'bulanan' => self::bulanan(),
+            'peserta' => self::peserta(),
+        ];
+    }
+
     private static function ringkasan(): array
     {
         $row = DB::selectOne(

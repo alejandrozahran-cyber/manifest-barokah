@@ -52,6 +52,215 @@
     <div class="stat"><div class="label">Notifikasi belum dibaca</div><div class="value">{{ $unreadNotifications }}</div></div>
 </div>
 
+@php
+    // Grafik keuangan beranda: angka dari FinanceDashboard::beranda()
+    // (query yang sama dengan halaman Keuangan, data pembayaran
+    // peserta trip aktif apa adanya — tidak ada angka karangan).
+    $finBulanan = $finance['bulanan'];
+    $finPeserta = $finance['peserta'];
+    $finMasuk = $totalMoneyIn;
+    $finBelum = $totalOutstanding;
+    $finTotalTagihan = max(0, $finMasuk) + max(0, $finBelum);
+    $finPersenTerkumpul = $finTotalTagihan > 0
+        ? (int) round(max(0, $finMasuk) / $finTotalTagihan * 100) : 0;
+    $finMaksPos = max(0, collect($finBulanan)->max('uang_masuk') ?? 0);
+    $finMaksNeg = max(0, -1 * (collect($finBulanan)->min('uang_masuk') ?? 0));
+    $finRentang = max(1, $finMaksPos + $finMaksNeg);
+    // Garis nol (% dari bawah): naik hanya bila ada bulan negatif
+    // (refund lebih besar dari pembayaran bulan itu).
+    $finGarisNol = round($finMaksNeg / $finRentang * 100, 2);
+    $finPuncak = collect($finBulanan)->sortByDesc('uang_masuk')->first();
+    $finBulanIni = $finBulanan[11] ?? null;
+    $finRingkas = function (int $nilai): string {
+        $abs = abs($nilai);
+        $tanda = $nilai < 0 ? '-' : '';
+        if ($abs >= 1000000) {
+            return $tanda.number_format($abs / 1000000, 1, ',', '.').' jt';
+        }
+        if ($abs >= 1000) {
+            return $tanda.number_format($abs / 1000, 0, ',', '.').' rb';
+        }
+
+        return $tanda.$abs;
+    };
+    $finStatusMaks = max(1, $finPeserta['belum_dp']['nama'], $finPeserta['sudah_dp']['nama'], $finPeserta['lunas']['nama']);
+    $finStatus = [
+        ['label' => 'Belum DP', 'data' => $finPeserta['belum_dp'], 'kelas' => 'amber'],
+        ['label' => 'Sudah DP', 'data' => $finPeserta['sudah_dp'], 'kelas' => 'azure'],
+        ['label' => 'Lunas', 'data' => $finPeserta['lunas'], 'kelas' => 'green'],
+    ];
+@endphp
+
+<style>
+    /* Grafik keuangan beranda (DASH-FIN v1): tren bulanan + donut
+       terkumpul vs belum lunas + status peserta. Warna teks memakai
+       variabel tema agar terbaca di terang & gelap lembut. */
+    .dash-fin{padding:22px}
+    .dash-fin-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+    .dash-fin-head .muted{margin:4px 0 0}
+    .dash-fin-grid{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:26px;margin-top:18px;align-items:start}
+    .dash-fin-chart{position:relative;padding-left:48px}
+    .dash-fin-plot{position:relative;height:208px}
+    .dash-fin-gridline{position:absolute;left:0;right:0;border-top:1px dashed rgba(0,105,170,.20)}
+    .dash-fin-gridline.zero{border-top:1.5px solid rgba(0,105,170,.42)}
+    .dash-fin-y{position:absolute;left:-48px;width:40px;text-align:right;transform:translateY(-50%);
+        font-size:10.5px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+    .dash-fin-cols{position:absolute;inset:0;display:flex;gap:4px}
+    .dash-fin-col{position:relative;flex:1;min-width:0}
+    .dash-fin-bar{position:absolute;left:50%;transform:translateX(-50%);width:min(34px,72%);
+        bottom:var(--base);height:var(--h);min-height:3px;border-radius:8px 8px 3px 3px;
+        background:linear-gradient(180deg,#33BEFF,#0077CC);
+        box-shadow:0 6px 16px rgba(0,140,220,.30),inset 0 1px 0 rgba(255,255,255,.55);
+        transition:filter .2s var(--ease)}
+    .dash-fin-col:hover .dash-fin-bar,.dash-fin-col:focus-visible .dash-fin-bar{filter:brightness(1.12) saturate(1.1)}
+    .dash-fin-bar.neg{bottom:calc(var(--base) - var(--h));border-radius:3px 3px 8px 8px;
+        background:linear-gradient(180deg,#FFBC11,#E09A00);box-shadow:0 6px 16px rgba(224,154,0,.30)}
+    .dash-fin-bar.current{background:linear-gradient(180deg,#F6A8C8,#E85D9E 55%,#0077CC);
+        box-shadow:0 8px 20px rgba(232,93,158,.38),inset 0 1px 0 rgba(255,255,255,.6)}
+    .dash-fin-val{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;
+        font-size:10.5px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums;
+        opacity:0;transition:opacity .18s var(--ease);pointer-events:none}
+    .dash-fin-col:hover .dash-fin-val,.dash-fin-col:focus-visible .dash-fin-val,
+    .dash-fin-val.always{opacity:1}
+    .dash-fin-months{display:flex;gap:4px;margin-top:8px}
+    .dash-fin-months span{flex:1;min-width:0;text-align:center;font-size:10.5px;font-weight:600;
+        color:var(--muted);white-space:nowrap;overflow:hidden}
+    .dash-fin-months span.current{color:var(--navy);font-weight:800}
+    .dash-fin-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-size:12px;color:var(--muted)}
+    .dash-fin-swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+    .dash-fin-side{display:flex;flex-direction:column;gap:16px}
+    .dash-fin-donut-wrap{display:flex;align-items:center;gap:16px}
+    .dash-fin-donut{position:relative;flex:0 0 auto;width:118px;height:118px;border-radius:50%;
+        background:conic-gradient(#00AAFF 0 var(--pct),#FFBC11 var(--pct) 100%);
+        box-shadow:0 14px 30px rgba(0,105,170,.22),inset 0 1px 0 rgba(255,255,255,.5)}
+    .dash-fin-donut::after{content:"";position:absolute;inset:15px;border-radius:50%;background:#EFF8FF;
+        box-shadow:inset 0 2px 10px rgba(0,105,170,.16)}
+    html[data-theme="dark"] .dash-fin-donut::after{background:#4A7599}
+    .dash-fin-donut-center{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;
+        align-items:center;justify-content:center;text-align:center}
+    .dash-fin-donut-center b{font-size:24px;font-weight:800;letter-spacing:-.03em;color:var(--navy);
+        font-variant-numeric:tabular-nums;line-height:1}
+    .dash-fin-donut-center small{font-size:10px;font-weight:700;letter-spacing:.1em;
+        text-transform:uppercase;color:var(--muted);margin-top:3px}
+    .dash-fin-amounts{display:flex;flex-direction:column;gap:9px;min-width:0}
+    .dash-fin-amounts .row-amount{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}
+    .dash-fin-amounts b{font-size:15.5px;color:var(--navy);font-variant-numeric:tabular-nums;white-space:nowrap}
+    .dash-fin-amounts small{font-size:11.5px;color:var(--muted)}
+    .dash-fin-status{display:flex;flex-direction:column;gap:9px}
+    .dash-fin-status-row{display:grid;grid-template-columns:74px 1fr auto;align-items:center;gap:10px;
+        font-size:12.5px;color:var(--muted)}
+    .dash-fin-status-row b{color:var(--navy);font-variant-numeric:tabular-nums;white-space:nowrap}
+    .dash-fin-track{height:9px;border-radius:99px;background:rgba(0,105,170,.13);overflow:hidden}
+    html[data-theme="dark"] .dash-fin-track{background:rgba(255,255,255,.20)}
+    .dash-fin-fill{height:100%;border-radius:99px}
+    .dash-fin-fill.amber{background:linear-gradient(90deg,#FFBC11,#F59E0B)}
+    .dash-fin-fill.azure{background:linear-gradient(90deg,#33BEFF,#0077CC)}
+    .dash-fin-fill.green{background:linear-gradient(90deg,#34D399,#059669)}
+    .dash-fin-note{margin:14px 0 0;font-size:12px;color:var(--muted)}
+    @media (max-width:900px){
+        .dash-fin-grid{grid-template-columns:1fr;gap:20px}
+        .dash-fin-side{flex-direction:row;flex-wrap:wrap;align-items:center}
+        .dash-fin-status{flex:1 1 240px}
+    }
+    @media (max-width:560px){
+        .dash-fin{padding:18px 14px}
+        .dash-fin-chart{padding-left:40px}
+        .dash-fin-y{left:-40px;width:33px;font-size:9.5px}
+        .dash-fin-plot{height:176px}
+        .dash-fin-cols,.dash-fin-months{gap:2px}
+        .dash-fin-months span{font-size:9.5px}
+        .dash-fin-val{font-size:9.5px}
+        .dash-fin-donut{width:104px;height:104px}
+    }
+</style>
+
+<section class="card dash-fin" aria-labelledby="dash-fin-title">
+    <div class="dash-fin-head">
+        <div>
+            <div class="card-title" id="dash-fin-title">Grafik Keuangan</div>
+            <p class="muted">Uang masuk bersih 12 bulan terakhir dan sisa belum lunas, dari pembayaran peserta trip aktif.</p>
+        </div>
+        <a class="btn small ghost" href="{{ route('keuangan.index') }}">Lihat Keuangan</a>
+    </div>
+
+    <div class="dash-fin-grid">
+        <div>
+            <div class="dash-fin-chart" role="img"
+                 aria-label="Grafik batang uang masuk bersih per bulan, 12 bulan terakhir. Bulan ini {{ $finBulanIni ? Rupiah::format($finBulanIni['uang_masuk']) : Rupiah::format(0) }}. Tertinggi {{ $finPuncak ? $finPuncak['label'].' '.Rupiah::format($finPuncak['uang_masuk']) : '-' }}. Total uang masuk {{ Rupiah::format($finMasuk) }}, belum lunas {{ Rupiah::format($finBelum) }}.">
+                <div class="dash-fin-plot" style="--base:{{ $finGarisNol }}%">
+                    <div class="dash-fin-gridline" style="bottom:100%"><span class="dash-fin-y">{{ $finRingkas($finMaksPos) }}</span></div>
+                    <div class="dash-fin-gridline" style="bottom:{{ round($finGarisNol + (100 - $finGarisNol) / 2, 2) }}%"><span class="dash-fin-y">{{ $finRingkas((int) round($finMaksPos / 2)) }}</span></div>
+                    <div class="dash-fin-gridline zero" style="bottom:{{ $finGarisNol }}%"><span class="dash-fin-y">0</span></div>
+                    <div class="dash-fin-cols">
+                        @foreach ($finBulanan as $i => $b)
+                            @php
+                                $tinggi = round(abs($b['uang_masuk']) / $finRentang * 100, 2);
+                                $negatif = $b['uang_masuk'] < 0;
+                                $terkini = $i === 11;
+                                $puncak = $finPuncak && $b['bulan'] === $finPuncak['bulan'] && $b['uang_masuk'] > 0;
+                                $labelBawah = $negatif
+                                    ? 'top:calc('.(100 - $finGarisNol).'% + '.$tinggi.'% + 4px)'
+                                    : 'bottom:calc('.$finGarisNol.'% + '.$tinggi.'% + 4px)';
+                            @endphp
+                            <div class="dash-fin-col" tabindex="0"
+                                 title="{{ $b['label'] }}: {{ Rupiah::format($b['uang_masuk']) }}{{ $b['refund'] > 0 ? ' (pembayaran '.Rupiah::format($b['pembayaran']).', refund '.Rupiah::format($b['refund']).')' : '' }}">
+                                <span class="dash-fin-val{{ $terkini || $puncak ? ' always' : '' }}" style="{{ $labelBawah }}">{{ $finRingkas($b['uang_masuk']) }}</span>
+                                <div class="dash-fin-bar{{ $negatif ? ' neg' : '' }}{{ $terkini && ! $negatif ? ' current' : '' }}"
+                                     style="--h:{{ max(1.2, $tinggi) }}%"></div>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+                <div class="dash-fin-months" aria-hidden="true">
+                    @foreach ($finBulanan as $i => $b)
+                        <span class="{{ $i === 11 ? 'current' : '' }}">{{ $b['label_pendek'] }}</span>
+                    @endforeach
+                </div>
+            </div>
+            <div class="dash-fin-legend">
+                <span><span class="dash-fin-swatch" style="background:linear-gradient(180deg,#33BEFF,#0077CC)"></span>Uang masuk bersih</span>
+                <span><span class="dash-fin-swatch" style="background:linear-gradient(180deg,#F6A8C8,#E85D9E)"></span>Bulan ini</span>
+                @if ($finMaksNeg > 0)
+                    <span><span class="dash-fin-swatch" style="background:linear-gradient(180deg,#FFBC11,#E09A00)"></span>Kuning ke bawah = refund melebihi pembayaran bulan itu</span>
+                @endif
+            </div>
+            {{-- Data yang sama dalam tabel untuk pembaca layar. --}}
+            <table class="sr-only">
+                <caption>Uang masuk bersih per bulan, 12 bulan terakhir</caption>
+                <thead><tr><th scope="col">Bulan</th><th scope="col">Uang masuk bersih</th></tr></thead>
+                <tbody>
+                    @foreach ($finBulanan as $b)
+                        <tr><th scope="row">{{ $b['label'] }}</th><td>{{ Rupiah::format($b['uang_masuk']) }}</td></tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+
+        <div class="dash-fin-side">
+            <div class="dash-fin-donut-wrap">
+                <div class="dash-fin-donut" style="--pct:{{ $finPersenTerkumpul }}%" role="img"
+                     aria-label="{{ $finPersenTerkumpul }} persen terkumpul dari total tagihan peserta. Uang masuk {{ Rupiah::format($finMasuk) }}, belum lunas {{ Rupiah::format($finBelum) }}.">
+                    <div class="dash-fin-donut-center"><b>{{ $finPersenTerkumpul }}%</b><small>Terkumpul</small></div>
+                </div>
+                <div class="dash-fin-amounts">
+                    <div class="row-amount"><span class="dash-fin-swatch" style="background:#00AAFF"></span><b>{{ Rupiah::format($finMasuk) }}</b><small>uang masuk</small></div>
+                    <div class="row-amount"><span class="dash-fin-swatch" style="background:#FFBC11"></span><b>{{ Rupiah::format($finBelum) }}</b><small>belum lunas</small></div>
+                </div>
+            </div>
+            <div class="dash-fin-status" aria-label="Status pembayaran peserta">
+                @foreach ($finStatus as $s)
+                    <div class="dash-fin-status-row">
+                        <span>{{ $s['label'] }}</span>
+                        <span class="dash-fin-track"><span class="dash-fin-fill {{ $s['kelas'] }}" style="display:block;width:{{ max(2, round($s['data']['nama'] / $finStatusMaks * 100)) }}%"></span></span>
+                        <b>{{ $s['data']['nama'] }} nama · {{ $s['data']['orang'] }} org</b>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </div>
+    <p class="dash-fin-note">Bersih setelah refund pada bulan yang sama. Arahkan kursor atau sentuh batang untuk nominal persisnya; rincian per trip dan metode bayar ada di halaman Keuangan.</p>
+</section>
+
 <h2>Menu Utama</h2>
 @if ($dashMainKeys === [] && $dashMoreKeys === [])
     <div class="card empty">
