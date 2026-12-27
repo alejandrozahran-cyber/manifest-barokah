@@ -7,6 +7,7 @@ use App\Models\VendorPrice;
 use App\Support\PackageAdvisor;
 use App\Support\PackageCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -223,6 +224,26 @@ class TourPackageTest extends TestCase
                 $source,
                 $file->getPathname().' masih memakai direktif array multi-baris'
             );
+        }
+    }
+
+    public function test_semua_blade_terkompilasi_tanpa_error_sintaks(): void
+    {
+        // Regresi 500 "syntax error, unexpected end of file" di detail paket:
+        // kompilasi saja tidak cukup, hasil PHP-nya harus benar-benar bisa
+        // di-parse. TOKEN_PARSE melempar ParseError bila ada blok tak tertutup.
+        $views = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(resource_path('views')));
+        foreach ($views as $file) {
+            if (! $file->isFile() || ! str_ends_with($file->getFilename(), '.blade.php')) {
+                continue;
+            }
+            $compiled = Blade::compileString(file_get_contents($file->getPathname()));
+            try {
+                token_get_all($compiled, TOKEN_PARSE);
+            } catch (\ParseError $e) {
+                $this->fail($file->getPathname().' terkompilasi dengan error sintaks: '.$e->getMessage());
+            }
+            $this->addToAssertionCount(1);
         }
     }
 
