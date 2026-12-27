@@ -219,7 +219,7 @@ class TourPackageTest extends TestCase
             }
             $source = file_get_contents($file->getPathname());
             $this->assertDoesNotMatchRegularExpression(
-                '/@(include|json|foreach|forelse)\([^)\n]*\[[^\n]*\n/',
+                '/@(include|json|foreach|forelse)\([^)\n]*\[[^\]\n]*\n/',
                 $source,
                 $file->getPathname().' masih memakai direktif array multi-baris'
             );
