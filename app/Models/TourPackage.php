@@ -115,6 +115,9 @@ class TourPackage extends Model
         if ($this->items->isEmpty()) {
             $problems[] = 'belum ada item biaya — harga belum bisa dihitung dari Harga Vendor';
         }
+        if ((int) $this->nights === 0 && $this->items->contains('unit', 'per_room_night')) {
+            $problems[] = 'Ada harga kamar per malam. Isi durasi menginap atau hapus item kamar sebelum ekspor.';
+        }
         foreach ($this->blockingItems() as $item) {
             $problems[] = $item->name.': '.$item->problem();
         }

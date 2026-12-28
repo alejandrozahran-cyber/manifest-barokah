@@ -11,6 +11,11 @@ class MarketingFollowerSnapshot extends Model
 
     protected $casts = ['followers' => 'integer', 'recorded_at' => 'date'];
 
+    public function setRecordedAtAttribute($value): void
+    {
+        $this->attributes['recorded_at'] = $this->asDateTime($value)->toDateString();
+    }
+
     public function toApiArray(): array
     {
         return [
@@ -22,13 +27,15 @@ class MarketingFollowerSnapshot extends Model
     }
 
     /** Snapshot terbaru per platform, untuk laporan marketing. */
-    public static function latestPerPlatform(): array
+    public static function latestPerPlatform(?string $month = null): array
     {
         if (! \Illuminate\Support\Facades\Schema::hasTable('marketing_follower_snapshots')) {
             return [];
         }
 
         return static::query()
+            ->when($month, fn ($q) => $q->where('recorded_at', '<',
+                \Illuminate\Support\Carbon::parse($month.'-01')->addMonth()->toDateString()))
             ->orderByDesc('recorded_at')->orderByDesc('id')
             ->get()
             ->unique('platform')

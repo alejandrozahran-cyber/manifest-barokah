@@ -455,14 +455,14 @@
       </div>
     </div>
     <h2>Manifest, kursi, dan invoice <span class="grad">dalam satu tempat.</span></h2>
-    <p>Geser kursornya — mata Eagle ngikutin kamu. Klik Eagle-nya, kameranya jepret! Masuk sebagai admin untuk mengelola peserta Barokah Tour Indonesia.</p>
+    <p>Kelola perjalanan dan agenda konten Barokah Tour Indonesia.</p>
   </section>
 
   <section class="login-form">
     <img class="login-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" width="744" height="194" loading="eager" decoding="async" onerror="this.style.display='none'">
     <span class="eyebrow">Admin Barokah</span>
-    <h1>Log in</h1>
-    <p class="muted">Masuk untuk mengelola manifest peserta Barokah Tour Indonesia.</p>
+    <h1>Masuk ke Manifest</h1>
+    <p class="muted">Gunakan akun operasional atau Digital Marketing.</p>
     {{-- Action relatif: POST selalu ke /login host yang sama. --}}
     <form id="login-form" method="POST" action="{{ route('login', [], false) }}">
         @csrf

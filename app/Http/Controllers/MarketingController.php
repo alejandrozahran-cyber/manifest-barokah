@@ -102,7 +102,7 @@ class MarketingController extends Controller
 
     public function update(Request $request, ContentItem $content): RedirectResponse
     {
-        $content->update($this->validated($request, updating: true));
+        $content->update($this->validated($request, $content));
         AuditLog::record('marketing.content_updated', 'Konten marketing "'.$content->title.'" diperbarui.', $content, strict: true);
 
         return redirect()->route('marketing.index', ['month' => $this->monthOf($content)])
@@ -171,7 +171,7 @@ class MarketingController extends Controller
         ];
     }
 
-    public static function normalizeContent(array $data, bool $creating = true): array
+    public static function normalizeContent(array $data, bool $creating = true, ?ContentItem $current = null): array
     {
         foreach (['views', 'likes', 'comments', 'shares', 'saves', 'new_followers'] as $field) {
             // Partial update: metrik absen dipertahankan, bukan
@@ -180,18 +180,24 @@ class MarketingController extends Controller
                 $data[$field] = (int) ($data[$field] ?? 0);
             }
         }
-        // Terposting tanpa tanggal = sekarang; terjadwal tanpa jadwal tetap draft terjadwal kosong.
-        if (($data['status'] ?? null) === 'posted' && empty($data['posted_at'])) {
-            $data['posted_at'] = now();
+        $status = $data['status'] ?? $current?->status;
+        $scheduled = array_key_exists('scheduled_at', $data) ? $data['scheduled_at'] : $current?->scheduled_at;
+        if ($status === 'scheduled' && ! $scheduled) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'scheduled_at' => 'Atur tanggal dan jam tayang atau simpan sebagai draf.',
+            ]);
+        }
+        if ($status === 'posted' && empty($data['posted_at'])) {
+            $data['posted_at'] = $current?->posted_at ?? now();
         }
 
         return $data;
     }
 
-    private function validated(Request $request, bool $updating = false): array
+    private function validated(Request $request, ?ContentItem $current = null): array
     {
         return self::normalizeContent(
-            $request->validate(self::contentRules($updating)), ! $updating);
+            $request->validate(self::contentRules($current !== null)), $current === null, $current);
     }
 
     /**

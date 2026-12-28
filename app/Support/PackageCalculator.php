@@ -22,7 +22,7 @@ class PackageCalculator
 
         return match ($item['unit'] ?? 'per_pax') {
             'per_group' => $price * $mult,
-            'per_room_night' => $price * (int) ceil($heads / min(20, max(1, (int) ($item['occupancy'] ?? 2)))) * max(1, $nights) * $mult,
+            'per_room_night' => $price * (int) ceil($heads / min(20, max(1, (int) ($item['occupancy'] ?? 2)))) * max(0, $nights) * $mult,
             'per_vehicle_day' => $price * (int) ceil($all / min(500, max(1, (int) ($item['capacity'] ?? 50)))) * max(1, $days) * $mult,
             'per_unit' => (int) round($price * min(1000.0, max(0.0, (float) ($item['quantity'] ?? 1)))) * $mult,
             default => $price * $heads * $mult, // per_pax
@@ -153,12 +153,14 @@ class PackageCalculator
         $single = isset($p['single_supplement']) && $p['single_supplement'] !== null && $p['single_supplement'] !== ''
             ? max(0, (int) $p['single_supplement']) : null;
         if ($single === null) {
+            $single = 0;
             foreach ($items as $i) {
-                if (($i['unit'] ?? '') === 'per_room_night' && (int) ($i['unit_price'] ?? 0) > 0) {
-                    $occ = max(1, (int) ($i['occupancy'] ?? 2));
-                    $single = (int) round((int) $i['unit_price'] * max(1, $nights) * (1 - 1 / $occ));
-                    break;
+                if (($i['unit'] ?? '') !== 'per_room_night' || (int) ($i['unit_price'] ?? 0) <= 0) {
+                    continue;
                 }
+                $occ = min(20, max(1, (int) ($i['occupancy'] ?? 2)));
+                $mult = min(100, max(1, (int) ($i['multiplier'] ?? 1)));
+                $single += (int) round((int) $i['unit_price'] * $nights * $mult * ($occ - 1) / $occ);
             }
         }
 

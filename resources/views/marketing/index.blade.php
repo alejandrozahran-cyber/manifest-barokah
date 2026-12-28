@@ -68,8 +68,9 @@
 @endif
 
 {{-- Kalender sebulan --}}
-<div class="card" style="overflow-x:auto">
-    <strong>Kalender {{ $monthLabel }}</strong>
+<details class="card" id="kalender-bulanan" open>
+    <summary>Kalender {{ $monthLabel }}</summary>
+    <div style="overflow-x:auto" tabindex="0" role="region" aria-label="Kalender bulanan">
     <table class="cal" style="margin-top:10px;min-width:640px">
         <tr><th>Sen</th><th>Sel</th><th>Rab</th><th>Kam</th><th>Jum</th><th>Sab</th><th>Min</th></tr>
         @php $day = 1; $cells = ($firstWeekday - 1) + $daysInMonth; $weeks = (int) ceil($cells / 7); @endphp
@@ -90,14 +91,20 @@
                             </a>
                         @endforeach
                         <a href="{{ route('marketing.contents.create', ['date' => $month.'-'.str_pad($cellDay, 2, '0', STR_PAD_LEFT)]) }}"
-                           style="font-size:11px;text-decoration:none">+ konten</a>
+                           style="font-size:13px;display:inline-flex;align-items:center;min-height:32px">+ konten</a>
                     </td>
                 @endif
             @endfor
             </tr>
         @endfor
     </table>
-</div>
+    </div>
+</details>
+<script>
+if (window.matchMedia('(max-width: 680px)').matches) {
+    document.getElementById('kalender-bulanan').open = false;
+}
+</script>
 
 {{-- Filter + daftar --}}
 <form method="GET" class="card">
@@ -119,7 +126,7 @@
     </div>
 </form>
 
-<h2>Daftar Konten {{ $monthLabel }}</h2>
+<h2>Agenda dan Daftar Konten {{ $monthLabel }}</h2>
 @forelse ($contents->concat($unscheduled) as $c)
     <div class="card content-card">
         <div class="row between">
