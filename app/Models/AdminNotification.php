@@ -29,7 +29,7 @@ class AdminNotification extends Model
 
     protected $casts = ['read_at' => 'datetime'];
 
-    public const TYPES = ['peserta_baru', 'pembayaran', 'reminder_h5'];
+    public const TYPES = ['peserta_baru', 'pembayaran', 'reminder_h5', 'sos'];
 
     /** Matikan sementara saat import massal (cukup audit log import). */
     public static bool $suppress = false;
@@ -89,7 +89,7 @@ class AdminNotification extends Model
         }
         if ($userId !== null && Schema::hasColumn('users', 'role')) {
             $penerima = User::query()->find($userId);
-            if ($penerima !== null && ! $penerima->isOperasional()) {
+            if ($penerima !== null && ! $penerima->canMonitor()) {
                 return $query->whereRaw('1 = 0');
             }
         }
@@ -147,7 +147,7 @@ class AdminNotification extends Model
         }
         $userIds = User::query()
             ->when(Schema::hasColumn('users', 'role'),
-                fn ($q) => $q->whereRaw("LOWER(TRIM(role)) = 'operasional'"))
+                fn ($q) => $q->whereRaw("LOWER(TRIM(role)) in ('operasional', 'owner')"))
             ->pluck('id')->all();
         if ($userIds === []) {
             return;
@@ -194,6 +194,25 @@ class AdminNotification extends Model
             'trip_id' => $participant->trip_id,
             'participant_id' => $participant->id,
             'dedupe_key' => 'peserta_baru:'.$participant->id,
+        ]);
+    }
+
+    /** SOS tour leader: masuk kotak operasional + owner (Pak Rizal). */
+    public static function sosCreated(SosAlert $sos): void
+    {
+        if (! static::ready() || static::$suppress) {
+            return;
+        }
+        $sos->loadMissing('user', 'trip');
+        static::fanOut([
+            'type' => 'sos',
+            'title' => 'SOS: '.($sos->user->name ?? 'Tour Leader'),
+            'body' => trim(($sos->trip->name ?? 'Tanpa trip')
+                .($sos->message ? ' • '.$sos->message : '')),
+            'url' => route('pantau.index'),
+            'trip_id' => $sos->trip_id,
+            'participant_id' => null,
+            'dedupe_key' => 'sos:'.$sos->id,
         ]);
     }
 

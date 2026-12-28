@@ -24,6 +24,12 @@ class User extends Authenticatable
     /** Semua operasional, tanpa Digital Marketing (adminsyifa). */
     public const ROLE_OPERASIONAL = 'operasional';
 
+    /** Tour leader lapangan: hanya trip yang ditugaskan ke dia. */
+    public const ROLE_TOUR_LEADER = 'tour_leader';
+
+    /** Owner (Pak Rizal): pantau semua, read-only di luar Pantau. */
+    public const ROLE_OWNER = 'owner';
+
     /**
      * Role ternormalisasi (trim + huruf kecil), atau null bila
      * kosong/tidak dikenal. Role aneh TIDAK PERNAH dianggap
@@ -34,7 +40,7 @@ class User extends Authenticatable
     {
         $role = strtolower(trim((string) ($this->role ?? '')));
 
-        return in_array($role, [self::ROLE_MARKETING, self::ROLE_OPERASIONAL], true)
+        return in_array($role, [self::ROLE_MARKETING, self::ROLE_OPERASIONAL, self::ROLE_TOUR_LEADER, self::ROLE_OWNER], true)
             ? $role
             : null;
     }
@@ -54,6 +60,29 @@ class User extends Authenticatable
         return $this->normalizedRole() === self::ROLE_OPERASIONAL;
     }
 
+    public function isTourLeader(): bool
+    {
+        return $this->normalizedRole() === self::ROLE_TOUR_LEADER;
+    }
+
+    public function isOwner(): bool
+    {
+        return $this->normalizedRole() === self::ROLE_OWNER;
+    }
+
+    /** Boleh membuka halaman pantau (lokasi live, SOS, biaya). */
+    public function canMonitor(): bool
+    {
+        return $this->isOwner() || $this->isOperasional();
+    }
+
+    /** Trip yang ditugaskan ke tour leader ini. */
+    public function assignedTrips(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Trip::class, 'trip_tour_leaders')
+            ->withTimestamps();
+    }
+
     /**
      * Beranda sesuai role: operasional mendarat di Dashboard
      * ringkasan (bukan langsung Daftar Trip), marketing di
@@ -67,6 +96,8 @@ class User extends Authenticatable
         return match ($this->normalizedRole()) {
             self::ROLE_MARKETING => 'marketing.index',
             self::ROLE_OPERASIONAL => 'dashboard',
+            self::ROLE_TOUR_LEADER => 'tour-leader.index',
+            self::ROLE_OWNER => 'pantau.index',
             default => 'password.edit',
         };
     }
@@ -76,6 +107,8 @@ class User extends Authenticatable
         return match ($this->normalizedRole()) {
             self::ROLE_MARKETING => 'Digital Marketing',
             self::ROLE_OPERASIONAL => 'Operasional',
+            self::ROLE_TOUR_LEADER => 'Tour Leader',
+            self::ROLE_OWNER => 'Owner',
             default => 'Role tidak valid',
         };
     }

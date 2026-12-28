@@ -59,6 +59,28 @@ class Trip extends Model
         return $this->hasMany(Participant::class);
     }
 
+    /** Tour leader yang ditugaskan ke trip ini. */
+    public function tourLeaders(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'trip_tour_leaders')
+            ->withPivot('assigned_by')->withTimestamps();
+    }
+
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(TripExpense::class)->latest('expense_date')->latest('id');
+    }
+
+    public function sosAlerts(): HasMany
+    {
+        return $this->hasMany(SosAlert::class)->latest();
+    }
+
+    public function expensesTotal(): int
+    {
+        return (int) $this->expenses()->sum('amount');
+    }
+
     public function seatMap(): \Illuminate\Database\Eloquent\Relations\HasOne
     {
         return $this->hasOne(SeatMap::class);

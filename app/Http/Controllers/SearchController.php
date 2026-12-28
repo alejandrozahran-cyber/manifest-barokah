@@ -29,14 +29,14 @@ class SearchController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user();
-        abort_unless($user->isOperasional() || $user->isMarketing(), 403);
+        abort_unless($user->isOperasional() || $user->isMarketing() || $user->isOwner(), 403);
 
         $q = trim((string) $request->query('q', ''));
 
         return view('search.index', [
             'q' => $q,
             'hasil' => $this->cari($user, $q, 20),
-            'isOperasional' => $user->isOperasional(),
+            'isOperasional' => $user->isOperasional() || $user->isOwner(),
         ]);
     }
 
@@ -49,7 +49,7 @@ class SearchController extends Controller
     public function live(Request $request): JsonResponse
     {
         $user = $request->user();
-        abort_unless($user->isOperasional() || $user->isMarketing(), 403);
+        abort_unless($user->isOperasional() || $user->isMarketing() || $user->isOwner(), 403);
 
         $q = trim((string) $request->query('q', ''));
         if (mb_strlen($q) < 2) {
@@ -145,7 +145,7 @@ class SearchController extends Controller
         // LikePattern: wildcard LIKE dari user (%, _) jadi
         // karakter biasa + klausa ESCAPE eksplisit (sama di
         // MySQL & SQLite), grup OR terkurung aman.
-        if ($user->isOperasional()) {
+        if ($user->isOperasional() || $user->isOwner()) {
             $hasil['trips'] = LikePattern::search(Trip::query(),
                     ['name', 'meeting_points'], $q)
                 ->orderByDesc('departure_date')

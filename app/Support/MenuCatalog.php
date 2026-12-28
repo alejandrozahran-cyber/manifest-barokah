@@ -95,9 +95,21 @@ class MenuCatalog
                 'roles' => [User::ROLE_MARKETING], 'active' => ['marketing.report*'],
                 'icon' => '<path d="M5 20.5h14.5"/><path d="M7.5 20.5v-6M12 20.5V9M16.5 20.5v-9"/>',
             ],
+            'tour-leader' => [
+                'label' => 'Trip Saya', 'short' => 'Trip Saya', 'route' => 'tour-leader.index',
+                'roles' => [User::ROLE_TOUR_LEADER],
+                'active' => ['tour-leader.*'],
+                'icon' => '<path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.8"/>',
+            ],
+            'pantau' => [
+                'label' => 'Pantau Lapangan', 'short' => 'Pantau', 'route' => 'pantau.index',
+                'roles' => [User::ROLE_OWNER, User::ROLE_OPERASIONAL],
+                'active' => ['pantau.*'],
+                'icon' => '<path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.8"/><path d="M4 4.5 7 7M20 4.5 17 7"/>',
+            ],
             'settings' => [
                 'label' => 'Settings', 'short' => 'Settings', 'route' => 'settings.index',
-                'roles' => [User::ROLE_OPERASIONAL, User::ROLE_MARKETING],
+                'roles' => [User::ROLE_OPERASIONAL, User::ROLE_MARKETING, User::ROLE_TOUR_LEADER, User::ROLE_OWNER],
                 'active' => ['settings.*', 'backups.*', 'audit-log.*', 'password.*', 'api-tokens.*', 'reminders.*'],
                 'icon' => '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
             ],
@@ -109,9 +121,13 @@ class MenuCatalog
     {
         $role = $user->normalizedRole();
 
+        // Owner memantau semua menu; tour leader hanya menu
+        // lapangannya + settings (dibatasi roles per item).
         return array_filter(
             self::items(),
-            fn (array $item) => $role !== null && in_array($role, $item['roles'], true)
+            fn (array $item) => $role !== null
+                && ($role === User::ROLE_OWNER
+                    || in_array($role, $item['roles'], true))
         );
     }
 
@@ -126,6 +142,8 @@ class MenuCatalog
         return match ($user->normalizedRole()) {
             User::ROLE_MARKETING => ['marketing', 'ideas', 'strategy', 'report'],
             User::ROLE_OPERASIONAL => ['dashboard', 'trips', 'guidebooks', 'packages'],
+            User::ROLE_TOUR_LEADER => ['tour-leader', 'settings'],
+            User::ROLE_OWNER => ['pantau', 'dashboard', 'keuangan', 'marketing'],
             default => [],
         };
     }

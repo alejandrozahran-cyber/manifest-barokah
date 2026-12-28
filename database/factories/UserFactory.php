@@ -53,6 +53,20 @@ class UserFactory extends Factory
         ]);
     }
 
+    public function tourLeader(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => User::ROLE_TOUR_LEADER,
+        ]);
+    }
+
+    public function owner(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => User::ROLE_OWNER,
+        ]);
+    }
+
     public function unverified(): static
     {
         return $this->state(fn (array $attributes) => [

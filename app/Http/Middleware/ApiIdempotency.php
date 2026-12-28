@@ -58,6 +58,12 @@ class ApiIdempotency
             if ($user !== null && $user->normalizedRole() === $roleWajib) {
                 return null;
             }
+            // Owner read-only: mutasi API tidak pernah lolos replay.
+            if ($user !== null && $user->isOwner()) {
+                return response()->json([
+                    'message' => 'Akun Owner bersifat pantau (read-only).',
+                ], 403);
+            }
             $message = $user === null || ! $user->hasValidRole()
                 ? 'Role akun ini tidak valid atau belum diatur, jadi akses ditolak. Hubungi admin untuk memperbaiki role akun, lalu login ulang.'
                 : ($user->isMarketing()

@@ -998,7 +998,7 @@
             // polling badge / halaman notifikasi (di-throttle 15 menit).
             // Notifikasi peserta/pembayaran khusus operasional;
             // akun marketing tidak melihat loncengnya sama sekali.
-            $unreadNotifications = auth()->user()->isOperasional()
+            $unreadNotifications = auth()->user()->canMonitor()
                 ? \App\Models\AdminNotification::unreadCount() : 0;
         @endphp
         <div class="header-actions flex items-center shrink-0">
@@ -1010,7 +1010,7 @@
             <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19"/></svg>
         </button>
         
-        @if (auth()->user()->isOperasional())
+        @if (auth()->user()->canMonitor())
         <a class="bell" href="{{ route('notifications.index') }}" aria-label="Notifikasi admin{{ $unreadNotifications ? ', '.$unreadNotifications.' belum dibaca' : '' }}" title="Notifikasi admin">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>
             @if ($unreadNotifications > 0)

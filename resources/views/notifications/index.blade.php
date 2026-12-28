@@ -2,8 +2,8 @@
 @section('title','Notifikasi Admin')
 @section('content')
 @php
-    $labels = ['peserta_baru' => 'Peserta Baru', 'pembayaran' => 'Pembayaran Masuk', 'reminder_h5' => 'Reminder H-5'];
-    $badges = ['peserta_baru' => 'lunas', 'pembayaran' => 'dp', 'reminder_h5' => 'belum'];
+    $labels = ['peserta_baru' => 'Peserta Baru', 'pembayaran' => 'Pembayaran Masuk', 'reminder_h5' => 'Reminder H-5', 'sos' => 'SOS Tour Leader'];
+    $badges = ['peserta_baru' => 'lunas', 'pembayaran' => 'dp', 'reminder_h5' => 'belum', 'sos' => 'belum'];
 @endphp
 <span class="eyebrow">Admin</span>
 <h1>Notifikasi</h1>

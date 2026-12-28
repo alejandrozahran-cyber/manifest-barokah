@@ -37,6 +37,22 @@ class EnsureRole
             return $next($request);
         }
 
+        // Owner (Pak Rizal) memantau SEMUA: boleh membuka halaman
+        // operasional + marketing, tetapi read-only. Mutasi hanya
+        // di halaman Pantau (tugaskan tour leader, tanggapi SOS,
+        // buat akun lapangan) dan tandai notifikasi dibaca.
+        if ($user->isOwner()) {
+            if ($request->isMethod('GET') || $request->isMethod('HEAD')
+                || $request->routeIs('pantau.*', 'notifications.read', 'notifications.readAll')) {
+                return $next($request);
+            }
+            $message = 'Akun Owner bersifat pantau (read-only) di halaman ini.';
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json(['message' => $message], 403);
+            }
+            abort(403, $message);
+        }
+
         if (! $user->hasValidRole()) {
             $message = 'Role akun ini tidak valid atau belum diatur, '
                 .'jadi akses ditolak. Hubungi admin untuk memperbaiki '
@@ -47,9 +63,11 @@ class EnsureRole
             abort(403, $message);
         }
 
-        $message = $user->isMarketing()
-            ? 'Akun ini khusus Digital Marketing, jadi halaman operasional tidak bisa dibuka.'
-            : 'Akun operasional tidak punya akses Digital Marketing.';
+        $message = match (true) {
+            $user->isMarketing() => 'Akun ini khusus Digital Marketing, jadi halaman operasional tidak bisa dibuka.',
+            $user->isTourLeader() => 'Akun Tour Leader hanya bisa membuka trip yang ditugaskan.',
+            default => 'Akun operasional tidak punya akses Digital Marketing.',
+        };
 
         if ($request->is('api/*') || $request->expectsJson()) {
             return response()->json(['message' => $message], 403);
@@ -59,7 +77,7 @@ class EnsureRole
             // Root '/' adalah pintu masuk umum: akun marketing
             // diarahkan diam-diam ke Pusat Konten tanpa banner
             // error (bukan kesalahan pengguna membuka alamat utama).
-            if ($user->isMarketing() && $request->path() === '/') {
+            if (($user->isMarketing() || $user->isTourLeader()) && $request->path() === '/') {
                 return redirect()->route($user->homeRouteName());
             }
 

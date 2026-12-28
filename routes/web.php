@@ -27,6 +27,7 @@ use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SeatMapController;
 use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\TrashController;
+use App\Http\Controllers\TourLeaderController;
 use App\Http\Controllers\TripController;
 use App\Http\Controllers\TourPackageController;
 use App\Http\Controllers\AiMemoryController;
@@ -253,4 +254,33 @@ Route::middleware('auth')->group(function () {
     Route::get('/trips/{trip}/report', [ReportController::class, 'show'])->name('trips.report');
     Route::get('/trips/{trip}/manifest.csv', [ReportController::class, 'csv'])->name('trips.csv');
     }); // akhir role operasional (laporan)
+
+    // Lapangan: tour leader hanya trip yang ditugaskan; Pantau
+    // untuk Pak Rizal (owner) + Teh Syifa (operasional).
+    Route::middleware('role:tour_leader')->group(function () {
+        Route::get('/trip-saya', [TourLeaderController::class, 'index'])->name('tour-leader.index');
+        Route::get('/trip-saya/{trip}', [TourLeaderController::class, 'show'])->name('tour-leader.show');
+        Route::post('/trip-saya/{trip}/lokasi', [TourLeaderController::class, 'updateLocation'])
+            ->middleware('throttle:120,1')->name('tour-leader.location');
+        Route::post('/trip-saya/{trip}/lokasi/berhenti', [TourLeaderController::class, 'stopSharing'])
+            ->name('tour-leader.location.stop');
+        Route::post('/trip-saya/{trip}/sos', [TourLeaderController::class, 'sos'])
+            ->middleware('throttle:20,1')->name('tour-leader.sos');
+        Route::post('/trip-saya/{trip}/biaya', [TourLeaderController::class, 'storeExpense'])
+            ->name('tour-leader.expenses.store');
+        Route::delete('/biaya-trip/{expense}', [TourLeaderController::class, 'destroyExpense'])
+            ->name('tour-leader.expenses.destroy');
+    });
+    // Pantau: owner + operasional (dicek canMonitor di controller;
+    // owner lolos middleware operasional sebagai read-only, aksi
+    // pantau.* dikecualikan dari read-only di EnsureRole).
+    Route::middleware('role:operasional')->group(function () {
+        Route::get('/pantau', [TourLeaderController::class, 'pantau'])->name('pantau.index');
+        Route::get('/pantau/data', [TourLeaderController::class, 'pantauDataJson'])->name('pantau.data');
+        Route::post('/pantau/sos/{sos}/tangani', [TourLeaderController::class, 'acknowledgeSos'])->name('pantau.sos.ack');
+        Route::post('/pantau/sos/{sos}/selesai', [TourLeaderController::class, 'resolveSos'])->name('pantau.sos.resolve');
+        Route::post('/pantau/tugaskan', [TourLeaderController::class, 'assign'])->name('pantau.assign');
+        Route::delete('/pantau/tugaskan/{trip}/{user}', [TourLeaderController::class, 'unassign'])->name('pantau.unassign');
+        Route::post('/pantau/akun', [TourLeaderController::class, 'storeAccount'])->name('pantau.accounts.store');
+    });
 });
