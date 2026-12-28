@@ -120,29 +120,29 @@ class TripPhotoTest extends TestCase
         $admin = User::factory()->create();
         $trip = Trip::create($this->payload());
         $peserta = $trip->participants()->create([
-            'name' => 'Contoh Peserta', 'whatsapp' => '081200000000', 'pax' => 3,
+            'name' => 'Contoh Peserta', 'whatsapp' => '080000000001', 'pax' => 3,
             'meeting_point' => 'Alun-alun Cisaat', 'lead_source' => 'Instagram',
         ]);
         $peserta->payments()->create(['amount' => 500000, 'paid_at' => now()]);
 
         // Tombol + modal preview di manifest peserta.
         $this->actingAs($admin)->get(route('trips.show', $trip))->assertOk()
-            ->assertSee('Preview Invoice')
+            ->assertSee('Pratinjau Invoice')
             ->assertSee('id="invoice-preview"', false)
             ->assertSee('embed=1', false)
-            ->assertSee('Muat Ulang Preview');
+            ->assertSee('Muat Ulang Pratinjau');
 
         // Embed: lembar invoice persis format asli, tanpa tombol aksi/custom.
         $this->actingAs($admin)->get(route('participants.invoice', $peserta).'?embed=1')
             ->assertOk()
-            ->assertSee('class="embed"', false)
+            ->assertSee('class="invoice-standalone embed"', false)
             ->assertSee('INVOICE')->assertSee('Bill To')
             ->assertSee('Balance Due')->assertSee('535.000,00')
-            ->assertDontSee('Custom invoice ini');
+            ->assertDontSee('Sesuaikan invoice ini');
 
         // Halaman invoice penuh tetap ada aksi + custom (desain cetak utuh).
         $this->actingAs($admin)->get(route('participants.invoice', $peserta))
             ->assertOk()->assertSee('Cetak / Simpan PDF')
-            ->assertSee('Custom invoice ini');
+            ->assertSee('Sesuaikan invoice ini');
     }
 }

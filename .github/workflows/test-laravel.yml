@@ -48,6 +48,9 @@ jobs:
           extensions: mbstring, xml, curl, zip, sqlite3, pdo_sqlite, gd, bcmath, intl
           coverage: none
 
+      - name: Periksa sintaks PHP
+        run: find app config routes database tests -name '*.php' -print0 | xargs -0 -n 1 php -l > /dev/null
+
       - name: Pulihkan aset bawaan
         run: python3 tool/restore_invoice_images.py
 

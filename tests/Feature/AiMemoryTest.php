@@ -40,9 +40,9 @@ class AiMemoryTest extends TestCase
     {
         $user = $this->user('syifa');
         foreach ([
-            'WA peserta 081234567890 minta dihubungi',
-            'Rekening pembayaran 1234567890123 atas nama pelanggan',
-            'API key gemini contoh-kunci-palsu
+            'WA peserta 080000000000 minta dihubungi',
+            'Rekening pembayaran 0000000000000 atas nama pelanggan',
+            'API key gemini contoh-kunci-palsu',
             'Password admin jangan lupa',
         ] as $content) {
             $this->actingAs($user)->post('/memori-elena', [
@@ -50,7 +50,7 @@ class AiMemoryTest extends TestCase
             ])->assertSessionHasErrors('content');
         }
         $this->assertSame(0, AiMemory::count());
-        $this->assertNull(AiMemoryService::sanitize('email pelanggan a@b.com'));
+        $this->assertNull(AiMemoryService::sanitize('email pelanggan contoh@example.test'));
     }
 
     public function test_memori_user_lain_tidak_terlihat_dan_marketing_ditolak(): void
@@ -100,7 +100,7 @@ class AiMemoryTest extends TestCase
                 'excludes' => 'Tip', 'notes' => '',
                 'memories' => [
                     ['category' => 'preference', 'scope' => 'organization', 'content' => 'Rombongan sekolah minta makan 3x.'],
-                    ['category' => 'preference', 'scope' => 'organization', 'content' => 'WA guru 081234567890'],
+                    ['category' => 'preference', 'scope' => 'organization', 'content' => 'WA guru 080000000000'],
                 ],
                 'items' => [],
             ])]]]]],
@@ -115,7 +115,7 @@ class AiMemoryTest extends TestCase
         $this->assertSame([], array_filter(
             AiMemoryService::relevantFor($user, []),
             fn ($m) => str_contains($m['content'], 'makan 3x')));
-        $this->assertSame(0, AiMemory::where('content', 'like', '%081234567890%')->count());
+        $this->assertSame(0, AiMemory::where('content', 'like', '%080000000000%')->count());
         Http::assertSent(fn ($request) => str_contains($request->body(), 'jangan tawarkan rafting untuk TK'));
     }
 }
