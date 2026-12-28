@@ -261,9 +261,10 @@ class SeatMap extends Model
     }
 
     /**
-     * Atur satu kursi: peserta manifest dan/atau nama manual, label nomor
-     * custom, warna rombongan. Warna kosong + peserta terpilih = warna
-     * palet otomatis per peserta (rombongan satu warna).
+     * Atur satu kursi: peserta manifest (yang bayar) dan/atau nama yang
+     * duduk. Label/warna yang tidak dikirim (key absen) dipertahankan
+     * dari data lama; dikirim kosong eksplisit = label dikosongkan dan
+     * warna kembali otomatis per peserta (rombongan satu warna).
      */
     public function assignSeat(int $seatNumber, array $data): SeatAssignment
     {
@@ -331,14 +332,37 @@ class SeatMap extends Model
                     }
                 }
 
-                $color = $data['color'] ?? null;
-                if (($color === null || $color === '') && $participantId) {
+                // Label nomor khusus milik kursi: editor simpel tidak
+                // lagi mengirimnya, jadi key absen = pertahankan label
+                // lama. Label dikirim kosong eksplisit tetap
+                // mengosongkan (kompatibilitas API lama).
+                $label = array_key_exists('label', $data)
+                    ? self::clean($data['label'])
+                    : $existing?->label;
+                // Warna: key absen + penghuni yang sama = pertahankan
+                // warna kustom lama; peserta beda/baru memakai warna
+                // palet otomatis. Warna dikirim kosong eksplisit juga
+                // berarti otomatis (perilaku lama).
+                if (array_key_exists('color', $data)) {
+                    $color = $data['color'] ?: null;
+                } elseif ($existing && $participantId
+                    && (int) $existing->participant_id === $participantId) {
+                    $color = $existing->color;
+                } elseif ($existing && ! $participantId
+                    && $existing->participant_id === null
+                    && $occupantName !== null
+                    && $existing->occupant_name === $occupantName) {
+                    $color = $existing->color;
+                } else {
+                    $color = null;
+                }
+                if (! $color && $participantId) {
                     $color = self::colorForParticipant($participantId);
                 }
                 $assignment = $this->assignments()->updateOrCreate(
                     ['seat_number' => $seatNumber],
                     [
-                        'label' => self::clean($data['label'] ?? null),
+                        'label' => $label,
                         'participant_id' => $participantId,
                         'occupant_name' => $occupantName,
                         'color' => $color ?: null,

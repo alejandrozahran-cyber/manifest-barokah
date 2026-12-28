@@ -129,6 +129,52 @@ class SeatMapTest extends TestCase
         ])->assertStatus(422);
     }
 
+public function test_simpan_kursi_tanpa_label_warna_mempertahankan_data_lama(): void
+    {
+        [$admin, $trip, $zahran, $pesertaB] = $this->scenario();
+        $map = SeatMap::forTrip($trip);
+
+        // Data lama: label khusus + warna kustom.
+        $map->assignSeat(3, [
+            'participant_id' => $zahran->id, 'occupant_name' => 'Putri',
+            'label' => '3A', 'color' => '#123456',
+        ]);
+
+        // Editor simpel tidak mengirim label/color sama sekali:
+        // keduanya dipertahankan, nama tampil Putri (Zahran).
+        $this->actingAs($admin)->put(route('seat-maps.assign', [$trip, 3]), [
+            'participant_id' => $zahran->id, 'occupant_name' => 'Putri',
+        ])->assertRedirect();
+        $seat = $map->fresh('assignments.participant')->assignmentFor(3);
+        $this->assertSame('3A', $seat->label);
+        $this->assertSame('#123456', $seat->color);
+        $this->assertSame('Putri (Zahran)', $seat->displayName());
+
+        // Label/color dikirim kosong eksplisit (API lama): label
+        // dikosongkan, warna kembali palet otomatis peserta.
+        $this->actingAs($admin)->put(route('seat-maps.assign', [$trip, 3]), [
+            'participant_id' => $zahran->id, 'occupant_name' => '',
+            'label' => '', 'color' => '',
+        ])->assertRedirect();
+        $seat = $map->fresh('assignments.participant')->assignmentFor(3);
+        $this->assertNull($seat->label);
+        $this->assertSame(SeatMap::colorForParticipant($zahran->id), $seat->color);
+        $this->assertSame('Zahran', $seat->displayName());
+
+        // Peserta beda menimpa tanpa label/color: label kursi tetap,
+        // warna kustom penghuni lama tidak ikut terbawa.
+        $map->assignSeat(4, [
+            'participant_id' => $zahran->id, 'label' => '4A', 'color' => '#123456',
+        ]);
+        $this->actingAs($admin)->put(route('seat-maps.assign', [$trip, 4]), [
+            'participant_id' => $pesertaB->id, 'confirm_overwrite' => 1,
+        ])->assertRedirect();
+        $seat = $map->fresh('assignments.participant')->assignmentFor(4);
+        $this->assertSame('4A', $seat->label);
+        $this->assertSame(SeatMap::colorForParticipant($pesertaB->id), $seat->color);
+        $this->assertSame('Peserta B', $seat->displayName());
+    }
+
     public function test_auto_fill_from_manifest_and_shrink_cleans_seats(): void
     {
         [$admin, $trip, $zahran, $pesertaB] = $this->scenario();
@@ -172,7 +218,15 @@ class SeatMapTest extends TestCase
             ->assertSee('CO DRIVER')->assertSee('TL')->assertSee('DRIVER')
             ->assertDontSee('FASILITAS BUS')->assertDontSee('PANDAWA')
             ->assertSee('Zahran')->assertSee('Isi Otomatis dari Manifest')
-            ->assertSee('Preset kendaraan')->assertSee('Bagikan via WA');
+            ->assertSee('Preset kendaraan')->assertSee('Bagikan via WA')
+            // Editor simpel: popup kursi + Pengaturan tertutup,
+            // tanpa color picker/label khusus/dropdown tukar lama.
+            ->assertSee('Yang bayar')->assertSee('Nama yang duduk')
+            ->assertSee('Pindah / Tukar')->assertSee('id="pengaturan-denah"', false)
+            ->assertSee('id="settings-toggle"', false)
+            ->assertDontSee('Nomor tampil khusus')
+            ->assertDontSee('Warna rombongan')
+            ->assertDontSee('Tukar / pindah dari kursi');
         $this->actingAs($admin)->get(route('trips.show', $trip))
             ->assertOk()->assertSee('Denah Duduk')->assertSee('Kursi 1');
 
@@ -402,7 +456,9 @@ class SeatMapTest extends TestCase
         // Publik read-only: tidak ada data-seat / script klik sama sekali.
         $this->get($map->shareUrl())->assertOk()
             ->assertDontSee('data-seat=', false)
-            ->assertDontSee('const pickMode', false);
+            ->assertDontSee('const pickMode', false)
+            ->assertDontSee('seat-modal', false)
+            ->assertDontSee('pengaturan-denah', false);
     }
 
     public function test_header_logo_kecil_tanpa_maskot_dan_login_maskot_bergerak(): void
