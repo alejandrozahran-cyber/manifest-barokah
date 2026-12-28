@@ -259,6 +259,10 @@ Route::middleware('auth')->group(function () {
     // untuk Pak Rizal (owner) + Teh Syifa (operasional).
     Route::middleware('role:tour_leader')->group(function () {
         Route::get('/trip-saya', [TourLeaderController::class, 'index'])->name('tour-leader.index');
+        // Profil sendiri (sebelum {trip} agar 'profil' tidak
+        // tertangkap sebagai id trip).
+        Route::get('/trip-saya/profil', [TourLeaderController::class, 'profile'])->name('tour-leader.profile');
+        Route::post('/trip-saya/profil', [TourLeaderController::class, 'updateProfile'])->name('tour-leader.profile.update');
         Route::get('/trip-saya/{trip}', [TourLeaderController::class, 'show'])->name('tour-leader.show');
         Route::post('/trip-saya/{trip}/lokasi', [TourLeaderController::class, 'updateLocation'])
             ->middleware('throttle:120,1')->name('tour-leader.location');
@@ -282,5 +286,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/pantau/tugaskan', [TourLeaderController::class, 'assign'])->name('pantau.assign');
         Route::delete('/pantau/tugaskan/{trip}/{user}', [TourLeaderController::class, 'unassign'])->name('pantau.unassign');
         Route::post('/pantau/akun', [TourLeaderController::class, 'storeAccount'])->name('pantau.accounts.store');
+        Route::post('/pantau/profil/{user}', [TourLeaderController::class, 'updateLeaderProfile'])->name('pantau.profile.update');
+        Route::post('/pantau/lokasi', [TourLeaderController::class, 'updateMonitorLocation'])
+            ->middleware('throttle:120,1')->name('pantau.location');
+        Route::post('/pantau/lokasi/berhenti', [TourLeaderController::class, 'stopMonitorSharing'])
+            ->name('pantau.location.stop');
     });
 });

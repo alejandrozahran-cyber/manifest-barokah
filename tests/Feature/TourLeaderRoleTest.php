@@ -168,4 +168,99 @@ class TourLeaderRoleTest extends TestCase
         ])->assertRedirect();
         $this->assertTrue($trip->tourLeaders()->where('users.id', $leader->id)->exists());
     }
+
+    public function test_profil_tour_leader_foto_nama_wa_email_pengalaman_di_pantau(): void
+    {
+        $leader = User::factory()->tourLeader()->create(['name' => 'Kang Profil']);
+        $owner = User::factory()->owner()->create();
+
+        // Tour leader mengisi profilnya sendiri.
+        $this->actingAs($leader)->get(route('tour-leader.profile'))->assertOk();
+        $this->actingAs($leader)->post(route('tour-leader.profile.update'), [
+            'name' => 'Kang Profil Baru',
+            'whatsapp' => '+62 812-3456-7890',
+            'email' => 'KangProfil@Email.com',
+            'experience' => '5 tahun Pangalengan dan Lembang',
+            'photo' => UploadedFile::fake()->image('foto.jpg', 300, 300),
+        ])->assertRedirect();
+        $leader->refresh();
+        $this->assertSame('Kang Profil Baru', $leader->name);
+        $this->assertSame('081234567890', $leader->whatsapp);
+        $this->assertSame('kangprofil@email.com', $leader->email);
+        $this->assertSame('5 tahun Pangalengan dan Lembang', $leader->experience);
+        $this->assertNotNull($leader->profilePhotoUrl());
+        $photoPath = $leader->photo_path;
+
+        // Tampil lengkap di Pantau Pak Rizal.
+        $this->actingAs($owner)->get(route('pantau.index'))->assertOk()
+            ->assertSee('Profil Tour Leader')
+            ->assertSee('Kang Profil Baru')
+            ->assertSee('081234567890')
+            ->assertSee('kangprofil@email.com')
+            ->assertSee('5 tahun Pangalengan dan Lembang');
+
+        // Pak Rizal bisa mengubah profil dari Pantau.
+        $this->actingAs($owner)->post(route('pantau.profile.update', $leader), [
+            'name' => 'Kang Profil Baru',
+            'whatsapp' => '081298765432',
+            'email' => 'kangprofil@email.com',
+            'experience' => '6 tahun, spesialis rafting',
+        ])->assertRedirect();
+        $this->assertSame('081298765432', $leader->fresh()->whatsapp);
+
+        // WA/email tidak valid dan email dobel ditolak.
+        $this->actingAs($leader)->post(route('tour-leader.profile.update'), [
+            'name' => 'X', 'whatsapp' => '123', 'email' => 'bukan-email',
+        ])->assertSessionHasErrors(['whatsapp', 'email']);
+        $this->actingAs($leader)->post(route('tour-leader.profile.update'), [
+            'name' => 'X', 'email' => $owner->email,
+        ])->assertSessionHasErrors('email');
+
+        // Buat akun langsung dengan profil email/WA/pengalaman.
+        $this->actingAs($owner)->post(route('pantau.accounts.store'), [
+            'name' => 'Teh Guide', 'username' => 'tehguide',
+            'role' => 'tour_leader',
+            'email' => 'tehguide@email.com',
+            'whatsapp' => '085711122233',
+            'experience' => '3 tahun Yogyakarta',
+            'password' => 'password-uji-123',
+            'password_confirmation' => 'password-uji-123',
+        ])->assertRedirect();
+        $guide = User::where('username', 'tehguide')->firstOrFail();
+        $this->assertSame('tehguide@email.com', $guide->displayEmail());
+        $this->assertSame('085711122233', $guide->whatsapp);
+
+        @unlink(public_path($photoPath));
+    }
+
+    public function test_peta_pantau_posisi_pak_rizal_dan_tour_leader(): void
+    {
+        $leader = User::factory()->tourLeader()->create(['name' => 'Kang Peta']);
+        $owner = User::factory()->owner()->create(['name' => 'Pak Rizal']);
+        $trip = $this->trip();
+        $trip->tourLeaders()->attach($leader->id);
+
+        // Pak Rizal sharelock sendiri (tanpa trip).
+        $this->actingAs($owner)->postJson(route('pantau.location'), [
+            'latitude' => -6.9, 'longitude' => 106.9,
+        ])->assertOk();
+        $this->actingAs($leader)->postJson(route('tour-leader.location', $trip), [
+            'latitude' => -7.1, 'longitude' => 107.6,
+        ])->assertOk();
+
+        // Peta Pantau menampilkan rute posisi Pak Rizal -> TL.
+        $this->actingAs($owner)->get(route('pantau.index'))->assertOk()
+            ->assertSee('Peta Sharelock: Pak Rizal')
+            ->assertSee('saddr=-6.9', false)
+            ->assertSee('daddr=-7.1', false);
+
+        // Berhenti berbagi menyembunyikan posisi Pak Rizal.
+        $this->actingAs($owner)->postJson(route('pantau.location.stop'))->assertOk();
+        $this->assertFalse(TourLeaderLocation::where('user_id', $owner->id)
+            ->whereNull('trip_id')->firstOrFail()->sharing);
+        // Tour leader tidak bisa sharelock sebagai pemantau.
+        $this->actingAs($leader)->postJson(route('pantau.location'), [
+            'latitude' => -7, 'longitude' => 107,
+        ])->assertRedirect(route('tour-leader.index'));
+    }
 }

@@ -16,7 +16,9 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * CSP: default-src 'self' dengan pengecualian seperlunya — inline
  * script/style yang sudah ada ('unsafe-inline'), font Google Fonts,
- * gambar data:/blob:. X-Frame-Options SAMEORIGIN (bukan DENY)
+ * gambar data:/blob:, peta Google Maps di Pantau, GPS sharelock
+ * + kamera foto struk/profil untuk origin sendiri saja.
+ * X-Frame-Options SAMEORIGIN (bukan DENY)
  * karena pratinjau invoice memakai iframe satu origin yang sama.
  * Seluruh aplikasi privat: X-Robots-Tag noindex (termasuk login).
  */
@@ -34,7 +36,7 @@ class SecurityHeaders
             "font-src 'self' https://fonts.gstatic.com data:",
             "img-src 'self' data: blob:",
             "connect-src 'self'",
-            "frame-src 'self'",
+            "frame-src 'self' https://www.google.com",
             "frame-ancestors 'self'",
             "base-uri 'self'",
             "object-src 'none'",
@@ -50,7 +52,7 @@ class SecurityHeaders
             'X-Frame-Options' => 'SAMEORIGIN',
             'X-Content-Type-Options' => 'nosniff',
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
-            'Permissions-Policy' => 'camera=(), microphone=(), geolocation=(), payment=()',
+            'Permissions-Policy' => 'camera=(self), microphone=(), geolocation=(self), payment=()',
             'Content-Security-Policy' => implode('; ', $csp),
             'X-Robots-Tag' => 'noindex, nofollow',
             'Cross-Origin-Opener-Policy' => 'same-origin',

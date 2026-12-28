@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'username', 'email', 'password', 'role'])]
+#[Fillable(['name', 'username', 'email', 'password', 'role', 'photo_path', 'whatsapp', 'experience'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -74,6 +74,38 @@ class User extends Authenticatable
     public function canMonitor(): bool
     {
         return $this->isOwner() || $this->isOperasional();
+    }
+
+    /** Foto profil (tour leader), null bila belum ada foto. */
+    public function profilePhotoUrl(): ?string
+    {
+        if (! $this->photo_path || str_contains($this->photo_path, '..')) {
+            return null;
+        }
+
+        return is_file(public_path($this->photo_path))
+            ? asset($this->photo_path) : null;
+    }
+
+    /** Link chat WhatsApp profil, null bila nomor belum diisi. */
+    public function whatsappUrl(): ?string
+    {
+        $number = \App\Support\ManifestRules::whatsappInternational($this->whatsapp);
+
+        return $number !== '' ? 'https://wa.me/'.$number : null;
+    }
+
+    /**
+     * Email untuk ditampilkan: email internal turunan username
+     * (@barokah.local, dibuat otomatis saat akun dibuat tanpa
+     * email) bukan email asli, jadi tidak ditampilkan.
+     */
+    public function displayEmail(): ?string
+    {
+        $email = trim((string) $this->email);
+
+        return $email !== '' && ! str_ends_with(strtolower($email), '@barokah.local')
+            ? $email : null;
     }
 
     /** Trip yang ditugaskan ke tour leader ini. */

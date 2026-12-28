@@ -8,7 +8,9 @@ use App\Models\TourLeaderLocation;
 use App\Models\Trip;
 use App\Models\TripExpense;
 use App\Models\User;
+use App\Support\ManifestRules;
 use App\Support\Rupiah;
+use App\Support\SecureImageUpload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -40,6 +42,7 @@ class TourLeaderController extends Controller
             ->get();
 
         return view('tour-leader.index', [
+            'user' => $user,
             'trips' => $trips,
             'locations' => TourLeaderLocation::where('user_id', $user->id)
                 ->get()->keyBy('trip_id'),
@@ -166,6 +169,70 @@ class TourLeaderController extends Controller
         return back()->with('success', 'Catatan biaya dihapus.');
     }
 
+    /** Profil tour leader sendiri: foto, nama, WA, email, pengalaman. */
+    public function profile(Request $request): View
+    {
+        return view('tour-leader.profile', ['user' => $request->user()]);
+    }
+
+    public function updateProfile(Request $request): RedirectResponse
+    {
+        $this->applyProfile($request, $request->user());
+
+        return back()->with('success', 'Profil kamu tersimpan.');
+    }
+
+    /** Pak Rizal / Teh Syifa mengubah profil tour leader dari Pantau. */
+    public function updateLeaderProfile(Request $request, User $user): RedirectResponse
+    {
+        abort_unless($request->user()->canMonitor(), 403);
+        abort_unless($user->isTourLeader(), 422, 'Akun itu bukan tour leader.');
+        $this->applyProfile($request, $user);
+
+        return back()->with('success', 'Profil '.$user->name.' tersimpan.');
+    }
+
+    /**
+     * Validasi + simpan profil (nama, WA, email, pengalaman,
+     * foto). Email kosong tidak menghapus email lama (kolom
+     * email wajib unik); password tidak pernah disentuh di sini.
+     */
+    private function applyProfile(Request $request, User $user): void
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'whatsapp' => ['nullable', 'string', 'max:20',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (filled($value) && ! ManifestRules::whatsappValid((string) $value)) {
+                        $fail('Nomor WhatsApp tidak valid. Gunakan format 08xxxxxxxxxx (9-15 digit).');
+                    }
+                }],
+            'email' => ['nullable', 'email', 'max:255',
+                Rule::unique('users', 'email')->ignore($user->id)],
+            'experience' => ['nullable', 'string', 'max:2000'],
+            'photo' => ['nullable', 'file', 'max:10240'],
+        ]);
+
+        $user->name = $data['name'];
+        $user->whatsapp = filled($data['whatsapp'] ?? null)
+            ? ManifestRules::normalizeWhatsapp($data['whatsapp']) : null;
+        if (filled($data['email'] ?? null)) {
+            $user->email = strtolower(trim($data['email']));
+        }
+        $user->experience = filled($data['experience'] ?? null)
+            ? trim($data['experience']) : null;
+        if ($request->hasFile('photo')) {
+            $old = $user->photo_path;
+            $user->photo_path = 'images/foto-tour-leader/'.SecureImageUpload::store(
+                $request->file('photo'), public_path('images/foto-tour-leader'), 'photo');
+            if ($old && str_starts_with($old, 'images/foto-tour-leader/')
+                && ! str_contains($old, '..') && is_file(public_path($old))) {
+                @unlink(public_path($old));
+            }
+        }
+        $user->save();
+    }
+
     /**
      * Pantau Lapangan (Pak Rizal + Teh Syifa): peta sharelock
      * live semua tour leader, SOS aktif, biaya per trip per
@@ -175,7 +242,38 @@ class TourLeaderController extends Controller
     {
         abort_unless($request->user()->canMonitor(), 403);
 
-        return view('tour-leader.pantau', $this->pantauData());
+        return view('tour-leader.pantau',
+            $this->pantauData() + ['me' => $request->user()]);
+    }
+
+    /**
+     * Sharelock Pak Rizal / Teh Syifa sendiri (tanpa trip),
+     * supaya posisinya tampil di peta Pantau bersama tour leader.
+     */
+    public function updateMonitorLocation(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->canMonitor(), 403);
+        $data = $request->validate([
+            'latitude' => ['required', 'numeric', 'between:-90,90'],
+            'longitude' => ['required', 'numeric', 'between:-180,180'],
+            'accuracy' => ['nullable', 'numeric', 'min:0'],
+        ]);
+        $location = TourLeaderLocation::where('user_id', $request->user()->id)
+            ->whereNull('trip_id')->first() ?? new TourLeaderLocation([
+                'user_id' => $request->user()->id, 'trip_id' => null,
+            ]);
+        $location->fill($data + ['sharing' => true, 'recorded_at' => now()])->save();
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function stopMonitorSharing(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->canMonitor(), 403);
+        TourLeaderLocation::where('user_id', $request->user()->id)
+            ->whereNull('trip_id')->update(['sharing' => false]);
+
+        return response()->json(['ok' => true]);
     }
 
     /** Data live untuk polling peta/SOS di halaman Pantau. */
@@ -187,6 +285,8 @@ class TourLeaderController extends Controller
         return response()->json([
             'locations' => $data['locations']->map(fn ($l) => [
                 'name' => $l->user->name,
+                'role' => $l->user->roleLabel(),
+                'photo' => $l->user->profilePhotoUrl(),
                 'trip' => $l->trip?->name,
                 'lat' => (float) $l->latitude,
                 'lng' => (float) $l->longitude,
@@ -211,9 +311,17 @@ class TourLeaderController extends Controller
         $trips = Trip::with(['tourLeaders', 'expenses.user'])
             ->orderByDesc('departure_date')->limit(30)->get();
 
+        $locations = TourLeaderLocation::with('user', 'trip')
+            ->where('sharing', true)->latest('recorded_at')->get();
+
         return [
-            'locations' => TourLeaderLocation::with('user', 'trip')
-                ->where('sharing', true)->latest('recorded_at')->get(),
+            'locations' => $locations,
+            // Posisi Pak Rizal / Teh Syifa (sharelock tanpa trip)
+            // dan posisi tour leader, untuk peta bersama di Pantau.
+            'monitorLocations' => $locations->filter(
+                fn ($l) => $l->user->canMonitor())->values(),
+            'leaderLocations' => $locations->filter(
+                fn ($l) => $l->user->isTourLeader())->values(),
             'activeSos' => SosAlert::with('user', 'trip')
                 ->where('status', '!=', 'selesai')->latest()->get(),
             'recentSos' => SosAlert::with('user', 'trip', 'acknowledgedBy')
@@ -298,16 +406,38 @@ class TourLeaderController extends Controller
             'username' => ['required', 'string', 'max:50',
                 'regex:/^[A-Za-z0-9._-]+$/', 'unique:users,username'],
             'role' => ['required', Rule::in([User::ROLE_TOUR_LEADER, User::ROLE_OWNER])],
+            'email' => ['nullable', 'email', 'max:255', 'unique:users,email'],
+            'whatsapp' => ['nullable', 'string', 'max:20',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (filled($value) && ! ManifestRules::whatsappValid((string) $value)) {
+                        $fail('Nomor WhatsApp tidak valid. Gunakan format 08xxxxxxxxxx (9-15 digit).');
+                    }
+                }],
+            'experience' => ['nullable', 'string', 'max:2000'],
+            'photo' => ['nullable', 'file', 'max:10240'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
-        User::create([
+        $user = User::create([
             'name' => $data['name'],
             'username' => $data['username'],
-            'email' => $data['username'].'@barokah.local',
+            // Email asli bila diisi; tanpa email pakai email
+            // internal turunan username (tidak ditampilkan).
+            'email' => filled($data['email'] ?? null)
+                ? strtolower(trim($data['email']))
+                : $data['username'].'@barokah.local',
+            'whatsapp' => filled($data['whatsapp'] ?? null)
+                ? ManifestRules::normalizeWhatsapp($data['whatsapp']) : null,
+            'experience' => filled($data['experience'] ?? null)
+                ? trim($data['experience']) : null,
             'role' => $data['role'],
             'password' => Hash::make($data['password']),
         ]);
+        if ($request->hasFile('photo')) {
+            $user->photo_path = 'images/foto-tour-leader/'.SecureImageUpload::store(
+                $request->file('photo'), public_path('images/foto-tour-leader'), 'photo');
+            $user->save();
+        }
 
         return back()->with('success',
             'Akun '.$data['username'].' dibuat. Sampaikan passwordnya langsung ke orangnya.');
