@@ -60,6 +60,8 @@
                         data-preview-wa="{{ $p->invoiceLink() }}"
                         data-preview-open="{{ route('participants.invoice', $p) }}"
                         data-preview-draft="{{ $p->invoice_no ? '' : '1' }}">Pratinjau Invoice</button>
+                <button class="btn ghost small" type="button" data-toggle-participant-actions
+                        aria-expanded="false" aria-controls="participant-actions-{{ $p->id }}">Catat Bayar / Edit</button>
                 <a class="btn ghost small" href="{{ route('participants.invoice', $p) }}">Invoice</a>
                 @if (! $p->isRefunded())
                 <a class="btn {{ $p->netPaid() > 0 ? 'yellow' : 'ghost' }} small" href="{{ route('participants.seats.pick', $p) }}">{{ $p->seatNumbers() ? 'Kursi '.$p->seatNumbers().' • Ganti' : 'Pilih Kursi' }}{{ $p->netPaid() <= 0 ? ' ⚠ Belum DP' : '' }}</a>
@@ -125,7 +127,7 @@
                 </div>
             @endif
 
-            <details class="participant-actions">
+            <details class="participant-actions" id="participant-actions-{{ $p->id }}">
                 <summary>Catat pembayaran / edit peserta</summary>
                 @if ($p->balance() > 0)
                     <form method="POST" action="{{ route('payments.payOff', $p) }}" style="margin:10px 0" data-financial data-confirm="Bayar lunas sekaligus {{ Rupiah::format($p->balance()) }} untuk {{ $p->name }}?">
@@ -232,6 +234,19 @@
 <script>
 // Konfirmasi data-confirm ditangani partials.frontend-guard
 // (teks dari data-attribute, bukan interpolasi JS — anti stored XSS).
+document.querySelectorAll('[data-toggle-participant-actions]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        var panel = document.getElementById(btn.getAttribute('aria-controls'));
+        if (!panel) return;
+        panel.open = !panel.open;
+        btn.setAttribute('aria-expanded', panel.open ? 'true' : 'false');
+        if (panel.open) panel.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    });
+    var panel = document.getElementById(btn.getAttribute('aria-controls'));
+    if (panel) panel.addEventListener('toggle', function () {
+        btn.setAttribute('aria-expanded', panel.open ? 'true' : 'false');
+    });
+});
 document.querySelectorAll('[data-preview-invoice]').forEach(function (btn) {
     btn.addEventListener('click', function () {
         previewInvoice(btn.dataset.previewUrl, btn.dataset.previewName,

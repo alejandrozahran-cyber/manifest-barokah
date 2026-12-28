@@ -825,6 +825,10 @@
            gelap, kontrasnya rendah sampai tidak kelihatan.
            Sekarang tombol penuh kontras tinggi di kedua tema,
            isi panel berlatar tegas dan input bergaris jelas. */
+        /* Tombol pembukanya sejajar Pratinjau Invoice di baris
+           aksi peserta; panel form di bawah hanya tampil saat
+           dibuka dari tombol itu. */
+        details.participant-actions:not([open]){display:none}
         details.participant-actions{margin-top:14px;border-radius:20px;
             border:1.5px solid rgba(0,105,170,.28);
             background:rgba(234,247,255,.72);padding:6px 14px 14px}

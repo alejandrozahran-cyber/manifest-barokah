@@ -41,6 +41,7 @@ class MenuPreferencesTest extends TestCase
             ->assertSee('padding:0;background:none;border:0;box-shadow:none;', false)
             ->assertSee('body.app-shell nav.mainnav .more-item .nav-icon{width:46px;height:46px;', false)
             // Panel Catat pembayaran / edit peserta kontras tinggi.
+            ->assertSee('details.participant-actions:not([open]){display:none}', false)
             ->assertSee('details.participant-actions>summary{display:flex;', false)
             ->assertSee('html[data-theme="dark"] details.participant-actions>summary,', false);
     }
