@@ -1272,18 +1272,13 @@ class TempleModules
             || array_key_exists('signer_name', $data);
         $signerId = isset($data['signer_id']) ? (int) $data['signer_id'] : null;
         $signerName = self::trimOrNull($data['signer_name'] ?? null);
-        if ($hasSigner && ($signerId || $signerName)) {
-            $profile = $signerId ? InvoiceSigner::findOrFail($signerId) : null;
-            if ($profile && ($signerName === null || $signerName === $profile->name)) {
-                $estimate->signer_id = $profile->id;
-                $estimate->signer_name = $profile->name;
-                $estimate->signer_signature_path = $profile->signature_path;
-            } else {
-                // Nama manual yang berbeda melepas profil.
-                $estimate->signer_id = null;
-                $estimate->signer_name = $signerName;
-                $estimate->signer_signature_path = null;
-            }
+        $selection = ($hasSigner && ($signerId || $signerName))
+            ? InvoiceSigner::resolveSelection($signerId ?: null, $signerName)
+            : null;
+        if ($selection !== null) {
+            $estimate->signer_id = $selection['id'];
+            $estimate->signer_name = $selection['name'];
+            $estimate->signer_signature_path = $selection['signature_path'];
         } elseif ($creating && ! $estimate->signer_id && ! $estimate->signer_name) {
             $default = InvoiceSigner::defaultSigner();
             $estimate->signer_id = $default->id;

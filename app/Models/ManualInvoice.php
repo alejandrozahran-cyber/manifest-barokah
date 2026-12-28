@@ -257,21 +257,11 @@ class ManualInvoice extends Model
      */
     public function applySigner(?int $signerId, ?string $manualName): void
     {
-        $manualName = $manualName !== null ? trim($manualName) : null;
-        if ($signerId) {
-            $profile = InvoiceSigner::findOrFail($signerId);
-            if ($manualName === null || $manualName === '' || $manualName === $profile->name) {
-                $this->signer_id = $profile->id;
-                $this->signer_name = $profile->name;
-                $this->signer_signature_path = $profile->signature_path;
-
-                return;
-            }
-        }
-        if ($manualName !== null && $manualName !== '') {
-            $this->signer_id = null;
-            $this->signer_name = $manualName;
-            $this->signer_signature_path = null;
+        $selection = InvoiceSigner::resolveSelection($signerId, $manualName);
+        if ($selection !== null) {
+            $this->signer_id = $selection['id'];
+            $this->signer_name = $selection['name'];
+            $this->signer_signature_path = $selection['signature_path'];
         }
     }
 
@@ -289,9 +279,7 @@ class ManualInvoice extends Model
     {
         return $this->signer_name
             ?: $this->signerProfile?->name
-            ?: InvoiceSigner::where('is_default', true)->value('name')
-            ?: InvoiceSetting::query()->value('signer_name')
-            ?: 'Syifa Indah';
+            ?: InvoiceSigner::fallbackName();
     }
 
     /** URL gambar tanda tangan invoice ini, bila profilnya punya gambar. */

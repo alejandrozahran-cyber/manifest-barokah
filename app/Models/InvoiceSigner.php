@@ -46,6 +46,45 @@ class InvoiceSigner extends Model
         return static::ensureDefault();
     }
 
+    /**
+     * Satu-satunya aturan memilih penanda tangan invoice (dipakai
+     * invoice peserta & Invoice Lanjutan): profil tersimpan menang
+     * bila nama manual kosong/sama dengan profil; nama manual yang
+     * beda melepas profil supaya TTD orang lain tidak ikut tercetak.
+     * Mengembalikan snapshot [id, name, signature_path], atau null
+     * bila tidak ada pilihan (penanda tangan lama dipertahankan).
+     *
+     * @return array{id:?int,name:string,signature_path:?string}|null
+     */
+    public static function resolveSelection(?int $signerId, ?string $manualName): ?array
+    {
+        $manualName = $manualName !== null ? trim($manualName) : null;
+        if ($signerId) {
+            $profile = static::findOrFail($signerId);
+            if ($manualName === null || $manualName === '' || $manualName === $profile->name) {
+                return ['id' => $profile->id, 'name' => $profile->name,
+                    'signature_path' => $profile->signature_path];
+            }
+        }
+        if ($manualName !== null && $manualName !== '') {
+            return ['id' => null, 'name' => $manualName, 'signature_path' => null];
+        }
+
+        return null;
+    }
+
+    /** Nama penanda tangan bawaan bila invoice belum memilih profil. */
+    public static function fallbackName(): string
+    {
+        // Tanpa menulis: profil default dibaca saja, tidak dibuat di
+        // sini. Di-memo per request supaya daftar invoice tidak N+1.
+        static $name = null;
+
+        return $name ??= static::where('is_default', true)->value('name')
+            ?: InvoiceSetting::query()->value('signer_name')
+            ?: 'Syifa Indah';
+    }
+
     public function makeDefault(): void
     {
         // Atomik: tidak ada jendela tanpa/dua default, dan nama di

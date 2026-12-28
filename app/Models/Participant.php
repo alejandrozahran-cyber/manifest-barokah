@@ -317,24 +317,16 @@ class Participant extends Model
     }
 
     /** Nama penanda tangan invoice ini (profil terpilih / custom manual / default). */
-    private static ?string $fallbackSignerName = null;
-
     public function invoiceSigner(): ?string
     {
-        // Tanpa menulis: profil default dibaca saja, tidak dibuat di sini.
-        // Fallback di-memo per request (daftar peserta tidak N+1).
         if ($this->invoice_signer_name) {
             return $this->invoice_signer_name;
-        }
-        if ($this->relationLoaded('invoiceSignerProfile') && $this->invoiceSignerProfile) {
-            return $this->invoiceSignerProfile->name;
         }
         if ($this->invoice_signer_id && $this->invoiceSignerProfile) {
             return $this->invoiceSignerProfile->name;
         }
-        return self::$fallbackSignerName ??= InvoiceSigner::where('is_default', true)->value('name')
-            ?: InvoiceSetting::query()->value('signer_name')
-            ?: 'Syifa Indah';
+
+        return InvoiceSigner::fallbackName();
     }
 
     /** URL gambar tanda tangan invoice ini, bila profilnya punya gambar. */
@@ -360,23 +352,12 @@ class Participant extends Model
      */
     public function setInvoiceSigner(?int $signerId, ?string $manualName): void
     {
-        $manualName = $manualName !== null ? trim($manualName) : null;
-        if ($signerId) {
-            $profile = InvoiceSigner::findOrFail($signerId);
-            if ($manualName === null || $manualName === '' || $manualName === $profile->name) {
-                $this->update([
-                    'invoice_signer_id' => $profile->id,
-                    'invoice_signer_name' => $profile->name,
-                    'invoice_signature_path' => $profile->signature_path,
-                ]);
-                return;
-            }
-        }
-        if ($manualName !== null && $manualName !== '') {
+        $selection = InvoiceSigner::resolveSelection($signerId, $manualName);
+        if ($selection !== null) {
             $this->update([
-                'invoice_signer_id' => null,
-                'invoice_signer_name' => $manualName,
-                'invoice_signature_path' => null,
+                'invoice_signer_id' => $selection['id'],
+                'invoice_signer_name' => $selection['name'],
+                'invoice_signature_path' => $selection['signature_path'],
             ]);
         }
     }

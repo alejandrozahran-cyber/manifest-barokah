@@ -64,7 +64,7 @@ class InvoiceTest extends TestCase
             ->assertSee('Jl. Bhayangkara Gotong Royong, Gg. Kencana No. 30, Sukabumi')
             ->assertSee('085930005544')->assertDontSee('Bandung')
             ->assertSee('Open Trip Dufan Ancol (3 pax) an Zahran')->assertSee('Bill To')
-            ->assertSee('Description')->assertSee('345.000,00')->assertSee('1.035.000,00')
+            ->assertSee('Keterangan')->assertSee('345.000,00')->assertSee('1.035.000,00')
             ->assertSee('Payment Instructions')->assertSee('BANK MANDIRI 1820001197300')
             ->assertSee('Subtotal')->assertSee('Balance Due')->assertSee('535.000,00')
             ->assertSee('DP minimal 30')->assertSee('Syifa Indah')
@@ -217,5 +217,32 @@ class InvoiceTest extends TestCase
             ->assertSee('data-name="Syifa Indah"', false)
             ->assertSee('name="invoice_issued_by"', false)
             ->assertSee('name="invoice_signer_name"', false);
+    }
+
+    public function test_signer_selection_rule_is_shared_and_sheet_is_tidy(): void
+    {
+        [$admin, , $p] = $this->scenario();
+        $profile = InvoiceSigner::create([
+            'name' => 'Admin Lain', 'signature_path' => 'private/signatures/contoh.png',
+        ]);
+
+        // Profil menang bila nama manual kosong/sama; nama manual beda
+        // melepas profil + TTD-nya; tanpa pilihan = null (lama dipertahankan).
+        $this->assertSame($profile->id,
+            InvoiceSigner::resolveSelection($profile->id, null)['id']);
+        $this->assertSame($profile->id,
+            InvoiceSigner::resolveSelection($profile->id, 'Admin Lain')['id']);
+        $manual = InvoiceSigner::resolveSelection($profile->id, 'Nama Manual');
+        $this->assertNull($manual['id']);
+        $this->assertSame('Nama Manual', $manual['name']);
+        $this->assertNull($manual['signature_path']);
+        $this->assertNull(InvoiceSigner::resolveSelection(null, '  '));
+
+        // Lembar invoice: meta sejajar grid, tanpa hack spasi/nbsp lama.
+        $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
+            ->assertSee('class="meta-row"', false)
+            ->assertSee('Invoice No')
+            ->assertDontSee('nolabel', false)
+            ->assertDontSee('&nbsp;&nbsp;', false);
     }
 }
