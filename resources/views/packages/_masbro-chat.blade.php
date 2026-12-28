@@ -109,36 +109,41 @@
             waiting.remove();
             // Error validasi 422 (mis. peserta) & error server lain
             // WAJIB tampil apa adanya, bukan dianggap berhasil.
-            var pesanError=d.error||null;
-            if(!pesanError&&d.errors){
+            var pesanError=(typeof d.error==='string'&&d.error)?d.error:null;
+            if(!pesanError&&d.errors&&typeof d.errors==='object'){
                 var pertama=Object.keys(d.errors)[0];
                 var daftar=pertama?d.errors[pertama]:null;
                 pesanError=Array.isArray(daftar)?daftar[0]:daftar;
+                if(typeof pesanError!=='string'||!pesanError)pesanError=null;
             }
             if(!pesanError&&!res.ok){
-                pesanError=d.message||('Permintaan gagal ('+res.status+'). Coba lagi ya.');
+                pesanError=(typeof d.message==='string'&&d.message)?d.message:('Permintaan gagal ('+res.status+'). Coba lagi ya.');
             }
             if(pesanError){
                 add('Elena Travel ✈️',pesanError,false);
                 announce('Elena: '+pesanError);
-                input.value=text;
+                // Pulihkan pesan pengguna supaya bisa diperbaiki/dikirim
+                // ulang. Variabelnya msg (bukan text balasan Elena yang
+                // belum ada di jalur error — itu sumber box "undefined").
+                input.value=msg;
                 return;
             }
-            var text=d.reply||'Siap.';
-            if(d.provider)text+=' (via '+d.provider+')';
-            if(d.calc&&d.calc.price_per_pax!==undefined)
+            var text=(typeof d.reply==='string'&&d.reply.trim())?d.reply:'Siap.';
+            if(typeof d.provider==='string'&&d.provider)text+=' (via '+d.provider+')';
+            if(d.calc&&Number.isFinite(Number(d.calc.price_per_pax)))
                 text+='\nHarga/pax sekarang Rp'+Number(d.calc.price_per_pax).toLocaleString('id-ID')+'.';
             add('Elena Travel ✈️',text,false);announce('Elena membalas.');
-            if(d.blocking&&d.blocking.length)
-                add('Elena Travel ✈️','Perlu dicek ke vendor: '+d.blocking.join('; '),false);
-            if(d.redirect_url){
+            var blocking=Array.isArray(d.blocking)?d.blocking.filter(function(b){return typeof b==='string'&&b;}):[];
+            if(blocking.length)
+                add('Elena Travel ✈️','Perlu dicek ke vendor: '+blocking.join('; '),false);
+            if(typeof d.redirect_url==='string'&&d.redirect_url){
                 add('Elena Travel ✈️','Paket tersimpan, membuka paketnya...',false);
                 setTimeout(function(){location.href=d.redirect_url;},1600);
             }else{
                 setTimeout(function(){location.reload();},1800);
             }
         })
-        .catch(function(){waiting.remove();add('Elena Travel ✈️','Koneksi gagal, coba lagi.',false);announce('Koneksi gagal, coba lagi.');input.value=text;})
+        .catch(function(){waiting.remove();add('Elena Travel ✈️','Koneksi gagal, coba lagi.',false);announce('Koneksi gagal, coba lagi.');input.value=msg;})
         .finally(function(){sendBtn.disabled=false;sendBtn.textContent='Kirim ke Elena Travel ✈️';input.focus();});
     }
     document.querySelectorAll('.elena-quick').forEach(function(b){

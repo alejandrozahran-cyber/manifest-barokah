@@ -214,6 +214,22 @@ class TourPackageTest extends TestCase
             ->assertSee("/buat-paket/{$package->id}/ai-chat", false);
     }
 
+    public function test_box_chat_elena_tidak_terisi_undefined_saat_gagal(): void
+    {
+        // Regresi: jalur error/koneksi gagal memulihkan pesan pengguna
+        // dengan input.value=msg. Versi lama memakai variabel text
+        // (balasan Elena) yang belum terdeklarasi di jalur itu,
+        // sehingga box terisi "undefined", pesan hilang, dan jalur
+        // .catch melempar ReferenceError.
+        $source = file_get_contents(resource_path('views/packages/_masbro-chat.blade.php'));
+        $this->assertSame(2, substr_count($source, 'input.value=msg;'));
+        $this->assertStringNotContainsString('input.value=text', $source);
+        // Balasan kosong/format tak terduga tidak boleh tampil
+        // sebagai undefined/null/[object Object] di UI.
+        $this->assertStringContainsString("typeof d.reply==='string'", $source);
+        $this->assertStringContainsString('Number.isFinite(Number(d.calc.price_per_pax))', $source);
+    }
+
     public function test_blade_tidak_memakai_direktif_array_multi_baris(): void
     {
         // Regresi 500 "unexpected end of file" di detail paket: array untuk
