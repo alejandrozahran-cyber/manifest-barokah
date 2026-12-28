@@ -250,7 +250,11 @@ class InvoiceTest extends TestCase
             ->assertSee('# Satu juta tiga puluh lima ribu Rupiah #')
             ->assertSee('pada berita transfer')
             ->assertSee('Terima kasih atas kepercayaan Anda.')
-            ->assertDontSee('Page 1 of 1');
+            ->assertDontSee('Page 1 of 1')
+            // Tampilan premium: pita hero navy + kartu logo asli.
+            ->assertSee('class="hero"', false)
+            ->assertSee('class="logo-card"', false)
+            ->assertSee('Ingat Liburan, Ingat Barokah Tour Indonesia');
     }
 
     public function test_terbilang_rupiah(): void

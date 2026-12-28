@@ -32,7 +32,15 @@
   <div class="draft-banner">{{ $inv['draft_label'] ?? 'DRAFT — BELUM TERBIT' }}. Jangan dikirim ke klien sebelum diterbitkan/disimpan.</div>
   <div class="draft-watermark" aria-hidden="true"><span>{{ $inv['draft_label'] ?? 'DRAFT' }}</span></div>
   @endif
-  <h1>INVOICE</h1>
+  <div class="hero">
+    <div class="hero-text">
+      <div class="hero-eyebrow">Barokah Tour Indonesia</div>
+      <h1>INVOICE</h1>
+      <div class="hero-sub">Ingat Liburan, Ingat Barokah Tour Indonesia</div>
+    </div>
+    <div class="logo-card"><img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90" loading="eager" fetchpriority="high" decoding="async" onerror="window.__sigRetry&&window.__sigRetry(this)"></div>
+  </div>
+  <div class="sheet-body">
   <div class="top">
     <div class="company">
       <b data-pv="company_name">{{ $inv['company_name'] }}</b><br>
@@ -43,9 +51,7 @@
       <span data-pv-line="email" @if (empty($inv['email'])) style="display:none" @endif>Email: <span data-pv="email">{{ $inv['email'] ?? '' }}</span><br></span>
       <span data-pv-line="website" @if (empty($inv['website'])) style="display:none" @endif><span data-pv="website">{{ $inv['website'] ?? '' }}</span></span>
     </div>
-    <img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90" loading="eager" fetchpriority="high" decoding="async" onerror="window.__sigRetry&&window.__sigRetry(this)">
   </div>
-  <hr class="line">
   <div class="billrow">
     <div class="billto"><b>Bill To</b><br><span data-pv="bill_to">{{ $inv['bill_to'] }}</span>@if (array_key_exists('category', $inv))<span data-pv-line="category" @if (empty($inv['category'])) style="display:none" @endif><br><span data-pv="category">{{ $inv['category'] ?? '' }}</span></span>@endif</div>
     <div class="invmeta">
@@ -119,4 +125,5 @@
     </div>
   </div>
   <div class="sheet-footer"><span>Terima kasih atas kepercayaan Anda.</span><span>{{ $inv['brand_name'] ?? $inv['company_name'] }}</span></div>
+  </div>
 </div>
