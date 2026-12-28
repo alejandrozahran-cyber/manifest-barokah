@@ -4,7 +4,7 @@
 @php use App\Support\Rupiah; @endphp
 <span class="eyebrow">Pantau Lapangan</span>
 <h1>Pantau Tour Leader</h1>
-<p class="muted">Sharelock live, SOS, dan laporan biaya semua trip. Halaman ini untuk Pak Rizal dan Teh Syifa, data lokasi diperbarui otomatis.</p>
+<p class="muted">Sharelock live, SOS, dan laporan biaya semua trip. Pak Rizal (Owner) dan Teh Syifa (Operasional) sama-sama bisa melihat posisi tour leader di halaman ini; lokasi diperbarui otomatis tanpa reload.</p>
 
 @if ($activeSos->isNotEmpty())
 <div class="card" style="margin:12px 0;border:2px solid #e11d48" id="sos-banner">
@@ -32,6 +32,60 @@
     @endforeach
 </div>
 @endif
+
+<div class="card" style="margin:12px 0">
+    <strong>Peta Sharelock Tour Leader</strong>
+    <p class="muted" style="margin:4px 0 0">Posisi tour leader yang sedang berbagi lokasi, terlihat oleh Pak Rizal (Owner) dan Teh Syifa (Operasional).</p>
+    <div id="monitor-locations" class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+        @forelse ($monitorLocations as $mon)
+            <span class="badge {{ $mon->isStale() ? 'belum' : 'lunas' }}">📍 {{ $mon->user->name }} ({{ $mon->user->roleLabel() }}) {{ $mon->isStale() ? 'basi' : 'live' }}, {{ $mon->recorded_at?->diffForHumans() }}</span>
+        @empty
+            <span class="muted">Pak Rizal / Teh Syifa belum berbagi posisi; aktifkan Sharelock Saya di bawah supaya posisi pemantau ikut tampil.</span>
+        @endforelse
+    </div>
+    <div id="live-locations">
+    @forelse ($leaderLocations as $loc)
+        <div style="padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)">
+            <div class="row between">
+                <div>
+                    <strong>{{ $loc->user->name }}</strong> • {{ $loc->trip?->name }}
+                    @if ($loc->isStale())<span class="badge belum">Basi, terakhir {{ $loc->recorded_at?->diffForHumans() }}</span>
+                    @else<span class="badge lunas">Live, {{ $loc->recorded_at?->diffForHumans() }}</span>@endif
+                </div>
+                <a class="btn ghost small" href="{{ $loc->mapsUrl() }}" target="_blank" rel="noopener">Buka Peta</a>
+            </div>
+            @php $monitor = $monitorLocations->firstWhere('user_id', $me->id) ?? $monitorLocations->first(); @endphp
+            @if ($monitor)
+                <div class="muted" style="margin-top:6px">📍 {{ $monitor->user->name }} ({{ $monitor->user->roleLabel() }}) → 🏁 {{ $loc->user->name }} (Tour Leader)</div>
+                <iframe title="Peta {{ $monitor->user->name }} ke {{ $loc->user->name }}" loading="lazy"
+                    src="https://www.google.com/maps?saddr={{ $monitor->latitude }},{{ $monitor->longitude }}&daddr={{ $loc->latitude }},{{ $loc->longitude }}&output=embed"
+                    style="width:100%;height:320px;border:0;border-radius:14px;margin-top:8px"></iframe>
+            @else
+                <div class="muted" style="margin-top:6px">Belum ada pemantau (Pak Rizal / Teh Syifa) yang berbagi posisi, peta menampilkan tour leader saja.</div>
+                <iframe title="Peta {{ $loc->user->name }}" loading="lazy"
+                    src="https://www.google.com/maps?q={{ $loc->latitude }},{{ $loc->longitude }}&z=15&output=embed"
+                    style="width:100%;height:320px;border:0;border-radius:14px;margin-top:8px"></iframe>
+            @endif
+        </div>
+    @empty
+        <p class="muted">Belum ada tour leader yang berbagi lokasi. Tour leader mengaktifkannya dari halaman Trip Saya.</p>
+    @endforelse
+    </div>
+</div>
+
+<div class="card" style="margin:12px 0">
+    <strong>Sharelock Saya ({{ $me->name }})</strong>
+    <p class="muted">Aktifkan supaya posisi Pak Rizal / Teh Syifa tampil di peta bersama posisi tour leader. Lokasi hanya terkirim selama halaman ini terbuka.</p>
+    @php $myLoc = $monitorLocations->firstWhere('user_id', $me->id); @endphp
+    @if ($myLoc)
+        <span class="badge {{ $myLoc->isStale() ? 'belum' : 'lunas' }}">{{ $myLoc->isStale() ? 'Basi' : 'Live' }}, terakhir {{ $myLoc->recorded_at?->diffForHumans() }}</span>
+    @endif
+    <div class="row" style="gap:8px;margin-top:8px">
+        <button class="btn" type="button" id="my-sharelock-start">Aktifkan Sharelock Saya</button>
+        <button class="btn ghost" type="button" id="my-sharelock-stop">Berhenti Berbagi</button>
+    </div>
+    <p class="muted" id="my-sharelock-status"></p>
+</div>
 
 <div class="card" style="margin:12px 0">
     <strong>Profil Tour Leader</strong>
@@ -75,59 +129,6 @@
     @empty
         <p class="muted">Belum ada akun tour leader, buat dulu di bawah.</p>
     @endforelse
-</div>
-
-<div class="card" style="margin:12px 0">
-    <strong>Sharelock Saya ({{ $me->name }})</strong>
-    <p class="muted">Aktifkan supaya posisi Pak Rizal / Teh Syifa tampil di peta bersama posisi tour leader. Lokasi hanya terkirim selama halaman ini terbuka.</p>
-    @php $myLoc = $monitorLocations->firstWhere('user_id', $me->id); @endphp
-    @if ($myLoc)
-        <span class="badge {{ $myLoc->isStale() ? 'belum' : 'lunas' }}">{{ $myLoc->isStale() ? 'Basi' : 'Live' }}, terakhir {{ $myLoc->recorded_at?->diffForHumans() }}</span>
-    @endif
-    <div class="row" style="gap:8px;margin-top:8px">
-        <button class="btn" type="button" id="my-sharelock-start">Aktifkan Sharelock Saya</button>
-        <button class="btn ghost" type="button" id="my-sharelock-stop">Berhenti Berbagi</button>
-    </div>
-    <p class="muted" id="my-sharelock-status"></p>
-</div>
-
-<div class="card" style="margin:12px 0">
-    <strong>Peta Sharelock: Pak Rizal &amp; Tour Leader</strong>
-    <div id="live-locations">
-    @forelse ($leaderLocations as $loc)
-        <div style="padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)">
-            <div class="row between">
-                <div>
-                    <strong>{{ $loc->user->name }}</strong> • {{ $loc->trip?->name }}
-                    @if ($loc->isStale())<span class="badge belum">Basi, terakhir {{ $loc->recorded_at?->diffForHumans() }}</span>
-                    @else<span class="badge lunas">Live, {{ $loc->recorded_at?->diffForHumans() }}</span>@endif
-                </div>
-                <a class="btn ghost small" href="{{ $loc->mapsUrl() }}" target="_blank" rel="noopener">Buka Peta</a>
-            </div>
-            @php $monitor = $monitorLocations->first(); @endphp
-            @if ($monitor)
-                <div class="muted" style="margin-top:6px">📍 {{ $monitor->user->name }} ({{ $monitor->user->roleLabel() }}) → 🏁 {{ $loc->user->name }} (Tour Leader)</div>
-                <iframe title="Peta {{ $monitor->user->name }} ke {{ $loc->user->name }}" loading="lazy"
-                    src="https://www.google.com/maps?saddr={{ $monitor->latitude }},{{ $monitor->longitude }}&daddr={{ $loc->latitude }},{{ $loc->longitude }}&output=embed"
-                    style="width:100%;height:320px;border:0;border-radius:14px;margin-top:8px"></iframe>
-            @else
-                <div class="muted" style="margin-top:6px">Posisi Pak Rizal belum dibagikan, peta menampilkan tour leader saja. Aktifkan Sharelock Saya di atas.</div>
-                <iframe title="Peta {{ $loc->user->name }}" loading="lazy"
-                    src="https://www.google.com/maps?q={{ $loc->latitude }},{{ $loc->longitude }}&z=15&output=embed"
-                    style="width:100%;height:320px;border:0;border-radius:14px;margin-top:8px"></iframe>
-            @endif
-        </div>
-    @empty
-        <p class="muted">Belum ada tour leader yang berbagi lokasi. Tour leader mengaktifkannya dari halaman Trip Saya.</p>
-    @endforelse
-    @if ($leaderLocations->isEmpty() && $monitorLocations->isNotEmpty())
-        @foreach ($monitorLocations as $loc)
-            <div class="muted" style="margin-top:6px">📍 {{ $loc->user->name }} ({{ $loc->user->roleLabel() }}) sedang berbagi lokasi.</div>
-            <iframe title="Peta {{ $loc->user->name }}" loading="lazy"
-                src="https://www.google.com/maps?q={{ $loc->latitude }},{{ $loc->longitude }}&z=15&output=embed"
-                style="width:100%;height:320px;border:0;border-radius:14px;margin-top:8px"></iframe>
-        @endforeach
-    @endif
 </div>
 
 <div class="card" style="margin:12px 0">
@@ -252,13 +253,98 @@
         }).then(function () { status.textContent = 'Berhenti berbagi lokasi.'; });
     });
 })();
-// Perbarui daftar lokasi + banner SOS tiap 30 detik tanpa reload.
-setInterval(function () {
-    fetch(@json(route('pantau.data')), {headers: {'Accept': 'application/json'}})
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-            if (d.sos.length && !document.getElementById('sos-banner')) location.reload();
-        }).catch(function () {});
-}, 30000);
+// Perbarui posisi tour leader + pemantau tiap 15 detik tanpa
+// reload, supaya Pak Rizal dan Teh Syifa melihat TL bergerak.
+// Render ulang hanya bila posisi/status benar-benar berubah,
+// agar iframe peta tidak berkedip. Semua teks lewat textContent.
+(function () {
+    var meId = @json($me->id);
+    var lastSignature = null;
+    function el(tag, text, style) {
+        var node = document.createElement(tag);
+        if (text) node.textContent = text;
+        if (style) node.setAttribute('style', style);
+        return node;
+    }
+    function render(d) {
+        var leaders = d.locations.filter(function (l) { return l.is_tour_leader; });
+        var monitors = d.locations.filter(function (l) { return l.is_monitor; });
+        var signature = JSON.stringify(d.locations.map(function (l) {
+            return [l.user_id, l.lat, l.lng, l.stale];
+        }));
+        if (signature === lastSignature) return;
+        lastSignature = signature;
+
+        var monBox = document.getElementById('monitor-locations');
+        if (monBox) {
+            monBox.replaceChildren();
+            if (!monitors.length) {
+                monBox.appendChild(el('span',
+                    'Pak Rizal / Teh Syifa belum berbagi posisi; aktifkan Sharelock Saya di bawah supaya posisi pemantau ikut tampil.'));
+                monBox.firstChild.className = 'muted';
+            }
+            monitors.forEach(function (m) {
+                var chip = el('span', '📍 ' + m.name + ' (' + m.role + ') '
+                    + (m.stale ? 'basi' : 'live') + ', ' + (m.ago || ''));
+                chip.className = 'badge ' + (m.stale ? 'belum' : 'lunas');
+                monBox.appendChild(chip);
+            });
+        }
+
+        var box = document.getElementById('live-locations');
+        if (!box) return;
+        box.replaceChildren();
+        if (!leaders.length) {
+            var empty = el('p', 'Belum ada tour leader yang berbagi lokasi. Tour leader mengaktifkannya dari halaman Trip Saya.');
+            empty.className = 'muted';
+            box.appendChild(empty);
+            return;
+        }
+        var mine = monitors.filter(function (m) { return m.user_id === meId; })[0]
+            || monitors[0] || null;
+        leaders.forEach(function (loc) {
+            var wrap = el('div', null, 'padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)');
+            var head = el('div', null, null); head.className = 'row between';
+            var title = el('div');
+            title.appendChild(el('strong', loc.name));
+            title.appendChild(document.createTextNode(' • ' + (loc.trip || '')));
+            var badge = el('span', (loc.stale ? 'Basi, terakhir ' : 'Live, ') + (loc.ago || ''));
+            badge.className = 'badge ' + (loc.stale ? 'belum' : 'lunas');
+            title.appendChild(document.createTextNode(' '));
+            title.appendChild(badge);
+            head.appendChild(title);
+            if (loc.maps) {
+                var link = el('a', 'Buka Peta'); link.className = 'btn ghost small';
+                link.href = loc.maps; link.target = '_blank'; link.rel = 'noopener';
+                head.appendChild(link);
+            }
+            wrap.appendChild(head);
+            var note = el('div', mine
+                ? '📍 ' + mine.name + ' (' + mine.role + ') → 🏁 ' + loc.name + ' (Tour Leader)'
+                : 'Belum ada pemantau (Pak Rizal / Teh Syifa) yang berbagi posisi, peta menampilkan tour leader saja.');
+            note.className = 'muted'; note.setAttribute('style', 'margin-top:6px');
+            wrap.appendChild(note);
+            var frame = document.createElement('iframe');
+            frame.title = 'Peta ' + loc.name;
+            frame.loading = 'lazy';
+            frame.setAttribute('style', 'width:100%;height:320px;border:0;border-radius:14px;margin-top:8px');
+            frame.src = mine
+                ? 'https://www.google.com/maps?saddr=' + mine.lat + ',' + mine.lng
+                    + '&daddr=' + loc.lat + ',' + loc.lng + '&output=embed'
+                : 'https://www.google.com/maps?q=' + loc.lat + ',' + loc.lng + '&z=15&output=embed';
+            wrap.appendChild(frame);
+            box.appendChild(wrap);
+        });
+    }
+    function poll() {
+        fetch(@json(route('pantau.data')), {headers: {'Accept': 'application/json'}})
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (d.sos.length && !document.getElementById('sos-banner')) { location.reload(); return; }
+                render(d);
+            }).catch(function () {});
+    }
+    setInterval(poll, 15000);
+})();
 </script>
 @endsection

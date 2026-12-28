@@ -284,8 +284,13 @@ class TourLeaderController extends Controller
 
         return response()->json([
             'locations' => $data['locations']->map(fn ($l) => [
+                'user_id' => $l->user_id,
                 'name' => $l->user->name,
                 'role' => $l->user->roleLabel(),
+                // Pemantau = owner (Pak Rizal) + operasional
+                // (Teh Syifa); keduanya melihat lokasi TL yang sama.
+                'is_monitor' => $l->user->canMonitor(),
+                'is_tour_leader' => $l->user->isTourLeader(),
                 'photo' => $l->user->profilePhotoUrl(),
                 'trip' => $l->trip?->name,
                 'lat' => (float) $l->latitude,

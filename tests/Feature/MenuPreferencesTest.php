@@ -12,14 +12,20 @@ class MenuPreferencesTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_default_operasional_dashboard_trip_panduan_paket(): void
+    public function test_default_operasional_dashboard_trip_pantau_paket(): void
     {
         $user = User::factory()->operasional()->create();
 
+        // Teh Syifa (operasional) sama-sama memantau lokasi tour
+        // leader seperti Pak Rizal (owner), jadi Pantau masuk
+        // dock utama; Buku Panduan ada di panel Lainnya.
         $this->assertSame(
-            ['dashboard', 'trips', 'guidebooks', 'packages'],
+            ['dashboard', 'trips', 'pantau', 'packages'],
             MenuCatalog::mainKeysFor($user)
         );
+        $this->assertContains('guidebooks', MenuCatalog::moreKeysFor($user));
+        $owner = User::factory()->owner()->create();
+        $this->assertSame('pantau', MenuCatalog::mainKeysFor($owner)[0]);
         $this->actingAs($user)->get(route('dashboard'))
             ->assertOk()
             ->assertSee('more-grid', false)

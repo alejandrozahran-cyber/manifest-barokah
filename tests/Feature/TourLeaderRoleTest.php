@@ -250,7 +250,7 @@ class TourLeaderRoleTest extends TestCase
 
         // Peta Pantau menampilkan rute posisi Pak Rizal -> TL.
         $this->actingAs($owner)->get(route('pantau.index'))->assertOk()
-            ->assertSee('Peta Sharelock: Pak Rizal')
+            ->assertSee('Peta Sharelock Tour Leader')
             ->assertSee('saddr=-6.9', false)
             ->assertSee('daddr=-7.1', false);
 
@@ -262,5 +262,57 @@ class TourLeaderRoleTest extends TestCase
         $this->actingAs($leader)->postJson(route('pantau.location'), [
             'latitude' => -7, 'longitude' => 107,
         ])->assertRedirect(route('tour-leader.index'));
+    }
+
+    public function test_owner_dan_operasional_sama_sama_lihat_lokasi_tour_leader(): void
+    {
+        // Pak Rizal punya role sendiri (owner); Teh Syifa
+        // (operasional) juga bisa melihat di mana tour leader.
+        $leader = User::factory()->tourLeader()->create(['name' => 'Asep']);
+        $owner = User::factory()->owner()->create(['name' => 'Pak Rizal']);
+        $ops = User::factory()->operasional()->create(['name' => 'Teh Syifa']);
+        $marketing = User::factory()->marketing()->create();
+        $trip = $this->trip('Trip Pantau Bersama');
+        $trip->tourLeaders()->attach($leader->id);
+
+        $this->actingAs($leader)->postJson(route('tour-leader.location', $trip), [
+            'latitude' => -7.1, 'longitude' => 107.6,
+        ])->assertOk();
+        // Kedua pemantau ikut berbagi posisi.
+        $this->actingAs($owner)->postJson(route('pantau.location'), [
+            'latitude' => -6.9, 'longitude' => 106.9,
+        ])->assertOk();
+        $this->actingAs($ops)->postJson(route('pantau.location'), [
+            'latitude' => -6.95, 'longitude' => 106.95,
+        ])->assertOk();
+
+        foreach ([$owner, $ops] as $monitor) {
+            $this->actingAs($monitor)->get(route('pantau.index'))->assertOk()
+                ->assertSee('Peta Sharelock Tour Leader')
+                ->assertSee('Asep')
+                ->assertSee('Pak Rizal (Owner)')
+                ->assertSee('Teh Syifa (Operasional)')
+                ->assertSee('daddr=-7.1', false);
+            // Data live polling: TL + kedua pemantau terbedakan.
+            $this->actingAs($monitor)->getJson(route('pantau.data'))->assertOk()
+                ->assertJsonFragment([
+                    'name' => 'Asep', 'is_tour_leader' => true,
+                    'is_monitor' => false,
+                ])
+                ->assertJsonFragment([
+                    'name' => 'Pak Rizal', 'is_monitor' => true,
+                    'is_tour_leader' => false,
+                ])
+                ->assertJsonFragment([
+                    'name' => 'Teh Syifa', 'is_monitor' => true,
+                    'is_tour_leader' => false,
+                ]);
+        }
+
+        // Marketing tidak ikut memantau lokasi lapangan.
+        $this->actingAs($marketing)->get(route('pantau.index'))
+            ->assertRedirect(route('marketing.index'));
+        $this->actingAs($marketing)->getJson(route('pantau.data'))
+            ->assertForbidden();
     }
 }

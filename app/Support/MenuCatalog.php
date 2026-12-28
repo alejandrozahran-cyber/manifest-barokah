@@ -141,7 +141,10 @@ class MenuCatalog
     {
         return match ($user->normalizedRole()) {
             User::ROLE_MARKETING => ['marketing', 'ideas', 'strategy', 'report'],
-            User::ROLE_OPERASIONAL => ['dashboard', 'trips', 'guidebooks', 'packages'],
+            // Operasional (Teh Syifa) sama-sama memantau lokasi
+            // tour leader seperti owner, jadi Pantau masuk dock
+            // utama; Buku Panduan tetap ada di panel Lainnya.
+            User::ROLE_OPERASIONAL => ['dashboard', 'trips', 'pantau', 'packages'],
             User::ROLE_TOUR_LEADER => ['tour-leader', 'settings'],
             User::ROLE_OWNER => ['pantau', 'dashboard', 'keuangan', 'marketing'],
             default => [],

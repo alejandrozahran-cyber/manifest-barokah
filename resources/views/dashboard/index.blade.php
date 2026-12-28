@@ -19,6 +19,7 @@
     $dashDescriptions = [
         'trips' => 'Peserta, kursi & pembayaran · '.$tripCount.' trip',
         'guidebooks' => 'Panduan peserta siap cetak · '.$guidebookCount.' buku',
+        'pantau' => 'Lihat lokasi tour leader (sharelock live), SOS & biaya lapangan',
         'packages' => 'Susun paket & hitung harga · '.$packageCount.' paket',
         'keuangan' => 'Uang masuk & belum lunas',
         'notifications' => $unreadNotifications > 0 ? $unreadNotifications.' belum dibaca' : 'Tidak ada yang baru',
