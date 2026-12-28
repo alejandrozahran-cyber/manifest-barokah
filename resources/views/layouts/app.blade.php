@@ -785,6 +785,76 @@
         .live-search-item.selected{outline:2px solid #0077CC;outline-offset:-2px}
         html[data-theme="dark"] .live-search-item.selected{outline-color:#FFBC11}
         .more-item{min-height:44px}
+        /* Ikon menu: lingkaran pembawanya .nav-icon, jadi svg di
+           dalamnya tidak boleh ikut aturan lama nav a svg
+           (40px + padding 10px + latar lingkaran). Di panel
+           Lainnya svg-nya 20px, terjepit padding 10px kiri-kanan
+           dengan box-sizing:border-box sampai gambarnya habis —
+           tersisa lingkaran kosong. Dock selamat karena aturan
+           dock-primary memaksa svg 40px. */
+        body.app-shell nav.mainnav .nav-icon svg{width:21px;height:21px;
+            padding:0;background:none;border:0;box-shadow:none;
+            stroke-width:1.9}
+        body.app-shell nav.mainnav a.active .nav-icon svg,
+        body.app-shell nav.mainnav .nav-toggle.active .nav-icon svg{
+            background:none;box-shadow:none}
+        body.app-shell nav.mainnav .more-item .nav-icon{width:46px;height:46px;
+            color:#00629E;background:#FFFFFF;
+            border:1px solid rgba(0,105,170,.16);
+            box-shadow:0 4px 12px rgba(0,92,155,.12),inset 0 1px 0 #fff}
+        /* Item aktif panel Lainnya: aturan dock a.active membuat
+           latarnya transparan, jadi ditegaskan lagi di sini agar
+           ikon putih tidak hilang di atas kartu putih (terang). */
+        body.app-shell nav.mainnav .more-item.active{color:#FFFFFF;
+            background:linear-gradient(145deg,#0077CC,#005E94);
+            border-color:transparent}
+        body.app-shell nav.mainnav .more-item.active .nav-icon{color:#FFFFFF;
+            background:rgba(255,255,255,.24);border-color:rgba(255,255,255,.45);
+            box-shadow:none}
+        html[data-theme="dark"] body.app-shell nav.mainnav .more-item .nav-icon{
+            color:#BDE9FF;background:rgba(36,74,102,.92);
+            border-color:rgba(190,228,250,.42);box-shadow:none}
+        html[data-theme="dark"] body.app-shell nav.mainnav .more-item.active .nav-icon{
+            color:#FFFFFF;background:rgba(255,255,255,.24);
+            border-color:rgba(255,255,255,.45)}
+        html[data-theme="dark"] body.app-shell nav.mainnav .more-item.active{
+            color:#FFFFFF;background:linear-gradient(145deg,#0077CC,#005E94);
+            border-color:transparent}
+        /* Panel lipat peserta (Catat pembayaran / edit peserta):
+           summary lama teks #00629E polos di atas kartu slate
+           gelap, kontrasnya rendah sampai tidak kelihatan.
+           Sekarang tombol penuh kontras tinggi di kedua tema,
+           isi panel berlatar tegas dan input bergaris jelas. */
+        details.participant-actions{margin-top:14px;border-radius:20px;
+            border:1.5px solid rgba(0,105,170,.28);
+            background:rgba(234,247,255,.72);padding:6px 14px 14px}
+        details.participant-actions>summary{display:flex;align-items:center;
+            gap:8px;min-height:44px;padding:8px 4px;cursor:pointer;
+            font-size:14.5px;font-weight:800;color:#005E94;list-style:none}
+        details.participant-actions>summary::-webkit-details-marker{display:none}
+        details.participant-actions>summary::after{content:"▾";margin-left:auto;
+            font-size:16px;line-height:1;color:#005E94}
+        details.participant-actions[open]>summary::after{content:"▴"}
+        details.participant-actions label{color:#12344E}
+        details.participant-actions input,
+        details.participant-actions select,
+        details.participant-actions textarea{background:#FFFFFF;color:#12303F;
+            border:1.5px solid rgba(0,105,170,.42)}
+        details.participant-actions input::placeholder{color:#4A6B7E;opacity:1}
+        html[data-theme="dark"] details.participant-actions{
+            border-color:rgba(127,212,255,.55);
+            background:rgba(10,44,70,.88)}
+        html[data-theme="dark"] details.participant-actions>summary,
+        html[data-theme="dark"] details.participant-actions>summary::after{
+            color:#FFFFFF}
+        html[data-theme="dark"] details.participant-actions label{color:#FFFFFF}
+        html[data-theme="dark"] details.participant-actions input,
+        html[data-theme="dark"] details.participant-actions select,
+        html[data-theme="dark"] details.participant-actions textarea{
+            background:#0B2A44;color:#FFFFFF;
+            border:1.5px solid rgba(190,228,250,.65)}
+        html[data-theme="dark"] details.participant-actions input::placeholder{
+            color:#C9DEEA;opacity:1}
         @media (max-width:1099px){
             body.app-shell .header-search,body.app-shell .theme-toggle,
             body.app-shell .bell{width:44px;height:44px;min-height:44px}

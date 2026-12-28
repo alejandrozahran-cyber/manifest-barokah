@@ -125,7 +125,7 @@
                 </div>
             @endif
 
-            <details>
+            <details class="participant-actions">
                 <summary>Catat pembayaran / edit peserta</summary>
                 @if ($p->balance() > 0)
                     <form method="POST" action="{{ route('payments.payOff', $p) }}" style="margin:10px 0" data-financial data-confirm="Bayar lunas sekaligus {{ Rupiah::format($p->balance()) }} untuk {{ $p->name }}?">

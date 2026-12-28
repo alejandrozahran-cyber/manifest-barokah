@@ -27,6 +27,24 @@ class MenuPreferencesTest extends TestCase
             ->assertSee('Settings');
     }
 
+    public function test_ikon_panel_lainnya_tidak_terjepit_padding(): void
+    {
+        // Regresi 28 Des 2026: aturan lama nav a svg (padding 10px)
+        // menimpa svg 20px di .nav-icon panel Lainnya; dengan
+        // box-sizing:border-box gambar ikon habis, tersisa
+        // lingkaran kosong. Aturan final wajib menetralkannya.
+        $user = User::factory()->operasional()->create();
+
+        $this->actingAs($user)->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('body.app-shell nav.mainnav .nav-icon svg{width:21px;height:21px;', false)
+            ->assertSee('padding:0;background:none;border:0;box-shadow:none;', false)
+            ->assertSee('body.app-shell nav.mainnav .more-item .nav-icon{width:46px;height:46px;', false)
+            // Panel Catat pembayaran / edit peserta kontras tinggi.
+            ->assertSee('details.participant-actions>summary{display:flex;', false)
+            ->assertSee('html[data-theme="dark"] details.participant-actions>summary,', false);
+    }
+
     public function test_user_menyimpan_menu_utama_pilihannya(): void
     {
         $user = User::factory()->operasional()->create();
