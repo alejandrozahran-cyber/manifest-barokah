@@ -1,0 +1,63 @@
+name: Tes Laravel Barokah Manifest
+
+# Jalan otomatis saat push ke main yang menyentuh kode Laravel,
+# atau manual lewat tab Actions (tombol "Run workflow").
+# Workflow build APK tetap terpisah di build-apk.yml.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "public/**"
+      - "tool/**"
+      - "bootstrap/**"
+      - "config/**"
+      - "database/**"
+      - "resources/**"
+      - "routes/**"
+      - "tests/**"
+      - "composer.json"
+      - "composer.lock"
+      - "phpunit.xml"
+      - ".env.example"
+      - ".github/workflows/test-laravel.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-laravel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-laravel:
+    name: Tes Laravel (PHP 8.4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, xml, curl, zip, sqlite3, pdo_sqlite, gd, bcmath, intl
+          coverage: none
+
+      - name: Pulihkan aset bawaan
+        run: python3 tool/restore_invoice_images.py
+
+      - name: Ambil dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Siapkan .env testing
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Jalankan tes Laravel
+        run: php artisan test --colors=never
