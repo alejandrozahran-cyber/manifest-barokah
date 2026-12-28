@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notifiable;
 
 #[Fillable(['name', 'username', 'email', 'password', 'role', 'photo_path', 'whatsapp', 'experience'])]
@@ -168,6 +169,35 @@ class User extends Authenticatable
         $this->forceFill(['remember_token' => null])->save();
 
         return $revoked;
+    }
+
+
+    /**
+     * Email tautan reset sandi (Bahasa Indonesia). Tautan memakai
+     * route password.reset dan berlaku 60 menit; jangan pernah
+     * meneruskan email ini ke orang lain.
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        $url = url(route('password.reset', [
+            'token' => $token, 'email' => $this->email,
+        ], false));
+        $this->notify(new class($url, $this->name) extends \Illuminate\Notifications\Notification
+        {
+            public function __construct(private string $url, private string $name) {}
+            public function via($notifiable): array { return ['mail']; }
+            public function toMail($notifiable): MailMessage
+            {
+                return (new MailMessage)
+                    ->subject('Reset Sandi Barokah Manifest')
+                    ->greeting('Halo, '.$this->name.'.')
+                    ->line('Kami menerima permintaan reset sandi untuk akun Barokah Manifest kamu.')
+                    ->action('Reset Sandi', $this->url)
+                    ->line('Tautan ini berlaku 60 menit dan hanya bisa dipakai sekali.')
+                    ->line('Kalau kamu tidak meminta reset sandi, abaikan email ini; sandi kamu tidak berubah.')
+                    ->salutation('Barokah Tour Indonesia');
+            }
+        });
     }
 
     /**

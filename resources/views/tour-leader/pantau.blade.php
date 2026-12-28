@@ -192,19 +192,19 @@
 
 <div class="card" style="margin:12px 0">
     <strong>Buat Akun Tour Leader / Owner</strong>
-    <p class="muted">Password kamu tentukan sendiri di sini, lalu sampaikan langsung ke orangnya. Tidak ada password bawaan.</p>
+    <p class="muted">Password kamu tentukan sendiri di sini, lalu sampaikan langsung ke orangnya. Tidak ada password bawaan. Isi email asli supaya tour leader bisa lupa sandi sendiri dan mengatur profilnya.</p>
     <form method="POST" action="{{ route('pantau.accounts.store') }}" enctype="multipart/form-data">
         @csrf
         <label for="acc-name">Nama</label>
-        <input id="acc-name" name="name" required maxlength="255" placeholder="cth. Kang Asep">
+        <input id="acc-name" name="name" required maxlength="255" placeholder="cth. Asep">
         <label for="acc-username">Username login</label>
-        <input id="acc-username" name="username" required maxlength="50" placeholder="cth. kangasep">
+        <input id="acc-username" name="username" required maxlength="50" placeholder="cth. asep">
         <label for="acc-role">Role</label>
         <select id="acc-role" name="role" required>
             <option value="tour_leader">Tour Leader</option>
             <option value="owner">Owner (Pak Rizal, pantau semua)</option>
         </select>
-        <label for="acc-email">Email (profil)</label>
+        <label for="acc-email">Email (profil + lupa sandi)</label>
         <input id="acc-email" name="email" type="email" maxlength="255" placeholder="cth. nama@email.com">
         <label for="acc-whatsapp">Nomor WhatsApp (profil)</label>
         <input id="acc-whatsapp" name="whatsapp" maxlength="20" inputmode="tel" placeholder="cth. 081234567890">

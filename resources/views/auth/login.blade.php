@@ -475,6 +475,7 @@
             <button class="btn" id="login-submit" type="submit">Masuk sebagai Admin</button>
         </div>
     </form>
+    <p style="margin-top:14px;font-size:13.5px"><a href="{{ route('password.request') }}">Lupa sandi?</a></p>
     <p class="muted" style="margin-top:16px;font-size:12.5px">Ingat Liburan, Ingat Barokah Tour Indonesia! Barokah Tour? Barokallah!</p>
   </section>
 </div>

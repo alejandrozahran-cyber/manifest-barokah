@@ -37,6 +37,14 @@ use Illuminate\Support\Facades\Route;
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+// Lupa sandi: tautan reset lewat email (token ter-hash, sekali
+// pakai, 60 menit). Anti-enumerasi + throttle ketat.
+Route::get('/lupa-sandi', [AuthController::class, 'showForgotPassword'])->name('password.request');
+Route::post('/lupa-sandi', [AuthController::class, 'sendResetLink'])
+    ->middleware('throttle:5,1')->name('password.email');
+Route::get('/reset-sandi/{token}', [AuthController::class, 'showResetPassword'])->name('password.reset');
+Route::post('/reset-sandi', [AuthController::class, 'resetPassword'])
+    ->middleware('throttle:5,1')->name('password.reset.store');
 
 // Link bagikan denah duduk untuk peserta (read-only, tanpa login).
 Route::get('/denah/{token}', [SeatMapController::class, 'publicShow'])->name('seat-maps.public');
