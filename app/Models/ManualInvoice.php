@@ -421,6 +421,8 @@ class ManualInvoice extends Model
             'paid_date' => $this->paid_date
                 ? Participant::tanggalSingkat($this->paid_date) : null,
             'balance' => $this->balanceDue(),
+            'status' => $this->status(),
+            'status_label' => $this->statusLabel(),
             'notes' => $this->notes,
             'bank_name' => $setting->bank_name,
             'bank_account_number' => $setting->bank_account_number,

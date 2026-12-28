@@ -15,6 +15,48 @@ class Rupiah
      * Format 2 desimal dulu baru rtrim: rtrim langsung pada "10"
      * akan memakan nol bilangan bulatnya ("10" -> "1").
      */
+    /** Terbilang rupiah untuk lembar invoice profesional. */
+    public static function terbilang(int $amount): string
+    {
+        if ($amount === 0) {
+            return 'Nol Rupiah';
+        }
+        $prefix = $amount < 0 ? 'Minus ' : '';
+        $words = trim(self::spell(abs($amount)));
+
+        return $prefix.ucfirst($words).' Rupiah';
+    }
+
+    private static function spell(int $n): string
+    {
+        $units = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
+        if ($n < 12) {
+            return $units[$n];
+        }
+        if ($n < 20) {
+            return self::spell($n - 10).' belas';
+        }
+        if ($n < 100) {
+            return trim(self::spell(intdiv($n, 10)).' puluh '.self::spell($n % 10));
+        }
+        if ($n < 200) {
+            return trim('seratus '.self::spell($n - 100));
+        }
+        if ($n < 1000) {
+            return trim(self::spell(intdiv($n, 100)).' ratus '.self::spell($n % 100));
+        }
+        if ($n < 2000) {
+            return trim('seribu '.self::spell($n - 1000));
+        }
+        foreach ([1000000000000 => 'triliun', 1000000000 => 'miliar', 1000000 => 'juta', 1000 => 'ribu'] as $div => $label) {
+            if ($n >= $div) {
+                return trim(self::spell(intdiv($n, $div)).' '.$label.' '.self::spell($n % $div));
+            }
+        }
+
+        return '';
+    }
+
     public static function formatQty(int|float|string $qty): string
     {
         $text = number_format((float) str_replace(',', '.', (string) $qty), 2, ',', '');

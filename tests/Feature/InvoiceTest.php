@@ -243,6 +243,22 @@ class InvoiceTest extends TestCase
             ->assertSee('class="meta-row"', false)
             ->assertSee('Invoice No')
             ->assertDontSee('nolabel', false)
-            ->assertDontSee('&nbsp;&nbsp;', false);
+            ->assertDontSee('&nbsp;&nbsp;', false)
+            // Kelengkapan invoice profesional di lembar cetak.
+            ->assertSee('BELUM LUNAS')
+            ->assertSee('Terbilang')
+            ->assertSee('# Satu juta tiga puluh lima ribu Rupiah #')
+            ->assertSee('pada berita transfer')
+            ->assertSee('Terima kasih atas kepercayaan Anda.')
+            ->assertDontSee('Page 1 of 1');
+    }
+
+    public function test_terbilang_rupiah(): void
+    {
+        $this->assertSame('Nol Rupiah', \App\Support\Rupiah::terbilang(0));
+        $this->assertSame('Sebelas ribu Rupiah', \App\Support\Rupiah::terbilang(11000));
+        $this->assertSame('Seratus lima belas ribu Rupiah', \App\Support\Rupiah::terbilang(115000));
+        $this->assertSame('Satu juta tiga puluh lima ribu Rupiah', \App\Support\Rupiah::terbilang(1035000));
+        $this->assertSame('Dua miliar lima ratus juta Rupiah', \App\Support\Rupiah::terbilang(2500000000));
     }
 }

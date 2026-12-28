@@ -19,6 +19,12 @@
     };
     // Terms pajak hanya diganti bila barisnya memang pernyataan
     // harga/biaya "belum termasuk pajak", bukan semua baris.
+    // Status pembayaran tercetak di lembar (bukan hanya badge toolbar):
+    // kunci status dari Invoice Lanjutan menang, peserta diturunkan dari sisa.
+    $statusKey = $inv['status'] ?? (((int) ($inv['total'] ?? 0) > 0 && (int) ($inv['balance'] ?? 0) <= 0) ? 'lunas' : 'belum');
+    $statusLabel = $inv['status_label'] ?? match ($statusKey) {
+        'lunas' => 'Lunas', 'overdue' => 'Jatuh Tempo', default => 'Belum Lunas',
+    };
     $taxTermLine = fn ($line) => preg_match('/^\s*(harga|biaya|total|tarif)\b[^.]*belum termasuk pajak\.?\s*$/i', $line) === 1;
 @endphp
 <div class="sheet" data-invoice-sheet>
@@ -48,6 +54,7 @@
       @if (array_key_exists('due_date', $inv))
       <div class="meta-row" data-pv-line="due_date" @if (empty($inv['due_date'])) style="display:none" @endif><span class="meta-label">Due Date</span><span class="meta-value" data-pv="due_date">{{ $inv['due_date'] ?? '' }}</span></div>
       @endif
+      <div class="meta-row"><span class="meta-label">Status</span><span class="meta-value"><span class="status-pill {{ $statusKey }}">{{ strtoupper($statusLabel) }}</span></span></div>
     </div>
   </div>
   <table class="items">
@@ -77,6 +84,7 @@
       <b>Payment Instructions</b>
       <div class="send">Send to bank</div>
       <span data-pv="bank_line">{{ trim(($inv['bank_name'] ?? '').' '.($inv['bank_account_number'] ?? '')) }}</span><br>
+      <div class="pay-ref">Cantumkan No. Invoice <b>{{ $inv['invoice_no'] }}</b> pada berita transfer.</div>
       <span data-pv="bank_account_name" data-pv-prefix="a.n " @if (empty($inv['bank_account_name'])) style="display:none" @endif>a.n {{ $inv['bank_account_name'] ?? '' }}</span>
     </div>
     <table class="totals">
@@ -92,6 +100,7 @@
       <tr class="balance-row"><td class="lbl balance">Balance Due</td><td class="balance">Rp <span data-pv="balance">{{ $fmt($inv['balance']) }}</span></td></tr>
     </table>
   </div>
+  <div class="terbilang"><span>Terbilang</span><em># {{ \App\Support\Rupiah::terbilang((int) $inv['total']) }} #</em></div>
   <div class="bottom">
     <div class="terms">
       @if (array_key_exists('notes', $inv))
@@ -109,5 +118,5 @@
       <div data-pv="issued_by" data-pv-prefix="Dibuat oleh: " style="font-size:12.5px;color:#555;margin-top:4px;{{ empty($inv['issued_by']) ? 'display:none' : '' }}">Dibuat oleh: {{ $inv['issued_by'] ?? '' }}</div>
     </div>
   </div>
-  <div class="page">Page 1 of 1</div>
+  <div class="sheet-footer"><span>Terima kasih atas kepercayaan Anda.</span><span>{{ $inv['brand_name'] ?? $inv['company_name'] }}</span></div>
 </div>

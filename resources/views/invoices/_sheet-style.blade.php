@@ -79,7 +79,18 @@ window.__sigRetry = function (img) {
   .sheet .sign{text-align:center;min-width:200px;flex:0 0 auto}
   .sheet .sign img{width:150px;max-height:96px;object-fit:contain}
   .sheet .sign .name{font-weight:700;margin-top:6px;padding-top:8px;border-top:1.5px solid #b9cdc2}
-  .sheet .page{margin-top:auto;padding-top:26px;text-align:right;font-size:12px;color:var(--inv-muted)}
+  .sheet .status-pill{display:inline-block;padding:3px 12px;border-radius:999px;font-size:12px;font-weight:800;letter-spacing:.06em;border:1.5px solid}
+  .sheet .status-pill.lunas{background:#e2f6ec;color:#06663a;border-color:#7fc9a4}
+  .sheet .status-pill.belum{background:#fff4d6;color:#8a6100;border-color:#ecc95c}
+  .sheet .status-pill.overdue{background:#fde8ed;color:#a61e3c;border-color:#f0a3b5}
+  .sheet .pay-ref{color:var(--inv-muted);font-size:12.5px;margin:6px 0}
+  .sheet .terbilang{margin-top:16px;background:var(--inv-green-soft);border:1px solid var(--inv-line);
+    border-radius:12px;padding:10px 16px;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+  .sheet .terbilang span{color:var(--inv-green);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.12em}
+  .sheet .terbilang em{font-style:italic;font-weight:600}
+  .sheet .sheet-footer{margin-top:auto;padding-top:22px;border-top:1px solid var(--inv-line);
+    display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--inv-muted)}
+  .sheet .mid,.sheet .bottom,.sheet .terbilang{break-inside:avoid;page-break-inside:avoid}
   .sheet img{max-width:100%;height:auto}
   /* Watermark draft/belum terbit: jelas di layar & cetak. */
   .sheet .draft-watermark{position:absolute;inset:0;display:grid;place-items:center;
@@ -121,6 +132,7 @@ window.__sigRetry = function (img) {
     .sheet .sign{min-width:0;width:min(220px,100%);align-self:flex-end}
   }
   @media print{
-    .sheet{box-shadow:none;border:0;border-radius:0;margin:0;max-width:none;min-height:auto}
+    @page{size:A4;margin:12mm}
+    .sheet{box-shadow:none;border:0;border-radius:0;margin:0;padding:0;max-width:none;min-height:auto}
   }
 </style>
