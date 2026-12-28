@@ -239,7 +239,7 @@
 (function () {
   var fieldErrors = @json($errors->toArray() ?? []);
   var oldInput = @json(session()->getOldInput() ?? []);
-  var WA_PATTERN = '(\\+62|0)[0-9\\s\\(\\)\\-]{7,18}';
+  var WA_PATTERN = '(\\+62|0062|62|0)[0-9\\s\\(\\)\\-]{7,18}';
   var WA_TITLE = 'Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip';
 
   function isFinancial(form) {
@@ -607,11 +607,11 @@
       var el = e.target;
       if (!el || el.tagName !== 'INPUT') return;
       if (el.dataset.money === '1') {
-        var normalized = normalizeMoney(el.value);
-        // Hanya timpa bila bentuk ribuan sudah lengkap, supaya
-        // mengetik "345." tidak melompat.
-        if (/^-?\d{1,3}(\.\d{3})+(,\d*)?$/.test(el.value.trim())
-            || /^-?\d+,\d+$/.test(el.value.trim())) el.value = normalized;
+        // JANGAN menulis ulang teks saat mengetik: "345.000,0"
+        // yang dinormalisasi jadi "345000" membuat ketikan "0"
+        // berikutnya menempel jadi 3450000 (10x lipat). Teks
+        // dipertahankan apa adanya; normalisasi hanya saat
+        // focusout/submit, preview membaca format Indonesia.
         validateMoney(el);
       } else if (el.type === 'number' && el.step && el.step !== '1'
           && el.value.indexOf(',') >= 0) {

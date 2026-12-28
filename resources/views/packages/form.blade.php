@@ -108,7 +108,10 @@
 document.getElementById('add-item').addEventListener('click',function(){
   var rows=document.querySelectorAll('.item-row');var clone=rows[rows.length-1].cloneNode(true);
   var idx=rows.length;
-  clone.querySelectorAll('[name]').forEach(function(el){el.name=el.name.replace(/items\[\d+\]/,'items['+idx+']');if(el.tagName==='INPUT')el.value=el.name.includes('quantity')||el.name.includes('multiplier')?1:'';});
+  clone.querySelectorAll('[name]').forEach(function(el){el.name=el.name.replace(/items\[\d+\]/,'items['+idx+']');
+    if(el.tagName==='INPUT')el.value=el.name.includes('quantity')||el.name.includes('multiplier')?1:'';
+    if(el.tagName==='SELECT')el.selectedIndex=0;});
+  clone.querySelectorAll('.muted').forEach(function(el){el.remove();});
   document.getElementById('items').appendChild(clone);bindVendor(clone);
 });
 function bindVendor(scope){scope.querySelectorAll('.vendor-select').forEach(function(sel){

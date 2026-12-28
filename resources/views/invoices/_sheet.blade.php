@@ -54,7 +54,7 @@
       @if (array_key_exists('due_date', $inv))
       <div class="meta-row" data-pv-line="due_date" @if (empty($inv['due_date'])) style="display:none" @endif><span class="meta-label">Due Date</span><span class="meta-value" data-pv="due_date">{{ $inv['due_date'] ?? '' }}</span></div>
       @endif
-      <div class="meta-row"><span class="meta-label">Status</span><span class="meta-value"><span class="status-pill {{ $statusKey }}">{{ strtoupper($statusLabel) }}</span></span></div>
+      <div class="meta-row"><span class="meta-label">Status</span><span class="meta-value"><span class="status-pill {{ $statusKey }}" data-pv-status>{{ strtoupper($statusLabel) }}</span></span></div>
     </div>
   </div>
   <table class="items">
@@ -100,7 +100,7 @@
       <tr class="balance-row"><td class="lbl balance">Balance Due</td><td class="balance">Rp <span data-pv="balance">{{ $fmt($inv['balance']) }}</span></td></tr>
     </table>
   </div>
-  <div class="terbilang"><span>Terbilang</span><em># {{ \App\Support\Rupiah::terbilang((int) $inv['total']) }} #</em></div>
+  <div class="terbilang"><span>Terbilang</span><em data-pv="terbilang"># {{ \App\Support\Rupiah::terbilang((int) $inv['total']) }} #</em></div>
   <div class="bottom">
     <div class="terms">
       @if (array_key_exists('notes', $inv))

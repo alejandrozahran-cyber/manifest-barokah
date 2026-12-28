@@ -158,7 +158,7 @@ class MarketingController extends Controller
             'script' => ['nullable', 'string', 'max:10000'],
             'caption' => ['nullable', 'string', 'max:10000'],
             'status' => [...$required, Rule::in(array_keys(ContentItem::STATUSES))],
-            'scheduled_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
+            'scheduled_at' => ['nullable', 'required_if:status,scheduled', 'date', \App\Support\ManifestRules::strictDate()],
             'posted_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
             'post_url' => ['nullable', 'url', 'max:500'],
             'views' => ['nullable', 'integer', 'min:0', 'max:1000000000'],

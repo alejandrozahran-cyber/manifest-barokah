@@ -10,7 +10,17 @@
         'bill_to' => $participant->trip->name.' ('.$participant->pax.' pax) an '.$participant->name,
         'invoice_no' => $participant->invoice_no ?: 'BELUM TERBIT',
         'invoice_date' => $participant->invoiceDate(),
-        'description' => $participant->trip->name.' ('.$participant->trip->departure_date->translatedFormat('d F Y').')',
+        'description' => $participant->invoice_custom_description
+            ?: $participant->trip->name.' ('.$participant->trip->departure_date->translatedFormat('d F Y').')',
+        'due_date' => $participant->invoice_due_date
+            ? \App\Models\Participant::tanggalSingkat($participant->invoice_due_date) : null,
+        'notes' => $participant->invoice_custom_note,
+        // Status eksplisit satu sumber (model): refund tidak boleh
+        // tercetak LUNAS hanya karena balance() nol, gratis = Lunas.
+        'status' => match ($participant->status()) {
+            'Refund' => 'refund', 'Lunas' => 'lunas', default => 'belum',
+        },
+        'status_label' => $participant->status(),
         'qty' => $participant->pax,
         'rate' => $participant->pricePerPerson(),
         'total' => $participant->totalDue(),
@@ -20,7 +30,8 @@
         'bank_name' => $setting->bank_name,
         'bank_account_number' => $setting->bank_account_number,
         'bank_account_name' => $setting->bank_account_name,
-        'terms' => $setting->termLines(),
+        'terms' => array_merge($setting->termLines(), array_filter(array_map(
+            'trim', preg_split('/\r\n|\r|\n/', (string) $participant->invoice_custom_terms) ?: []))),
         'signer_name' => $participant->invoiceSigner(),
         'signature_url' => $participant->invoiceSignatureUrl(),
         'issued_by' => $participant->invoice_issued_by,

@@ -82,6 +82,7 @@ window.__sigRetry = function (img) {
   .sheet .status-pill{display:inline-block;padding:3px 12px;border-radius:999px;font-size:12px;font-weight:800;letter-spacing:.06em;border:1.5px solid}
   .sheet .status-pill.lunas{background:#e2f6ec;color:#06663a;border-color:#7fc9a4}
   .sheet .status-pill.belum{background:#fff4d6;color:#8a6100;border-color:#ecc95c}
+  .sheet .status-pill.refund{background:#eceff3;color:#44586a;border-color:#b9c6d2}
   .sheet .status-pill.overdue{background:#fde8ed;color:#a61e3c;border-color:#f0a3b5}
   .sheet .pay-ref{color:var(--inv-muted);font-size:12.5px;margin:6px 0}
   .sheet .terbilang{margin-top:16px;background:var(--inv-green-soft);border:1px solid var(--inv-line);

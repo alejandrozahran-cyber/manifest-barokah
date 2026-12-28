@@ -22,8 +22,8 @@ class MarketingReportController extends Controller
             'report' => $report,
             'reportText' => MarketingReport::text($report),
             'stat' => MarketingMonthlyStat::forMonth($month),
-            'prevMonth' => \Illuminate\Support\Carbon::createFromFormat('Y-m', $month)->subMonth()->format('Y-m'),
-            'nextMonth' => \Illuminate\Support\Carbon::createFromFormat('Y-m', $month)->addMonth()->format('Y-m'),
+            'prevMonth' => \Illuminate\Support\Carbon::createFromFormat('!Y-m', $month)->subMonth()->format('Y-m'),
+            'nextMonth' => \Illuminate\Support\Carbon::createFromFormat('!Y-m', $month)->addMonth()->format('Y-m'),
         ]);
     }
 

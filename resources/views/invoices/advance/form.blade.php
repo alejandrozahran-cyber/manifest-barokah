@@ -122,7 +122,7 @@
       </label>
       <div class="grid2">
         <div><label>WhatsApp klien (opsional)
-          <input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" value="{{ old('client_whatsapp', $invoice?->client_whatsapp) }}" maxlength="20" placeholder="08xxxxxxxxxx">
+          <input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0062|62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" value="{{ old('client_whatsapp', $invoice?->client_whatsapp) }}" maxlength="20" placeholder="08xxxxxxxxxx">
         </label></div>
         <div><label>Kategori / jenis layanan
           <input name="category" value="{{ old('category', $invoice?->category) }}" maxlength="100" list="category-suggestions" placeholder="cth. Sewa Bus">
@@ -250,9 +250,14 @@
     return BigInt(m[1]) * 100n + BigInt((m[2] || '').padEnd(2, '0') || '0');
   }
   function intMoney(value) {
-    var text = String(value == null ? '' : value).trim();
+    // Format Indonesia: titik ribuan, koma desimal ",00" dibuang.
+    // Teks input tidak ditulis ulang saat mengetik (guard), jadi
+    // preview harus membaca "345.000,00" sebagai 345000.
+    var text = String(value == null ? '' : value).trim()
+      .replace(/^rp\.?\s*/i, '').replace(/\s+/g, '');
     if (text === '') return 0n;
-    return /^\d+$/.test(text) ? BigInt(text) : null;
+    var m = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(0+))?$/.exec(text);
+    return m ? BigInt(m[1].replace(/\./g, '')) : null;
   }
   function percentOf(base, percentRaw) {
     var ph = hundredths(percentRaw);
@@ -272,6 +277,27 @@
     var p = value.split('-');
     if (p.length !== 3) return value;
     return p[2] + '-' + bulan[parseInt(p[1], 10) - 1] + '-' + p[0];
+  }
+
+  // Terbilang sama persis Rupiah::terbilang server (BigInt).
+  function spell(n) {
+    var units = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
+    if (n < 12n) return units[Number(n)];
+    if (n < 20n) return spell(n - 10n) + ' belas';
+    if (n < 100n) return (spell(n / 10n) + ' puluh ' + spell(n % 10n)).trim();
+    if (n < 200n) return ('seratus ' + spell(n - 100n)).trim();
+    if (n < 1000n) return (spell(n / 100n) + ' ratus ' + spell(n % 100n)).trim();
+    if (n < 2000n) return ('seribu ' + spell(n - 1000n)).trim();
+    var scales = [[1000000000000n, 'triliun'], [1000000000n, 'miliar'], [1000000n, 'juta'], [1000n, 'ribu']];
+    for (var i = 0; i < scales.length; i++) {
+      if (n >= scales[i][0]) return (spell(n / scales[i][0]) + ' ' + scales[i][1] + ' ' + spell(n % scales[i][0])).trim();
+    }
+    return '';
+  }
+  function terbilang(v) {
+    if (v === 0n) return 'Nol Rupiah';
+    var words = spell(v < 0n ? -v : v);
+    return (v < 0n ? 'Minus ' : '') + words.charAt(0).toUpperCase() + words.slice(1) + ' Rupiah';
   }
   function field(name) { return form.querySelector('[name="' + name + '"]'); }
   var previewValid = false;
@@ -371,10 +397,10 @@
     setText('due_date', tanggalSingkat(field('due_date').value));
     setText('subtotal', fmt(subtotal));
     setText('discount', fmt(discount));
-    setText('discount_label', 'Discount' + (discountPercentRaw !== '' ? ' (' + fmtPercent(discountPercentRaw) + '%)' : ''));
+    setText('discount_label', 'Diskon' + (discountPercentRaw !== '' ? ' (' + fmtPercent(discountPercentRaw) + '%)' : ''));
     if (line('discount')) line('discount').style.display = discount > 0n ? '' : 'none';
     setText('tax', fmt(tax));
-    setText('tax_label', 'Tax' + (taxPercentRaw !== '' ? ' (' + fmtPercent(taxPercentRaw) + '%)' : ''));
+    setText('tax_label', 'Pajak' + (taxPercentRaw !== '' ? ' (' + fmtPercent(taxPercentRaw) + '%)' : ''));
     if (line('tax')) line('tax').style.display = tax > 0n ? '' : 'none';
     // Terms "belum termasuk pajak" menyesuaikan pajak yang masuk.
     var taxTerm = sheet.querySelector('[data-pv-tax-term]');
@@ -386,6 +412,16 @@
         : originalLine;
     }
     setText('total', fmt(total));
+    setText('terbilang', '# ' + terbilang(total) + ' #');
+    var pill = sheet.querySelector('[data-pv-status]');
+    if (pill) {
+      var due = field('due_date').value;
+      var today = new Date(); today.setHours(0, 0, 0, 0);
+      var key = (total > 0n && balance <= 0n) ? 'lunas'
+        : (due && balance > 0n && new Date(due + 'T00:00:00') < today) ? 'overdue' : 'belum';
+      pill.className = 'status-pill ' + key;
+      pill.textContent = key === 'lunas' ? 'LUNAS' : key === 'overdue' ? 'JATUH TEMPO' : 'BELUM LUNAS';
+    }
     setText('paid', fmt(paid));
     setText('balance', fmt(balance));
     var paidDate = field('paid_date').value;

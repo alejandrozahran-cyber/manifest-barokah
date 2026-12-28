@@ -127,7 +127,7 @@ class TripPhotoTest extends TestCase
 
         // Tombol + modal preview di manifest peserta.
         $this->actingAs($admin)->get(route('trips.show', $trip))->assertOk()
-            ->assertSee('Preview Invoice')
+            ->assertSee('Pratinjau Invoice')
             ->assertSee('id="invoice-preview"', false)
             ->assertSee('embed=1', false)
             ->assertSee('Muat Ulang Preview');

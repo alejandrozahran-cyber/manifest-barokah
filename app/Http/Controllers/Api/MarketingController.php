@@ -217,7 +217,8 @@ class MarketingController extends Controller
             'engagement' => $r['engagement'],
             'new_followers' => $r['new_followers'],
             'total_followers' => $r['total_followers'],
-            'followers_by_platform' => MarketingFollowerSnapshot::latestPerPlatform(),
+            'followers_by_platform' => MarketingFollowerSnapshot::latestPerPlatform(
+                \Illuminate\Support\Carbon::createFromFormat('!Y-m', $month)->endOfMonth()->toDateString()),
             'best_content' => $r['best_content']?->toApiArray(),
             'digital_participants' => $r['digital_participants'],
             'digital_pax' => $r['digital_pax'],

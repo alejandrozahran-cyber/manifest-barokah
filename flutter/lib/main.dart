@@ -14591,8 +14591,6 @@ class _MarketingPageState extends State<MarketingPage> {
     final judul = TextEditingController(text: k?.judul ?? '');
     final caption = TextEditingController(text: k?.caption ?? '');
     final views = TextEditingController(text: k == null ? '' : '${k.views}');
-    final engagement =
-        TextEditingController(text: k == null ? '' : '${k.engagement}');
     final likes = TextEditingController(text: k == null ? '' : '${k.likes}');
     final comments =
         TextEditingController(text: k == null ? '' : '${k.comments}');
@@ -14724,7 +14722,7 @@ class _MarketingPageState extends State<MarketingPage> {
                     style: TextStyle(color: ink, fontSize: 12.5, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
                 kolomForm('Views', views, keyboard: TextInputType.number),
-                kolomForm('Engagement total', engagement, keyboard: TextInputType.number),
+                // Engagement total dihitung server dari likes+komentar+share+save.
                 kolomForm('Likes', likes, keyboard: TextInputType.number),
                 kolomForm('Komentar', comments, keyboard: TextInputType.number),
                 kolomForm('Share', shares, keyboard: TextInputType.number),
@@ -14757,7 +14755,6 @@ class _MarketingPageState extends State<MarketingPage> {
       if (status == 'Terposting')
         'posted_at': (k?.postedAt ?? DateTime.now()).toIso8601String(),
       'views': angkaDari(views.text),
-      'engagement': angkaDari(engagement.text),
       'likes': angkaDari(likes.text),
       'comments': angkaDari(comments.text),
       'shares': angkaDari(shares.text),
@@ -18076,6 +18073,9 @@ HasilParseCsvPeserta parseCsvPesertaDetail(String teks) {
   final adaHeader =
       header.contains('nama') || header.contains('name');
   int idx(List<String> namaKolom, int bawaan) {
+    // Tanpa header, baris pertama adalah data: jangan cari nama
+    // kolom di dalamnya (sumber lead "wa" bisa terbaca kolom WA).
+    if (!adaHeader) return bawaan;
     for (final n in namaKolom) {
       final i = header.indexOf(n);
       if (i >= 0) return i;
@@ -18106,16 +18106,14 @@ HasilParseCsvPeserta parseCsvPesertaDetail(String teks) {
   bool barisContoh(List<String> r) {
     final nama = sel(r, iNama).trim().toLowerCase();
     final wa = sel(r, iWa).replaceAll(RegExp(r'\D'), '');
-    return nama == 'contoh peserta' ||
-        nama == 'contoh kedua' ||
-        // Baris contoh template resmi backend (unduhan CSV).
-        nama == 'contoh nama' ||
-        wa == '085900000001' ||
-        wa == '085900000002' ||
-        wa == '6285900000001' ||
-        wa == '6285900000002' ||
-        wa == '081234567890' ||
-        wa == '6281234567890';
+    // Hanya pasangan nama+nomor contoh persis yang dilewati,
+    // peserta asli bernama sama tidak ikut terbuang.
+    return (nama == 'contoh nama' &&
+            (wa == '081234567890' || wa == '6281234567890')) ||
+        (nama == 'contoh peserta' &&
+            (wa == '085900000001' || wa == '6285900000001')) ||
+        (nama == 'contoh kedua' &&
+            (wa == '085900000002' || wa == '6285900000002'));
   }
 
   final rows = <Map<String, dynamic>>[];

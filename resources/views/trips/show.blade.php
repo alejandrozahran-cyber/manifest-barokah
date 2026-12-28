@@ -147,7 +147,7 @@
                     @csrf @method('PUT')
                     <div class="grid">
                         <div><label>Nama</label><input name="name" value="{{ $p->name }}" required></div>
-                        <div><label>No WhatsApp</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" value="{{ $p->whatsapp }}" required></div>
+                        <div><label>No WhatsApp</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0062|62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" value="{{ $p->whatsapp }}" required></div>
                         <div><label>Jumlah orang</label><input type="number" name="pax" min="1" max="100" step="1" value="{{ $p->pax }}" data-original-value="{{ $p->pax }}" data-change-label="jumlah orang (pax)" required></div>
                         <div><label>Meeting point</label><input name="meeting_point" value="{{ $p->meeting_point }}" list="meeting-points"></div>
                         <div><label>Sumber lead</label><select name="lead_source">@foreach (\App\Models\Participant::LEAD_SOURCES as $s)<option value="{{ $s }}" @selected($p->lead_source===$s)>{{ $s }}</option>@endforeach</select></div>
@@ -167,6 +167,7 @@
                     <div><label>Alasan refund</label><input name="refund_note" placeholder="Batal ikut / sakit"></div></div>
                     <div style="margin-top:8px"><button class="btn danger small" type="submit">Catat Refund</button></div>
                 </form>
+                @endif
                 @if ($otherTrips->isNotEmpty())
                 <form method="POST" action="{{ route('participants.reschedule', $p) }}" style="margin-top:14px" data-financial data-confirm-reschedule data-participant-name="{{ $p->name }}">
                     @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}"><div class="grid">
@@ -174,7 +175,6 @@
                     <div><label>Catatan</label><input name="note" placeholder="Pindah tanggal"></div></div>
                     <div style="margin-top:8px"><button class="btn ghost small" type="submit">Reschedule Peserta</button></div>
                 </form>
-                @endif
                 @endif
                 <form method="POST" action="{{ route('participants.destroy', $p) }}" style="margin-top:10px" data-confirm="Hapus {{ $p->name }} dari manifest? Peserta masuk Sampah dan bisa dipulihkan.">
                     @csrf @method('DELETE')
@@ -204,7 +204,7 @@
         @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
         <div class="grid">
             <div><label>Nama peserta</label><input name="name" required placeholder="Nama lengkap"></div>
-            <div><label>No WhatsApp</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" required placeholder="08xxxxxxxxxx"></div>
+            <div><label>No WhatsApp</label><input name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0062|62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" required placeholder="08xxxxxxxxxx"></div>
             <div><label>Jumlah orang</label><input type="number" name="pax" min="1" max="100" value="1" required></div>
             <div><label>Meeting point</label><input name="meeting_point" list="meeting-points" placeholder="Pilih / ketik"></div>
             <div><label>Sumber lead</label><select name="lead_source">@foreach (\App\Models\Participant::LEAD_SOURCES as $s)<option value="{{ $s }}">{{ $s }}</option>@endforeach</select></div>
@@ -254,8 +254,21 @@ function previewInvoice(url, nama, waUrl, openUrl, draft) {
 }
 function refreshInvoicePreview() {
     // Cache-bust: preview selalu data/custom invoice terbaru.
-    document.getElementById('invoice-preview-frame').src =
-        invoicePreviewUrl + (invoicePreviewUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
+    var fresh = invoicePreviewUrl + (invoicePreviewUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
+    document.getElementById('invoice-preview-frame').src = fresh;
+    // Tautan WA ikut diambil segar dari revisi yang sama, supaya
+    // pelunasan di tab lain tidak meninggalkan pesan menagih lama.
+    fetch(fresh, {credentials: 'same-origin'}).then(function (r) { return r.text(); })
+      .then(function (html) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var wa = doc.querySelector('a[href^="https://wa.me/"]');
+        var btn = document.getElementById('invoice-preview-wa');
+        if (wa && btn) btn.href = wa.href;
+        if (btn) {
+          if (html.indexOf('BELUM TERBIT') >= 0) btn.dataset.confirmLink = 'Invoice ini BELUM TERBIT (masih draft tanpa nomor). Tetap kirim via WA?';
+          else delete btn.dataset.confirmLink;
+        }
+      }).catch(function () {});
 }
 </script>
 @endsection

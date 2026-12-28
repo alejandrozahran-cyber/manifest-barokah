@@ -199,7 +199,7 @@ class InvoiceTest extends TestCase
 
         // Pengaturan Invoice: form edit + preview live di sampingnya.
         $this->actingAs($admin)->get(route('invoice-settings.edit'))->assertOk()
-            ->assertSee('Preview Invoice (live)')
+            ->assertSee('Pratinjau Invoice (langsung)')
             ->assertSee('data-invoice-sheet', false)
             ->assertSee('data-pv="company_name"', false)
             ->assertSee('data-pv="bank_line"', false)
@@ -211,8 +211,8 @@ class InvoiceTest extends TestCase
         // Custom per invoice: form edit + lembar invoice preview live,
         // opsi profil membawa nama + gambar TTD untuk JS.
         $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
-            ->assertSee('Edit / Custom invoice ini')
-            ->assertSee('Preview invoice berubah langsung mengikuti editan')
+            ->assertSee('Edit / Sesuaikan invoice ini')
+            ->assertSee('Pratinjau invoice berubah langsung mengikuti editan')
             ->assertSee('data-invoice-sheet', false)
             ->assertSee('data-name="Syifa Indah"', false)
             ->assertSee('name="invoice_issued_by"', false)

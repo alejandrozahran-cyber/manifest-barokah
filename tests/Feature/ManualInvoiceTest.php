@@ -175,7 +175,7 @@ class ManualInvoiceTest extends TestCase
             ->assertSee('Sewa Bus')->assertSee('Gathering')->assertSee('Study Tour')
             ->assertSee('items[0][description]', false)
             ->assertSee('Tambah Item')
-            ->assertSee('Preview Invoice (live)')
+            ->assertSee('Pratinjau Invoice (langsung)')
             ->assertSee('data-invoice-sheet', false)
             ->assertSee('PT BINA BAROKAH SEJAHTERA');
 

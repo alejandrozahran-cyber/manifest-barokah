@@ -50,9 +50,11 @@ class TripController extends Controller
     public function create(Request $request): View
     {
         $trip = new Trip();
-        $template = $request->integer('template');
         $templates = config('trip_templates');
-        if (isset($templates[$template])) {
+        // Tanpa parameter template, Trip Baru harus kosong:
+        // integer() memberi 0 dan indeks 0 adalah template pertama.
+        if ($request->has('template') && isset($templates[$request->integer('template')])) {
+            $template = $request->integer('template');
             $trip->fill($templates[$template]);
         }
         return view('trips.form', ['trip' => $trip]);
@@ -102,6 +104,7 @@ class TripController extends Controller
             'participants' => $participants,
             'stats' => $stats,
             'otherTrips' => Trip::where('id', '!=', $trip->id)
+                ->whereDate('departure_date', '>=', now()->toDateString())
                 ->select('id', 'name', 'departure_date')
                 ->orderBy('departure_date')->limit(100)->get(),
         ]);

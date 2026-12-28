@@ -22,13 +22,14 @@ class MarketingFollowerSnapshot extends Model
     }
 
     /** Snapshot terbaru per platform, untuk laporan marketing. */
-    public static function latestPerPlatform(): array
+    public static function latestPerPlatform(?string $until = null): array
     {
         if (! \Illuminate\Support\Facades\Schema::hasTable('marketing_follower_snapshots')) {
             return [];
         }
 
         return static::query()
+            ->when($until, fn ($q) => $q->whereDate('recorded_at', '<=', $until))
             ->orderByDesc('recorded_at')->orderByDesc('id')
             ->get()
             ->unique('platform')

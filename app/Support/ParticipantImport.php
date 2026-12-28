@@ -37,7 +37,7 @@ class ParticipantImport
         );
         $idx = fn (array $names) => collect($names)
             ->map(fn ($n) => array_search($n, $header, true))
-            ->first(fn ($v) => $v !== false);
+            ->first(fn ($v) => $v !== false) ?? false;
 
         $iNama = $idx(['nama', 'name']);
         $iWa = $idx(['whatsapp', 'wa', 'no_whatsapp', 'nomor_wa']);
@@ -105,6 +105,10 @@ class ParticipantImport
             $paxValid = is_int($paxRaw)
                 || (is_string($paxRaw) && preg_match('/^\d+$/', trim($paxRaw)) === 1);
             $pax = $paxValid ? (int) $paxRaw : 0;
+            if (strcasecmp($name, 'Contoh Nama') === 0
+                && preg_replace('/\D/', '', $whatsapp) === '081234567890') {
+                $errors[] = 'baris contoh template, dilewati (hapus dari file sebelum impor)';
+            }
             if ($name === '') {
                 $errors[] = 'nama kosong';
             } elseif (mb_strlen($name) > ManifestRules::MAX_NAME) {
@@ -146,8 +150,14 @@ class ParticipantImport
             $row['pax'] = $pax;
             $row['meeting_point'] = isset($row['meeting_point']) && trim((string) $row['meeting_point']) !== ''
                 ? trim((string) $row['meeting_point']) : null;
-            $row['lead_source'] = in_array($row['lead_source'] ?? null, Participant::LEAD_SOURCES, true)
-                ? $row['lead_source'] : 'Lainnya';
+            $kunciSumber = preg_replace('/[\s_-]/', '', strtolower(trim((string) ($row['lead_source'] ?? ''))));
+            $row['lead_source'] = match ($kunciSumber) {
+                'instagram', 'ig' => 'Instagram',
+                'tiktok', 'tt' => 'TikTok',
+                'facebook', 'fb' => 'Facebook',
+                'whatsapp', 'wa' => 'WhatsApp',
+                default => 'Lainnya',
+            };
             $row['errors'] = $errors;
         }
         unset($row);
