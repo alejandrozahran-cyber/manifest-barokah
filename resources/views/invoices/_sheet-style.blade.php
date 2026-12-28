@@ -79,7 +79,7 @@ window.__sigRetry = function (img) {
   .sheet .pay b{color:var(--inv-deep);font-size:11.5px;text-transform:uppercase;letter-spacing:.22em}
   .sheet .pay .send{color:var(--inv-muted);margin-top:8px;font-size:12.5px}
   .sheet .pay [data-pv="bank_line"]{font-size:16px;font-weight:800;color:var(--inv-navy);letter-spacing:.02em}
-  .sheet table.totals{min-width:352px;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+  .sheet table.totals{width:min(352px,100%);flex:0 1 352px;min-width:min(352px,100%);border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
   .sheet table.totals td{padding:8px 12px;text-align:right;white-space:nowrap}
   .sheet table.totals td:first-child{text-align:left;color:#3d5563;padding-right:30px}
   .sheet table.totals td.lbl{font-weight:700;color:var(--inv-ink)}
@@ -111,6 +111,10 @@ window.__sigRetry = function (img) {
   .sheet .status-pill.refund{background:#eceff3;color:#44586a;border-color:#b9c6d2}
   .sheet .status-pill.overdue{background:#fde8ed;color:#a61e3c;border-color:#f0a3b5}
   .sheet .pay-ref{color:var(--inv-muted);font-size:12.5px;margin:6px 0}
+  .sheet [data-pv="notes"],.sheet [data-pv="address"],.sheet [data-pv="bill_to"],
+  .sheet table.items td:first-child{white-space:pre-line}
+  .sheet table.totals td.reconciliation-note{white-space:normal;text-align:left;
+    font-size:12px;line-height:1.55;color:var(--inv-muted);padding:10px 12px 0}
   .sheet .sheet-footer{margin-top:auto;padding-top:20px;border-top:1px solid var(--inv-line);
     display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--inv-muted)}
   .sheet .sheet-footer span:last-child{font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--inv-deep);font-size:11.5px}
@@ -144,9 +148,14 @@ window.__sigRetry = function (img) {
     .sheet .billrow{flex-direction:column;gap:14px;margin-top:18px}
     .sheet .invmeta{min-width:0;width:100%}
     .sheet .meta-row{grid-template-columns:96px minmax(0,1fr)}
-    .sheet table.items{font-size:12.5px;margin-top:20px}
-    .sheet table.items th{padding:10px 7px;font-size:11px;letter-spacing:.08em}
-    .sheet table.items td{padding:11px 7px}
+    .sheet table.items{font-size:12px;margin-top:20px;table-layout:fixed}
+    .sheet table.items th{padding:9px 4px;font-size:10.5px;letter-spacing:.03em}
+    .sheet table.items td{padding:10px 4px}
+    .sheet table.items th:nth-child(1){width:34%}
+    .sheet table.items th:nth-child(2){width:13%}
+    .sheet table.items th:nth-child(3){width:25%}
+    .sheet table.items th:nth-child(4){width:28%}
+    .sheet table.items td.num{font-size:11.5px}
     .sheet .mid,.sheet .bottom{flex-direction:column;gap:16px}
     .sheet .pay{width:100%}
     .sheet table.totals{min-width:0;width:100%}
@@ -157,8 +166,37 @@ window.__sigRetry = function (img) {
   }
   @media print{
     @page{size:A4;margin:10mm}
-    .sheet{box-shadow:none;border:0;border-radius:0;margin:0;max-width:none;min-height:auto}
-    .sheet .hero{padding:26px 34px 24px}
-    .sheet .sheet-body{padding:24px 34px 20px}
+    .sheet{box-shadow:none;border:0;border-radius:0;margin:0;max-width:none;min-height:auto;display:block;overflow:visible}
+    .sheet .sheet-body{display:block}
+    .sheet .sheet-footer{margin-top:14px;padding-top:12px;break-inside:avoid;page-break-inside:avoid}
+    .sheet .hero{padding:22px 30px 20px}
+    .sheet .sheet-body{padding:20px 30px 16px}
+    /* Lebar cetak A4 lebih sempit dari layar: blok fleksibel harus
+       menyusut/membungkus, bukan meluber jadi halaman mendatar. */
+    .sheet .billrow,.sheet .mid,.sheet .bottom{flex-wrap:wrap}
+    .sheet .invmeta{min-width:min(300px,100%)}
+    .sheet .pay{flex:1 1 240px}
+    .sheet table.totals{min-width:0;width:min(352px,100%);flex:1 1 300px}
+    .sheet table.totals td:first-child{white-space:normal}
+    .sheet .terms{max-width:100%}
+    .sheet .bottom{margin-top:20px}
+    /* Invoice satu item harus muat satu halaman A4. */
+    .sheet h1{font-size:34px}
+    .sheet .logo{width:160px}
+    .sheet .logo-card{padding:10px 14px}
+    .sheet .billrow{margin-top:16px}
+    .sheet table.items{margin-top:18px}
+    .sheet table.items td{padding:10px 12px}
+    .sheet .mid{margin-top:16px}
+    .sheet .terbilang{margin-top:14px;padding:10px 16px}
+    .sheet .sign img{max-height:72px}
+    .sheet .sign [data-pv-empty="signature"]{height:56px!important}
+    .sheet{font-size:13px}
+    .sheet .hero{padding:16px 30px 14px}
+    .sheet .sheet-body{padding:16px 30px 10px}
+    .sheet .company{line-height:1.45}
+    .sheet .billto,.sheet .invmeta,.sheet .pay{padding:12px 14px}
+    .sheet table.totals td{padding:6px 10px}
+    .sheet .terms{line-height:1.55}
   }
 </style>

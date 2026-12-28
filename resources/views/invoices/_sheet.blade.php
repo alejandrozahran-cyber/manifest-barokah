@@ -104,6 +104,9 @@
       <tr class="total-row"><td class="lbl">Total</td><td><b>Rp <span data-pv="total">{{ $fmt($inv['total']) }}</span></b></td></tr>
       <tr><td data-pv="paid_label">Paid{{ !empty($inv['paid_date']) ? ' ('.$inv['paid_date'].')' : '' }}</td><td>Rp <span data-pv="paid">{{ $fmt($inv['paid']) }}</span></td></tr>
       <tr class="balance-row"><td class="lbl balance">Balance Due</td><td class="balance">Rp <span data-pv="balance">{{ $fmt($inv['balance']) }}</span></td></tr>
+      @if (!empty($inv['reconciliation_note']))
+      <tr><td colspan="2" class="reconciliation-note">{{ $inv['reconciliation_note'] }}</td></tr>
+      @endif
     </table>
   </div>
   <div class="terbilang"><span>Terbilang</span><em data-pv="terbilang"># {{ \App\Support\Rupiah::terbilang((int) $inv['total']) }} #</em></div>

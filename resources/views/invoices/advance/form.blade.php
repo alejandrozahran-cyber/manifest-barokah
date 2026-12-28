@@ -329,6 +329,9 @@
   function recalc() {
     reindex();
     var invalid = false;
+    if (!field('client_name').value.trim()) invalid = true;
+    var wa = field('client_whatsapp').value.trim();
+    if (wa && !/^(\+62|0062|62|0)[0-9\s()\-]{7,18}$/.test(wa)) invalid = true;
     if (itemsBox.querySelectorAll('.item-row').length > 100) invalid = true;
     var invDate = field('invoice_date').value, dueDate = field('due_date').value;
     if (invDate && dueDate && dueDate < invDate) invalid = true;
@@ -425,7 +428,7 @@
     setText('paid', fmt(paid));
     setText('balance', fmt(balance));
     var paidDate = field('paid_date').value;
-    setText('paid_label', 'Paid' + (paidDate ? ' (' + tanggalSingkat(paidDate) + ')' : ''));
+    setText('paid_label', 'Paid' + (paid > 0n && paidDate ? ' (' + tanggalSingkat(paidDate) + ')' : ''));
     var notes = pv('notes');
     if (notes) notes.style.whiteSpace = 'pre-line';
     setText('notes', form.querySelector('[name="notes"]').value);

@@ -338,12 +338,15 @@ class ManualInvoice extends Model
             .($this->paid_date
                 ? ' ('.$this->paid_date->translatedFormat('d F Y').')' : '');
         $lines[] = 'Sisa pelunasan: '.Rupiah::format($this->balanceDue());
-        $lines[] = 'Status: '.strtoupper($this->statusLabel());
+        $lines[] = 'Status: '.strtoupper($this->status() === 'overdue'
+            ? 'Jatuh Tempo' : $this->statusLabel());
         $lines[] = '';
         $lines[] = match ($this->status()) {
             'lunas' => 'Pembayaran Kakak sudah LUNAS ✅ Terima kasih sudah mempercayakan perjalanan Kakak ke Barokah Tour Indonesia.',
             'overdue' => 'Invoice ini sudah melewati jatuh tempo. Mohon sisa pelunasannya segera dibayar ya Kak.',
-            default => 'Mohon sisa pelunasannya dibayar sebelum jatuh tempo ya Kak.',
+            default => $this->due_date
+                ? 'Mohon sisa pelunasannya dibayar sebelum jatuh tempo ya Kak.'
+                : 'Mohon sisa pelunasannya segera dibayar ya Kak.',
         };
         $setting = InvoiceSetting::current();
         if ($this->balanceDue() > 0 && $setting->bank_account_number) {
@@ -422,7 +425,9 @@ class ManualInvoice extends Model
                 ? Participant::tanggalSingkat($this->paid_date) : null,
             'balance' => $this->balanceDue(),
             'status' => $this->status(),
-            'status_label' => $this->statusLabel(),
+            // Lembar untuk klien berbahasa Indonesia (badge admin tetap Overdue).
+            'status_label' => $this->status() === 'overdue'
+                ? 'Jatuh Tempo' : $this->statusLabel(),
             'notes' => $this->notes,
             'bank_name' => $setting->bank_name,
             'bank_account_number' => $setting->bank_account_number,

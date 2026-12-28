@@ -12,20 +12,36 @@
         'invoice_date' => $participant->invoiceDate(),
         'description' => $participant->invoice_custom_description
             ?: $participant->trip->name.' ('.$participant->trip->departure_date->translatedFormat('d F Y').')',
-        'due_date' => $participant->invoice_due_date
-            ? \App\Models\Participant::tanggalSingkat($participant->invoice_due_date) : null,
+        'due_date' => $participant->invoiceDueDate()
+            ? \App\Models\Participant::tanggalSingkat($participant->invoiceDueDate()) : null,
         'notes' => $participant->invoice_custom_note,
         // Status eksplisit satu sumber (model): refund tidak boleh
         // tercetak LUNAS hanya karena balance() nol, gratis = Lunas.
-        'status' => match ($participant->status()) {
-            'Refund' => 'refund', 'Lunas' => 'lunas', default => 'belum',
+        'status' => match ($participant->invoiceStatus()) {
+            'Refund' => 'refund', 'Lunas' => 'lunas',
+            'Jatuh Tempo' => 'overdue', default => 'belum',
         },
-        'status_label' => $participant->status(),
+        'status_label' => $participant->invoiceStatus(),
+        // Rekonsiliasi tercetak bila Paid bersih tidak menjembatani
+        // Total -> Balance Due (refund / kelebihan bayar lama).
+        'reconciliation_note' => $participant->isRefunded() && (int) $participant->refund_amount > 0
+            ? 'Refund tercatat '.\App\Support\Rupiah::format((int) $participant->refund_amount)
+                .'; Paid adalah uang bersih yang masih dipegang'
+                .($participant->totalDue() - $participant->netPaid() > 0
+                    ? ' dan sisa '.\App\Support\Rupiah::format($participant->totalDue() - $participant->netPaid())
+                        .' tidak ditagih karena pendaftaran refund.' : '.')
+            : ($participant->netPaid() > $participant->totalDue()
+                ? 'Kelebihan bayar '.\App\Support\Rupiah::format($participant->netPaid() - $participant->totalDue())
+                    .' — hubungi admin untuk pengembalian/perhitungannya.'
+                : ((int) $participant->refund_amount > 0
+                    ? 'Paid adalah uang bersih setelah refund tercatat '
+                        .\App\Support\Rupiah::format((int) $participant->refund_amount).'.'
+                    : null)),
         'qty' => $participant->pax,
         'rate' => $participant->pricePerPerson(),
         'total' => $participant->totalDue(),
         'paid' => $participant->netPaid(),
-        'paid_date' => $participant->lastPaymentDate(),
+        'paid_date' => $participant->netPaid() > 0 ? $participant->lastPaymentDate() : null,
         'balance' => $participant->balance(),
         'bank_name' => $setting->bank_name,
         'bank_account_number' => $setting->bank_account_number,

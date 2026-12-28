@@ -245,7 +245,7 @@ class InvoiceTest extends TestCase
             ->assertDontSee('nolabel', false)
             ->assertDontSee('&nbsp;&nbsp;', false)
             // Kelengkapan invoice profesional di lembar cetak.
-            ->assertSee('BELUM LUNAS')
+            ->assertSee('SUDAH DP')
             ->assertSee('Terbilang')
             ->assertSee('# Satu juta tiga puluh lima ribu Rupiah #')
             ->assertSee('pada berita transfer')

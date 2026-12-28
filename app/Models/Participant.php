@@ -184,6 +184,37 @@ class Participant extends Model
         return $paid >= $this->totalDue() ? 'Lunas' : 'Sudah DP';
     }
 
+    /** Jatuh tempo pelunasan: custom peserta, selain itu H-5 keberangkatan. */
+    public function invoiceDueDate(): ?\Illuminate\Support\Carbon
+    {
+        if (! empty($this->invoice_due_date)) {
+            return \Illuminate\Support\Carbon::parse($this->invoice_due_date->toDateString());
+        }
+        $this->loadMissing('trip');
+        if (! $this->trip?->departure_date) {
+            return null;
+        }
+
+        return \Illuminate\Support\Carbon::parse(
+            $this->trip->departure_date->toDateString())->subDays(5);
+    }
+
+    /**
+     * Status untuk lembar invoice + WA peserta: sama dengan status()
+     * manifest, ditambah Jatuh Tempo bila sisa > 0 dan jatuh tempo
+     * (custom/H-5) sudah lewat — konsisten dashboard invoice.
+     */
+    public function invoiceStatus(): string
+    {
+        $status = $this->status();
+        if ($status === 'Refund' || $status === 'Lunas') {
+            return $status;
+        }
+        $due = $this->invoiceDueDate();
+
+        return $due && now()->startOfDay()->gt($due) ? 'Jatuh Tempo' : $status;
+    }
+
     public function whatsappLink(string $text): string
     {
         // 0062... mentah dari data lama -> 62..., 08... -> 628...
@@ -382,7 +413,7 @@ class Participant extends Model
 
     public function invoiceText(): string
     {
-        $status = $this->status();
+        $status = $this->invoiceStatus();
         $lines = [
             "Halo Kak {$this->name}, terima kasih 🙏",
             '',
@@ -401,8 +432,8 @@ class Participant extends Model
         if (! empty($this->invoice_custom_description)) {
             $lines[] = 'Deskripsi: '.$this->invoice_custom_description;
         }
-        if (! empty($this->invoice_due_date)) {
-            $lines[] = 'Jatuh tempo pelunasan: '.$this->invoice_due_date->translatedFormat('d F Y');
+        if ($due = $this->invoiceDueDate()) {
+            $lines[] = 'Jatuh tempo pelunasan: '.$due->translatedFormat('d F Y');
         }
         $lines[] = '';
         $lines[] = 'Total tagihan: '.Rupiah::format($this->totalDue());
@@ -417,7 +448,8 @@ class Participant extends Model
         $lines[] = '';
         $lines[] = match ($status) {
             'Lunas' => 'Pembayaran Kakak sudah LUNAS ✅ Kursi sudah terkunci. Sampai jumpa di hari keberangkatan.',
-            'Sudah DP' => 'DP Kakak sudah kami terima dan kursi sudah terkunci. Sisa pelunasan mohon dibayar sebelum keberangkatan ya Kak.',
+            'Sudah DP' => 'DP Kakak sudah kami terima dan kursi sudah terkunci. Sisa pelunasan mohon dibayar sebelum jatuh tempo ya Kak.',
+            'Jatuh Tempo' => 'Invoice ini sudah melewati jatuh tempo pelunasan. Mohon sisa pelunasannya segera dibayar ya Kak.',
             'Refund' => 'Pendaftaran Kakak tercatat REFUND. Hubungi admin bila ada pertanyaan.',
             default => 'Pendaftaran Kakak sudah tercatat. Mohon lakukan DP untuk mengunci kursi ya Kak.',
         };
