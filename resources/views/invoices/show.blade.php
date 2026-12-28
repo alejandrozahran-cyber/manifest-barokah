@@ -1,5 +1,11 @@
 @php
+    $status = \App\Support\InvoiceDashboard::statusOf($participant);
     $inv = [
+        'status' => $status,
+        'status_label' => $status === 'overdue' ? 'Jatuh Tempo' : \App\Support\InvoiceDashboard::LABELS[$status],
+        'refund_amount' => (int) $participant->refund_amount,
+        'due_date' => $participant->invoice_due_date ? $participant->tanggalSingkat($participant->invoice_due_date) : null,
+        // Catatan internal admin tidak ditampilkan pada dokumen pelanggan.
         'company_name' => $setting->company_name,
         'brand_name' => $setting->brand_name,
         'address' => $setting->address,
@@ -10,7 +16,7 @@
         'bill_to' => $participant->trip->name.' ('.$participant->pax.' pax) an '.$participant->name,
         'invoice_no' => $participant->invoice_no ?: 'BELUM TERBIT',
         'invoice_date' => $participant->invoiceDate(),
-        'description' => $participant->trip->name.' ('.$participant->trip->departure_date->translatedFormat('d F Y').')',
+        'description' => $participant->invoice_custom_description ?: $participant->trip->name.' ('.$participant->trip->departure_date->translatedFormat('d F Y').')',
         'qty' => $participant->pax,
         'rate' => $participant->pricePerPerson(),
         'total' => $participant->totalDue(),
@@ -20,7 +26,8 @@
         'bank_name' => $setting->bank_name,
         'bank_account_number' => $setting->bank_account_number,
         'bank_account_name' => $setting->bank_account_name,
-        'terms' => $setting->termLines(),
+        'terms' => $participant->invoice_custom_terms
+            ? preg_split('/\R/u', $participant->invoice_custom_terms) : $setting->termLines(),
         'signer_name' => $participant->invoiceSigner(),
         'signature_url' => $participant->invoiceSignatureUrl(),
         'issued_by' => $participant->invoice_issued_by,
@@ -73,6 +80,10 @@
 @include('partials.frontend-guard')
 </head>
 <body class="invoice-standalone {{ ($embed ?? false) ? 'embed' : '' }}">
+@if ($embed ?? false)
+  <div hidden data-invoice-contact data-wa="{{ $participant->invoiceLink() }}"
+       data-name="{{ $participant->name }}" data-draft="{{ $participant->invoice_no ? '0' : '1' }}"></div>
+@endif
 @unless ($embed ?? false)
 @include('invoices._shell-bar', ['shellMax' => '1380px'])
 <nav class="mainnav-standalone no-print" aria-label="Navigasi utama">

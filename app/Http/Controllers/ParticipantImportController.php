@@ -23,8 +23,7 @@ class ParticipantImportController extends Controller
         return response()->streamDownload(function () {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['nama', 'whatsapp', 'jumlah', 'titik_kumpul', 'sumber_lead']);
-            fputcsv($out, ['Contoh Nama', '081234567890', 2, 'Bundaran Sukaraja', 'Instagram']);
+            fputcsv($out, ['nama', 'whatsapp', 'jumlah', 'titik_kumpul', 'sumber_lead'], ',', '"', '');
             fclose($out);
         }, 'template-import-peserta.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }

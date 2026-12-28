@@ -31,6 +31,7 @@ class InvoiceDashboard
     public const STATUSES = ['lunas', 'dp', 'belum', 'overdue'];
 
     public const LABELS = [
+        'refund' => 'Refund',
         'lunas' => 'Lunas',
         'dp' => 'Belum Lunas',
         'belum' => 'Belum Lunas',
@@ -71,6 +72,9 @@ class InvoiceDashboard
     public static function statusOf(Participant $participant, ?Carbon $today = null): string
     {
         $today ??= now()->startOfDay();
+        if ($participant->isRefunded()) {
+            return 'refund';
+        }
         if ($participant->balance() <= 0) {
             return 'lunas';
         }

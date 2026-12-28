@@ -470,7 +470,7 @@ class ApiParityTest extends TestCase
             ->assertDownload('template-import-peserta.csv');
         $content = $response->streamedContent();
         $this->assertStringContainsString('nama,whatsapp,jumlah,titik_kumpul,sumber_lead', $content);
-        $this->assertStringContainsString('"Contoh Nama",081234567890,2,"Bundaran Sukaraja",Instagram', $content);
+        $this->assertCount(1, preg_split('/\R/', trim($content)), 'Template hanya berisi header.');
     }
 
     public function test_audit_log_list_filter_dan_pagination(): void

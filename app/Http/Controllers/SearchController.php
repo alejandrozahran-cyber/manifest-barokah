@@ -76,7 +76,7 @@ class SearchController extends Controller
                 $items->push([
                     'title' => $p->name,
                     'subtitle' => trim(($p->trip?->name ?? '').' • '.$p->whatsapp.' • '.$p->status(), ' •'),
-                    'url' => $p->trip ? route('trips.show', $p->trip) : route('search.index', ['q' => $q]),
+                    'url' => $p->trip ? route('trips.show', [$p->trip, 'peserta' => $p->id]).'#peserta-'.$p->id : route('search.index', ['q' => $q]),
                 ]);
                 if ($p->invoice_no) {
                     $items->push([

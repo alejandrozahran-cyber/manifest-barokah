@@ -27,7 +27,8 @@
         <input id="price_per_person" type="number" name="price_per_person" min="0" step="1" value="{{ old('price_per_person', $trip->price_per_person) }}" data-original-value="{{ $trip->price_per_person }}" data-change-label="harga per orang (Rp)" placeholder="cth. 345000" required>
 
         <label for="seat_quota">Kuota kursi</label>
-        <input id="seat_quota" type="number" name="seat_quota" min="0" step="1" value="{{ old('seat_quota', $trip->seat_quota) }}" data-original-value="{{ $trip->seat_quota }}" data-change-label="kuota kursi" placeholder="cth. 50" required>
+        <small class="muted">Satu denah memuat maksimal {{ \App\Models\SeatMap::MAX_SEATS }} kursi. Catat pembagian kendaraan secara terpisah bila kuota lebih besar.</small>
+        <input id="seat_quota" type="number" name="seat_quota" min="0" max="1000" step="1" value="{{ old('seat_quota', $trip->seat_quota) }}" data-original-value="{{ $trip->seat_quota }}" data-change-label="kuota kursi" placeholder="cth. 50" required>
         <p class="muted">Isi sesuai jumlah kursi bus sebenarnya. Denah duduk mendukung 1–100 kursi;
         kuota 0 atau di atas 100 membuat denah tidak bisa mengikuti kuota.</p>
 

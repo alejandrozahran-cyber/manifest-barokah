@@ -51,7 +51,7 @@
             @foreach ($hasil['participants'] as $p)
                 <p>
                     @if ($p->trip)
-                        <a href="{{ route('trips.show', $p->trip) }}">{{ $p->name }}</a>
+                        <a href="{{ route('trips.show', [$p->trip, 'peserta' => $p->id]).'#peserta-'.$p->id }}">{{ $p->name }}</a>
                         <span class="muted">• {{ $p->trip->name }} • {{ $p->whatsapp }} • {{ $p->status() }}</span>
                     @else
                         {{ $p->name }} <span class="muted">• {{ $p->whatsapp }}</span>
