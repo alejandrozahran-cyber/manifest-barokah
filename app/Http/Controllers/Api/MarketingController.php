@@ -64,9 +64,9 @@ class MarketingController extends Controller
                                 ->whereBetween('posted_at', [$start, $end]);
                         });
                 })
-                    // Draft tanpa jadwal & belum terposting.
+                    // Sertakan juga data lama dengan status terjadwal yang perlu dilengkapi.
                     ->orWhere(function ($draft) {
-                        $draft->where('status', 'draft')
+                        $draft->whereIn('status', ['draft', 'scheduled'])
                             ->whereNull('scheduled_at')
                             ->whereNull('posted_at');
                     })
@@ -111,7 +111,7 @@ class MarketingController extends Controller
     {
         $content->update(WebMarketingController::normalizeContent(
             $request->validate(WebMarketingController::contentRules(updating: true)),
-            creating: false
+            creating: false, current: $content
         ));
         AuditLog::record('marketing.content_updated', 'Konten marketing "'.$content->title.'" diperbarui lewat API.', $content, strict: true);
 
@@ -217,7 +217,7 @@ class MarketingController extends Controller
             'engagement' => $r['engagement'],
             'new_followers' => $r['new_followers'],
             'total_followers' => $r['total_followers'],
-            'followers_by_platform' => MarketingFollowerSnapshot::latestPerPlatform(),
+            'followers_by_platform' => MarketingFollowerSnapshot::latestPerPlatform($month),
             'best_content' => $r['best_content']?->toApiArray(),
             'digital_participants' => $r['digital_participants'],
             'digital_pax' => $r['digital_pax'],
@@ -244,13 +244,18 @@ class MarketingController extends Controller
         ], [
             'recorded_at.before_or_equal' => 'Tanggal pencatatan follower tidak boleh di masa depan.',
         ]);
-        $snapshot = MarketingFollowerSnapshot::updateOrCreate(
-            [
-                'platform' => $data['platform'],
-                'recorded_at' => $data['recorded_at'] ?? now()->toDateString(),
-            ],
-            ['followers' => $data['followers']]
-        );
+        $day = $data['recorded_at'] ?? now()->toDateString();
+        // SQLite bisa memuat DATETIME lama dan DATE baru pada kolom ini.
+        $snapshot = MarketingFollowerSnapshot::query()
+            ->where('platform', $data['platform'])->whereDate('recorded_at', $day)->first();
+        if ($snapshot) {
+            $snapshot->update(['followers' => $data['followers']]);
+        } else {
+            $snapshot = MarketingFollowerSnapshot::updateOrCreate(
+                ['platform' => $data['platform'], 'recorded_at' => $day],
+                ['followers' => $data['followers']]
+            );
+        }
         AuditLog::record('marketing.followers_recorded',
             'Total follower '.$snapshot->platform.' dicatat '.number_format($snapshot->followers, 0, ',', '.')
             .' per '.$snapshot->recorded_at->toDateString().' lewat API.', $snapshot, strict: true);

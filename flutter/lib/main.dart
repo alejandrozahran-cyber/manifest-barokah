@@ -1228,7 +1228,7 @@ class Peserta {
   final List<Pembayaran> pembayaran;
   final int refundAmount;
   final String refundNote, refundAt, riwayatReschedule;
-  final String invoiceCustomDescription, invoiceCustomTerms, invoiceDueDate;
+  final String invoiceCustomDescription, invoiceCustomTerms, invoiceDueDate, invoiceCustomNote;
   Peserta(this.nama, this.wa, this.titik, this.sumber, this.jumlah, this.dibayar, this.total,
       {this.id = 0, this.tripId = 0, this.tripNama = '', this.tripTanggal = '',
        this.invoiceText = '', this.billingLink = '',
@@ -1239,7 +1239,7 @@ class Peserta {
        this.berangkat, this.refundAmount = 0,
        this.refundNote = '', this.refundAt = '', this.riwayatReschedule = '',
        this.invoiceCustomDescription = '', this.invoiceCustomTerms = '',
-       this.invoiceDueDate = '',
+       this.invoiceDueDate = '', this.invoiceCustomNote = '',
        List<int>? kursi, List<CatatanPeserta>? catatan,
        List<Pembayaran>? pembayaran})
       : kursi = kursi ?? [], catatan = catatan ?? [],
@@ -1249,7 +1249,7 @@ class Peserta {
       ? 'Refund'
       : (statusServer.isNotEmpty
           ? statusServer
-          : (dibayar <= 0 ? 'Belum DP' : (dibayar >= total ? 'Lunas' : 'Sudah DP')));
+          : (dibayar >= total ? 'Lunas' : (dibayar <= 0 ? 'Belum DP' : 'Sudah DP')));
   Color get statusColor => status == 'Lunas'
       ? artTeal
       : (status == 'Sudah DP'
@@ -1459,6 +1459,7 @@ Peserta _pesertaDariApi(Map<String, dynamic> j,
                 '${j['rescheduled_at'] == null ? '' : ' pada ${_tanggalId(j['rescheduled_at'])}'}')),
     invoiceCustomDescription: _teks(j['invoice_custom_description'] ??
         _peta(j['invoice_custom'])['description']),
+    invoiceCustomNote: _teks(j['invoice_custom_note'] ?? _peta(j['invoice_custom'])['note']),
     invoiceCustomTerms: _teks(j['invoice_custom_terms'] ??
         _peta(j['invoice_custom'])['terms']),
     invoiceDueDate: _teks(j['invoice_due_date'] ??
@@ -1943,18 +1944,31 @@ Future<Map<String, dynamic>> _getSemuaHalaman(String path,
 /// Peserta semua trip dengan konkurensi terbatas (4 trip sekaligus),
 /// bukan Future.wait tak terbatas yang membebani RAM/jaringan.
 Future<List<dynamic>> _muatPesertaSemuaTrip(List<int> tripIds,
-    Future<dynamic> Function(String, Future<dynamic>) aman) async {
+    Future<dynamic> Function(String, Future<dynamic>) aman, dynamic tripsJson) async {
   final hasil = List<dynamic>.filled(tripIds.length, null);
-  for (var i = 0; i < tripIds.length; i += 4) {
-    final potongan = tripIds.skip(i).take(4).toList();
-    final sebagian = await Future.wait<dynamic>([
-      for (final id in potongan)
-        aman('Peserta trip #$id',
-            _getSemuaHalaman('/api/trips/$id/participants', perHalaman: 200)),
-    ]);
-    for (var j = 0; j < potongan.length; j++) {
-      hasil[i + j] = sebagian[j];
+  final data = <int, List<dynamic>>{};
+  for (final trip in _daftar(_peta(tripsJson)['data'])) {
+    if (trip is Map && trip['participants'] is List) {
+      final rows = _daftar(trip.remove('participants'));
+      if (rows.length == _angka(trip['participants_count'])) data[_angka(trip['id'])] = rows;
     }
+  }
+  final missing = <int>[];
+  for (var i = 0; i < tripIds.length; i++) {
+    final rows = data[tripIds[i]];
+    if (rows == null) {
+      missing.add(i);
+    } else {
+      hasil[i] = {'data': rows};
+    }
+  }
+  for (var i = 0; i < missing.length; i += 4) {
+    final indices = missing.skip(i).take(4);
+    await Future.wait(indices.map((index) async {
+      final id = tripIds[index];
+      hasil[index] = await aman('Peserta trip #$id',
+          _getSemuaHalaman('/api/trips/$id/participants', perHalaman: 200));
+    }));
   }
   return hasil;
 }
@@ -2020,7 +2034,7 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
   }
   dynamic tripsJson;
   try {
-    tripsJson = await _getSemuaHalaman('/api/trips');
+    tripsJson = await _getSemuaHalaman('/api/trips?include_participants=1', perHalaman: 25);
   } on ApiException catch (e) {
     if (!e.unauthorized && await bukaCacheOffline()) return;
     rethrow;
@@ -2040,7 +2054,7 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
   }
   // Semua request lain jalan bersamaan, bukan sekuensial N+1.
   final hasil = await Future.wait<dynamic>([
-    _muatPesertaSemuaTrip(tripIds, aman),
+    _muatPesertaSemuaTrip(tripIds, aman, tripsJson),
     aman('Notifikasi',
         _getSemuaHalaman('/api/notifications', maksHalaman: 3)),
     aman('Reminder', ApiClient.get('/api/reminders')),
@@ -2132,12 +2146,12 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
   }
   var pesertaGagal = false;
   if (bagian.contains('peserta') || bagian.contains('trip')) {
-    final tripsJson = await _getSemuaHalaman('/api/trips');
+    final tripsJson = await _getSemuaHalaman('/api/trips?include_participants=1', perHalaman: 25);
     final tripIds = <int>[
       for (final raw in _daftar(_peta(tripsJson)['data']))
         if (raw is Map) _angka(raw['id']),
     ];
-    final pesertaHasil = await _muatPesertaSemuaTrip(tripIds, aman);
+    final pesertaHasil = await _muatPesertaSemuaTrip(tripIds, aman, tripsJson);
     pesertaGagal = pesertaHasil.any((h) => h == null);
     final pesertaLama = _peta(snap['peserta']);
     snap['trips'] = tripsJson;
@@ -3809,6 +3823,8 @@ class _InvoiceSheet extends StatelessWidget {
                 style: teks.copyWith(fontWeight: FontWeight.w700)),
             Text('Total  Rp ${_fmt(p.total)}',
                 style: teks.copyWith(fontWeight: FontWeight.w700)),
+            Text('Status: ${p.status.toUpperCase()}', style: teks),
+            if (p.refundAmount > 0) Text('Refund  Rp ${_fmt(p.refundAmount)}', style: teks),
             Text('Paid  Rp ${_fmt(p.dibayar)}', style: teks),
             Text('Balance Due  Rp ${_fmt(sisa)}',
                 style: const TextStyle(
@@ -4898,7 +4914,7 @@ class ManualInvoice {
       category: _teks(j['category']),
       invoiceDate: _teks(j['invoice_date']),
       dueDate: _teks(j['due_date']),
-      paidDate: _teks(j['paid_date']),
+      paidDate: _teks(j.containsKey('manual_paid_date') ? j['manual_paid_date'] : j['paid_date']),
       items: items,
       subtotal: subtotal,
       discountPercent: discountPercent,
@@ -6315,7 +6331,7 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
     _jatuhTempo = inv == null
         ? kini.add(const Duration(days: 7))
         : DateTime.tryParse(inv.dueDate);
-    _tanggalBayar = DateTime.tryParse(inv?.paidDate ?? '') ?? kini;
+    _tanggalBayar = inv == null ? kini : DateTime.tryParse(inv.paidDate);
     if (inv != null) {
       _klien.text = inv.clientName;
       _wa.text = inv.clientWhatsapp;
@@ -6754,6 +6770,8 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
       // Edit: paid saat form dibuka, agar kwitansi yang masuk setelah
       // form dibuka tidak tertimpa form lama (semantik server/web).
       if (_edit) 'expected_paid': widget.invoice!.paid,
+      'manual_paid_date': _paid > 0 && _tanggalBayar != null
+          ? tanggalIso(_tanggalBayar!) : null,
       'paid_date': _paid > 0 && _tanggalBayar != null
           ? tanggalIso(_tanggalBayar!)
           : null,
@@ -7006,7 +7024,7 @@ class _InvoiceAdvanceFormPageState extends State<InvoiceAdvanceFormPage> {
                   'WhatsApp klien (opsional)',
                   _wa,
                   kunci: const ValueKey('advance-wa'),
-                  placeholder: 'Contoh: 0859-3000-5544',
+                  placeholder: 'Contoh: 0800-0000-0001',
                   keyboard: TextInputType.phone,
                   onChanged: (_) => setState(() {}),
                 ),
@@ -9175,7 +9193,7 @@ class _FormDokumenTempleState extends State<_FormDokumenTemple> {
                   widget.labelWa,
                   _wa,
                   kunci: const ValueKey('temple-wa'),
-                  placeholder: 'Contoh: 0859-3000-5544',
+                  placeholder: 'Contoh: 0800-0000-0001',
                   keyboard: TextInputType.phone,
                 ),
                 const Text(
@@ -11984,7 +12002,7 @@ class _ReceiptFormPageState extends State<ReceiptFormPage> {
                   'WhatsApp klien (opsional)',
                   _wa,
                   kunci: const ValueKey('receipt-wa'),
-                  placeholder: 'Contoh: 0859-3000-5544',
+                  placeholder: 'Contoh: 0800-0000-0001',
                   keyboard: TextInputType.phone,
                 ),
                 kolomForm(
@@ -14591,8 +14609,6 @@ class _MarketingPageState extends State<MarketingPage> {
     final judul = TextEditingController(text: k?.judul ?? '');
     final caption = TextEditingController(text: k?.caption ?? '');
     final views = TextEditingController(text: k == null ? '' : '${k.views}');
-    final engagement =
-        TextEditingController(text: k == null ? '' : '${k.engagement}');
     final likes = TextEditingController(text: k == null ? '' : '${k.likes}');
     final comments =
         TextEditingController(text: k == null ? '' : '${k.comments}');
@@ -14724,15 +14740,27 @@ class _MarketingPageState extends State<MarketingPage> {
                     style: TextStyle(color: ink, fontSize: 12.5, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
                 kolomForm('Views', views, keyboard: TextInputType.number),
-                kolomForm('Engagement total', engagement, keyboard: TextInputType.number),
+                AnimatedBuilder(
+                  animation: Listenable.merge([likes, comments, shares, saves]),
+                  builder: (_, _) {
+                    final total = angkaDari(likes.text) + angkaDari(comments.text) +
+                        angkaDari(shares.text) + angkaDari(saves.text);
+                    return Text('Engagement total: $total', style: cardTitle);
+                  },
+                ),
                 kolomForm('Likes', likes, keyboard: TextInputType.number),
                 kolomForm('Komentar', comments, keyboard: TextInputType.number),
                 kolomForm('Share', shares, keyboard: TextInputType.number),
                 kolomForm('Save', saves, keyboard: TextInputType.number),
                 kolomForm('Follower baru dari konten ini', follower,
                     keyboard: TextInputType.number),
-                tombolUtama(k == null ? 'Simpan Konten' : 'Simpan Perubahan',
-                    () => Navigator.pop(ctx, true)),
+                tombolUtama(k == null ? 'Simpan Konten' : 'Simpan Perubahan', () {
+                  if (status == 'Terjadwal' && jadwal == null) {
+                    _info(ctx, 'Atur tanggal dan jam tayang atau simpan sebagai draf.');
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                }),
                 const SizedBox(height: 8),
                 tombolUtama('Batal', () => Navigator.pop(ctx, false),
                     warna: azure.withValues(alpha: 0.10), teks: ink),
@@ -14757,7 +14785,6 @@ class _MarketingPageState extends State<MarketingPage> {
       if (status == 'Terposting')
         'posted_at': (k?.postedAt ?? DateTime.now()).toIso8601String(),
       'views': angkaDari(views.text),
-      'engagement': angkaDari(engagement.text),
       'likes': angkaDari(likes.text),
       'comments': angkaDari(comments.text),
       'shares': angkaDari(shares.text),
@@ -16799,7 +16826,7 @@ Future<void> lunasiPeserta(
   final bodyLunas = <String, dynamic>{
     'method': metode,
     'paid_at': tanggalIso(tanggal),
-    if (catatan.text.trim().isNotEmpty) 'note': catatan.text.trim(),
+    'note': catatan.text.trim().isEmpty ? null : catatan.text.trim(),
   };
   final kunciIdem = kunciIdempotencyStabil('lunas-${p.id}', bodyLunas);
   String pesan = '';
@@ -17039,6 +17066,8 @@ List<String> barisInvoicePdf(Peserta p) {
     'Total: ${rp(p.total)}',
     'Paid: ${rp(p.dibayar)}',
     'Balance Due: ${rp(p.sisaBayar)}',
+    'Status: ${p.status.toUpperCase()}',
+    if (p.refundAmount > 0) 'Refund: ${rp(p.refundAmount)}',
     '',
     if (v('bank_name').isNotEmpty || v('bank_account_number').isNotEmpty)
       'Payment: ${v('bank_name')} ${v('bank_account_number')}'
@@ -17064,7 +17093,7 @@ Future<void> customInvoiceDialog(BuildContext context, Peserta p,
   final deskripsi = TextEditingController(text: p.invoiceCustomDescription);
   final jatuhTempo = TextEditingController(text: p.invoiceDueDate);
   final terms = TextEditingController(text: p.invoiceCustomTerms);
-  final catatan = TextEditingController();
+  final catatan = TextEditingController(text: p.invoiceCustomNote);
   final kirim = await showCupertinoModalPopup<bool>(
     context: context,
     builder: (ctx) => Container(
@@ -17344,7 +17373,9 @@ Future<void> refundPeserta(
 /// Sheet reschedule: pilih trip tujuan, konfirmasi, pindahkan peserta.
 Future<void> reschedulePeserta(
     BuildContext context, Peserta p, VoidCallback? onChanged) async {
-  final tujuan = liveTrips.where((t) => t.id != p.tripId).toList();
+  final hariIni = DateUtils.dateOnly(DateTime.now().toUtc().add(const Duration(hours: 7)));
+  final tujuan = liveTrips.where((t) => t.id != p.tripId && !t.isTemplate &&
+      !(t.berangkat?.isBefore(hariIni) ?? false)).toList();
   if (tujuan.isEmpty) {
     _info(context, 'Tidak ada trip lain untuk tujuan reschedule.');
     return;
@@ -17944,7 +17975,7 @@ class _PesertaFormPageState extends State<PesertaFormPage> {
               kolomForm('Nama peserta', nama,
                   placeholder: 'Nama lengkap pemesan'),
               kolomForm('Nomor WhatsApp', wa,
-                  placeholder: 'Contoh: 0859-3000-5544',
+                  placeholder: 'Contoh: 0800-0000-0001',
                   keyboard: TextInputType.phone),
               kolomForm('Jumlah orang', jumlah,
                   placeholder: '1', keyboard: TextInputType.number),
@@ -18076,11 +18107,12 @@ HasilParseCsvPeserta parseCsvPesertaDetail(String teks) {
   final adaHeader =
       header.contains('nama') || header.contains('name');
   int idx(List<String> namaKolom, int bawaan) {
+    if (!adaHeader) return bawaan;
     for (final n in namaKolom) {
       final i = header.indexOf(n);
       if (i >= 0) return i;
     }
-    return adaHeader ? -1 : bawaan;
+    return -1;
   }
 
   final iNama = idx(['nama', 'name'], 0);
@@ -18106,16 +18138,9 @@ HasilParseCsvPeserta parseCsvPesertaDetail(String teks) {
   bool barisContoh(List<String> r) {
     final nama = sel(r, iNama).trim().toLowerCase();
     final wa = sel(r, iWa).replaceAll(RegExp(r'\D'), '');
-    return nama == 'contoh peserta' ||
-        nama == 'contoh kedua' ||
-        // Baris contoh template resmi backend (unduhan CSV).
-        nama == 'contoh nama' ||
-        wa == '085900000001' ||
-        wa == '085900000002' ||
-        wa == '6285900000001' ||
-        wa == '6285900000002' ||
-        wa == '081234567890' ||
-        wa == '6281234567890';
+    return (nama == 'contoh peserta' && normalisasiWa(wa) == '6285900000001') ||
+        (nama == 'contoh kedua' && normalisasiWa(wa) == '6285900000002') ||
+        (nama == 'contoh nama' && normalisasiWa(wa) == '6281234567890');
   }
 
   final rows = <Map<String, dynamic>>[];
@@ -18406,17 +18431,21 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
     final rowsPreview = detailPreview.rows;
     final galatPreview = detailPreview.galatBaris;
     final terbaca = rowsPreview.length;
-    final waDiFile = <String>{};
-    final waSudahAda = {
-      for (final p in livePeserta.where((e) => e.tripId == tripId))
-        normalisasiWa(p.wa),
+    String key(String name, String wa) =>
+        '${name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ')}|${normalisasiWa(wa)}';
+    final diFile = <String>{};
+    final sudahAda = {
+      for (final p in livePeserta.where((e) => e.tripId == tripId && !e.refund))
+        key(p.nama, p.wa),
     };
     String statusBaris(Map<String, dynamic> r) {
       final wa = normalisasiWa(_teks(r['whatsapp']));
-      if (_teks(r['name']).trim().isEmpty) return '⚠ nama kosong';
+      final name = _teks(r['name']).trim();
+      if (name.isEmpty) return '⚠ nama kosong';
       if (wa.length < 9) return '⚠ nomor WA tidak valid';
-      if (!waDiFile.add(wa)) return '⚠ duplikat di file';
-      if (waSudahAda.contains(wa)) return '⚠ WA sudah ada di trip ini';
+      final peserta = key(name, wa);
+      if (sudahAda.contains(peserta)) return '⚠ peserta sudah ada di trip ini';
+      if (!diFile.add(peserta)) return '⚠ duplikat di file';
       return 'siap';
     }
     final statusPreview = [for (final r in rowsPreview) statusBaris(r)];

@@ -31,7 +31,7 @@
                 @endforeach
             </select></div>
         <div><label>Nama klien</label><input name="client_name" maxlength="150" value="{{ old('client_name') }}" placeholder="Wajib bila kwitansi bebas"></div>
-        <div><label>WhatsApp</label><input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" value="{{ old('client_whatsapp') }}"></div>
+        <div><label>WhatsApp</label><input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh 62, +62, spasi, atau strip" maxlength="20" value="{{ old('client_whatsapp') }}"></div>
         <div><label>Nominal diterima (Rp) *</label><input name="amount" id="receipt-amount" type="number" min="1" step="1" required value="{{ old('amount') }}">
             <div class="muted" id="receipt-balance-hint"></div></div>
         <div><label>Metode</label>

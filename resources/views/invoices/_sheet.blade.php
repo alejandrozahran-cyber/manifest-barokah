@@ -54,7 +54,7 @@
       @if (array_key_exists('due_date', $inv))
       <div class="meta-row" data-pv-line="due_date" @if (empty($inv['due_date'])) style="display:none" @endif><span class="meta-label">Due Date</span><span class="meta-value" data-pv="due_date">{{ $inv['due_date'] ?? '' }}</span></div>
       @endif
-      <div class="meta-row"><span class="meta-label">Status</span><span class="meta-value"><span class="status-pill {{ $statusKey }}">{{ strtoupper($statusLabel) }}</span></span></div>
+      <div class="meta-row"><span class="meta-label">Status</span><span class="meta-value"><span class="status-pill {{ $statusKey }}">{{ strtoupper($statusKey === 'overdue' ? 'Jatuh Tempo' : $statusLabel) }}</span></span></div>
     </div>
   </div>
   <table class="items">
@@ -96,7 +96,10 @@
       <tr data-pv-line="tax" @if (empty($inv['tax_amount'])) style="display:none" @endif><td data-pv="tax_label">Pajak{{ isset($inv['tax_percent']) && $inv['tax_percent'] !== null ? ' ('.$fmtQty($inv['tax_percent']).'%)' : '' }}</td><td>Rp <span data-pv="tax">{{ $fmt($inv['tax_amount'] ?? 0) }}</span></td></tr>
       @endif
       <tr class="total-row"><td class="lbl">Total</td><td><b>Rp <span data-pv="total">{{ $fmt($inv['total']) }}</span></b></td></tr>
-      <tr><td data-pv="paid_label">Paid{{ !empty($inv['paid_date']) ? ' ('.$inv['paid_date'].')' : '' }}</td><td>Rp <span data-pv="paid">{{ $fmt($inv['paid']) }}</span></td></tr>
+      <tr><td data-pv="paid_label">{{ !empty($inv['refund_amount']) ? 'Dibayar bersih' : 'Paid' }}{{ !empty($inv['paid_date']) ? ' ('.$inv['paid_date'].')' : '' }}</td><td>Rp <span data-pv="paid">{{ $fmt($inv['paid']) }}</span></td></tr>
+      @if (!empty($inv['refund_amount']))
+        <tr><td>Pengembalian dana</td><td>Rp {{ $fmt($inv['refund_amount']) }}</td></tr>
+      @endif
       <tr class="balance-row"><td class="lbl balance">Balance Due</td><td class="balance">Rp <span data-pv="balance">{{ $fmt($inv['balance']) }}</span></td></tr>
     </table>
   </div>

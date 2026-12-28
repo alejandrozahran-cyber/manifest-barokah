@@ -50,7 +50,7 @@ window.__sigRetry = function (img) {
   .sheet .meta-row .meta-value{text-align:right;font-weight:600;overflow-wrap:anywhere}
   .sheet .invmeta .no{color:var(--inv-green);font-weight:800;font-size:16.5px}
   .sheet table.items{width:100%;border-collapse:separate;border-spacing:0;margin:22px 0 6px;font-variant-numeric:tabular-nums}
-  .sheet table.items th{background:linear-gradient(90deg,#0a7a55,#0b8a6d);color:#fff;text-align:left;
+  .sheet table.items th{background:linear-gradient(90deg,#0a7a55,#07684f);color:#fff;text-align:left;
     padding:10px 12px;font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;white-space:nowrap}
   .sheet table.items th:first-child{border-radius:10px 0 0 0}
   .sheet table.items th:last-child{border-radius:0 10px 0 0}
@@ -130,6 +130,21 @@ window.__sigRetry = function (img) {
     .sheet table.totals td:first-child{padding-right:14px;white-space:normal}
     .sheet .terms{max-width:100%}
     .sheet .sign{min-width:0;width:min(220px,100%);align-self:flex-end}
+  }
+  .sheet .status-pill.refund,.sheet .status-pill.invalid{background:#fff0ed;color:#912416;border-color:#c77261}
+  @media screen and (max-width:520px){
+    .sheet table.items,.sheet table.items tbody,.sheet table.items tr{display:block;width:100%}
+    .sheet table.items thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    .sheet table.items tbody tr{border:1px solid var(--inv-line);border-radius:10px;overflow:hidden;margin:10px 0}
+    .sheet table.items td:first-child{display:block;background:#07684f;color:white;font-weight:700;padding:10px}
+    .sheet table.items td.num{display:flex;justify-content:space-between;gap:8px;white-space:normal;overflow-wrap:anywhere;padding:9px 10px}
+    .sheet table.items td:nth-child(2)::before{content:"Jumlah"}
+    .sheet table.items td:nth-child(3)::before{content:"Harga"}
+    .sheet table.items td:nth-child(4)::before{content:"Total";font-weight:700}
+    .sheet table.totals td{white-space:normal;overflow-wrap:anywhere}
+    .sheet .meta-row{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px}
+    .sheet .meta-row .meta-label{white-space:normal}
+    .sheet .status-pill{padding:4px 7px;letter-spacing:0}
   }
   @media print{
     @page{size:A4;margin:12mm}

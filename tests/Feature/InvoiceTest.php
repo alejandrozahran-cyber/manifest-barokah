@@ -27,7 +27,7 @@ class InvoiceTest extends TestCase
             'meeting_points' => "Bundaran Sukaraja\nAlun-alun Cisaat",
         ]);
         $participant = $trip->participants()->create([
-            'name' => 'Zahran', 'whatsapp' => '081200000000', 'pax' => 3,
+            'name' => 'Peserta Uji', 'whatsapp' => '080000000001', 'pax' => 3,
             'meeting_point' => 'Alun-alun Cisaat', 'lead_source' => 'Instagram',
         ]);
         $participant->payments()->create(['amount' => 500000, 'paid_at' => '2026-12-16', 'note' => 'DP']);
@@ -41,10 +41,10 @@ class InvoiceTest extends TestCase
         $this->assertMatchesRegularExpression('/^\d{11}$/', $p->invoiceNumber());
         $this->assertSame($p->invoiceNumber(), $p->fresh()->invoiceNumber()); // nomor acak tetap sama, tidak berubah tiap dibuka
         $text = $p->invoiceText();
-        foreach (['Zahran','Open Trip Dufan Ancol','17 Januari 2027','3 orang','Alun-alun Cisaat','Rp1.035.000','Rp500.000','Rp535.000','SUDAH DP'] as $needle) {
+        foreach (['Peserta Uji','Open Trip Dufan Ancol','17 Januari 2027','3 orang','Alun-alun Cisaat','Rp1.035.000','Rp500.000','Rp535.000','SUDAH DP'] as $needle) {
             $this->assertStringContainsString($needle, $text);
         }
-        $this->assertStringStartsWith('https://wa.me/6281200000000?text=', $p->invoiceLink());
+        $this->assertStringStartsWith('https://wa.me/6280000000001?text=', $p->invoiceLink());
         $this->assertStringContainsString(urlencode('Rp535.000'), $p->invoiceLink());
     }
 
@@ -61,11 +61,11 @@ class InvoiceTest extends TestCase
         $this->actingAs($admin)->get(route('participants.invoice', $p))
             ->assertOk()->assertSee($p->invoiceNumber())->assertSee('INVOICE')
             ->assertSee('PT BINA BAROKAH SEJAHTERA')->assertSee('BAROKAH TOUR INDONESIA')
-            ->assertSee('Jl. Bhayangkara Gotong Royong, Gg. Kencana No. 30, Sukabumi')
-            ->assertSee('085930005544')->assertDontSee('Bandung')
-            ->assertSee('Open Trip Dufan Ancol (3 pax) an Zahran')->assertSee('Bill To')
+            ->assertSee(\App\Models\InvoiceSetting::defaults()['address'])
+            ->assertSee(\App\Models\InvoiceSetting::defaults()['mobile'])->assertDontSee('Bandung')
+            ->assertSee('Open Trip Dufan Ancol (3 pax) an Peserta Uji')->assertSee('Bill To')
             ->assertSee('Keterangan')->assertSee('345.000,00')->assertSee('1.035.000,00')
-            ->assertSee('Payment Instructions')->assertSee('BANK MANDIRI 1820001197300')
+            ->assertSee('Payment Instructions')->assertSee(\App\Models\InvoiceSetting::defaults()['bank_name'].' '.\App\Models\InvoiceSetting::defaults()['bank_account_number'])
             ->assertSee('Subtotal')->assertSee('Balance Due')->assertSee('535.000,00')
             ->assertSee('DP minimal 30')->assertSee('Syifa Indah')
             ->assertSee('Kirim Invoice via WA')->assertSee('Cetak / Simpan PDF')
@@ -100,39 +100,39 @@ class InvoiceTest extends TestCase
         $this->get(route('invoice-settings.edit'))->assertRedirect('/login');
         $this->actingAs($admin)->get(route('invoice-settings.edit'))
             ->assertOk()->assertSee('Pengaturan Invoice')
-            ->assertSee('Jl. Bhayangkara Gotong Royong, Gg. Kencana No. 30, Sukabumi')
+            ->assertSee(\App\Models\InvoiceSetting::defaults()['address'])
             ->assertSee('Profil Penanda Tangan');
 
         $this->actingAs($admin)->put(route('invoice-settings.update'), [
             'company_name' => 'PT BINA BAROKAH SEJAHTERA',
             'brand_name' => 'BAROKAH TOUR INDONESIA',
             'address' => 'Jl. Contoh Custom No. 1, Sukabumi',
-            'mobile' => '081200000000', 'telephone' => '', 'email' => 'admin@contoh.id',
-            'website' => '', 'bank_name' => 'BANK BRI',
-            'bank_account_number' => '1234567890', 'bank_account_name' => 'PT CONTOH',
+            'mobile' => '080000000001', 'telephone' => '', 'email' => 'admin@example.test',
+            'website' => '', 'bank_name' => 'BANK UJI',
+            'bank_account_number' => '0000000000', 'bank_account_name' => 'PT CONTOH',
             'terms' => "- DP minimal 50 %\n- Pelunasan H-3",
             'signer_name' => 'Syifa Indah',
         ])->assertRedirect(route('invoice-settings.edit'));
 
         $this->actingAs($admin)->get(route('participants.invoice', $p))
             ->assertOk()->assertSee('Jl. Contoh Custom No. 1, Sukabumi')
-            ->assertSee('081200000000')->assertSee('BANK BRI 1234567890')
+            ->assertSee('080000000001')->assertSee('BANK UJI 0000000000')
             ->assertSee('a.n PT CONTOH')->assertSee('DP minimal 50')
             ->assertDontSee('www.barokahtour.com');
-        $this->assertStringContainsString('BANK BRI 1234567890', $p->fresh()->invoiceText());
+        $this->assertStringContainsString('BANK UJI 0000000000', $p->fresh()->invoiceText());
     }
 
     public function test_issued_by_recorded_and_customizable_per_invoice_with_signer_profile(): void
     {
         [$admin, , $p] = $this->scenario();
-        $admin->update(['name' => 'Zahran Admin']);
+        $admin->update(['name' => 'Peserta Uji Admin']);
         // Pertama diterbitkan (POST): pembuat = admin login, penanda tangan default Syifa Indah + TTD.
         $this->actingAs($admin)->post(route('participants.invoice.issue', $p))->assertRedirect();
         $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
-            ->assertSee('Dibuat oleh: Zahran Admin')->assertSee('Syifa Indah')
+            ->assertSee('Dibuat oleh: Peserta Uji Admin')->assertSee('Syifa Indah')
             // TTD default privat lewat signed URL, bukan file publik.
             ->assertSee('tanda-tangan/')->assertDontSee('images/tanda-tangan-syifa.jpg');
-        $this->assertSame('Zahran Admin', $p->fresh()->invoice_issued_by);
+        $this->assertSame('Peserta Uji Admin', $p->fresh()->invoice_issued_by);
 
         // Upload profil penanda tangan baru (PNG transparan) lalu pilih per invoice.
         $png = UploadedFile::fake()->image('ttd-admin.png', 300, 120);
@@ -145,23 +145,23 @@ class InvoiceTest extends TestCase
         $this->assertFileExists(storage_path('app/'.$profile->signature_path));
 
         $this->actingAs($admin)->put(route('participants.invoice.update', $p), [
-            'invoice_issued_by' => 'Teh Syifa',
+            'invoice_issued_by' => 'Admin Uji',
             'invoice_signer_id' => $profile->id,
             'invoice_signer_name' => '',
         ])->assertRedirect(route('participants.invoice', $p));
 
         $fresh = $p->fresh();
-        $this->assertSame('Teh Syifa', $fresh->invoice_issued_by);
+        $this->assertSame('Admin Uji', $fresh->invoice_issued_by);
         $this->assertSame('Admin Lain', $fresh->invoiceSigner());
         $this->assertStringContainsString('/tanda-tangan/'.$profile->id, $fresh->invoiceSignatureUrl());
-        $this->assertStringContainsString('Dibuat oleh: Teh Syifa', $fresh->invoiceText());
+        $this->assertStringContainsString('Dibuat oleh: Admin Uji', $fresh->invoiceText());
         $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
-            ->assertSee('Dibuat oleh: Teh Syifa')->assertSee('Admin Lain')
+            ->assertSee('Dibuat oleh: Admin Uji')->assertSee('Admin Lain')
             ->assertSee('/tanda-tangan/'.$profile->id, false);
 
         // Nama manual melepas profil (gambar TTD orang lain tidak ikut).
         $this->actingAs($admin)->put(route('participants.invoice.update', $p), [
-            'invoice_issued_by' => 'Teh Syifa',
+            'invoice_issued_by' => 'Admin Uji',
             'invoice_signer_id' => $profile->id,
             'invoice_signer_name' => 'Nama Manual',
         ]);
@@ -180,10 +180,10 @@ class InvoiceTest extends TestCase
         $auth = ['Authorization' => 'Bearer '.$token];
 
         $this->withHeaders($auth)->getJson('/api/invoice-settings')->assertOk()
-            ->assertJsonPath('data.address', 'Jl. Bhayangkara Gotong Royong, Gg. Kencana No. 30, Sukabumi')
-            ->assertJsonPath('data.mobile', '085930005544');
-        $this->withHeaders($auth)->putJson('/api/invoice-settings', ['mobile' => '081299988877'])
-            ->assertOk()->assertJsonPath('data.mobile', '081299988877');
+            ->assertJsonPath('data.address', \App\Models\InvoiceSetting::defaults()['address'])
+            ->assertJsonPath('data.mobile', \App\Models\InvoiceSetting::defaults()['mobile']);
+        $this->withHeaders($auth)->putJson('/api/invoice-settings', ['mobile' => '080000000002'])
+            ->assertOk()->assertJsonPath('data.mobile', '080000000002');
 
         $this->withHeaders($auth)->getJson('/api/invoice-signers')->assertOk()
             ->assertJsonPath('data.0.name', 'Syifa Indah')
@@ -199,7 +199,7 @@ class InvoiceTest extends TestCase
 
         // Pengaturan Invoice: form edit + preview live di sampingnya.
         $this->actingAs($admin)->get(route('invoice-settings.edit'))->assertOk()
-            ->assertSee('Preview Invoice (live)')
+            ->assertSee('Pratinjau Invoice (langsung)')
             ->assertSee('data-invoice-sheet', false)
             ->assertSee('data-pv="company_name"', false)
             ->assertSee('data-pv="bank_line"', false)
@@ -211,8 +211,8 @@ class InvoiceTest extends TestCase
         // Custom per invoice: form edit + lembar invoice preview live,
         // opsi profil membawa nama + gambar TTD untuk JS.
         $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
-            ->assertSee('Edit / Custom invoice ini')
-            ->assertSee('Preview invoice berubah langsung mengikuti editan')
+            ->assertSee('Edit / Sesuaikan invoice ini')
+            ->assertSee('Pratinjau invoice berubah langsung mengikuti editan')
             ->assertSee('data-invoice-sheet', false)
             ->assertSee('data-name="Syifa Indah"', false)
             ->assertSee('name="invoice_issued_by"', false)

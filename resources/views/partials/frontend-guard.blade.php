@@ -239,7 +239,7 @@
 (function () {
   var fieldErrors = @json($errors->toArray() ?? []);
   var oldInput = @json(session()->getOldInput() ?? []);
-  var WA_PATTERN = '(\\+62|0)[0-9\\s\\(\\)\\-]{7,18}';
+  var WA_PATTERN = '(\\+62|62|0)[0-9\\s\\(\\)\\-]{7,18}';
   var WA_TITLE = 'Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip';
 
   function isFinancial(form) {
@@ -399,7 +399,7 @@
 
   function waPatterns() {
     document.querySelectorAll('input[name="whatsapp"],input[name$="_whatsapp"],input[name="mobile"]').forEach(function (input) {
-      if (!input.getAttribute('pattern')) input.setAttribute('pattern', WA_PATTERN);
+      input.setAttribute('pattern', WA_PATTERN);
       if (!input.getAttribute('title')) input.setAttribute('title', WA_TITLE);
       if (!input.getAttribute('type') || input.getAttribute('type') === 'text') input.setAttribute('type', 'tel');
       input.setAttribute('inputmode', 'tel');
@@ -544,16 +544,11 @@
     var text = String(value == null ? '' : value).trim()
       .replace(/^rp\.?\s*/i, '').replace(/\s+/g, '');
     if (text === '') return '';
-    if (text.indexOf(',') >= 0) {
-      var parts = text.split(',');
-      var intPart = parts[0].replace(/\./g, '');
-      var decPart = parts.slice(1).join('');
-      if (/^0*$/.test(decPart)) return intPart;
-      return intPart + '.' + decPart;
-    }
-    if (/^-?\d{1,3}(\.\d{3})+$/.test(text)) return text.replace(/\./g, '');
-    return text;
+    // Hanya nol di belakang koma yang boleh diabaikan. Tolak pemisah tidak lengkap.
+    var match = /^(-?(?:\d+|\d{1,3}(?:\.\d{3})+))(?:,0{1,2})?$/.exec(text);
+    return match ? match[1].replace(/\./g, '') : text;
   }
+  if (typeof window !== 'undefined') window.manifestMoney = normalizeMoney;
   function moneyInputs() {
     return Array.prototype.filter.call(
       document.querySelectorAll('input'), function (el) {
@@ -601,17 +596,11 @@
         el.setAttribute('inputmode', 'numeric');
       }
     });
-    // Capture phase: normalisasi SEBELUM handler preview halaman
-    // membaca nilai pada event input yang sama.
+    // Jangan ubah nilai atau posisi kursor di tengah pengetikan.
     document.addEventListener('input', function (e) {
       var el = e.target;
       if (!el || el.tagName !== 'INPUT') return;
       if (el.dataset.money === '1') {
-        var normalized = normalizeMoney(el.value);
-        // Hanya timpa bila bentuk ribuan sudah lengkap, supaya
-        // mengetik "345." tidak melompat.
-        if (/^-?\d{1,3}(\.\d{3})+(,\d*)?$/.test(el.value.trim())
-            || /^-?\d+,\d+$/.test(el.value.trim())) el.value = normalized;
         validateMoney(el);
       } else if (el.type === 'number' && el.step && el.step !== '1'
           && el.value.indexOf(',') >= 0) {

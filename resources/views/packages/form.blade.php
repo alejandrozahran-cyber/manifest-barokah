@@ -51,7 +51,7 @@
 </div>
 
 <div class="card"><h2 style="margin-top:0">Rincian Biaya — dari Harga Vendor</h2>
-<p class="muted">Pilih item dari database Harga Vendor agar harga dan sumbernya akurat. Item manual tanpa vendor tersimpan sebagai draft belum terverifikasi dan memblokir export PDF. Kosongkan nama untuk menghapus baris.</p>
+<p class="muted">Pilih item dari database Harga Vendor agar harga dan sumbernya akurat. Item manual tanpa vendor tersimpan sebagai draft belum terverifikasi dan memblokir export PDF. Untuk harga per kamar per malam, isi jumlah malam. Hapus baris yang tidak dipakai.</p>
 <div id="items">
 @php($rows = $package->exists && $package->items->isNotEmpty() ? $package->items : collect([null,null,null]))
 @foreach($rows as $i => $item)
@@ -71,7 +71,8 @@
 <div><label>Qty (per unit)</label><input name="items[{{ $i }}][quantity]" type="number" step="0.01" min="0" value="{{ $item->quantity ?? 1 }}"></div>
 <div><label>Pengali (mis. 5x makan)</label><input name="items[{{ $i }}][multiplier]" type="number" min="1" value="{{ $item->multiplier ?? 1 }}"></div>
 </div>
-@if($item)<div class="muted">Snapshot: {{ \App\Support\Rupiah::format($item->unit_price) }} • sumber {{ $item->source_vendor ?? 'belum jelas' }} {{ $item->source_date?->format('d-m-Y') }} @if($item->problem())<span class="badge belum">{{ $item->problem() }}</span>@endif</div>@endif
+<button type="button" class="btn ghost small" data-remove-item>Hapus baris</button>
+@if($item)<div class="muted" data-source>Snapshot: {{ \App\Support\Rupiah::format($item->unit_price) }} • sumber {{ $item->source_vendor ?? 'belum jelas' }} {{ $item->source_date?->format('d-m-Y') }} @if($item->problem())<span class="badge belum">{{ $item->problem() }}</span>@endif</div>@endif
 </div>
 @endforeach
 </div>
@@ -105,15 +106,43 @@
 <p><button class="btn">Simpan & Hitung</button></p>
 </form>
 <script>
-document.getElementById('add-item').addEventListener('click',function(){
-  var rows=document.querySelectorAll('.item-row');var clone=rows[rows.length-1].cloneNode(true);
-  var idx=rows.length;
-  clone.querySelectorAll('[name]').forEach(function(el){el.name=el.name.replace(/items\[\d+\]/,'items['+idx+']');if(el.tagName==='INPUT')el.value=el.name.includes('quantity')||el.name.includes('multiplier')?1:'';});
-  document.getElementById('items').appendChild(clone);bindVendor(clone);
+var itemContainer = document.getElementById('items');
+var blankItem = itemContainer.querySelector('.item-row').cloneNode(true);
+blankItem.querySelector('[data-source]')?.remove();
+blankItem.querySelectorAll('select').forEach(function (el) {
+  el.querySelectorAll('option').forEach(function (o, i) { o.defaultSelected = i === 0; });
+  el.selectedIndex = 0;
+});
+blankItem.querySelectorAll('input').forEach(function (el) {
+  el.defaultValue = el.value = /\[(quantity|multiplier)\]$/.test(el.name) ? '1' : '';
+});
+function renumberItems() {
+  itemContainer.querySelectorAll('.item-row').forEach(function (row, i) {
+    row.querySelectorAll('[name]').forEach(function (el) {
+      el.name = el.name.replace(/items\[\d+\]/, 'items[' + i + ']');
+    });
+  });
+}
+function addItem() {
+  var row = blankItem.cloneNode(true);
+  itemContainer.appendChild(row);
+  renumberItems();
+  bindVendor(row);
+  row.querySelector('select').focus();
+}
+document.getElementById('add-item').addEventListener('click', addItem);
+itemContainer.addEventListener('click', function (e) {
+  var button = e.target.closest('[data-remove-item]');
+  if (!button) return;
+  button.closest('.item-row').remove();
+  if (!itemContainer.querySelector('.item-row')) addItem();
+  else renumberItems();
 });
 function bindVendor(scope){scope.querySelectorAll('.vendor-select').forEach(function(sel){
   sel.addEventListener('change',function(){var o=sel.selectedOptions[0];var row=sel.closest('.item-row');
-    if(o&&o.dataset.name){row.querySelector('.item-name').value=o.dataset.name;}});
+    row.querySelector('[data-source]')?.remove();
+    row.querySelector('.item-name').value = o?.dataset.name || '';
+    if (o?.dataset.category) row.querySelector('select[name$="[category]"]').value = o.dataset.category;});
 });}
 bindVendor(document);
 </script>

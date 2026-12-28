@@ -50,8 +50,35 @@ class TripController extends Controller
             ->orderBy('departure_date')
             ->paginate($perPage);
 
+        // Hanya sertakan trip lengkap yang muat dalam anggaran halaman.
+        // Trip besar tetap menggunakan endpoint peserta berpaginasi.
+        $rows = $trips->getCollection();
+        $participants = collect();
+        $included = [];
+        if ($request->boolean('include_participants')) {
+            $remaining = 200;
+            foreach ($rows->sortBy('participants_count') as $trip) {
+                if ($trip->participants_count <= $remaining) {
+                    $included[$trip->id] = true;
+                    $remaining -= $trip->participants_count;
+                }
+            }
+            $participants = Participant::query()->whereIn('trip_id', array_keys($included))
+                ->with('payments', 'notes', 'seatAssignments', 'invoiceSignerProfile')
+                ->orderBy('id')->limit(201)->get()->groupBy('trip_id');
+        }
+
         return response()->json([
-            'data' => $trips->getCollection()->map(fn (Trip $trip) => $this->tripArray($trip))->values()->all(),
+            'data' => $rows->map(function (Trip $trip) use ($included, $participants) {
+                $row = $this->tripArray($trip);
+                $group = $participants->get($trip->id, collect());
+                if (isset($included[$trip->id]) && $group->count() === (int) $trip->participants_count) {
+                    $row['participants'] = $group->map(fn (Participant $p) =>
+                        $this->participantArray($p->setRelation('trip', $trip)))->values()->all();
+                }
+
+                return $row;
+            })->values()->all(),
             'meta' => [
                 'current_page' => $trips->currentPage(),
                 'per_page' => $trips->perPage(),

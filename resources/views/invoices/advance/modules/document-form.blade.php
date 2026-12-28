@@ -29,7 +29,7 @@
             <input name="{{ $party }}_name" required maxlength="150"
                    value="{{ old($party.'_name', $doc?->{$party.'_name'}) }}"></div>
         <div><label style="margin-top:0">WhatsApp</label>
-            <input name="{{ $party }}_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" maxlength="20" placeholder="08xxxxxxxxxx"
+            <input name="{{ $party }}_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh 62, +62, spasi, atau strip" maxlength="20" placeholder="08xxxxxxxxxx"
                    value="{{ old($party.'_whatsapp', $doc?->{$party.'_whatsapp'}) }}"></div>
         <div><label style="margin-top:0">Kategori / jenis</label>
             <input name="category" maxlength="100" list="kategori-list"
@@ -159,7 +159,7 @@
         return m ? BigInt(m[1]) * 100n + BigInt((m[2] || '').padEnd(2, '0') || '0') : null;
     }
     function intMoney(value) {
-        var text = String(value == null ? '' : value).trim();
+        var text = window.manifestMoney ? window.manifestMoney(value) : String(value ?? '').trim();
         if (text === '') return 0n;
         return /^\d+$/.test(text) ? BigInt(text) : null;
     }
@@ -216,7 +216,7 @@
         var total = taxBase + tax;
         var paid = el('paid') ? intMoney(raw('paid')) : 0n;
         if (paid === null || paid > MAX_MONEY) { invalid = true; paid = paid || 0n; }
-        if (discount > subtotal || total < 0n || total > MAX_MONEY || paid > total) invalid = true;
+        if (discount > subtotal || total <= 0n || total > MAX_MONEY || paid > total) invalid = true;
         previewValid = !invalid;
         el('sum-subtotal').textContent = rp(subtotal);
         el('sum-discount').textContent = '−' + rp(discount);

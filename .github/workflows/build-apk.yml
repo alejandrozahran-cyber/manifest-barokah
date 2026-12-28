@@ -4,15 +4,23 @@ name: Build APK Barokah Manifest
 # atau manual lewat tab Actions (tombol "Run workflow").
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "flutter/**"
+      - ".github/workflows/build-apk.yml"
   push:
     branches: [main]
     paths:
       - "flutter/**"
       - ".github/workflows/build-apk.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build-apk:
-    name: Build APK release
+    name: Uji Flutter dan APK internal
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -22,7 +30,9 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Pulihkan file biner (ikon + gradle wrapper)
-        run: python3 tool/restore_binaries.py
+        run: |
+          python3 tool/restore_binaries.py
+          python3 ../tool/restore_invoice_images.py
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -45,17 +55,18 @@ jobs:
       - name: Jalankan tes
         run: flutter test
 
-      # APK release ditandatangani debug key sampai keystore rilis
-      # Barokah diatur. Cukup untuk install manual di HP admin.
-      - name: Build APK release
-        run: flutter build apk --release
+      # Paket ini hanya untuk uji internal. Rilis resmi harus menggunakan
+      # REQUIRE_RELEASE_SIGNING=true dan keystore rilis di lingkungan distribusi.
+      - name: Build APK internal
+        if: github.event_name != 'pull_request'
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk barokah-manifest-internal.apk
 
-      - name: Siapkan artifact barokah-manifest.apk
-        run: cp build/app/outputs/flutter-apk/app-release.apk barokah-manifest.apk
-
-      - name: Upload artifact
+      - name: Upload APK internal
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: barokah-manifest-apk
-          path: flutter/barokah-manifest.apk
+          name: barokah-manifest-internal
+          path: flutter/barokah-manifest-internal.apk
           if-no-files-found: error

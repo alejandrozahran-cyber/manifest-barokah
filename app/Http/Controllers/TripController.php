@@ -50,9 +50,9 @@ class TripController extends Controller
     public function create(Request $request): View
     {
         $trip = new Trip();
-        $template = $request->integer('template');
+        $template = $request->query('template');
         $templates = config('trip_templates');
-        if (isset($templates[$template])) {
+        if (is_string($template) && ctype_digit($template) && isset($templates[$template])) {
             $trip->fill($templates[$template]);
         }
         return view('trips.form', ['trip' => $trip]);
@@ -76,7 +76,7 @@ class TripController extends Controller
             ->with('success', 'Trip berhasil dibuat.');
     }
 
-    public function show(Trip $trip): View
+    public function show(Trip $trip, Request $request): View
     {
         // Statistik dari agregat SQL; daftar peserta dipaginasi 50/halaman.
         $stats = \Illuminate\Support\Facades\DB::selectOne(
@@ -92,9 +92,14 @@ class TripController extends Controller
             'money_in' => (int) $stats->money_in,
             'money_outstanding' => (int) $stats->money_outstanding,
         ]);
+        $page = null;
+        $focus = $request->integer('peserta');
+        if ($focus > 0 && $trip->participants()->whereKey($focus)->exists()) {
+            $page = intdiv($trip->participants()->where('id', '<', $focus)->count(), 50) + 1;
+        }
         $participants = $trip->participants()
             ->with('payments', 'histories.fromTrip', 'histories.toTrip', 'seatAssignments', 'notes')
-            ->orderBy('id')->paginate(50);
+            ->orderBy('id')->paginate(50, page: $page);
         $participants->each(fn ($p) => $p->setRelation('trip', $trip));
 
         return view('trips.show', [
@@ -102,8 +107,9 @@ class TripController extends Controller
             'participants' => $participants,
             'stats' => $stats,
             'otherTrips' => Trip::where('id', '!=', $trip->id)
-                ->select('id', 'name', 'departure_date')
-                ->orderBy('departure_date')->limit(100)->get(),
+                ->where('departure_date', '>=', today()->toDateString())
+                ->select('id', 'name', 'departure_date', 'price_per_person')
+                ->orderBy('departure_date')->orderBy('id')->get(),
         ]);
     }
 

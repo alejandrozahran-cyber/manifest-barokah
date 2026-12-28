@@ -30,14 +30,14 @@ class ParticipantImport
         $first = fgets($handle);
         rewind($handle);
         $delimiter = substr_count((string) $first, ';') > substr_count((string) $first, ',') ? ';' : ',';
-        $header = fgetcsv($handle, 0, $delimiter);
+        $header = fgetcsv($handle, 0, $delimiter, '"', '');
         $header = array_map(
             fn ($h) => strtolower(trim(str_replace("\xEF\xBB\xBF", '', (string) $h))),
             $header ?: []
         );
         $idx = fn (array $names) => collect($names)
             ->map(fn ($n) => array_search($n, $header, true))
-            ->first(fn ($v) => $v !== false);
+            ->first(fn ($v) => $v !== false, false);
 
         $iNama = $idx(['nama', 'name']);
         $iWa = $idx(['whatsapp', 'wa', 'no_whatsapp', 'nomor_wa']);
@@ -52,7 +52,7 @@ class ParticipantImport
 
         $rows = [];
         $line = 1;
-        while (($cols = fgetcsv($handle, 0, $delimiter)) !== false) {
+        while (($cols = fgetcsv($handle, 0, $delimiter, '"', '')) !== false) {
             $line++;
             if (count(array_filter($cols, fn ($c) => trim((string) $c) !== '')) === 0) {
                 continue;
@@ -146,8 +146,14 @@ class ParticipantImport
             $row['pax'] = $pax;
             $row['meeting_point'] = isset($row['meeting_point']) && trim((string) $row['meeting_point']) !== ''
                 ? trim((string) $row['meeting_point']) : null;
-            $row['lead_source'] = in_array($row['lead_source'] ?? null, Participant::LEAD_SOURCES, true)
-                ? $row['lead_source'] : 'Lainnya';
+            $source = strtolower(preg_replace('/[\s_-]+/', '', (string) ($row['lead_source'] ?? '')));
+            $row['lead_source'] = match ($source) {
+                'ig', 'instagram' => 'Instagram',
+                'tt', 'tiktok' => 'TikTok',
+                'fb', 'facebook' => 'Facebook',
+                'wa', 'whatsapp' => 'WhatsApp',
+                default => 'Lainnya',
+            };
             $row['errors'] = $errors;
         }
         unset($row);

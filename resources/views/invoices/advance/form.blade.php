@@ -122,7 +122,7 @@
       </label>
       <div class="grid2">
         <div><label>WhatsApp klien (opsional)
-          <input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh +62, spasi, atau strip" value="{{ old('client_whatsapp', $invoice?->client_whatsapp) }}" maxlength="20" placeholder="08xxxxxxxxxx">
+          <input name="client_whatsapp" type="tel" inputmode="tel" autocomplete="tel" pattern="(\+62|62|0)[0-9\s\(\)\-]{7,18}" title="Format 08xxxxxxxxxx (9-15 digit), boleh 62, +62, spasi, atau strip" value="{{ old('client_whatsapp', $invoice?->client_whatsapp) }}" maxlength="20" placeholder="08xxxxxxxxxx">
         </label></div>
         <div><label>Kategori / jenis layanan
           <input name="category" value="{{ old('category', $invoice?->category) }}" maxlength="100" list="category-suggestions" placeholder="cth. Sewa Bus">
@@ -250,7 +250,7 @@
     return BigInt(m[1]) * 100n + BigInt((m[2] || '').padEnd(2, '0') || '0');
   }
   function intMoney(value) {
-    var text = String(value == null ? '' : value).trim();
+    var text = window.manifestMoney ? window.manifestMoney(value) : String(value ?? '').trim();
     if (text === '') return 0n;
     return /^\d+$/.test(text) ? BigInt(text) : null;
   }
@@ -298,6 +298,19 @@
     var whole = h / 100n, frac = h % 100n;
     if (frac === 0n) return whole.toString();
     return whole.toString() + ',' + frac.toString().padStart(2, '0').replace(/0$/, '');
+  }
+  function spellMoney(n) {
+    if (n < 12n) return ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam',
+        'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'][Number(n)];
+    if (n < 20n) return spellMoney(n - 10n) + ' belas';
+    for (const [unit, label] of [[1000000000000n, 'triliun'], [1000000000n, 'miliar'],
+        [1000000n, 'juta'], [1000n, 'ribu'], [100n, 'ratus'], [10n, 'puluh']]) {
+      if (n < unit) continue;
+      var count = n / unit;
+      var prefix = count === 1n && (unit === 1000n || unit === 100n)
+        ? 'se' + label : spellMoney(count) + ' ' + label;
+      return (prefix + ' ' + spellMoney(n % unit)).trim();
+    }
   }
   function fmtPercent(raw) { return fmtQty(raw); }
   function recalc() {
@@ -371,10 +384,10 @@
     setText('due_date', tanggalSingkat(field('due_date').value));
     setText('subtotal', fmt(subtotal));
     setText('discount', fmt(discount));
-    setText('discount_label', 'Discount' + (discountPercentRaw !== '' ? ' (' + fmtPercent(discountPercentRaw) + '%)' : ''));
+    setText('discount_label', 'Diskon' + (discountPercentRaw !== '' ? ' (' + fmtPercent(discountPercentRaw) + '%)' : ''));
     if (line('discount')) line('discount').style.display = discount > 0n ? '' : 'none';
     setText('tax', fmt(tax));
-    setText('tax_label', 'Tax' + (taxPercentRaw !== '' ? ' (' + fmtPercent(taxPercentRaw) + '%)' : ''));
+    setText('tax_label', 'Pajak' + (taxPercentRaw !== '' ? ' (' + fmtPercent(taxPercentRaw) + '%)' : ''));
     if (line('tax')) line('tax').style.display = tax > 0n ? '' : 'none';
     // Terms "belum termasuk pajak" menyesuaikan pajak yang masuk.
     var taxTerm = sheet.querySelector('[data-pv-tax-term]');
@@ -384,6 +397,18 @@
       taxTerm.textContent = (tax > 0n && isPriceLine)
         ? originalLine.replace(/belum termasuk pajak/i, 'sudah termasuk pajak (lihat baris Pajak di atas)')
         : originalLine;
+    }
+    var status = sheet.querySelector('.status-pill');
+    var words = sheet.querySelector('.terbilang em');
+    var late = dueDate && paidDateEl.max && dueDate < paidDateEl.max;
+    var key = invalid ? 'invalid' : balance === 0n ? 'lunas' : late ? 'overdue' : 'belum';
+    if (status) {
+      status.className = 'status-pill ' + key;
+      status.textContent = {invalid:'PERIKSA ISIAN', lunas:'LUNAS', overdue:'JATUH TEMPO', belum:'BELUM LUNAS'}[key];
+    }
+    if (words) {
+      var name = total > 0n && total <= MAX_MONEY ? spellMoney(total) : 'nol';
+      words.textContent = invalid ? 'Periksa isian' : '# ' + name[0].toUpperCase() + name.slice(1) + ' Rupiah #';
     }
     setText('total', fmt(total));
     setText('paid', fmt(paid));
