@@ -34,11 +34,16 @@ API, dan cara menjalankan; `docs/` untuk runbook deploy.
 ## Cara kerja di repo ini
 
 - Empat role: `operasional` (adminsyifa), `marketing`
-  (adminzahran, hanya Digital Marketing), `tour_leader` (hanya
-  trip yang ditugaskan; sharelock live, SOS, laporan biaya +
-  foto struk), dan `owner` (Pak Rizal, pantau semua read-only
-  di luar halaman Pantau). Ditegakkan middleware web + API,
-  bukan cuma menu — perubahan akses wajib tes role.
+  (adminzahran, Digital Marketing + ikut memantau Pantau
+  Lapangan/SOS, tanpa mengelola lapangan dan tanpa
+  notifikasi operasional lain), `tour_leader` (hanya trip
+  yang ditugaskan; sharelock berdurasi 1 jam–3 hari, SOS,
+  laporan biaya + foto struk; tiap TL membuat akunnya
+  sendiri pakai kode undangan sekali pakai, tanpa email —
+  admin tidak meng-generate akun TL), dan `owner` (Pak
+  Rizal, pantau semua read-only di luar halaman Pantau).
+  Ditegakkan middleware web + API, bukan cuma menu —
+  perubahan akses wajib tes role.
 - Nominal uang integer rupiah; total invoice/paket dihitung
   ulang di server, jangan percaya angka dari klien/AI.
 - Setelah clone: `python3 tool/restore_invoice_images.py` untuk

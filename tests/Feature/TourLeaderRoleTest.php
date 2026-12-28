@@ -51,7 +51,7 @@ class TourLeaderRoleTest extends TestCase
             ->assertRedirect(route('tour-leader.index'));
     }
 
-    public function test_sharelock_dan_sos_masuk_notifikasi_owner_operasional(): void
+    public function test_sharelock_dan_sos_masuk_notifikasi_tiga_pemantau(): void
     {
         $leader = User::factory()->tourLeader()->create();
         $owner = User::factory()->owner()->create();
@@ -63,6 +63,7 @@ class TourLeaderRoleTest extends TestCase
         $this->actingAs($leader)
             ->postJson(route('tour-leader.location', $trip), [
                 'latitude' => -7.1, 'longitude' => 107.6, 'accuracy' => 12,
+                'start' => true, 'duration_hours' => 72,
             ])->assertOk();
         $this->assertDatabaseHas('tour_leader_locations', [
             'user_id' => $leader->id, 'trip_id' => $trip->id, 'sharing' => 1,
@@ -79,7 +80,8 @@ class TourLeaderRoleTest extends TestCase
             ->where('user_id', $owner->id)->count());
         $this->assertSame(1, AdminNotification::where('type', 'sos')
             ->where('user_id', $ops->id)->count());
-        $this->assertSame(0, AdminNotification::where('type', 'sos')
+        // Zahran (marketing) ikut memantau: SOS sampai ke dia juga.
+        $this->assertSame(1, AdminNotification::where('type', 'sos')
             ->where('user_id', $marketing->id)->count());
 
         // Pantau: owner + operasional melihat peta & SOS.
@@ -153,15 +155,26 @@ class TourLeaderRoleTest extends TestCase
         ])->assertForbidden();
         $this->assertDatabaseMissing('trips', ['name' => 'Trip Owner']);
 
-        // Owner membuat akun tour leader lalu menugaskannya.
+        // Admin TIDAK membuatkan akun tour leader dari akun lain.
         $this->actingAs($owner)->post(route('pantau.accounts.store'), [
             'name' => 'Kang Uji', 'username' => 'kanguji',
             'role' => 'tour_leader',
             'password' => 'password-uji-123',
             'password_confirmation' => 'password-uji-123',
-        ])->assertRedirect();
+        ])->assertSessionHasErrors('role');
+        $this->assertDatabaseMissing('users', ['username' => 'kanguji']);
+
+        // Tour leader membuat akunnya sendiri pakai kode undangan,
+        // tanpa email, username + password pilihannya.
+        [, $code] = \App\Models\TourLeaderInvite::issue($owner->id);
+        $this->post(route('tour-leader.register.store'), [
+            'code' => $code, 'name' => 'Kang Uji', 'username' => 'kanguji',
+            'password' => 'password-uji-123',
+            'password_confirmation' => 'password-uji-123',
+        ])->assertRedirect(route('tour-leader.index'));
         $leader = User::where('username', 'kanguji')->firstOrFail();
         $this->assertTrue($leader->isTourLeader());
+        $this->assertNull($leader->displayEmail());
 
         $this->actingAs($owner)->post(route('pantau.assign'), [
             'trip_id' => $trip->id, 'user_id' => $leader->id,
@@ -216,18 +229,17 @@ class TourLeaderRoleTest extends TestCase
             'name' => 'X', 'email' => $owner->email,
         ])->assertSessionHasErrors('email');
 
-        // Buat akun langsung dengan profil email/WA/pengalaman.
-        $this->actingAs($owner)->post(route('pantau.accounts.store'), [
-            'name' => 'Teh Guide', 'username' => 'tehguide',
-            'role' => 'tour_leader',
-            'email' => 'tehguide@email.com',
+        // Daftar sendiri pakai undangan: tanpa email, WA boleh diisi.
+        [, $guideCode] = \App\Models\TourLeaderInvite::issue($owner->id);
+        auth()->logout();
+        $this->post(route('tour-leader.register.store'), [
+            'code' => $guideCode, 'name' => 'Teh Guide', 'username' => 'tehguide',
             'whatsapp' => '085711122233',
-            'experience' => '3 tahun Yogyakarta',
             'password' => 'password-uji-123',
             'password_confirmation' => 'password-uji-123',
-        ])->assertRedirect();
+        ])->assertRedirect(route('tour-leader.index'));
         $guide = User::where('username', 'tehguide')->firstOrFail();
-        $this->assertSame('tehguide@email.com', $guide->displayEmail());
+        $this->assertNull($guide->displayEmail());
         $this->assertSame('085711122233', $guide->whatsapp);
 
         @unlink(public_path($photoPath));
@@ -243,9 +255,11 @@ class TourLeaderRoleTest extends TestCase
         // Pak Rizal sharelock sendiri (tanpa trip).
         $this->actingAs($owner)->postJson(route('pantau.location'), [
             'latitude' => -6.9, 'longitude' => 106.9,
+            'start' => true, 'duration_hours' => 24,
         ])->assertOk();
         $this->actingAs($leader)->postJson(route('tour-leader.location', $trip), [
             'latitude' => -7.1, 'longitude' => 107.6,
+            'start' => true, 'duration_hours' => 72,
         ])->assertOk();
 
         // Peta Pantau menampilkan rute posisi Pak Rizal -> TL.
@@ -277,13 +291,16 @@ class TourLeaderRoleTest extends TestCase
 
         $this->actingAs($leader)->postJson(route('tour-leader.location', $trip), [
             'latitude' => -7.1, 'longitude' => 107.6,
+            'start' => true, 'duration_hours' => 72,
         ])->assertOk();
         // Kedua pemantau ikut berbagi posisi.
         $this->actingAs($owner)->postJson(route('pantau.location'), [
             'latitude' => -6.9, 'longitude' => 106.9,
+            'start' => true, 'duration_hours' => 24,
         ])->assertOk();
         $this->actingAs($ops)->postJson(route('pantau.location'), [
             'latitude' => -6.95, 'longitude' => 106.95,
+            'start' => true, 'duration_hours' => 12,
         ])->assertOk();
 
         foreach ([$owner, $ops] as $monitor) {
@@ -309,10 +326,101 @@ class TourLeaderRoleTest extends TestCase
                 ]);
         }
 
-        // Marketing tidak ikut memantau lokasi lapangan.
-        $this->actingAs($marketing)->get(route('pantau.index'))
-            ->assertRedirect(route('marketing.index'));
-        $this->actingAs($marketing)->getJson(route('pantau.data'))
+        // Zahran (marketing) ikut memantau lokasi yang sama,
+        // tapi hanya melihat: mengelola lapangan ditolak.
+        $this->actingAs($marketing)->get(route('pantau.index'))->assertOk()
+            ->assertSee('Asep')->assertSee('daddr=-7.1', false);
+        $this->actingAs($marketing)->getJson(route('pantau.data'))->assertOk()
+            ->assertJsonFragment(['name' => 'Asep', 'is_tour_leader' => true]);
+        $this->actingAs($marketing)->post(route('pantau.assign'), [
+            'trip_id' => $trip->id, 'user_id' => $leader->id,
+        ])->assertForbidden();
+        $this->actingAs($marketing)->post(route('pantau.invites.store'))
             ->assertForbidden();
+        $this->actingAs($marketing)->post(route('pantau.accounts.store'), [
+            'name' => 'X', 'username' => 'xowner', 'role' => 'owner',
+            'password' => 'password-uji-123',
+            'password_confirmation' => 'password-uji-123',
+        ])->assertForbidden();
+    }
+
+    public function test_sharelock_durasi_maksimal_3_hari_dan_kedaluwarsa(): void
+    {
+        $leader = User::factory()->tourLeader()->create(['name' => 'Asep']);
+        $owner = User::factory()->owner()->create();
+        $trip = $this->trip('Trip Durasi');
+        $trip->tourLeaders()->attach($leader->id);
+
+        // Tanpa durasi / durasi di luar pilihan ditolak.
+        $this->actingAs($leader)->postJson(route('tour-leader.location', $trip), [
+            'latitude' => -7.1, 'longitude' => 107.6, 'start' => true,
+        ])->assertStatus(422);
+        $this->actingAs($leader)->postJson(route('tour-leader.location', $trip), [
+            'latitude' => -7.1, 'longitude' => 107.6,
+            'start' => true, 'duration_hours' => 96,
+        ])->assertStatus(422);
+
+        // Aktif 3 hari: sharing_until tersimpan ~72 jam.
+        $this->actingAs($leader)->postJson(route('tour-leader.location', $trip), [
+            'latitude' => -7.1, 'longitude' => 107.6,
+            'start' => true, 'duration_hours' => 72,
+        ])->assertOk()->assertJsonPath('ok', true);
+        $loc = TourLeaderLocation::firstOrFail();
+        $this->assertTrue($loc->isSharingActive());
+        $this->assertEqualsWithDelta(
+            now()->addHours(72)->timestamp, $loc->sharing_until->timestamp, 120);
+
+        // Kiriman berikutnya tidak memperpanjang durasi.
+        $until = $loc->sharing_until;
+        $this->travel(1)->hours();
+        $this->actingAs($leader)->postJson(route('tour-leader.location', $trip), [
+            'latitude' => -7.2, 'longitude' => 107.7,
+        ])->assertOk();
+        $this->assertSame($until->timestamp,
+            $loc->fresh()->sharing_until->timestamp);
+
+        // Lewat kedaluwarsa: kiriman ditolak, Pantau menyembunyikan.
+        $this->travel(72)->hours();
+        $this->actingAs($leader)->postJson(route('tour-leader.location', $trip), [
+            'latitude' => -7.3, 'longitude' => 107.8,
+        ])->assertStatus(422)->assertJsonPath('expired', true);
+        $this->actingAs($owner)->getJson(route('pantau.data'))->assertOk()
+            ->assertJsonMissing(['name' => 'Asep']);
+    }
+
+    public function test_undangan_tour_leader_sekali_pakai_akun_sendiri(): void
+    {
+        $ops = User::factory()->operasional()->create();
+        [, $code] = \App\Models\TourLeaderInvite::issue($ops->id);
+
+        // Kode salah ditolak, tidak ada akun tercipta.
+        $this->post(route('tour-leader.register.store'), [
+            'code' => 'TL-XXXX-XXXX', 'name' => 'Penyusup',
+            'username' => 'penyusup',
+            'password' => 'password-uji-123',
+            'password_confirmation' => 'password-uji-123',
+        ])->assertSessionHasErrors('code');
+        $this->assertDatabaseMissing('users', ['username' => 'penyusup']);
+
+        // Risman daftar sendiri tanpa email.
+        $this->post(route('tour-leader.register.store'), [
+            'code' => $code, 'name' => 'Risman', 'username' => 'risman',
+            'password' => 'password-risman-1',
+            'password_confirmation' => 'password-risman-1',
+        ])->assertRedirect(route('tour-leader.index'));
+        $risman = User::where('username', 'risman')->firstOrFail();
+        $this->assertTrue($risman->isTourLeader());
+        $this->assertNull($risman->displayEmail());
+        $this->assertAuthenticatedAs($risman);
+        auth()->logout();
+
+        // Kode yang sama tidak bisa dipakai orang kedua;
+        // tiap TL akun sendiri, kode sendiri.
+        $this->post(route('tour-leader.register.store'), [
+            'code' => $code, 'name' => 'Asep', 'username' => 'asep',
+            'password' => 'password-asep-123',
+            'password_confirmation' => 'password-asep-123',
+        ])->assertSessionHasErrors('code');
+        $this->assertDatabaseMissing('users', ['username' => 'asep']);
     }
 }

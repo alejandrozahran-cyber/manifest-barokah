@@ -85,7 +85,11 @@ class RoleAccessTest extends TestCase
         $this->actingAs($zahran)->get(route('marketing.report'))->assertOk();
 
         // Halaman operasional: diarahkan pulang ke Pusat Konten.
-        foreach (['trips.index', 'reminders.index', 'notifications.index',
+        // Pantau Lapangan + notifikasi SOS boleh untuk Zahran
+        // (ikut memantau tour leader), operasional lain tetap tertutup.
+        $this->actingAs($zahran)->get(route('pantau.index'))->assertOk();
+        $this->actingAs($zahran)->get(route('notifications.index'))->assertOk();
+        foreach (['trips.index', 'reminders.index',
             'invoices.dashboard', 'invoices.advance.index', 'backups.index',
             'audit-log.index', 'trash.index', 'invoice-settings.edit'] as $name) {
             $this->actingAs($zahran)->get(route($name))

@@ -35,6 +35,13 @@ use App\Http\Controllers\VendorPriceController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+// Daftar tour leader: tiap TL membuat akunnya sendiri pakai
+// kode undangan sekali pakai dari kantor (tanpa email).
+// Bukan pendaftaran publik bebas.
+Route::get('/daftar-tour-leader', [TourLeaderController::class, 'showRegister'])
+    ->name('tour-leader.register');
+Route::post('/daftar-tour-leader', [TourLeaderController::class, 'register'])
+    ->middleware('throttle:10,1')->name('tour-leader.register.store');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 // Lupa sandi: tautan reset lewat email (token ter-hash, sekali
@@ -188,11 +195,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/participants/{participant}/notes', [ParticipantNoteController::class, 'store'])->name('participants.notes.store');
     Route::put('/notes/{note}', [ParticipantNoteController::class, 'update'])->name('notes.update');
     Route::delete('/notes/{note}', [ParticipantNoteController::class, 'destroy'])->name('notes.destroy');
-    Route::get('/notifikasi', [NotificationController::class, 'index'])->name('notifications.index');
-    Route::get('/notifikasi/belum-dibaca', [NotificationController::class, 'unread'])->name('notifications.unread');
-    Route::post('/notifikasi/baca-semua', [NotificationController::class, 'markAllRead'])->name('notifications.readAll');
-    Route::get('/notifikasi/{notification}/buka', [NotificationController::class, 'open'])->name('notifications.open');
-    Route::post('/notifikasi/{notification}/baca', [NotificationController::class, 'markRead'])->name('notifications.read');
     Route::get('/backups', [BackupController::class, 'index'])->name('backups.index');
     Route::post('/backups', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('backups.store');
     Route::get('/backups/{name}/download', [BackupController::class, 'download'])->middleware('throttle:backup-download')->name('backups.download');
@@ -283,10 +285,17 @@ Route::middleware('auth')->group(function () {
         Route::delete('/biaya-trip/{expense}', [TourLeaderController::class, 'destroyExpense'])
             ->name('tour-leader.expenses.destroy');
     });
-    // Pantau: owner + operasional (dicek canMonitor di controller;
-    // owner lolos middleware operasional sebagai read-only, aksi
-    // pantau.* dikecualikan dari read-only di EnsureRole).
-    Route::middleware('role:operasional')->group(function () {
+    // Pantau + notifikasi: Pak Rizal (owner), Teh Syifa
+    // (operasional), Zahran (marketing) sama-sama memantau;
+    // mengelola lapangan hanya owner + operasional
+    // (canManageField di controller), marketing lihat saja
+    // dan notifikasinya hanya SOS miliknya.
+    Route::middleware('role:monitor')->group(function () {
+        Route::get('/notifikasi', [NotificationController::class, 'index'])->name('notifications.index');
+        Route::get('/notifikasi/belum-dibaca', [NotificationController::class, 'unread'])->name('notifications.unread');
+        Route::post('/notifikasi/baca-semua', [NotificationController::class, 'markAllRead'])->name('notifications.readAll');
+        Route::get('/notifikasi/{notification}/buka', [NotificationController::class, 'open'])->name('notifications.open');
+        Route::post('/notifikasi/{notification}/baca', [NotificationController::class, 'markRead'])->name('notifications.read');
         Route::get('/pantau', [TourLeaderController::class, 'pantau'])->name('pantau.index');
         Route::get('/pantau/data', [TourLeaderController::class, 'pantauDataJson'])->name('pantau.data');
         Route::post('/pantau/sos/{sos}/tangani', [TourLeaderController::class, 'acknowledgeSos'])->name('pantau.sos.ack');
@@ -294,6 +303,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/pantau/tugaskan', [TourLeaderController::class, 'assign'])->name('pantau.assign');
         Route::delete('/pantau/tugaskan/{trip}/{user}', [TourLeaderController::class, 'unassign'])->name('pantau.unassign');
         Route::post('/pantau/akun', [TourLeaderController::class, 'storeAccount'])->name('pantau.accounts.store');
+        Route::post('/pantau/undangan', [TourLeaderController::class, 'createInvite'])->name('pantau.invites.store');
+        Route::delete('/pantau/undangan/{invite}', [TourLeaderController::class, 'revokeInvite'])->name('pantau.invites.destroy');
         Route::post('/pantau/profil/{user}', [TourLeaderController::class, 'updateLeaderProfile'])->name('pantau.profile.update');
         Route::post('/pantau/lokasi', [TourLeaderController::class, 'updateMonitorLocation'])
             ->middleware('throttle:120,1')->name('pantau.location');

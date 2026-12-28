@@ -71,8 +71,23 @@ class User extends Authenticatable
         return $this->normalizedRole() === self::ROLE_OWNER;
     }
 
-    /** Boleh membuka halaman pantau (lokasi live, SOS, biaya). */
+    /**
+     * Boleh membuka halaman Pantau (lokasi live, SOS, biaya):
+     * Pak Rizal (owner), Teh Syifa (operasional), dan Zahran
+     * (marketing) — tiga role berbeda, sama-sama memantau
+     * tour leader.
+     */
     public function canMonitor(): bool
+    {
+        return $this->isOwner() || $this->isOperasional() || $this->isMarketing();
+    }
+
+    /**
+     * Boleh mengelola lapangan dari Pantau (tugaskan tour
+     * leader, tanggapi SOS, buat kode undangan/akun owner,
+     * ubah profil tour leader). Marketing hanya memantau.
+     */
+    public function canManageField(): bool
     {
         return $this->isOwner() || $this->isOperasional();
     }

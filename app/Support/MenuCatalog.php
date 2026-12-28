@@ -103,7 +103,7 @@ class MenuCatalog
             ],
             'pantau' => [
                 'label' => 'Pantau Lapangan', 'short' => 'Pantau', 'route' => 'pantau.index',
-                'roles' => [User::ROLE_OWNER, User::ROLE_OPERASIONAL],
+                'roles' => [User::ROLE_OWNER, User::ROLE_OPERASIONAL, User::ROLE_MARKETING],
                 'active' => ['pantau.*'],
                 'icon' => '<path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.8"/><path d="M4 4.5 7 7M20 4.5 17 7"/>',
             ],
@@ -140,7 +140,7 @@ class MenuCatalog
     public static function defaultsFor(User $user): array
     {
         return match ($user->normalizedRole()) {
-            User::ROLE_MARKETING => ['marketing', 'ideas', 'strategy', 'report'],
+            User::ROLE_MARKETING => ['marketing', 'pantau', 'ideas', 'report'],
             // Operasional (Teh Syifa) sama-sama memantau lokasi
             // tour leader seperti owner, jadi Pantau masuk dock
             // utama; Buku Panduan tetap ada di panel Lainnya.

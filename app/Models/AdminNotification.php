@@ -92,6 +92,13 @@ class AdminNotification extends Model
             if ($penerima !== null && ! $penerima->canMonitor()) {
                 return $query->whereRaw('1 = 0');
             }
+            // Marketing (Zahran) ikut memantau lapangan, tapi
+            // hanya notifikasi SOS miliknya sendiri; notifikasi
+            // operasional (peserta/pembayaran/reminder, termasuk
+            // baris legacy tanpa pemilik) tetap tertutup.
+            if ($penerima !== null && $penerima->isMarketing()) {
+                return $query->where('user_id', $userId)->where('type', 'sos');
+            }
         }
 
         return $query->where(fn ($q) => $q->where('user_id', $userId)->orWhereNull('user_id'));
@@ -134,7 +141,7 @@ class AdminNotification extends Model
      * Tanpa penerima operasional, tidak dibuat baris legacy
      * user_id null yang kelak bisa terbaca akun lain.
      */
-    private static function fanOut(array $attributes): void
+    private static function fanOut(array $attributes, array $roles = ['operasional', 'owner']): void
     {
         if (! static::ready() || static::$suppress) {
             return;
@@ -147,7 +154,9 @@ class AdminNotification extends Model
         }
         $userIds = User::query()
             ->when(Schema::hasColumn('users', 'role'),
-                fn ($q) => $q->whereRaw("LOWER(TRIM(role)) in ('operasional', 'owner')"))
+                fn ($q) => $q->whereRaw(
+                    'LOWER(TRIM(role)) in ('.implode(',', array_fill(0, count($roles), '?')).')',
+                    $roles))
             ->pluck('id')->all();
         if ($userIds === []) {
             return;
@@ -213,7 +222,9 @@ class AdminNotification extends Model
             'trip_id' => $sos->trip_id,
             'participant_id' => null,
             'dedupe_key' => 'sos:'.$sos->id,
-        ]);
+            // SOS sampai ke tiga pemantau: Pak Rizal (owner),
+            // Teh Syifa (operasional), Zahran (marketing).
+        ], ['operasional', 'owner', 'marketing']);
     }
 
     public static function paymentCreated(Payment $payment): void

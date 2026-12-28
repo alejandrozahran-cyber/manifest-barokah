@@ -119,7 +119,7 @@ class MenuPreferencesTest extends TestCase
 
         // Semua key tidak diizinkan marketing -> jatuh ke bawaan.
         $this->assertSame(
-            ['marketing', 'ideas', 'strategy', 'report'],
+            ['marketing', 'pantau', 'ideas', 'report'],
             MenuCatalog::mainKeysFor($user)
         );
     }

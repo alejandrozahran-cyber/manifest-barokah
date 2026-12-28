@@ -37,6 +37,14 @@ class EnsureRole
             return $next($request);
         }
 
+        // Pantau Lapangan + notifikasi SOS: owner (Pak Rizal),
+        // operasional (Teh Syifa), marketing (Zahran) sama-sama
+        // boleh masuk; batas kelola ditegakkan controller
+        // (canManageField), marketing hanya memantau.
+        if (strtolower(trim($role)) === 'monitor' && $user->canMonitor()) {
+            return $next($request);
+        }
+
         // Owner (Pak Rizal) memantau SEMUA: boleh membuka halaman
         // operasional + marketing, tetapi read-only. Mutasi hanya
         // di halaman Pantau (tugaskan tour leader, tanggapi SOS,
