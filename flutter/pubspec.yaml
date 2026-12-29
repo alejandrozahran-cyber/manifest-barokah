@@ -19,8 +19,9 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 version: 1.8.1+12
 
 environment:
-  # maplibre_gl 0.28.x + geolocator 14.2.x menuntut Dart >=3.12
-  # (Flutter >=3.44); CI memakai Flutter stable terbaru + JDK 21.
+  # maplibre_gl 0.28.x + geolocator_android 5.3.x/apple 2.5.x
+  # menuntut Dart >=3.12 (Flutter >=3.44); CI memakai Flutter
+  # stable terbaru + JDK 21.
   sdk: ^3.12.0
 
 # Dependencies specify other packages that your package needs in order to work.
@@ -57,7 +58,18 @@ dependencies:
   # GPS presisi Sharelock: stream bestForNavigation + foreground
   # service Android. geolocator_android/apple diimpor langsung
   # untuk AndroidSettings/AppleSettings, jadi dependensi langsung.
-  geolocator: ^14.2.0
+  # geolocator ditahan di ^14.0.2 (saran pub): 14.2.0 menarik
+  # geolocator_linux 0.3.0 -> package_info_plus >=10 -> win32 ^6,
+  # bentrok dengan share_plus ^11 + file_picker ^10 yang masih
+  # generasi win32 ^5. Solver memilih geolocator <14.2 dengan
+  # geolocator_linux lama (package_info_plus <10, win32 ^5),
+  # sedangkan geolocator_android ^5.3.0 / apple ^2.5.0 tetap
+  # terpenuhi karena constraint geolocator 14.0.2 untuk keduanya
+  # caret di major yang sama. API yang dipakai (bestForNavigation,
+  # AndroidSettings/AppleSettings, foregroundNotificationConfig)
+  # sama di 14.0.2. Naikkan lagi hanya bersama share_plus ^13 +
+  # file_picker ^12 (generasi win32 ^6).
+  geolocator: ^14.0.2
   geolocator_android: ^5.3.0
   geolocator_apple: ^2.5.0
   # FCM SOS darurat: push alarm saat aplikasi tertutup total

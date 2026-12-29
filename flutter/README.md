@@ -223,10 +223,27 @@ publik ini** (sudah di-`.gitignore`).
    `FCM_PROJECT_ID=<project id Firebase>` dan
    `FCM_CREDENTIALS_PATH=<path absolut file kunci di server>`.
    Jangan taruh kunci ini di aplikasi HP, repo, atau chat.
-5. Build ulang APK (`flutter pub get` lalu
-   `flutter build apk --release`, atau workflow Build APK —
-   untuk CI, `google-services.json` harus disediakan lewat
-   secret/file runner, bukan commit) dan install di HP tim.
+5. Build ulang APK dan install di HP tim. Lokal:
+   `flutter pub get` lalu `flutter build apk --release`
+   (file langkah 3 sudah di tempatnya). Lewat CI GitHub
+   Actions (workflow Build APK): file itu tidak di-commit,
+   jadi simpan sebagai secret repo sekali saja —
+   di laptop Windows, buka PowerShell dan salin base64 file
+   unduhan Firebase ke clipboard (sesuaikan foldernya bila
+   file tidak di Downloads):
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\Downloads\google-services.json")) | Set-Clipboard
+   ```
+
+   Lalu di repo GitHub: **Settings → Secrets and variables →
+   Actions → New repository secret**, nama persis
+   **`GOOGLE_SERVICES_JSON_B64`**, nilai tempel dari clipboard
+   tadi, simpan. Jangan kirim nilai base64/file itu lewat chat.
+   Workflow menulis `flutter/android/app/google-services.json`
+   dari secret itu sebelum `flutter pub get`; bila secret
+   kosong build tetap jalan dengan peringatan di log dan APK
+   tanpa FCM.
    Setiap HP login sekali agar token perangkatnya terdaftar ke
    server (`POST /api/device-token` otomatis sesudah login;
    logout menghapusnya).
