@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\TempleController;
 use App\Http\Controllers\Api\TrashController;
 use App\Http\Controllers\Api\TripController;
 use App\Http\Controllers\TourLeaderController;
+use App\Http\Controllers\TourLeaderReportController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -47,17 +48,21 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
     Route::post('/change-password', [AuthController::class, 'changePassword'])
         ->middleware('throttle:change-password')->name('api.changePassword');
 
-    // Sharelock aplikasi: SEMUA role valid (tour leader, owner,
-    // Admin, marketing) melihat status semua orang dan mengirim
-    // posisi sendiri; tamu ditolak api.token (401). Payload
-    // status sama persis web: koordinat/akurasi/foto hanya
-    // yang nyala/basi, yang mati null.
+    // Sharelock aplikasi ala WhatsApp live location: SEMUA
+    // role valid melihat status semua orang dan berbagi
+    // posisi sendiri berdurasi pilihan (duration_minutes
+    // 15/60/480/4320, report_id opsional); tamu ditolak
+    // api.token (401). Payload status sama persis web.
     Route::get('/sharelock/status', [TourLeaderController::class, 'apiSharelockStatus'])
         ->name('api.sharelock.status');
     Route::post('/sharelock/location', [TourLeaderController::class, 'apiSharelockLocation'])
         ->middleware('throttle:120,1')->name('api.sharelock.location');
     Route::post('/sharelock/stop', [TourLeaderController::class, 'apiSharelockStop'])
         ->name('api.sharelock.stop');
+    // Perpanjang/ubah durasi sesi aktif tanpa mati dulu
+    // (duration_minutes 15/60/480/4320, extend_mode set|add).
+    Route::post('/sharelock/extend', [TourLeaderController::class, 'apiSharelockExtend'])
+        ->name('api.sharelock.extend');
 
     // SOS darurat aplikasi: semua role valid melihat SOS aktif
     // dan mengirim SOS sendiri; ack hanya owner/Admin,
@@ -72,6 +77,27 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
         ->whereNumber('sos')->name('api.sos.ack');
     Route::post('/sos/{sos}/cancel', [TourLeaderController::class, 'apiSosCancel'])
         ->whereNumber('sos')->name('api.sos.cancel');
+
+    // Laporan trip mandiri tour leader (Flutter setara web):
+    // TL membuat/mengubah/menghapus laporannya sendiri;
+    // Owner/Admin/marketing melihat semua (marketing
+    // read-only). Filter date_from/date_to/q.
+    Route::get('/tour-leader-reports', [TourLeaderReportController::class, 'apiIndex'])
+        ->name('api.tour-leader-reports.index');
+    Route::post('/tour-leader-reports', [TourLeaderReportController::class, 'apiStore'])
+        ->name('api.tour-leader-reports.store');
+    Route::get('/tour-leader-reports/{report}', [TourLeaderReportController::class, 'apiShow'])
+        ->whereNumber('report')->name('api.tour-leader-reports.show');
+    Route::put('/tour-leader-reports/{report}', [TourLeaderReportController::class, 'apiUpdate'])
+        ->whereNumber('report')->name('api.tour-leader-reports.update');
+    Route::delete('/tour-leader-reports/{report}', [TourLeaderReportController::class, 'apiDestroy'])
+        ->whereNumber('report')->name('api.tour-leader-reports.destroy');
+    Route::post('/tour-leader-reports/{report}/expenses', [TourLeaderReportController::class, 'apiStoreExpense'])
+        ->whereNumber('report')->name('api.tour-leader-reports.expenses.store');
+    Route::post('/tour-leader-reports/{report}/expenses/{expense}', [TourLeaderReportController::class, 'apiUpdateExpense'])
+        ->whereNumber(['report', 'expense'])->name('api.tour-leader-reports.expenses.update');
+    Route::delete('/tour-leader-reports/{report}/expenses/{expense}', [TourLeaderReportController::class, 'apiDestroyExpense'])
+        ->whereNumber(['report', 'expense'])->name('api.tour-leader-reports.expenses.destroy');
 
     // Token FCM perangkat untuk push SOS: aplikasi mendaftar
     // sesudah login / token berubah, menghapus saat logout.

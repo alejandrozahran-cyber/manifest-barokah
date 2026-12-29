@@ -210,8 +210,8 @@
                 pinBtn.type = 'button';
                 pinBtn.className = 'btn ghost small';
                 pinBtn.addEventListener('click', function () {
-                    var mapApi = window.SharelockMap3D
-                        && window.SharelockMap3D[mapId];
+                    var mapApi = window.SharelockMap
+                        && window.SharelockMap[mapId];
                     if (mapApi && mapApi.flyToCoords) {
                         mapApi.flyToCoords(sos.lat, sos.lng);
                     } else if (mapApi) {

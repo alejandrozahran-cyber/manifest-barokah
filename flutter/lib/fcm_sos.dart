@@ -102,6 +102,15 @@ Future<void> fcmSosBackgroundHandler(RemoteMessage message) async {
 }
 
 Future<void> _terapkanPayloadNative(FcmSosPayload payload) async {
+  if (payload.isSharelockStarted) {
+    // Notifikasi biasa, bukan alarm SOS.
+    await _kanalNotifFcm.invokeMethod<dynamic>('sekarang', {
+      'id': 7000 + payload.sosId,
+      'judul': payload.judulNotif,
+      'isi': payload.isiNotif,
+    });
+    return;
+  }
   if (payload.isResolved) {
     await _kanalNotifFcm.invokeMethod<void>('sosBerhenti');
     return;
@@ -249,7 +258,14 @@ class FcmSos {
     _langganan.add(
         FirebaseMessaging.onMessageOpenedApp.listen((message) {
       final payload = parseFcmSosPayload(message.data);
-      if (payload == null || !payload.isSos) return;
+      if (payload == null) return;
+      if (payload.isSharelockStarted) {
+        // Ketuk notifikasi berbagi: buka peta sharelock
+        // lewat jalur buka yang sama (fokus koordinat bila ada).
+        _buka(payload);
+        return;
+      }
+      if (!payload.isSos) return;
       _buka(payload);
     }));
   }
@@ -262,6 +278,7 @@ class FcmSos {
         await _terapkanPayloadNative(payload);
       }
     } catch (_) {}
+    if (payload.isSharelockStarted) return;
     // Keadaan akhir selalu dari server: polling menampilkan
     // layar merah (sos) atau menutupnya (sos_resolved; SOS lain
     // yang masih aktif menyalakan alarm lagi).

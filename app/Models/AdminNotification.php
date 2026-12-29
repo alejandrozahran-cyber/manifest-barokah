@@ -29,7 +29,7 @@ class AdminNotification extends Model
 
     protected $casts = ['read_at' => 'datetime'];
 
-    public const TYPES = ['peserta_baru', 'pembayaran', 'reminder_h5', 'sos'];
+    public const TYPES = ['peserta_baru', 'pembayaran', 'reminder_h5', 'sos', 'sharelock_started'];
 
     /** Matikan sementara saat import massal (cukup audit log import). */
     public static bool $suppress = false;
@@ -97,7 +97,8 @@ class AdminNotification extends Model
             // operasional (peserta/pembayaran/reminder, termasuk
             // baris legacy tanpa pemilik) tetap tertutup.
             if ($penerima !== null && $penerima->isMarketing()) {
-                return $query->where('user_id', $userId)->where('type', 'sos');
+                return $query->where('user_id', $userId)
+                    ->whereIn('type', ['sos', 'sharelock_started']);
             }
         }
 
@@ -141,7 +142,7 @@ class AdminNotification extends Model
      * Tanpa penerima operasional, tidak dibuat baris legacy
      * user_id null yang kelak bisa terbaca akun lain.
      */
-    private static function fanOut(array $attributes, array $roles = ['operasional', 'owner']): void
+    private static function fanOut(array $attributes, array $roles = ['operasional', 'owner'], ?int $excludeUserId = null): void
     {
         if (! static::ready() || static::$suppress) {
             return;
@@ -157,6 +158,8 @@ class AdminNotification extends Model
                 fn ($q) => $q->whereRaw(
                     'LOWER(TRIM(role)) in ('.implode(',', array_fill(0, count($roles), '?')).')',
                     $roles))
+            ->when($excludeUserId !== null,
+                fn ($q) => $q->where('id', '!=', $excludeUserId))
             ->pluck('id')->all();
         if ($userIds === []) {
             return;
@@ -230,6 +233,35 @@ class AdminNotification extends Model
             // leader lain melihat banner darurat via polling
             // status sharelock/API SOS aktif.
         ], ['operasional', 'owner', 'marketing']);
+    }
+
+    /**
+     * Mulai berbagi lokasi langsung: sekali per sesi mulai
+     * (dedupe per user + waktu mulai sesi), untuk pemantau
+     * selain pengirim. Bukan alarm; SOS tetap terpisah.
+     */
+    public static function sharelockStarted(TourLeaderLocation $location): void
+    {
+        if (! static::ready() || static::$suppress) {
+            return;
+        }
+        $location->loadMissing('user', 'trip', 'report');
+        $tripLabel = $location->report?->trip_name
+            ?? $location->trip?->name;
+        static::fanOut([
+            'type' => 'sharelock_started',
+            'title' => ($location->user->name ?? 'Tim Barokah')
+                .' mulai berbagi lokasi langsung',
+            'body' => trim(($tripLabel ?: 'Sharelock Lapangan')
+                .($location->remainingLabel()
+                    ? ' • '.$location->remainingLabel() : '')),
+            'url' => route('sharelock.index'),
+            'trip_id' => $location->trip_id,
+            'participant_id' => null,
+            'dedupe_key' => 'sharelock_started:'.$location->user_id.':'
+                .($location->sharing_started_at?->format('YmdHis')
+                    ?? now()->format('YmdHis')),
+        ], ['operasional', 'owner', 'marketing'], $location->user_id);
     }
 
     public static function paymentCreated(Payment $payment): void

@@ -31,15 +31,17 @@ class DatabaseSeeder extends Seeder
      * aman tanpa mengisi ulang env password, dan password hasil
      * ganti lewat halaman Ganti Password tetap utuh.
      *
-     * Akun permanen lapangan (pakrizal/risman/asep/sahrul) juga
-     * bisa dibuat di sini BILA password awalnya diisi di .env
-     * server (PAKRIZAL_PASSWORD dst): username/nama/role terkunci,
-     * tanpa email, wajib ganti password pada login pertama.
-     * Env kosong = akun itu dilewati (cara utama membuatnya tetap
-     * form Akun Permanen di Pantau, password diinput admin saat
-     * itu juga). Env terisi tapi lemah/sama username = seeder
-     * berhenti, tidak membuat akun berpassword tebakan. Akun
-     * permanen yang sudah ada tidak disentuh sama sekali.
+     * Akun permanen persis OwnerBarokah/Risman/Asep/Sahrul
+     * juga bisa dibuat di sini BILA password awalnya diisi
+     * di .env server (PAKRIZAL_PASSWORD dst, nama env lama
+     * dipertahankan): username/nama/role terkunci, tanpa
+     * email, wajib ganti password pada login pertama. Env
+     * kosong = dilewati (cara utama form Akun Permanen di
+     * Pantau). Password awal khusus pemilik untuk 4 akun
+     * ini diterima; password env lain yang lemah/sama
+     * username = seeder berhenti. Akun lama pakrizal/huruf
+     * kecil dikenali sebagai akun yang sama dan tidak
+     * disentuh/dibuat dobel.
      */
     public function run(): void
     {
@@ -156,23 +158,24 @@ class DatabaseSeeder extends Seeder
         }
         $planned = [];
         foreach (User::PERMANENT_ACCOUNTS as $username => $spec) {
-            $existing = User::query()
-                ->whereRaw('LOWER(TRIM(username)) = ?', [$username])
-                ->orWhereRaw('LOWER(TRIM(email)) = ?', [$username.'@barokah.local'])
-                ->first();
-            if ($existing) {
-                continue; // tidak ditimpa/direset diam-diam
+            if (User::findPermanentAccountUser($username)) {
+                continue; // akun lama/baru yang sama, tidak ditimpa
             }
             $password = (string) (env($spec['password_env']) ?? '');
             if (trim($password) === '') {
                 continue; // dibuat lewat form Pantau saja
             }
-            if (mb_strlen($password) < 8
-                || mb_strtolower($password) === $username) {
+            $allowedInitial = User::allowedInitialPassword($username);
+            $isAllowedInitial = $allowedInitial !== null
+                && hash_equals($allowedInitial, $password);
+            if (! $isAllowedInitial
+                && (mb_strlen($password) < 8
+                    || mb_strtolower($password) === mb_strtolower($username))) {
                 throw new RuntimeException(
                     'Seeder dibatalkan: '.$spec['password_env']
                     .' di .env harus minimal 8 karakter dan tidak boleh '
-                    .'sama dengan username '.$username.'.'
+                    .'sama dengan username '.$username
+                    .' (kecuali password awal khusus akun permanen ini).'
                 );
             }
             $planned[] = [$username, $spec, $password];
@@ -182,7 +185,7 @@ class DatabaseSeeder extends Seeder
                 $baru = [
                     'name' => $spec['name'],
                     'username' => $username,
-                    'email' => $username.'@barokah.local',
+                    'email' => mb_strtolower($username).'@barokah.local',
                     'role' => $spec['role'],
                     'password' => Hash::make($password),
                 ];

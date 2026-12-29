@@ -9,7 +9,7 @@
 
 <div class="card" style="margin:12px 0;border:2px solid #e11d48">
     <strong style="color:#e11d48">Darurat?</strong>
-    <p class="muted">Tahan tombol SOS 2 detik: Pak Rizal, Teh Syifa, dan Zahran
+    <p class="muted">Tahan tombol SOS 2 detik: Owner, Teh Syifa (Admin), dan Zahran
     langsung dapat notifikasi darurat yang menyala terus sampai ditangani,
     beserta lokasimu. Tekan-tahan mencegah SOS terkirim karena salah tekan.</p>
     <form method="POST" action="{{ route('tour-leader.sos', $trip) }}" id="sos-form">
@@ -31,14 +31,18 @@
 </div>
 
 <div class="card" style="margin:12px 0">
-    <strong>Sharelock Live</strong>
+    <strong>Bagikan Lokasi Langsung</strong>
     @include('tour-leader._sharelock-toggle', [
         'shareId' => 'sharelock-trip-'.$trip->id,
         'startUrl' => route('tour-leader.location', $trip),
         'stopUrl' => route('tour-leader.location.stop', $trip),
+        'extendUrl' => route('tour-leader.location.own.extend'),
         'shareActive' => $location && $location->isSharingActive(),
         'shareAgo' => $location?->recorded_at?->diffForHumans(),
+        'shareExpiresAt' => $location?->sharing_until?->toIso8601String(),
+        'shareRemainingLabel' => $location?->remainingLabel(),
         'shareSosActive' => $mySosActive ?? false,
+        'reportOptions' => $reportOptions,
     ])
 </div>
 
@@ -57,8 +61,12 @@
 </div>
 
 <div class="card" style="margin:12px 0">
-    <strong>Laporan Biaya Trip</strong>
-    <p class="muted">Catat biaya yang keluar apa saja per kategori, lampirkan bukti foto struknya.</p>
+    <strong>Laporan Trip</strong>
+    <p class="muted">Laporan baru dibuat mandiri olehmu, tidak terikat penugasan trip ini.</p>
+    <a class="btn" href="{{ route('tour-leader-reports.create', ['trip' => $trip->name, 'tanggal' => $trip->departure_date->format('Y-m-d')]) }}"
+       style="display:block;text-align:center;padding:15px;margin:10px 0">＋ Buat Laporan untuk Trip Ini</a>
+    <details>
+    <summary style="cursor:pointer;font-weight:700">Biaya lama trip penugasan ini</summary>
     @if ($byCategory)
         <div style="margin:10px 0">
         @foreach ($byCategory as $cat => $sum)
@@ -73,12 +81,6 @@
     @endif
     <form method="POST" enctype="multipart/form-data" action="{{ route('tour-leader.expenses.store', $trip) }}">
         @csrf
-        <label for="category">Kategori</label>
-        <select id="category" name="category" required>
-            @foreach ($categories as $cat)
-                <option value="{{ $cat }}" @selected(old('category') === $cat)>{{ $cat }}</option>
-            @endforeach
-        </select>
         <label for="description">Keterangan</label>
         <input id="description" name="description" required maxlength="255" value="{{ old('description') }}" placeholder="cth. bayar tol Jagorawi">
         <label for="amount">Nominal (Rp)</label>
@@ -93,11 +95,11 @@
     @forelse ($expenses as $e)
         <div class="row between" style="padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)">
             <div>
-                <strong>{{ $e->category }}</strong> • {{ Rupiah::format($e->amount) }}
+                <strong>{{ Rupiah::format($e->amount) }}</strong>
                 <div class="muted">{{ $e->description }} • {{ $e->expense_date->translatedFormat('d F Y') }} • oleh {{ $e->user->name }}</div>
                 @if ($e->receiptUrl())
                     <a href="{{ $e->receiptUrl() }}" target="_blank" rel="noopener">
-                        <img src="{{ $e->receiptUrl() }}" alt="Struk {{ $e->category }}" style="max-width:160px;border-radius:10px;margin-top:6px">
+                        <img src="{{ $e->receiptUrl() }}" alt="Foto bukti pengeluaran" style="max-width:160px;border-radius:10px;margin-top:6px">
                     </a>
                 @else
                     <span class="badge belum">Tanpa struk</span>
@@ -112,8 +114,9 @@
             @endif
         </div>
     @empty
-        <p class="muted">Belum ada biaya tercatat.</p>
+        <p class="muted">Belum ada biaya lama tercatat.</p>
     @endforelse
+    </details>
 </div>
 
 <script>

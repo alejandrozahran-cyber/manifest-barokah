@@ -43,9 +43,22 @@ kode QR/check-in di aplikasi ini.
   dari laporan server bila tersedia.
 - Notifikasi: ketuk membuka tujuan (manifest/invoice/reminder/denah)
   sekaligus menandai dibaca.
+- Laporan Pengeluaran Trip (`lib/laporan_tl_page.dart`): TL
+  membuat laporan sendiri (tanggal + trip apa, pengeluaran
+  tanpa kategori: keterangan bebas, nominal, foto bukti
+  opsional, total server); Owner/Admin/marketing melihat
+  semua (marketing read-only). Kalkulator glass
+  (`lib/kalkulator_glass.dart`, logika murni tanpa eval)
+  dari form pengeluaran + menu laporan, "Pakai hasil"
+  masuk ke nominal.
 - Sharelock Lapangan + **SOS darurat** (`lib/sharelock_page.dart`,
   `lib/sos_darurat.dart`, logika murni `lib/sharelock_baterai.dart`):
-  peta satelit 3D + berbagi posisi GPS **hemat baterai adaptif**
+  peta 2D ringan mirip Google Maps (default jalan OSM,
+  satelit Esri 2D pilihan, tanpa terrain/tilt) + berbagi
+  lokasi langsung ala WhatsApp (pilih 15 menit/1 jam/
+  8 jam/Sampai saya matikan, sisa waktu, berhenti otomatis,
+  perpanjang/ubah durasi, notifikasi `sharelock_started`
+  biasa bukan alarm) + GPS **hemat baterai adaptif**
   (pengaturan Seimbang default/Akurat tersimpan di
   SharedPreferences): bergerak GPS maksimum kirim 5–10 detik,
   diam terbukti 2,5 menit (<10 m + kecepatan rendah) turun hemat

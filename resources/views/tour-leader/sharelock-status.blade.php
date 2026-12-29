@@ -2,13 +2,12 @@
 @section('title','Status Sharelock')
 @section('content')
 <span class="eyebrow">Sharelock</span>
-<h1>Siapa yang Sharelock?</h1>
-<p class="muted">Semua akun Manifest yang login bisa melihat peta satelit 3D ini:
-pin hijau berarti sharelock nyala, pin kuning basi atau GPS tidak akurat,
-yang mati tidak tampil di peta dan ada di daftar bawah. Lingkaran di
-sekitar pin menunjukkan perkiraan akurasi GPS-nya. Klik pin atau baris
-nama untuk detailnya. Peta dan daftar diperbarui otomatis tiap 15 detik
-tanpa menggeser tampilanmu.</p>
+<h1>Siapa yang Berbagi Lokasi?</h1>
+<p class="muted">Peta 2D ringan: pin hijau berbagi lokasi langsung, kuning basi
+atau GPS tidak akurat, merah SOS. Yang tidak berbagi ada di daftar bawah peta
+tanpa koordinat. Cari orang, filter Nyala/Mati/SOS, klik pin atau nama untuk
+detail sisa waktu, akurasi, terakhir update, dan WhatsApp. Diperbarui otomatis
+tiap 15 detik tanpa menggeser tampilanmu.</p>
 
 @include('tour-leader._sos-banner', [
     'activeSos' => $activeSos,
@@ -16,27 +15,16 @@ tanpa menggeser tampilanmu.</p>
     'me' => $me,
 ])
 
-<div class="card" style="margin:12px 0;padding:10px">
-    @include('tour-leader._sharelock-map3d', [
-        'statuses' => $statuses,
-        'mapId' => 'sharelock-map',
-        'listId' => 'sharelock-status-list',
-    ])
-</div>
-
-<div class="card" style="margin:12px 0">
-    <strong>Daftar Semua Orang</strong>
-    <p class="muted">Klik nama yang pinnya tampil untuk terbang ke posisinya di peta.</p>
-    @include('tour-leader._status-list', ['statuses' => $statuses])
-</div>
+@include('tour-leader._sharelock-map', [
+    'statuses' => $statuses,
+    'mapId' => 'sharelock-map',
+    'listId' => 'sharelock-status-list',
+])
 
 <script>
-// Polling adaptif hemat baterai: halaman terlihat 15 detik,
-// SOS aktif terlihat 5 detik, tab tersembunyi 120 detik
-// (bunyi SOS memang tidak bisa menyala saat tersembunyi
-// tanpa interaksi; begitu terlihat lagi langsung polling).
-// Peta 3D memperbarui pin/lingkaran akurasi/daftar tanpa
-// mereset kamera.
+// Polling adaptif hemat baterai: terlihat 15 detik, SOS
+// aktif 5 detik, tersembunyi 120 detik. Peta memperbarui
+// pin/daftar tanpa mereset kamera.
 (function () {
     var sosAktif = false, timer = null;
     function nextDelay() {
@@ -54,8 +42,8 @@ tanpa menggeser tampilanmu.</p>
                 sosAktif = (d.sos || []).some(function (sos) {
                     return sos.status === 'aktif';
                 });
-                if (window.SharelockMap3D && window.SharelockMap3D['sharelock-map']) {
-                    window.SharelockMap3D['sharelock-map'].update(d.statuses);
+                if (window.SharelockMap && window.SharelockMap['sharelock-map']) {
+                    window.SharelockMap['sharelock-map'].update(d.statuses);
                 }
                 if (window.SosBanner) window.SosBanner.update(d.sos || []);
             })

@@ -41,27 +41,34 @@ API, dan cara menjalankan; `docs/` untuk runbook deploy.
   `operasional`, label tampil selalu "Admin"), `marketing`
   (adminzahran, Digital Marketing + ikut memantau Pantau
   Lapangan/SOS, tanpa mengelola lapangan), `tour_leader`
-  (hanya trip yang ditugaskan; sharelock satu tombol
-  Nyalakan/Matikan tanpa pilih durasi, pengaman server
-  3 hari sejak kiriman terakhir, SOS, laporan biaya +
-  foto struk), dan `owner` (Pak Rizal, pantau semua
-  read-only di luar halaman Pantau). Akun owner + tour
-  leader PERMANEN (pakrizal, risman, asep, sahrul, TL
-  lain), login username+password tanpa email, dibuat
-  admin dari Pantau dengan password awal yang diinput
-  saat itu juga dan wajib diganti pada login pertama;
-  tidak ada pendaftaran publik/kode undangan. Semua akun
-  yang login bisa melihat peta satelit 3D + status
-  sharelock semua orang di halaman Status Sharelock dan
-  Pantau (MapLibre GL via cdnjs tanpa API key: satelit
-  Esri World Imagery + label Esri, peta OpenStreetMap,
-  terrain terrarium AWS/Mapzen; atribusi tampil di peta;
-  pin foto/inisial + lingkaran akurasi GPS, akurasi
-  >500 m = basi/tidak akurat pin kuning; koordinat +
-  akurasi hanya yang nyala/basi, yang mati null); tamu
-  tidak bisa. API Flutter sharelock: `GET
-  /api/sharelock/status`, `POST /api/sharelock/location`,
-  `POST /api/sharelock/stop` (semua role valid, token).
+  (laporan pengeluaran MANDIRI: kepala tanggal + trip apa,
+  baris keterangan bebas + nominal + foto bukti OPSIONAL,
+  TANPA kategori dan tanpa penugasan admin; sharelock ala
+  WhatsApp pilih durasi 15 menit/1 jam/8 jam/Sampai saya
+  matikan maks 3 hari, expiry server per sesi, SOS), dan
+  `owner` (OwnerBarokah, pantau semua read-only di luar
+  halaman Pantau). Akun permanen persis: `OwnerBarokah`
+  (owner, tampil "Owner Barokah"), `Risman`, `Asep`,
+  `Sahrul` (tour leader) + TL lain; login username+password
+  tanpa email, case-insensitive, dibuat admin dari Pantau
+  (password awal resmi pemilik hanya untuk 4 akun itu,
+  wajib diganti login pertama; akun lama pakrizal/risman
+  kecil tidak dobel, dirapikan dari Pantau); tidak ada
+  pendaftaran publik/kode undangan. Semua akun yang login
+  bisa melihat peta 2D ringan mirip Google Maps + status
+  sharelock semua orang (bilah cari, chip
+  Semua/Nyala/Mati/SOS, kontrol kanan, bottom-sheet,
+  popup orang + WA) di Status Sharelock dan Pantau
+  (MapLibre tanpa API key: default jalan OpenStreetMap,
+  satelit Esri 2D pilihan, TANPA terrain/pitch/3D;
+  atribusi tampil; pin foto/inisial + akurasi GPS;
+  koordinat hanya nyala/basi, mati null); tamu tidak
+  bisa. Notifikasi `sharelock_started` sekali per sesi
+  mulai (in-app + FCM). API: sharelock status/location/
+  stop/extend, laporan `/api/tour-leader-reports` CRUD +
+  expenses (semua role valid, token; TL hanya miliknya,
+  marketing read-only). Kalkulator glass di form
+  pengeluaran web + Flutter (logika murni tanpa eval).
   SOS darurat menyala terus untuk semua akun login
   (banner berkedip+bunyi sesudah interaksi+getar, tanpa
   tombol tutup) sampai ditangani owner/Admin atau

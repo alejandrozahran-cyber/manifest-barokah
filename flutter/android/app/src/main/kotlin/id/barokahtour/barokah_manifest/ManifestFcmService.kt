@@ -62,6 +62,25 @@ class ManifestFcmService : FlutterFirebaseMessagingService() {
                 )
             }
             "sos_resolved" -> ManifestNotif.sosBerhenti(this)
+            "sharelock_started" -> {
+                // Notifikasi biasa saat seseorang mulai berbagi
+                // lokasi langsung — BUKAN alarm SOS.
+                val nama = data["sender_name"]?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: data["name"]?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: "Tim lapangan"
+                val userId = data["user_id"]?.trim()?.toIntOrNull() ?: 0
+                val isi = listOfNotNull(
+                    data["trip"]?.trim()?.takeIf { it.isNotEmpty() },
+                    data["remaining_label"]?.trim()
+                        ?.takeIf { it.isNotEmpty() },
+                    "Buka Sharelock untuk melihat posisinya di peta."
+                ).joinToString(" • ")
+                ManifestNotif.tampilkan(
+                    this, 7000 + userId,
+                    "📍 $nama berbagi lokasi langsung", isi
+                )
+            }
         }
     }
 }

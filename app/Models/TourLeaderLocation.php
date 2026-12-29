@@ -6,10 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Sharelock live: posisi terakhir per orang per trip (atau
- * global tanpa trip). Satu tombol Nyalakan/Matikan, tanpa
- * pilihan durasi; pengaman server maksimum 3 hari sejak
- * kiriman terakhir. Semua akun yang login melihat peta pin
+ * Sharelock live ala WhatsApp live location: posisi
+ * terakhir per orang, sesi berbagi berdurasi pilihan
+ * 15 menit / 1 jam / 8 jam / Sampai saya matikan
+ * (maksimal 3 hari), expiry server di sharing_until.
+ * Semua akun yang login melihat peta 2D pin
  * yang nyala/basi + daftar yang mati di Status Sharelock;
  * yang mati tanpa koordinat, tamu tidak bisa.
  *
@@ -21,11 +22,22 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class TourLeaderLocation extends Model
 {
-    /** Pengaman server: sharelock kedaluwarsa 3 hari sejak kiriman terakhir. */
+    /** Maksimal sesi: Sampai saya matikan, pengaman 3 hari. */
+    public const MAX_MINUTES = 4320;
     public const MAX_HOURS = 72;
 
-    /** @deprecated Klien lama; durasi tidak lagi dipilih pengguna. */
-    public const DURATION_OPTIONS = [72];
+    /** Pilihan durasi ala WhatsApp + Sampai saya matikan. */
+    public const DURATION_OPTIONS = [15, 60, 480, 4320];
+
+    /** Bawaan klien lama tanpa pilihan: 8 jam (satu trip). */
+    public const DEFAULT_MINUTES = 480;
+
+    public const DURATION_LABELS = [
+        15 => '15 menit',
+        60 => '1 jam',
+        480 => '8 jam',
+        4320 => 'Sampai saya matikan',
+    ];
 
     /**
      * Akurasi GPS lebih buruk dari ini (meter) dianggap tidak
@@ -46,7 +58,8 @@ class TourLeaderLocation extends Model
     protected $fillable = [
         'user_id', 'trip_id', 'latitude', 'longitude',
         'accuracy', 'heading', 'speed', 'client_recorded_at',
-        'client_mode', 'sharing', 'sharing_until', 'recorded_at',
+        'client_mode', 'report_id', 'sharing', 'sharing_started_at',
+        'sharing_duration_minutes', 'sharing_until', 'recorded_at',
     ];
 
     protected $casts = [
@@ -55,6 +68,8 @@ class TourLeaderLocation extends Model
         'speed' => 'float',
         'client_recorded_at' => 'datetime',
         'sharing' => 'boolean',
+        'sharing_started_at' => 'datetime',
+        'sharing_duration_minutes' => 'integer',
         'sharing_until' => 'datetime',
         'recorded_at' => 'datetime',
     ];
@@ -69,15 +84,19 @@ class TourLeaderLocation extends Model
         return $this->belongsTo(Trip::class)->withTrashed();
     }
 
+    /** Laporan trip yang dikaitkan ke sesi ini, bila ada. */
+    public function report(): BelongsTo
+    {
+        return $this->belongsTo(TourLeaderReport::class);
+    }
+
     public function mapsUrl(): string
     {
         return 'https://www.google.com/maps?q='.$this->latitude.','.$this->longitude;
     }
 
-    /**
-     * Sesi sharelock masih berlaku: sharing aktif dan belum
-     * lewat pengaman 3 hari sejak kiriman terakhir.
-     */
+    /** Sesi masih berlaku: berbagi dan belum lewat expiry. */
+
     public function isSharingActive(): bool
     {
         return $this->sharing
@@ -90,6 +109,42 @@ class TourLeaderLocation extends Model
         return $this->sharing_until
             ? 'sampai '.$this->sharing_until->translatedFormat('d M Y H.i')
             : null;
+    }
+
+    /** Sisa detik sesi, null bila tidak berbagi/tanpa expiry. */
+    public function remainingSeconds(): ?int
+    {
+        if (! $this->isSharingActive() || ! $this->sharing_until) {
+            return null;
+        }
+
+        return max(0, now()->diffInSeconds($this->sharing_until, false));
+    }
+
+    /** Label sisa waktu ala WhatsApp, cth. "sisa 7 jam 12 menit". */
+    public function remainingLabel(): ?string
+    {
+        $seconds = $this->remainingSeconds();
+        if ($seconds === null) {
+            return null;
+        }
+        if ($seconds >= 86400) {
+            $days = intdiv($seconds, 86400);
+            $hours = intdiv($seconds % 86400, 3600);
+
+            return 'sisa '.$days.' hari'.($hours ? ' '.$hours.' jam' : '');
+        }
+        if ($seconds >= 3600) {
+            $hours = intdiv($seconds, 3600);
+            $minutes = intdiv($seconds % 3600, 60);
+
+            return 'sisa '.$hours.' jam'.($minutes ? ' '.$minutes.' menit' : '');
+        }
+        if ($seconds >= 60) {
+            return 'sisa '.intdiv($seconds, 60).' menit';
+        }
+
+        return 'sisa '.$seconds.' detik';
     }
 
     /** GPS terlalu kasar untuk ditampilkan seolah persis. */

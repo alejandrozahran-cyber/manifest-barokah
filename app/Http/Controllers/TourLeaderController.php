@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\SosAlert;
 use App\Models\TourLeaderLocation;
 use App\Models\Trip;
+use App\Models\TourLeaderReport;
 use App\Models\TripExpense;
 use App\Models\User;
 use App\Services\FcmService;
@@ -22,26 +23,33 @@ use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
- * Lapangan: tour leader, sharelock live, SOS, laporan biaya,
- * dan halaman Pantau untuk Pak Rizal (owner) + Teh Syifa
- * (Admin; role internal operasional).
+ * Lapangan: tour leader, sharelock live ala WhatsApp live
+ * location, SOS, laporan mandiri, dan halaman Pantau untuk
+ * Owner (OwnerBarokah) + Teh Syifa (Admin; role internal
+ * operasional) + Zahran (Digital Marketing, memantau).
  *
  * Batas akses ditegakkan di server:
- * - tour leader HANYA trip yang ditugaskan ke dia (trip lain 403,
- *   tidak muncul di daftar);
- * - akun owner + tour leader PERMANEN (pakrizal, risman, asep,
- *   sahrul, dan TL lain), login username+password tanpa email,
- *   dibuat admin dari Pantau dengan password awal yang diinput
- *   saat itu juga dan wajib diganti pada login pertama;
- *   tidak ada pendaftaran publik / kode undangan lagi;
- * - sharelock satu tombol Nyalakan/Matikan, tanpa pilih durasi;
- *   pengaman server maksimum 3 hari sejak kiriman terakhir;
- * - SEMUA akun yang login bisa melihat peta + status sharelock
- *   semua orang di halaman Status Sharelock: pin koordinat
- *   hanya untuk yang nyala/basi, yang mati tanpa koordinat;
- *   tamu tanpa login tidak bisa;
- * - SOS masuk notifikasi tiga pemantau itu;
- * - biaya dicatat per kategori dengan bukti foto struk.
+ * - laporan/sharelock/SOS tour leader TIDAK lagi menunggu
+ *   penugasan admin (laporan mandiri di
+ *   TourLeaderReportController; trip penugasan lama tetap
+ *   bisa dibuka untuk peserta/data lama);
+ * - akun permanen persis OwnerBarokah (owner), Risman,
+ *   Asep, Sahrul (tour leader), login username
+ *   case-insensitive + password tanpa email, dibuat admin
+ *   dari Pantau dan wajib ganti password pada login
+ *   pertama; akun lama pakrizal/huruf kecil adalah akun
+ *   yang sama, tidak dibuat dobel;
+ * - sharelock ala WhatsApp: Bagikan Lokasi Langsung ->
+ *   pilih durasi 15 menit / 1 jam / 8 jam / Sampai saya
+ *   matikan (maksimal 3 hari), expiry server per sesi,
+ *   bisa perpanjang/ubah durasi tanpa mati dulu, berhenti
+ *   otomatis saat durasi habis; SOS terpisah dan
+ *   mengabaikan durasi;
+ * - SEMUA akun yang login bisa melihat peta 2D + status
+ *   sharelock semua orang: pin koordinat hanya untuk yang
+ *   nyala/basi, yang mati tanpa koordinat; tamu tidak bisa;
+ * - SOS + mulai-berbagi masuk notifikasi pemantau
+ *   (sharelock_started sekali per sesi mulai).
  */
 class TourLeaderController extends Controller
 {
@@ -68,10 +76,24 @@ class TourLeaderController extends Controller
                     ->whereNull('trip_id')->first(),
             'statuses' => $this->sharelockStatuses(),
             'mySosActive' => $this->hasActiveSos($user->id),
+            'myReports' => $user->tourLeaderReports()
+                ->withSum('expenses as total', 'amount')
+                ->withCount('expenses')
+                ->orderByDesc('report_date')->orderByDesc('id')
+                ->limit(10)->get(),
+            'reportOptions' => $this->reportOptions($user),
         ]);
     }
 
-    /** Detail trip tour leader: peserta, biaya, SOS, sharelock. */
+    /** Pilihan laporan hari ini/terbaru untuk sesi sharelock. */
+    private function reportOptions(User $user)
+    {
+        return $user->tourLeaderReports()
+            ->orderByDesc('report_date')->orderByDesc('id')
+            ->limit(10)->get();
+    }
+
+    /** Detail trip penugasan lama: peserta, biaya lama, SOS, sharelock. */
     public function show(Request $request, Trip $trip): View
     {
         $this->assertAssigned($request, $trip);
@@ -79,38 +101,41 @@ class TourLeaderController extends Controller
 
         return view('tour-leader.show', [
             'trip' => $trip,
-            'expenses' => $trip->expenses()->with('user')->get(),
+            'expenses' => $trip->expenses()->whereNull('report_id')->with('user')->get(),
             'byCategory' => TripExpense::totalsByCategory($trip->id),
-            'total' => $trip->expensesTotal(),
-            'categories' => TripExpense::CATEGORIES,
+            'total' => (int) $trip->expenses()->whereNull('report_id')->sum('amount'),
             'location' => TourLeaderLocation::where('user_id', $request->user()->id)
                 ->where('trip_id', $trip->id)->first(),
             'mySosActive' => $this->hasActiveSos($request->user()->id),
+            'reportOptions' => $this->reportOptions($request->user()),
         ]);
     }
 
     /**
-     * Sharelock satu tombol: Nyalakan langsung jalan, Matikan
-     * berhenti. Tidak ada pilihan durasi; pengaman server
-     * maksimum 3 hari sejak kiriman terakhir (kiriman berkala
-     * selama halaman terbuka memperpanjang pengaman itu,
-     * halaman ditutup = posisi berhenti tampil sesudahnya).
+     * Sharelock ala WhatsApp live location: tekan Bagikan
+     * Lokasi Langsung, pilih durasi 15 menit / 1 jam /
+     * 8 jam / Sampai saya matikan (maksimal 3 hari), lalu
+     * Bagikan. Expiry sesi disimpan server (sharing_until);
+     * ping berkala TIDAK memperpanjang expiry diam-diam,
+     * ping sesudah expiry ditolak dan status jadi mati.
+     * Perpanjang/ubah durasi tanpa mati dulu lewat
+     * start=true + duration_minutes saat sesi aktif, atau
+     * endpoint extend. SOS aktif mengabaikan durasi: ping
+     * pengirim SOS tetap diterima dan expiry digeser
+     * selama SOS belum selesai.
      *
      * Batas jujur browser HP: GPS hanya terkirim selama
-     * halaman sharelock terbuka. Tab ditutup / layar mati
-     * lama menghentikan kiriman (posisi terakhir tampil
-     * "basi"); membuka lagi halaman yang sama otomatis
-     * melanjutkan selama belum kedaluwarsa. Latar belakang
-     * sejati butuh aplikasi native.
+     * halaman sharelock terbuka. Latar belakang sejati
+     * butuh aplikasi native (Flutter).
      */
     public function updateLocation(Request $request, Trip $trip): JsonResponse
     {
-        $this->assertAssigned($request, $trip);
-
+        // Trip penugasan lama tetap boleh, tapi bukan syarat:
+        // sharelock global tanpa trip selalu tersedia.
         return $this->handleSharelock($request, $trip->id);
     }
 
-    /** Sharelock global TL dari beranda, tanpa membuka trip. */
+    /** Sharelock global dari beranda, tanpa membuka trip. */
     public function updateOwnLocation(Request $request): JsonResponse
     {
         return $this->handleSharelock($request, null);
@@ -119,52 +144,134 @@ class TourLeaderController extends Controller
     public function stopOwnSharing(Request $request): JsonResponse
     {
         TourLeaderLocation::where('user_id', $request->user()->id)
-            ->update(['sharing' => false, 'sharing_until' => null]);
+            ->update(['sharing' => false, 'sharing_until' => null,
+                'sharing_started_at' => null,
+                'sharing_duration_minutes' => null]);
 
-        return response()->json(['ok' => true]);
+        return response()->json(['ok' => true, 'sharing' => false]);
     }
 
     public function stopSharing(Request $request, Trip $trip): JsonResponse
     {
-        $this->assertAssigned($request, $trip);
-        TourLeaderLocation::where('user_id', $request->user()->id)
-            ->update(['sharing' => false, 'sharing_until' => null]);
-
-        return response()->json(['ok' => true]);
+        return $this->stopOwnSharing($request);
     }
 
     /**
-     * Inti sharelock (tour leader per trip/global, pemantau
-     * tanpa trip). start=true menyalakan; kiriman berikutnya
-     * memperpanjang pengaman 3 hari. Satu orang satu sesi
-     * aktif: menyalakan di satu tempat mematikan baris lain.
-     * duration_hours dari klien lama diterima tapi diabaikan.
+     * Perpanjang/ubah durasi sesi aktif tanpa mati dulu.
+     * duration_minutes salah satu pilihan WhatsApp;
+     * extend_mode=set (sisa waktu jadi durasi pilihan dari
+     * sekarang, bawaan) atau add (tambah ke sisa waktu,
+     * tetap dibatasi maksimal 3 hari dari sekarang).
+     */
+    public function extendOwnSharing(Request $request): JsonResponse
+    {
+        return $this->handleExtend($request);
+    }
+
+    public function extendMonitorSharing(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->canMonitor(), 403);
+
+        return $this->handleExtend($request);
+    }
+
+    public function apiSharelockExtend(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->hasValidRole(), 403);
+
+        return $this->handleExtend($request);
+    }
+
+    private function handleExtend(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'duration_minutes' => ['required', 'integer',
+                Rule::in(TourLeaderLocation::DURATION_OPTIONS)],
+            'extend_mode' => ['nullable', Rule::in(['set', 'add'])],
+        ]);
+        $location = TourLeaderLocation::where('user_id', $request->user()->id)
+            ->where('sharing', true)
+            ->where(fn ($q) => $q->whereNull('sharing_until')
+                ->orWhere('sharing_until', '>', now()))
+            ->latest('recorded_at')->first();
+        if (! $location) {
+            return response()->json(['ok' => false, 'expired' => true,
+                'message' => 'Sharelock belum aktif atau sudah berhenti. '
+                    .'Bagikan lokasi langsung lagi untuk memulai sesi baru.'], 422);
+        }
+        $minutes = (int) $data['duration_minutes'];
+        $base = ($data['extend_mode'] ?? 'set') === 'add'
+            && $location->sharing_until?->isFuture()
+            ? $location->sharing_until : now();
+        $until = $base->copy()->addMinutes($minutes);
+        $maxUntil = now()->addMinutes(TourLeaderLocation::MAX_MINUTES);
+        if ($until->gt($maxUntil)) {
+            $until = $maxUntil;
+        }
+        $location->update([
+            'sharing_until' => $until,
+            'sharing_duration_minutes' => $minutes,
+        ]);
+
+        return response()->json($this->sharelockSessionPayload($location->fresh()));
+    }
+
+    /** Payload sesi sharelock sendiri untuk web + API. */
+    private function sharelockSessionPayload(TourLeaderLocation $location): array
+    {
+        return [
+            'ok' => true,
+            'sharing' => $location->isSharingActive(),
+            'accuracy' => $location->accuracy,
+            'inaccurate' => $location->isInaccurate(),
+            'client_mode' => $location->client_mode,
+            'sos_active' => $this->hasActiveSos($location->user_id),
+            'sharing_started_at' => $location->sharing_started_at?->toIso8601String(),
+            'duration_minutes' => $location->sharing_duration_minutes,
+            'expires_at' => $location->sharing_until?->toIso8601String(),
+            'sharing_until' => $location->sharing_until?->toIso8601String(),
+            'sharing_until_label' => $location->sharingUntilLabel(),
+            'remaining_seconds' => $location->remainingSeconds(),
+            'remaining_label' => $location->remainingLabel(),
+            'report_id' => $location->report_id,
+        ];
+    }
+
+    /**
+     * Inti sharelock (per trip lama/global/pemantau).
+     * start=true memulai sesi baru (notifikasi
+     * sharelock_started sekali) atau mengubah durasi sesi
+     * aktif; ping tanpa start hanya memperbarui posisi.
+     * Satu orang satu sesi aktif.
      */
     private function handleSharelock(Request $request, ?int $tripId): JsonResponse
     {
         $data = $request->validate([
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
-            // Akurasi GPS meter; >500 m ditandai tidak akurat
-            // (pin kuning), bukan ditolak, supaya perkiraan
-            // kasarnya tetap diketahui pemantau/SOS.
             'accuracy' => ['nullable', 'numeric', 'between:0,10000'],
             'heading' => ['nullable', 'numeric', 'between:0,360'],
-            // Kecepatan GPS m/detik (200 m/detik = 720 km/jam,
-            // di atas itu pasti glitch sensor).
             'speed' => ['nullable', 'numeric', 'between:0,200'],
-            // Waktu rekam perangkat, ms epoch. Nilai masa depan
-            // >5 menit / terlalu lama diabaikan (jam HP bisa
-            // ngawur); recorded_at server tetap otoritas.
             'client_timestamp' => ['nullable', 'integer',
                 'between:0,4102444800000'],
-            // Mode hemat baterai adaptif dari klien: live
-            // (bergerak/akurat/SOS) atau hemat (diam,
-            // heartbeat jarang). Hanya indikator tampilan.
             'client_mode' => ['nullable', Rule::in(['live', 'hemat'])],
             'start' => ['nullable', 'boolean'],
+            // Durasi ala WhatsApp: 15/60/480 menit, atau
+            // 4320 = Sampai saya matikan (maksimal 3 hari).
+            'duration_minutes' => ['nullable', 'integer',
+                Rule::in(TourLeaderLocation::DURATION_OPTIONS)],
+            'extend_mode' => ['nullable', Rule::in(['set', 'add'])],
+            // Kaitkan sesi ke laporan trip hari itu (opsional,
+            // harus laporan sendiri).
+            'report_id' => ['nullable', 'integer', 'exists:tour_leader_reports,id'],
+            // Klien sangat lama: diterima, dipetakan terbatas.
             'duration_hours' => ['nullable', 'integer'],
         ]);
+        if (! empty($data['report_id'])) {
+            $report = TourLeaderReport::find($data['report_id']);
+            abort_unless($report && $report->user_id === $request->user()->id,
+                403, 'Laporan itu bukan laporanmu.');
+        }
         $clientRecordedAt = null;
         if (! empty($data['client_timestamp'])) {
             $clientAt = \Illuminate\Support\Carbon::createFromTimestampMs(
@@ -182,17 +289,72 @@ class TourLeaderController extends Controller
             ->first() ?? new TourLeaderLocation([
                 'user_id' => $request->user()->id, 'trip_id' => $tripId,
             ]);
+        $wasActive = $location->exists && $location->isSharingActive();
+        $sosActive = $this->hasActiveSos($request->user()->id);
+        $isStart = $request->boolean('start');
 
-        if (! $request->boolean('start') && ! $location->isSharingActive()) {
+        if (! $isStart && ! $wasActive && ! $sosActive) {
+            if ($location->exists && $location->sharing) {
+                $location->update(['sharing' => false,
+                    'sharing_until' => null,
+                    'sharing_started_at' => null,
+                    'sharing_duration_minutes' => null]);
+            }
+
             return response()->json(['ok' => false, 'expired' => true,
-                'message' => 'Sharelock belum aktif atau sudah kedaluwarsa. '
-                    .'Tekan Nyalakan Sharelock lagi.'], 422);
+                'message' => 'Berbagi lokasi sudah berhenti atau durasinya habis. '
+                    .'Tekan Bagikan Lokasi Langsung lagi bila masih di lapangan.'], 422);
         }
+
+        $duration = $data['duration_minutes'] ?? null;
+        if ($duration === null && ! empty($data['duration_hours'])) {
+            $duration = min(max((int) $data['duration_hours'], 1), 72) * 60;
+            if (! in_array($duration, TourLeaderLocation::DURATION_OPTIONS, true)) {
+                $duration = TourLeaderLocation::DEFAULT_MINUTES;
+            }
+        }
+
+        $startedAt = $location->sharing_started_at;
+        $until = $location->sharing_until;
+        $newSession = false;
+        if ($isStart && ! $wasActive) {
+            $newSession = true;
+            $startedAt = now();
+            $duration ??= $sosActive
+                ? TourLeaderLocation::MAX_MINUTES
+                : TourLeaderLocation::DEFAULT_MINUTES;
+            $until = now()->addMinutes($duration);
+        } elseif ($isStart && $wasActive && $duration !== null) {
+            // Ubah/perpanjang durasi tanpa mati dulu, tanpa
+            // notifikasi mulai lagi.
+            $base = ($data['extend_mode'] ?? 'set') === 'add'
+                && $until?->isFuture() ? $until : now();
+            $until = $base->copy()->addMinutes($duration);
+            $maxUntil = now()->addMinutes(TourLeaderLocation::MAX_MINUTES);
+            if ($until->gt($maxUntil)) {
+                $until = $maxUntil;
+            }
+            $startedAt ??= now();
+        } elseif (! $wasActive && $sosActive) {
+            // SOS mengabaikan durasi sharelock.
+            $newSession = ! $location->sharing;
+            $startedAt = now();
+            $duration = TourLeaderLocation::MAX_MINUTES;
+            $until = now()->addMinutes($duration);
+        }
+        if ($sosActive && $until !== null
+            && $until->lt(now()->addMinutes(15))) {
+            $until = now()->addMinutes(15);
+        }
+        $duration ??= $location->sharing_duration_minutes
+            ?? TourLeaderLocation::DEFAULT_MINUTES;
 
         // Satu sesi aktif per orang.
         TourLeaderLocation::where('user_id', $request->user()->id)
             ->when($location->exists, fn ($q) => $q->whereKeyNot($location->id))
-            ->update(['sharing' => false, 'sharing_until' => null]);
+            ->update(['sharing' => false, 'sharing_until' => null,
+                'sharing_started_at' => null,
+                'sharing_duration_minutes' => null]);
 
         $location->fill([
             'latitude' => $data['latitude'],
@@ -202,23 +364,45 @@ class TourLeaderController extends Controller
             'speed' => $data['speed'] ?? null,
             'client_recorded_at' => $clientRecordedAt,
             'client_mode' => $data['client_mode'] ?? null,
+            'report_id' => $data['report_id'] ?? $location->report_id,
             'sharing' => true,
-            'sharing_until' => now()->addHours(TourLeaderLocation::MAX_HOURS),
+            'sharing_started_at' => $startedAt,
+            'sharing_duration_minutes' => $duration,
+            'sharing_until' => $until,
             'recorded_at' => now(),
         ])->save();
 
-        return response()->json([
-            'ok' => true,
-            'sharing' => true,
-            'accuracy' => $location->accuracy,
-            'inaccurate' => $location->isInaccurate(),
-            'client_mode' => $location->client_mode,
-            // Pengirim SOS aktif wajib frekuensi maksimum:
-            // klien memakai ini untuk mengabaikan mode hemat.
-            'sos_active' => $this->hasActiveSos($request->user()->id),
-            'sharing_until' => $location->sharing_until?->toIso8601String(),
-            'sharing_until_label' => $location->sharingUntilLabel(),
-        ]);
+        if ($newSession) {
+            $this->notifySharelockStarted($location);
+        }
+
+        return response()->json($this->sharelockSessionPayload($location));
+    }
+
+    /**
+     * Notifikasi mulai berbagi: sekali per sesi mulai,
+     * tidak spam tiap ping/perpanjang. In-app untuk
+     * pemantau selain pengirim + FCM sharelock_started
+     * fail-soft.
+     */
+    private function notifySharelockStarted(TourLeaderLocation $location): void
+    {
+        try {
+            AdminNotification::sharelockStarted($location);
+        } catch (\Throwable $e) {
+            Log::warning('Notifikasi sharelock_started gagal.', [
+                'user_id' => $location->user_id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+        try {
+            app(FcmService::class)->sendSharelockStarted($location);
+        } catch (\Throwable $e) {
+            Log::warning('Push FCM sharelock_started gagal.', [
+                'user_id' => $location->user_id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**
@@ -306,8 +490,15 @@ class TourLeaderController extends Controller
             'inaccurate' => $live && $row['inaccurate'],
             'photo' => $live ? $row['photo'] : null,
             'client_mode' => $live ? ($row['client_mode'] ?? null) : null,
-            'trip' => $row['trip'],
-            'ago' => $row['recorded_at']?->diffForHumans(),
+            'trip' => $live ? $row['trip'] : null,
+            'report_id' => $live ? ($row['report_id'] ?? null) : null,
+            'expires_at' => $live
+                ? ($row['expires_at']?->toIso8601String()) : null,
+            'remaining_seconds' => $live ? ($row['remaining_seconds'] ?? null) : null,
+            'remaining_label' => $live ? ($row['remaining_label'] ?? null) : null,
+            'duration_minutes' => $live ? ($row['duration_minutes'] ?? null) : null,
+            'whatsapp_url' => $row['user']->whatsappUrl(),
+            'ago' => $live ? $row['recorded_at']?->diffForHumans() : null,
             'sos' => $row['sos'],
         ];
     }
@@ -326,7 +517,7 @@ class TourLeaderController extends Controller
             ->orderByRaw("CASE role WHEN 'tour_leader' THEN 0 WHEN 'owner' THEN 1 "
                 ."WHEN 'operasional' THEN 2 ELSE 3 END")
             ->orderBy('name')->get();
-        $locations = TourLeaderLocation::with('trip')
+        $locations = TourLeaderLocation::with(['trip', 'report'])
             ->whereIn('user_id', $people->pluck('id'))
             ->where('sharing', true)
             ->where(fn ($q) => $q->whereNull('sharing_until')
@@ -356,7 +547,12 @@ class TourLeaderController extends Controller
                 'inaccurate' => $loc ? $loc->isInaccurate() : false,
                 'photo' => $loc ? $person->profilePhotoUrl() : null,
                 'client_mode' => $loc?->client_mode,
-                'trip' => $loc?->trip?->name,
+                'trip' => $loc?->report?->trip_name ?? $loc?->trip?->name,
+                'report_id' => $loc?->report_id,
+                'expires_at' => $loc?->sharing_until,
+                'remaining_seconds' => $loc?->remainingSeconds(),
+                'remaining_label' => $loc?->remainingLabel(),
+                'duration_minutes' => $loc?->sharing_duration_minutes,
                 'recorded_at' => $loc?->recorded_at,
                 'sos' => $sosUserIds->contains($person->id),
             ];
@@ -370,7 +566,6 @@ class TourLeaderController extends Controller
      */
     public function sos(Request $request, Trip $trip): RedirectResponse|JsonResponse
     {
-        $this->assertAssigned($request, $trip);
         $data = $this->validateSos($request);
         [$sos] = $this->storeSos($request->user(), $trip->id, $data);
 
@@ -380,7 +575,23 @@ class TourLeaderController extends Controller
         }
 
         return back()->with('success',
-            'SOS terkirim. Pak Rizal, Teh Syifa, dan Zahran langsung dapat '
+            'SOS terkirim. Owner, Teh Syifa (Admin), dan Zahran langsung dapat '
+            .'notifikasi darurat yang menyala terus sampai SOS ditangani.');
+    }
+
+    /** SOS global web tanpa trip/penugasan. */
+    public function sosOwn(Request $request): RedirectResponse|JsonResponse
+    {
+        $data = $this->validateSos($request);
+        [$sos] = $this->storeSos($request->user(), null, $data);
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'id' => $sos->id,
+                'sos' => $this->sosPayload($sos->loadMissing('user', 'trip'))]);
+        }
+
+        return back()->with('success',
+            'SOS terkirim. Owner, Teh Syifa (Admin), dan Zahran langsung dapat '
             .'notifikasi darurat yang menyala terus sampai SOS ditangani.');
     }
 
@@ -597,7 +808,10 @@ class TourLeaderController extends Controller
     {
         $this->assertAssigned($request, $trip);
         $data = $request->validate([
-            'category' => ['required', Rule::in(TripExpense::CATEGORIES)],
+            // Tanpa kategori (keputusan Zahran): keterangan
+            // bebas saja. Kolom lama diisi nilai internal
+            // bila skema memaksa, tidak ditampilkan.
+            'category' => ['nullable', 'string', 'max:60'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'integer', 'min:1', 'max:1000000000'],
             'expense_date' => ['required', 'date'],
@@ -607,7 +821,7 @@ class TourLeaderController extends Controller
         $expense = new TripExpense([
             'trip_id' => $trip->id,
             'user_id' => $request->user()->id,
-            'category' => $data['category'],
+            'category' => filled($data['category'] ?? null) ? $data['category'] : 'Lainnya',
             'description' => $data['description'],
             'amount' => (int) $data['amount'],
             'expense_date' => $data['expense_date'],
@@ -618,7 +832,7 @@ class TourLeaderController extends Controller
         $expense->save();
 
         return back()->with('success',
-            'Biaya '.$data['category'].' '.Rupiah::format((int) $data['amount']).' tercatat.');
+            'Pengeluaran '.Rupiah::format((int) $data['amount']).' tercatat.');
     }
 
     public function destroyExpense(Request $request, TripExpense $expense): RedirectResponse
@@ -693,21 +907,22 @@ class TourLeaderController extends Controller
     }
 
     /**
-     * Pantau Lapangan (Pak Rizal + Teh Syifa): peta sharelock
-     * live semua tour leader, SOS aktif, biaya per trip per
-     * kategori, penugasan tour leader, dan buat akun lapangan.
+     * Pantau Lapangan (Owner + Teh Syifa Admin + Zahran
+     * memantau): peta 2D sharelock, SOS aktif, laporan
+     * mandiri tour leader, akun permanen, dan penugasan
+     * lama di bagian lanjutan.
      */
     public function pantau(Request $request): View
     {
         abort_unless($request->user()->canMonitor(), 403);
 
         return view('tour-leader.pantau',
-            $this->pantauData() + ['me' => $request->user()]);
+            $this->pantauData($request) + ['me' => $request->user()]);
     }
 
     /**
-     * Sharelock pemantau sendiri (Pak Rizal / Teh Syifa /
-     * Zahran, tanpa trip), satu tombol tanpa pilih durasi.
+     * Sharelock pemantau sendiri (Owner / Teh Syifa /
+     * Zahran, tanpa trip), durasi ala WhatsApp.
      */
     public function updateMonitorLocation(Request $request): JsonResponse
     {
@@ -719,17 +934,14 @@ class TourLeaderController extends Controller
     public function stopMonitorSharing(Request $request): JsonResponse
     {
         abort_unless($request->user()->canMonitor(), 403);
-        TourLeaderLocation::where('user_id', $request->user()->id)
-            ->update(['sharing' => false, 'sharing_until' => null]);
-
-        return response()->json(['ok' => true]);
+        return $this->stopOwnSharing($request);
     }
 
     /** Data live untuk polling peta/SOS di halaman Pantau. */
     public function pantauDataJson(Request $request): JsonResponse
     {
         abort_unless($request->user()->canMonitor(), 403);
-        $data = $this->pantauData();
+        $data = $this->pantauData($request);
 
         return response()->json([
             'locations' => $data['locations']->map(fn ($l) => [
@@ -742,7 +954,7 @@ class TourLeaderController extends Controller
                 'is_monitor' => $l->user->canMonitor(),
                 'is_tour_leader' => $l->user->isTourLeader(),
                 'photo' => $l->user->profilePhotoUrl(),
-                'trip' => $l->trip?->name,
+                'trip' => $l->report?->trip_name ?? $l->trip?->name,
                 'lat' => (float) $l->latitude,
                 'lng' => (float) $l->longitude,
                 'accuracy' => $l->accuracy,
@@ -754,6 +966,9 @@ class TourLeaderController extends Controller
                 'stale' => $l->isStale() || $l->isInaccurate(),
                 'ago' => $l->recorded_at?->diffForHumans(),
                 'sharing_until' => $l->sharing_until?->toIso8601String(),
+                'expires_at' => $l->sharing_until?->toIso8601String(),
+                'remaining_seconds' => $l->remainingSeconds(),
+                'remaining_label' => $l->remainingLabel(),
                 'sharing_until_label' => $l->sharingUntilLabel(),
             ])->values(),
             'statuses' => $data['statuses']
@@ -763,7 +978,7 @@ class TourLeaderController extends Controller
         ]);
     }
 
-    private function pantauData(): array
+    private function pantauData(Request $request): array
     {
         $trips = Trip::with(['tourLeaders', 'expenses.user'])
             ->orderByDesc('departure_date')->limit(30)->get();
@@ -771,7 +986,7 @@ class TourLeaderController extends Controller
         // Hanya sesi sharelock yang belum kedaluwarsa yang
         // tampil; lewat sharing_until posisi disembunyikan
         // server walau HP tour leader masih mengirim.
-        $locations = TourLeaderLocation::with('user', 'trip')
+        $locations = TourLeaderLocation::with(['user', 'trip', 'report'])
             ->where('sharing', true)
             ->where(fn ($q) => $q->whereNull('sharing_until')
                 ->orWhere('sharing_until', '>', now()))
@@ -779,7 +994,7 @@ class TourLeaderController extends Controller
 
         return [
             'locations' => $locations,
-            // Posisi Pak Rizal / Teh Syifa (sharelock tanpa trip)
+            // Posisi Owner / Teh Syifa (sharelock tanpa trip)
             // dan posisi tour leader, untuk peta bersama di Pantau.
             'monitorLocations' => $locations->filter(
                 fn ($l) => $l->user->canMonitor())->values(),
@@ -797,15 +1012,31 @@ class TourLeaderController extends Controller
                 ->orderBy('name')->get(),
             'allTrips' => Trip::orderByDesc('departure_date')->limit(50)->get(),
             'statuses' => $this->sharelockStatuses(),
-            // Akun permanen pakrizal/risman/asep/sahrul: sudah
-            // ada atau belum, untuk form buat akun di Pantau.
+            // Laporan mandiri terbaru semua TL untuk Pantau.
+            'recentReports' => TourLeaderReport::with('user')
+                ->withSum('expenses as total', 'amount')
+                ->withCount('expenses')
+                ->orderByDesc('report_date')->orderByDesc('id')
+                ->limit(10)->get(),
+            'reportOptions' => $this->reportOptions($request->user()),
+            // Akun permanen persis OwnerBarokah/Risman/Asep/
+            // Sahrul: akun lama pakrizal/huruf kecil dikenali
+            // sebagai akun yang sama (tidak dibuat dobel),
+            // admin bisa merapikan username-nya.
             'permanentAccounts' => collect(User::PERMANENT_ACCOUNTS)
-                ->map(fn ($spec, $username) => [
-                    'username' => $username,
-                    'name' => $spec['name'],
-                    'role' => $spec['role'],
-                    'user' => User::whereRaw('LOWER(TRIM(username)) = ?', [$username])->first(),
-                ])->values(),
+                ->map(function ($spec, $username) {
+                    $user = User::findPermanentAccountUser($username);
+
+                    return [
+                        'username' => $username,
+                        'name' => $spec['name'],
+                        'role' => $spec['role'],
+                        'legacy_username' => $spec['legacy_username'],
+                        'user' => $user,
+                        'needs_rename' => $user !== null
+                            && $user->username !== $username,
+                    ];
+                })->values(),
         ];
     }
 
@@ -871,13 +1102,20 @@ class TourLeaderController extends Controller
     }
 
     /**
-     * Buat akun PERMANEN owner / tour leader dari Pantau:
-     * username + password awal diinput admin saat itu juga,
-     * tanpa email, wajib diganti pemiliknya pada login
-     * pertama. Username pakrizal/risman/asep/sahrul nama +
-     * role-nya terkunci sesuai spesifikasi; TL lain bebas
-     * nama/username dengan role tour_leader (owner hanya
-     * pakrizal). Akun yang sudah ada tidak ditimpa.
+     * Buat akun PERMANEN dari Pantau. Empat akun terkunci
+     * persis: OwnerBarokah (owner, "Owner Barokah"),
+     * Risman, Asep, Sahrul (tour leader) — nama/role tidak
+     * bisa diubah form, username disimpan persis, login
+     * case-insensitive. Akun lama pakrizal/huruf kecil
+     * adalah akun yang sama: pembuatan ditolak sebagai
+     * duplikat, admin merapikan username-nya lewat rename.
+     *
+     * Password awal khusus 4 akun ini yang ditentukan
+     * pemilik diterima HANYA pada pembuatan ini (tombol
+     * password awal resmi, atau diketik persis); wajib
+     * ganti pada login pertama. Password lain tetap
+     * minimal 8 karakter dan tidak boleh sama username.
+     * TL lain bebas nama/username, role tour_leader.
      */
     public function storeAccount(Request $request): RedirectResponse
     {
@@ -888,34 +1126,64 @@ class TourLeaderController extends Controller
                 'regex:/^[A-Za-z0-9._-]+$/'],
             'role' => ['nullable', Rule::in([
                 User::ROLE_OWNER, User::ROLE_TOUR_LEADER])],
-            'password' => ['required', 'string', 'min:8', 'confirmed',
-                'different:username'],
-        ], [
-            'password.different' => 'Password awal tidak boleh sama dengan username.',
+            'password' => ['nullable', 'string', 'confirmed'],
+            'use_initial_password' => ['nullable', 'boolean'],
         ]);
 
-        $username = strtolower(trim($data['username']));
-        $spec = User::permanentAccount($username);
+        $spec = User::permanentAccount(trim($data['username']));
         if ($spec) {
-            // Nama + role terkunci, apa pun kiriman form-nya.
+            $username = $spec['username'];
             $name = $spec['name'];
             $role = $spec['role'];
+            $existing = User::findPermanentAccountUser($username);
+            if ($existing) {
+                return back()->withErrors([
+                    'username' => 'Akun '.$username.' sudah ada sebagai '
+                        .$existing->username.', tidak dibuat dobel. '
+                        .($existing->username !== $username
+                            ? 'Rapikan username-nya ke '.$username
+                                .' dari kartu Akun Permanen.'
+                            : 'Pakai Reset Password Awal bila passwordnya lupa.'),
+                ])->onlyInput('name', 'username', 'role');
+            }
         } else {
+            $username = trim($data['username']);
             $role = $data['role'] ?? User::ROLE_TOUR_LEADER;
             abort_unless($role === User::ROLE_TOUR_LEADER, 422,
-                'Akun Owner hanya pakrizal. Tour leader lain pakai role Tour Leader.');
+                'Akun Owner hanya OwnerBarokah. Tour leader lain pakai role Tour Leader.');
             $name = trim((string) ($data['name'] ?? ''));
             if ($name === '') {
                 return back()->withErrors(['name' => 'Nama wajib diisi.'])
                     ->onlyInput('name', 'username', 'role');
             }
+            if (User::whereRaw('LOWER(TRIM(username)) = ?',
+                [strtolower($username)])->exists()) {
+                return back()->withErrors([
+                    'username' => 'Akun '.$username.' sudah ada, tidak ditimpa.',
+                ])->onlyInput('name', 'username', 'role');
+            }
         }
 
-        if (User::whereRaw('LOWER(TRIM(username)) = ?', [$username])->exists()) {
-            return back()->withErrors([
-                'username' => 'Akun '.$username.' sudah ada, tidak ditimpa. '
-                    .'Pakai Reset Password Awal bila passwordnya lupa.',
-            ])->onlyInput('name', 'username', 'role');
+        $allowedInitial = $spec
+            ? User::allowedInitialPassword($username) : null;
+        if ($spec && $request->boolean('use_initial_password')) {
+            $password = $allowedInitial;
+        } else {
+            $password = (string) ($data['password'] ?? '');
+            $isAllowedInitial = $allowedInitial !== null
+                && hash_equals($allowedInitial, $password);
+            if (! $isAllowedInitial) {
+                if (mb_strlen($password) < 8) {
+                    return back()->withErrors([
+                        'password' => 'Password awal minimal 8 karakter.',
+                    ])->onlyInput('name', 'username', 'role');
+                }
+                if (strtolower($password) === strtolower($username)) {
+                    return back()->withErrors([
+                        'password' => 'Password awal tidak boleh sama dengan username.',
+                    ])->onlyInput('name', 'username', 'role');
+                }
+            }
         }
 
         $user = User::create([
@@ -923,9 +1191,9 @@ class TourLeaderController extends Controller
             'username' => $username,
             // Tanpa email: alamat internal unik turunan username,
             // tidak ditampilkan dan tidak dikirimi apa pun.
-            'email' => $username.'@barokah.local',
+            'email' => strtolower($username).'@barokah.local',
             'role' => $role,
-            'password' => Hash::make($data['password']),
+            'password' => Hash::make($password),
             'must_change_password' => true,
         ]);
         AuditLog::record('account.permanent_created',
@@ -934,8 +1202,61 @@ class TourLeaderController extends Controller
             $user, $request->user());
 
         return back()->with('success',
-            'Akun permanen '.$username.' ('.$name.') dibuat. Sampaikan password '
-            .'awalnya langsung ke orangnya; dia wajib menggantinya pada login pertama.');
+            'Akun permanen '.$username.' ('.$name.') dibuat. Password awalnya '
+            .'wajib diganti pemiliknya pada login pertama; sampaikan langsung '
+            .'ke orangnya, jangan lewat grup.');
+    }
+
+    /**
+     * Rapikan username akun permanen lama ke bentuk persis
+     * (pakrizal -> OwnerBarokah, risman -> Risman, dst)
+     * tanpa menghapus/membuat akun baru. Sesi + token akun
+     * itu dicabut (kecuali sesi admin yang sedang jalan
+     * bila merapikan akun sendiri).
+     */
+    public function renamePermanentAccount(Request $request, User $user): RedirectResponse
+    {
+        abort_unless($request->user()->canManageField(), 403);
+        $spec = User::permanentAccount((string) $user->username);
+        abort_unless($spec !== null, 422,
+            'Akun itu bukan akun permanen OwnerBarokah/Risman/Asep/Sahrul.');
+        $canonical = $spec['username'];
+        if ($user->username === $canonical) {
+            return back()->with('success',
+                'Username '.$canonical.' sudah persis.');
+        }
+        $taken = User::whereKeyNot($user->id)
+            ->whereRaw('LOWER(TRIM(username)) = ?', [strtolower($canonical)])
+            ->exists();
+        abort_if($taken, 422,
+            'Username '.$canonical.' sudah dipakai akun lain; '
+            .'periksa dulu, jangan sampai dobel.');
+
+        $old = $user->username;
+        $update = [
+            'username' => $canonical,
+            'name' => $spec['name'],
+            'role' => $spec['role'],
+        ];
+        $newEmail = strtolower($canonical).'@barokah.local';
+        if (str_ends_with(strtolower((string) $user->email), '@barokah.local')
+            && ! User::whereKeyNot($user->id)
+                ->whereRaw('LOWER(TRIM(email)) = ?', [$newEmail])->exists()) {
+            $update['email'] = $newEmail;
+        }
+        $user->update($update);
+        $user->apiTokens()->delete();
+        $user->revokeOtherWebSessions(
+            $user->id === $request->user()->id
+                ? $request->session()->getId() : null);
+        AuditLog::record('account.permanent_renamed',
+            'Username akun permanen dirapikan dari '.$old.' ke '
+            .$canonical.'; sesi dan token dicabut.',
+            $user, $request->user());
+
+        return back()->with('success',
+            'Username dirapikan: '.$old.' sekarang '.$canonical
+            .' (login tetap case-insensitive).');
     }
 
     /**

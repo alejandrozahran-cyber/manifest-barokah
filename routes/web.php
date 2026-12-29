@@ -28,6 +28,7 @@ use App\Http\Controllers\SeatMapController;
 use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\TrashController;
 use App\Http\Controllers\TourLeaderController;
+use App\Http\Controllers\TourLeaderReportController;
 use App\Http\Controllers\TripController;
 use App\Http\Controllers\TourPackageController;
 use App\Http\Controllers\AiMemoryController;
@@ -270,7 +271,8 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::get('/sharelock/data', [TourLeaderController::class, 'sharelockStatusJson'])
         ->name('sharelock.data');
 
-    // Lapangan: tour leader hanya trip yang ditugaskan; Pantau
+    // Lapangan: laporan mandiri + sharelock/SOS tanpa
+    // penugasan; trip penugasan lama tetap bisa dibuka; Pantau
     // untuk Pak Rizal (owner) + Teh Syifa (operasional).
     Route::middleware('role:tour_leader')->group(function () {
         Route::get('/trip-saya', [TourLeaderController::class, 'index'])->name('tour-leader.index');
@@ -284,6 +286,12 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
             ->middleware('throttle:120,1')->name('tour-leader.location.own');
         Route::post('/trip-saya/lokasi/berhenti', [TourLeaderController::class, 'stopOwnSharing'])
             ->name('tour-leader.location.own.stop');
+        Route::post('/trip-saya/lokasi/perpanjang', [TourLeaderController::class, 'extendOwnSharing'])
+            ->name('tour-leader.location.own.extend');
+        // SOS global tanpa trip/penugasan: darurat tidak
+        // menunggu admin menugaskan trip dulu.
+        Route::post('/trip-saya/sos', [TourLeaderController::class, 'sosOwn'])
+            ->middleware('throttle:20,1')->name('tour-leader.sos.own');
         Route::get('/trip-saya/{trip}', [TourLeaderController::class, 'show'])->name('tour-leader.show');
         Route::post('/trip-saya/{trip}/lokasi', [TourLeaderController::class, 'updateLocation'])
             ->middleware('throttle:120,1')->name('tour-leader.location');
@@ -296,6 +304,30 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::delete('/biaya-trip/{expense}', [TourLeaderController::class, 'destroyExpense'])
             ->name('tour-leader.expenses.destroy');
     });
+    // Laporan trip MANDIRI tour leader: TL membuat laporan
+    // sendiri (tanggal + nama trip bebas ketik) tanpa
+    // penugasan admin; Owner/Admin/marketing melihat daftar
+    // + detail (marketing read-only). Kepemilikan ditegakkan
+    // controller, bukan cuma menu.
+    Route::get('/laporan-trip', [TourLeaderReportController::class, 'index'])
+        ->name('tour-leader-reports.index');
+    Route::get('/laporan-trip/buat', [TourLeaderReportController::class, 'create'])
+        ->name('tour-leader-reports.create');
+    Route::post('/laporan-trip', [TourLeaderReportController::class, 'store'])
+        ->name('tour-leader-reports.store');
+    Route::get('/laporan-trip/{report}', [TourLeaderReportController::class, 'show'])
+        ->whereNumber('report')->name('tour-leader-reports.show');
+    Route::get('/laporan-trip/{report}/edit', [TourLeaderReportController::class, 'edit'])
+        ->whereNumber('report')->name('tour-leader-reports.edit');
+    Route::put('/laporan-trip/{report}', [TourLeaderReportController::class, 'update'])
+        ->whereNumber('report')->name('tour-leader-reports.update');
+    Route::delete('/laporan-trip/{report}', [TourLeaderReportController::class, 'destroy'])
+        ->whereNumber('report')->name('tour-leader-reports.destroy');
+    Route::post('/laporan-trip/{report}/biaya', [TourLeaderReportController::class, 'storeExpense'])
+        ->whereNumber('report')->name('tour-leader-reports.expenses.store');
+    Route::delete('/laporan-trip/{report}/biaya/{expense}', [TourLeaderReportController::class, 'destroyExpense'])
+        ->whereNumber(['report', 'expense'])->name('tour-leader-reports.expenses.destroy');
+
     // Pantau + notifikasi: Pak Rizal (owner), Teh Syifa
     // (operasional), Zahran (marketing) sama-sama memantau;
     // mengelola lapangan hanya owner + operasional
@@ -316,10 +348,17 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::post('/pantau/akun', [TourLeaderController::class, 'storeAccount'])->name('pantau.accounts.store');
         Route::post('/pantau/akun/{user}/reset-password', [TourLeaderController::class, 'resetAccountPassword'])
             ->name('pantau.accounts.reset-password');
+        // Rapikan username akun permanen lama (pakrizal /
+        // huruf kecil) ke bentuk persis OwnerBarokah/Risman/
+        // Asep/Sahrul tanpa membuat akun dobel.
+        Route::post('/pantau/akun/{user}/rapikan-username', [TourLeaderController::class, 'renamePermanentAccount'])
+            ->name('pantau.accounts.rename');
         Route::post('/pantau/profil/{user}', [TourLeaderController::class, 'updateLeaderProfile'])->name('pantau.profile.update');
         Route::post('/pantau/lokasi', [TourLeaderController::class, 'updateMonitorLocation'])
             ->middleware('throttle:120,1')->name('pantau.location');
         Route::post('/pantau/lokasi/berhenti', [TourLeaderController::class, 'stopMonitorSharing'])
             ->name('pantau.location.stop');
+        Route::post('/pantau/lokasi/perpanjang', [TourLeaderController::class, 'extendMonitorSharing'])
+            ->name('pantau.location.extend');
     });
 });

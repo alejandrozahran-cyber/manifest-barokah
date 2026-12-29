@@ -8,9 +8,12 @@ use Illuminate\Http\UploadedFile;
 use App\Support\SecureImageUpload;
 
 /**
- * Laporan biaya trip dari tour leader: biaya keluar apa saja,
- * per kategori, dengan bukti foto struk (opsional tapi
- * dianjurkan). Nominal integer rupiah.
+ * Item biaya tour leader: biaya keluar apa saja, per
+ * kategori, dengan bukti foto struk (opsional tapi
+ * dianjurkan). Nominal integer rupiah. Item baru menempel
+ * ke laporan mandiri (report_id); item lama menempel ke
+ * trip penugasan (trip_id, report_id null) dan tetap
+ * terbaca sebagai data lama.
  */
 class TripExpense extends Model
 {
@@ -21,7 +24,7 @@ class TripExpense extends Model
     ];
 
     protected $fillable = [
-        'trip_id', 'user_id', 'category', 'description',
+        'trip_id', 'report_id', 'user_id', 'category', 'description',
         'amount', 'expense_date', 'receipt_path',
     ];
 
@@ -30,6 +33,11 @@ class TripExpense extends Model
     public function trip(): BelongsTo
     {
         return $this->belongsTo(Trip::class)->withTrashed();
+    }
+
+    public function report(): BelongsTo
+    {
+        return $this->belongsTo(TourLeaderReport::class);
     }
 
     public function user(): BelongsTo
@@ -76,6 +84,24 @@ class TripExpense extends Model
     {
         return static::query()
             ->where('trip_id', $tripId)
+            ->whereNull('report_id')
+            ->selectRaw('category, SUM(amount) as total')
+            ->groupBy('category')
+            ->orderByDesc('total')
+            ->pluck('total', 'category')
+            ->map(fn ($v) => (int) $v)
+            ->all();
+    }
+
+    /**
+     * Total biaya per kategori untuk satu laporan mandiri.
+     *
+     * @return array<string, int>
+     */
+    public static function totalsByCategoryForReport(int $reportId): array
+    {
+        return static::query()
+            ->where('report_id', $reportId)
             ->selectRaw('category, SUM(amount) as total')
             ->groupBy('category')
             ->orderByDesc('total')

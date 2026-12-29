@@ -1,6 +1,6 @@
 {{-- Daftar status sharelock semua orang: hijau nyala,
      kuning basi/GPS tidak akurat, abu mati, SOS merah
-     menonjol. Pendamping peta 3D; JS peta merender ulang
+     menonjol. Pendamping peta 2D; JS peta merender ulang
      daftar ini tiap polling dan baris yang berpin bisa
      diklik untuk terbang ke pinnya. Param: $statuses,
      $listId (default sharelock-status-list). --}}

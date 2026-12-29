@@ -26,37 +26,103 @@ class User extends Authenticatable
      *  Nilai role internal tetap 'operasional'; label tampil "Admin". */
     public const ROLE_OPERASIONAL = 'operasional';
 
-    /** Tour leader lapangan: hanya trip yang ditugaskan ke dia. */
+    /** Tour leader lapangan: laporan mandiri + sharelock/SOS tanpa penugasan. */
     public const ROLE_TOUR_LEADER = 'tour_leader';
 
-    /** Owner (Pak Rizal): pantau semua, read-only di luar Pantau. */
+    /** Owner (OwnerBarokah): pantau semua, read-only di luar Pantau. */
     public const ROLE_OWNER = 'owner';
 
     /**
-     * Akun permanen lapangan: username + nama tampil + role
-     * terkunci, login username+password tanpa email, sama
-     * seperti adminsyifa/adminzahran. Password awal TIDAK ada
-     * di sini: diinput admin saat membuat akun di Pantau (atau
-     * lewat .env server saat db:seed), lalu wajib diganti
-     * pemiliknya pada login pertama.
+     * Akun permanen lapangan, username tampil PERSIS seperti
+     * keputusan pemilik 29 Des 2026: OwnerBarokah (owner,
+     * nama tampil "Owner Barokah"), Risman, Asep, Sahrul
+     * (tour leader). Login username case-insensitive, tanpa
+     * email. Akun lama berusername kecil (pakrizal untuk
+     * owner; risman/asep/sahrul untuk TL) adalah akun yang
+     * SAMA: tidak boleh dibuat dobel, admin bisa merapikan
+     * username-nya ke bentuk persis dari Pantau (rename,
+     * bukan hapus/buat baru).
      *
-     * @var array<string, array{name:string, role:string, password_env:string}>
+     * Password awal khusus 4 akun ini ditentukan pemilik dan
+     * WAJIB diganti pada login pertama. Nilainya tidak
+     * ditulis sebagai literal di repo publik ini: pola
+     * resminya diturunkan dari username kanonis (owner =
+     * username persis, tour leader = username huruf kecil)
+     * dan hanya diterima saat PEMBUATAN akun permanen ini
+     * (lihat allowedInitialPassword); password lain, reset
+     * admin, dan akun lain tetap aturan kuat biasa.
+     *
+     * @var array<string, array{name:string, role:string, password_env:string, legacy_username:string}>
      */
     public const PERMANENT_ACCOUNTS = [
-        'pakrizal' => ['name' => 'Rizal', 'role' => self::ROLE_OWNER,
-            'password_env' => 'PAKRIZAL_PASSWORD'],
-        'risman' => ['name' => 'Risman', 'role' => self::ROLE_TOUR_LEADER,
-            'password_env' => 'RISMAN_PASSWORD'],
-        'asep' => ['name' => 'Asep', 'role' => self::ROLE_TOUR_LEADER,
-            'password_env' => 'ASEP_PASSWORD'],
-        'sahrul' => ['name' => 'Sahrul', 'role' => self::ROLE_TOUR_LEADER,
-            'password_env' => 'SAHRUL_PASSWORD'],
+        'OwnerBarokah' => ['name' => 'Owner Barokah', 'role' => self::ROLE_OWNER,
+            'password_env' => 'PAKRIZAL_PASSWORD',
+            'legacy_username' => 'pakrizal'],
+        'Risman' => ['name' => 'Risman', 'role' => self::ROLE_TOUR_LEADER,
+            'password_env' => 'RISMAN_PASSWORD',
+            'legacy_username' => 'risman'],
+        'Asep' => ['name' => 'Asep', 'role' => self::ROLE_TOUR_LEADER,
+            'password_env' => 'ASEP_PASSWORD',
+            'legacy_username' => 'asep'],
+        'Sahrul' => ['name' => 'Sahrul', 'role' => self::ROLE_TOUR_LEADER,
+            'password_env' => 'SAHRUL_PASSWORD',
+            'legacy_username' => 'sahrul'],
     ];
 
-    /** Spesifikasi akun permanen untuk username ini, bila ada. */
+    /**
+     * Spesifikasi akun permanen untuk username ini (kanonis
+     * maupun alias lama, case-insensitive), bila ada.
+     * Hasil selalu membawa 'username' kanonis persis.
+     */
     public static function permanentAccount(string $username): ?array
     {
-        return self::PERMANENT_ACCOUNTS[strtolower(trim($username))] ?? null;
+        $needle = strtolower(trim($username));
+        foreach (self::PERMANENT_ACCOUNTS as $canonical => $spec) {
+            if ($needle === strtolower($canonical)
+                || $needle === $spec['legacy_username']) {
+                return $spec + ['username' => $canonical];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Password awal khusus yang diizinkan pemilik untuk
+     * pembuatan 4 akun permanen ini saja, diturunkan dari
+     * username kanonis (bukan literal tersimpan). Null
+     * untuk username lain.
+     */
+    public static function allowedInitialPassword(string $username): ?string
+    {
+        $spec = self::permanentAccount($username);
+        if ($spec === null) {
+            return null;
+        }
+
+        return $spec['role'] === self::ROLE_OWNER
+            ? $spec['username']
+            : strtolower($spec['username']);
+    }
+
+    /** Akun permanen existing untuk username ini, bila ada. */
+    public static function findPermanentAccountUser(string $username): ?User
+    {
+        $spec = self::permanentAccount($username);
+        if ($spec === null) {
+            return null;
+        }
+        $candidates = [
+            strtolower($spec['username']), $spec['legacy_username'],
+        ];
+
+        return static::query()
+            ->whereRaw('LOWER(TRIM(username)) IN (?, ?)', $candidates)
+            ->orWhereRaw('LOWER(TRIM(email)) IN (?, ?)', [
+                $candidates[0].'@barokah.local',
+                $spec['legacy_username'].'@barokah.local',
+            ])
+            ->first();
     }
 
     /**
@@ -100,8 +166,8 @@ class User extends Authenticatable
     }
 
     /**
-     * Boleh membuka halaman Pantau (lokasi live, SOS, biaya):
-     * Pak Rizal (owner), Teh Syifa (Admin), dan Zahran
+     * Boleh membuka halaman Pantau (lokasi live, SOS, laporan):
+     * Owner (owner), Teh Syifa (Admin), dan Zahran
      * (marketing) — tiga role berbeda, sama-sama memantau
      * tour leader.
      */
@@ -111,8 +177,8 @@ class User extends Authenticatable
     }
 
     /**
-     * Boleh mengelola lapangan dari Pantau (tugaskan tour
-     * leader, tanggapi SOS, buat/reset akun permanen,
+     * Boleh mengelola lapangan dari Pantau (tanggapi SOS,
+     * buat/reset/rename akun permanen, penugasan lama,
      * ubah profil tour leader). Marketing hanya memantau.
      */
     public function canManageField(): bool
@@ -157,6 +223,12 @@ class User extends Authenticatable
     {
         return $this->belongsToMany(Trip::class, 'trip_tour_leaders')
             ->withTimestamps();
+    }
+
+    /** Laporan trip mandiri milik tour leader ini. */
+    public function tourLeaderReports(): HasMany
+    {
+        return $this->hasMany(TourLeaderReport::class);
     }
 
     /**

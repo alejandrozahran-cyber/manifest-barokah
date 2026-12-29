@@ -3,7 +3,9 @@
 //
 // Kontrak data message dari server (semua nilai FCM data adalah
 // string di Android):
-//   type        : 'sos' | 'sos_resolved'
+//   type        : 'sos' | 'sos_resolved' | 'sharelock_started'
+// sharelock_started: notifikasi biasa (bukan alarm) saat
+// seseorang mulai berbagi lokasi langsung, sekali per sesi.
 //   sos_id      : id SOS di server (angka sebagai string)
 //   sender_name : nama pengirim SOS
 //   lat / lng   : koordinat pengirim (string desimal, boleh kosong)
@@ -16,7 +18,7 @@
 // lewat ManifestNotif.kt; payload tak dikenal diabaikan diam-diam.
 
 /// Jenis payload FCM yang dikenal aplikasi.
-enum JenisFcmSos { sos, sosResolved }
+enum JenisFcmSos { sos, sosResolved, sharelockStarted }
 
 class FcmSosPayload {
   final JenisFcmSos jenis;
@@ -45,6 +47,8 @@ class FcmSosPayload {
 
   bool get isSos => jenis == JenisFcmSos.sos;
   bool get isResolved => jenis == JenisFcmSos.sosResolved;
+  bool get isSharelockStarted =>
+      jenis == JenisFcmSos.sharelockStarted;
 
   /// SOS ini milik akun yang sedang login? Hanya bisa dipastikan
   /// bila server mengirim username pengirim; tanpa itu dianggap
@@ -56,15 +60,23 @@ class FcmSosPayload {
         senderUsername.trim().toLowerCase() == saya;
   }
 
-  String get judulNotif => '🚨 SOS DARURAT — $senderName';
+  String get judulNotif => isSharelockStarted
+      ? '📍 $senderName berbagi lokasi langsung'
+      : '🚨 SOS DARURAT — $senderName';
 
-  String get isiNotif => [
-        if (trip.isNotEmpty) trip,
-        if (message.isNotEmpty) message,
-        if (accuracy != null) 'akurasi ±${accuracy!.round()} m',
-        'Alarm ini tidak bisa dimatikan/digeser. Berhenti hanya '
-            'setelah ditangani Owner/Admin atau dibatalkan pengirim.',
-      ].join(' • ');
+  String get isiNotif => isSharelockStarted
+      ? [
+          if (trip.isNotEmpty) trip,
+          if (message.isNotEmpty) message,
+          'Buka Sharelock untuk melihat posisinya di peta.',
+        ].join(' • ')
+      : [
+          if (trip.isNotEmpty) trip,
+          if (message.isNotEmpty) message,
+          if (accuracy != null) 'akurasi ±${accuracy!.round()} m',
+          'Alarm ini tidak bisa dimatikan/digeser. Berhenti hanya '
+              'setelah ditangani Owner/Admin atau dibatalkan pengirim.',
+        ].join(' • ');
 }
 
 double? _angkaFcm(dynamic v) {
@@ -88,10 +100,16 @@ FcmSosPayload? parseFcmSosPayload(Map<String, dynamic> data) {
   final jenis = switch (_teksFcm(data['type']).toLowerCase()) {
     'sos' => JenisFcmSos.sos,
     'sos_resolved' => JenisFcmSos.sosResolved,
+    'sharelock_started' => JenisFcmSos.sharelockStarted,
     _ => null,
   };
   if (jenis == null) return null;
-  final sosId = _intFcm(data['sos_id'] ?? data['id']);
+  var sosId = _intFcm(data['sos_id'] ?? data['id']);
+  if (jenis == JenisFcmSos.sharelockStarted) {
+    // Id notifikasi biasa dari user_id pengirim.
+    sosId = _intFcm(data['user_id'] ?? data['sender_id']);
+    if (sosId <= 0) sosId = 7000;
+  }
   if (sosId <= 0) return null;
   final nama = _teksFcm(data['sender_name'] ?? data['name']);
   return FcmSosPayload(
@@ -104,7 +122,7 @@ FcmSosPayload? parseFcmSosPayload(Map<String, dynamic> data) {
     lng: _angkaFcm(data['lng'] ?? data['longitude']),
     accuracy: _angkaFcm(data['accuracy']),
     createdAt: _teksFcm(data['created_at']),
-    message: _teksFcm(data['message']),
+    message: _teksFcm(data['message'] ?? data['remaining_label']),
     trip: _teksFcm(data['trip']),
   );
 }

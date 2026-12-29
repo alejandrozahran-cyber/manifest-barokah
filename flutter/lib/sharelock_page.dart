@@ -10,11 +10,13 @@ import 'package:geolocator_android/geolocator_android.dart';
 import 'package:geolocator_apple/geolocator_apple.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'sharelock_baterai.dart';
 import 'sos_darurat.dart';
 
-// Sharelock Lapangan — peta satelit 3D (MapLibre) + berbagi posisi
+// Sharelock Lapangan — peta 2D ringan (MapLibre) + berbagi lokasi
+// langsung ala WhatsApp (pilih durasi, sisa waktu, berhenti otomatis)
 // sendiri (geolocator). File terpisah agar main.dart tidak makin
 // raksasa; akses API lewat callback dari main.dart (ApiClient.get /
 // ApiClient.post, token Bearer + host terkunci tetap di main.dart),
@@ -101,6 +103,8 @@ class _StatusOrang {
   /// client_mode dari server ('live'|'hemat'|'' bila server lama
   /// belum mengirimnya): penanda pengirim sedang hemat baterai.
   final String clientMode;
+  final String whatsappUrl;
+  final String remainingLabel;
 
   const _StatusOrang({
     required this.nama,
@@ -116,6 +120,8 @@ class _StatusOrang {
     required this.sos,
     required this.photo,
     required this.clientMode,
+    this.whatsappUrl = '',
+    this.remainingLabel = '',
   });
 
   bool get adaPin => state != 'mati' && lat != null && lng != null;
@@ -174,20 +180,15 @@ _StatusOrang _statusDariJson(Map<String, dynamic> j) {
     sos: _boolDari(j['sos']),
     photo: '${j['photo'] ?? ''}'.trim(),
     clientMode: '${j['client_mode'] ?? ''}'.trim().toLowerCase(),
+    whatsappUrl: '${j['whatsapp_url'] ?? ''}'.trim(),
+    remainingLabel: '${j['remaining_label'] ?? ''}'.trim(),
   );
 }
 
-/// Style MapLibre inline. Satelit: Esri World Imagery + referensi
-/// jalan/label Esri. Biasa: raster OpenStreetMap. Keduanya +
-/// terrain raster-dem Terrarium (AWS) sebagai root "terrain" dan
-/// layer hillshade dari DEM yang sama, kamera pitch memberi kesan
-/// 3D. Catatan jujur: di maplibre_gl 0.28 terrain 3D penuh
-/// (setTerrain) baru jalan di web; di Android/iOS native relief
-/// tampil lewat hillshade + pitch sampai MapLibre Native
-/// mendukung terrain. Atribusi sumber tampil di overlay peta.
+/// Style MapLibre inline 2D datar ringan. Default peta
+/// jalan terang OpenStreetMap; satelit Esri 2D + label
+/// sebagai pilihan. Tanpa ubin relief. Atribusi tampil.
 String _stylePeta({required bool satelit}) {
-  const demTiles =
-      'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
   final sources = <String, dynamic>{
     if (satelit) ...{
       'esri-imagery': {
@@ -228,22 +229,6 @@ String _stylePeta({required bool satelit}) {
         'maxzoom': 19,
         'attribution': '© OpenStreetMap contributors',
       },
-    'terrain-dem': {
-      'type': 'raster-dem',
-      'tiles': [demTiles],
-      'tileSize': 256,
-      'maxzoom': 15,
-      'encoding': 'terrarium',
-      'attribution': 'AWS Terrain Tiles',
-    },
-    'hillshade-dem': {
-      'type': 'raster-dem',
-      'tiles': [demTiles],
-      'tileSize': 256,
-      'maxzoom': 15,
-      'encoding': 'terrarium',
-      'attribution': 'AWS Terrain Tiles',
-    },
   };
   Map<String, dynamic> raster(String id, String source,
           {double opacity = 1}) =>
@@ -260,17 +245,6 @@ String _stylePeta({required bool satelit}) {
       'paint': {'background-color': satelit ? '#0B1D2A' : '#EAF2F8'},
     },
     if (satelit) raster('satelit', 'esri-imagery') else raster('peta-osm', 'osm'),
-    {
-      'id': 'hillshade',
-      'type': 'hillshade',
-      'source': 'hillshade-dem',
-      'paint': {
-        'hillshade-exaggeration': satelit ? 0.35 : 0.25,
-        'hillshade-shadow-color': '#12242E',
-        'hillshade-highlight-color': '#FFFFFF',
-        'hillshade-accent-color': '#5B7180',
-      },
-    },
     if (satelit) ...[
       raster('jalan', 'esri-transportation', opacity: 0.85),
       raster('label', 'esri-labels'),
@@ -278,10 +252,9 @@ String _stylePeta({required bool satelit}) {
   ];
   return jsonEncode({
     'version': 8,
-    'name': satelit ? 'Barokah Satelit 3D' : 'Barokah Peta Biasa',
+    'name': satelit ? 'Barokah Satelit 2D' : 'Barokah Peta Jalan',
     'glyphs': 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
     'sources': sources,
-    'terrain': {'source': 'terrain-dem', 'exaggeration': 1.3},
     'layers': layers,
   });
 }
@@ -327,15 +300,15 @@ class SharelockPage extends StatefulWidget {
 
 class _SharelockPageState extends State<SharelockPage>
     with WidgetsBindingObserver {
-  // Kamera awal: Sukabumi (kantor Barokah) miring 3D; fit awal
+  // Kamera awal: Sukabumi (kantor Barokah) 2D datar; fit awal
   // sekali ke pin yang ada begitu data + style siap, sesudah itu
   // polling TIDAK menggeser kamera.
   static const _targetAwal = LatLng(-6.9277, 106.9300);
-  static const _tiltAwal = 55.0;
-  static const _bearingAwal = -20.0;
+  static const _tiltAwal = 0.0;
+  static const _bearingAwal = 0.0;
 
   MapLibreMapController? _controller;
-  bool _satelit = true;
+  bool _satelit = false;
   bool _styleSiap = false;
   bool _layerTerpasang = false;
   bool _petaGagal = false;
@@ -379,6 +352,16 @@ class _SharelockPageState extends State<SharelockPage>
 
   static const _kunciPengaturanBaterai = 'sharelock_mode_baterai';
 
+  // Sesi ala WhatsApp: durasi pilihan, expiry server,
+  // hitung mundur, laporan trip terkait (opsional).
+  int _durasiMenit = 480;
+  int? _reportIdPilihan;
+  List<Map<String, dynamic>> _pilihanLaporan = const [];
+  DateTime? _expiresAt;
+  Timer? _timerHitungMundur;
+  String _filterStatus = 'semua';
+  final _cariOrang = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -392,6 +375,7 @@ class _SharelockPageState extends State<SharelockPage>
     SosDaruratManager.aktif.addListener(_sosBerubah);
     _perbaruiKeadaanSos(SosDaruratManager.aktif.value);
     _muatStatus();
+    unawaited(_muatPilihanLaporan());
     _jadwalkanPolling();
     _jagaPetaGagal();
     // Halaman dibuka saat SOS sendiri sudah aktif (mis. kembali
@@ -408,7 +392,11 @@ class _SharelockPageState extends State<SharelockPage>
     SosDaruratManager.aktif.removeListener(_sosBerubah);
     _timerPolling?.cancel();
     _timerPetaGagal?.cancel();
+    _timerHitungMundur?.cancel();
+    _cariOrang.dispose();
     _timerBerkala?.cancel();
+    _timerHitungMundur?.cancel();
+    _expiresAt = null;
     // Meninggalkan layar menghentikan pengiriman dari HP ini;
     // membatalkan stream juga menghentikan foreground service +
     // notifikasi Sharelock Android (geolocator). Server menandai
@@ -526,6 +514,58 @@ class _SharelockPageState extends State<SharelockPage>
 
   // ---------- Status semua orang ----------
 
+  Future<void> _muatPilihanLaporan() async {
+    if (widget.peran != 'tour_leader') return;
+    try {
+      final r = await widget.get('/api/tour-leader-reports');
+      final data = r is Map ? r['data'] : null;
+      if (!mounted || data is! List) return;
+      setState(() {
+        _pilihanLaporan = [
+          for (final item in data)
+            if (item is Map) Map<String, dynamic>.from(item),
+        ];
+      });
+    } catch (_) {
+      // Pilihan laporan opsional; sharelock tetap jalan.
+    }
+  }
+
+  String get _sisaWaktuTeks {
+    final expiry = _expiresAt;
+    if (!_berbagi || expiry == null) return '';
+    final detik = expiry.difference(DateTime.now()).inSeconds;
+    if (detik <= 0) return 'sisa 0 detik';
+    if (detik >= 86400) {
+      return 'sisa ${detik ~/ 86400} hari ${(detik % 86400) ~/ 3600} jam';
+    }
+    if (detik >= 3600) {
+      return 'sisa ${detik ~/ 3600} jam ${(detik % 3600) ~/ 60} menit';
+    }
+    if (detik >= 60) return 'sisa ${detik ~/ 60} menit';
+    return 'sisa $detik detik';
+  }
+
+  void _terapkanSesi(dynamic respons) {
+    if (respons is! Map) return;
+    final expiry = DateTime.tryParse(
+        '${respons['expires_at'] ?? respons['sharing_until'] ?? ''}');
+    if (expiry != null) _expiresAt = expiry.toLocal();
+    final durasi = respons['duration_minutes'];
+    if (durasi is num) _durasiMenit = durasi.toInt();
+    _timerHitungMundur?.cancel();
+    _timerHitungMundur = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_berbagi) return;
+      if (_expiresAt != null &&
+          !_sosSendiriAktif &&
+          !_expiresAt!.isAfter(DateTime.now())) {
+        unawaited(_matikan(dariExpiry: true));
+        return;
+      }
+      setState(() {});
+    });
+  }
+
   Future<void> _muatStatus() async {
     if (_sedangMemuat) return;
     _sedangMemuat = true;
@@ -576,6 +616,9 @@ class _SharelockPageState extends State<SharelockPage>
               'type': 'Feature',
               'properties': {
                 'name': s.nama,
+                'inisial': s.nama.trim().isEmpty
+                    ? '?'
+                    : s.nama.trim()[0].toUpperCase(),
                 'warna': s.warnaHex,
                 'state': s.state,
               },
@@ -619,13 +662,6 @@ class _SharelockPageState extends State<SharelockPage>
     final c = _controller;
     if (c == null || _layerTerpasang) return;
     try {
-      // Terrain runtime: jalan di web; di Android/iOS
-      // maplibre_gl melempar UnsupportedError — ditangkap, relief
-      // tetap tampil lewat hillshade + pitch dari style JSON.
-      try {
-        await c.setTerrain(
-            const TerrainProperties(source: 'terrain-dem', exaggeration: 1.3));
-      } catch (_) {}
       await c.addGeoJsonSource('sharelock-accuracy', _geoJsonAkurasi());
       await c.addFillLayer(
         'sharelock-accuracy',
@@ -649,7 +685,7 @@ class _SharelockPageState extends State<SharelockPage>
         'sharelock-pin',
         'sharelock-pin-luar',
         const CircleLayerProperties(
-          circleRadius: 12,
+          circleRadius: 19,
           circleColor: '#FFFFFF',
           circleStrokeColor: ['get', 'warna'],
           circleStrokeWidth: 3.5,
@@ -659,8 +695,19 @@ class _SharelockPageState extends State<SharelockPage>
         'sharelock-pin',
         'sharelock-pin-dalam',
         const CircleLayerProperties(
-          circleRadius: 6,
-          circleColor: ['get', 'warna'],
+          circleRadius: 15,
+          circleColor: '#FFFFFF',
+        ),
+      );
+      await c.addSymbolLayer(
+        'sharelock-pin',
+        'sharelock-pin-inisial',
+        const SymbolLayerProperties(
+          textField: ['get', 'inisial'],
+          textFont: ['Open Sans Semibold'],
+          textSize: 13,
+          textColor: '#12242E',
+          textAnchor: 'center',
         ),
       );
       await c.addSymbolLayer(
@@ -753,7 +800,6 @@ class _SharelockPageState extends State<SharelockPage>
         ),
         duration: const Duration(milliseconds: 900),
       );
-      // Bounds mengembalikan tilt/bearing datar; miringkan lagi 3D.
       final posisi = await c.queryCameraPosition();
       if (posisi != null) {
         await c.animateCamera(
@@ -786,6 +832,40 @@ class _SharelockPageState extends State<SharelockPage>
     } catch (_) {}
   }
 
+  Future<void> _zoomPeta(double delta) async {
+    final c = _controller;
+    if (c == null) return;
+    final posisi = await c.queryCameraPosition();
+    if (posisi == null) return;
+    await c.animateCamera(
+      CameraUpdate.newCameraPosition(CameraPosition(
+        target: posisi.target,
+        zoom: (posisi.zoom + delta).clamp(3.0, 19.0),
+      )),
+      duration: const Duration(milliseconds: 350),
+    );
+  }
+
+  Future<void> _keLokasiSaya() async {
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings:
+            const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+      final c = _controller;
+      if (c == null) return;
+      await c.animateCamera(
+        CameraUpdate.newCameraPosition(CameraPosition(
+          target: LatLng(pos.latitude, pos.longitude),
+          zoom: 15,
+        )),
+        duration: const Duration(milliseconds: 800),
+      );
+    } catch (_) {
+      _pesan('Lokasi saya belum terbaca. Izinkan akses lokasi.');
+    }
+  }
+
   void _gantiGaya(bool satelit) {
     if (_satelit == satelit) return;
     setState(() {
@@ -810,18 +890,6 @@ class _SharelockPageState extends State<SharelockPage>
 
   // ---------- Berbagi posisi sendiri ----------
 
-  Future<void> _toggleBerbagi() async {
-    if (_sibukToggle) return;
-    if (_berbagi) {
-      await _matikan();
-    } else {
-      await _nyalakan();
-    }
-  }
-
-  /// [dariSos] true = dinyalakan otomatis karena SOS sendiri
-  /// aktif: tanpa dialog konfirmasi (darurat, lokasi sudah
-  /// terkirim bersama SOS), izin GPS tetap diperiksa jujur.
   Future<void> _nyalakan({bool dariSos = false}) async {
     if (_berbagi || _sibukToggle) return;
     if (!dariSos) {
@@ -1003,7 +1071,7 @@ class _SharelockPageState extends State<SharelockPage>
     );
   }
 
-  Future<void> _matikan() async {
+  Future<void> _matikan({bool dariExpiry = false}) async {
     setState(() => _sibukToggle = true);
     if (_sosSendiriAktif && _idSosSendiri != null) {
       // Matikan manual selama SOS: dihormati, tidak dinyalakan
@@ -1032,6 +1100,9 @@ class _SharelockPageState extends State<SharelockPage>
           'basi sebentar lalu mati sendiri.');
     } finally {
       if (mounted) setState(() => _sibukToggle = false);
+    }
+    if (dariExpiry) {
+      _pesan('Berbagi lokasi berhenti otomatis, durasi habis.');
     }
     if (_sosSendiriAktif) {
       _pesan('Sharelock dimatikan. SOS tetap aktif, tapi posisi '
@@ -1185,7 +1256,7 @@ class _SharelockPageState extends State<SharelockPage>
     final fixSegar =
         sekarang.difference(p.timestamp) < const Duration(seconds: 30);
     try {
-      await widget.post('/api/sharelock/location', {
+      final respons = await widget.post('/api/sharelock/location', {
         'latitude': bulatkanKoordinat(p.latitude),
         'longitude': bulatkanKoordinat(p.longitude),
         'accuracy': double.parse(p.accuracy.toStringAsFixed(1)),
@@ -1201,7 +1272,11 @@ class _SharelockPageState extends State<SharelockPage>
         'client_mode': _sosSendiriAktif
             ? ModeKirimSharelock.live.clientMode
             : _modeKirim.clientMode,
+        if (start) 'duration_minutes': _durasiMenit,
+        if (start && _reportIdPilihan != null)
+          'report_id': _reportIdPilihan,
       });
+      _terapkanSesi(respons);
       _perluStart = false;
       _percobaanTerakhirGagal = false;
       _posisiTerkirimSukses = p;
@@ -1230,21 +1305,29 @@ class _SharelockPageState extends State<SharelockPage>
 
   @override
   Widget build(BuildContext context) {
-    final isi = LayoutBuilder(
-      builder: (context, batas) {
-        final tinggiPeta = (batas.maxHeight * 0.40).clamp(280.0, 500.0);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _kepala(),
-            SizedBox(height: tinggiPeta, child: _peta()),
-            // Panel toggle + SOS + daftar status satu area scroll:
-            // layar kecil tidak overflow, tombol SOS tetap di
-            // urutan teratas sesudah toggle Sharelock.
-            Expanded(child: _daftar()),
-          ],
-        );
-      },
+    final isi = Stack(
+      children: [
+        Positioned.fill(child: _peta()),
+        DraggableScrollableSheet(
+          initialChildSize: 0.34,
+          minChildSize: 0.20,
+          maxChildSize: 0.82,
+          builder: (context, scrollController) => Container(
+            decoration: const BoxDecoration(
+              color: Color(0xFFF4F7FA),
+              borderRadius:
+                  BorderRadius.vertical(top: Radius.circular(26)),
+              boxShadow: [
+                BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 24,
+                    offset: Offset(0, -6))
+              ],
+            ),
+            child: _daftar(scrollController: scrollController),
+          ),
+        ),
+      ],
     );
     if (widget.dariTab) {
       return SafeArea(bottom: false, child: isi);
@@ -1262,68 +1345,8 @@ class _SharelockPageState extends State<SharelockPage>
     );
   }
 
-  Widget _kepala() {
-    final nyala = _statuses.where((s) => s.state == 'nyala').length;
-    final basi = _statuses.where((s) => s.state == 'basi').length;
-    final mati = _statuses.where((s) => s.state == 'mati').length;
-    Widget chip(String teks, Color warna) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: warna.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(99),
-            border: Border.all(color: warna.withValues(alpha: 0.45)),
-          ),
-          child: Text(teks,
-              style: TextStyle(
-                  fontSize: 11.5, fontWeight: FontWeight.w700, color: _ink)),
-        );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (widget.dariTab)
-                  const Text('Sharelock Lapangan',
-                      style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          color: _ink,
-                          letterSpacing: -0.5)),
-                Text(
-                  'Pantau posisi tim di peta satelit 3D • '
-                  'Anda: ${widget.peranLabel}',
-                  style: const TextStyle(
-                      fontSize: 12.5, height: 1.4, color: _inkSoft),
-                ),
-                const SizedBox(height: 8),
-                Wrap(spacing: 6, runSpacing: 6, children: [
-                  chip('● $nyala nyala', _hijauNyala),
-                  chip('● $basi basi', _kuningBasi),
-                  chip('● $mati mati', _inkSoft),
-                ]),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: 'Muat ulang status',
-            onPressed: () => unawaited(_muatStatus()),
-            icon: const Icon(CupertinoIcons.refresh, color: _azureDeep),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _peta() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: Stack(
+    return Stack(
           children: [
             Positioned.fill(
               child: MapLibreMap(
@@ -1342,9 +1365,9 @@ class _SharelockPageState extends State<SharelockPage>
                   bearing: _bearingAwal,
                 ),
                 myLocationEnabled: false,
-                compassEnabled: true,
-                rotateGesturesEnabled: true,
-                tiltGesturesEnabled: true,
+                compassEnabled: false,
+                rotateGesturesEnabled: false,
+                tiltGesturesEnabled: false,
                 onMapCreated: (c) => _controller = c,
                 onStyleLoadedCallback: () {
                   _styleSiap = true;
@@ -1356,34 +1379,113 @@ class _SharelockPageState extends State<SharelockPage>
                 },
               ),
             ),
-            // Toggle Satelit / Peta biasa.
+            // Bilah atas melayang: judul + cari orang + chip filter.
             Positioned(
-              top: 10,
-              left: 10,
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.94),
-                  borderRadius: BorderRadius.circular(99),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x33000000), blurRadius: 8)
-                  ],
-                ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  _tombolGaya('Satelit', _satelit, () => _gantiGaya(true)),
-                  _tombolGaya('Peta biasa', !_satelit, () => _gantiGaya(false)),
-                ]),
+              top: 12,
+              left: 12,
+              right: 12,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x33000000), blurRadius: 14)
+                      ],
+                    ),
+                    child: Row(children: [
+                      const Text('Sharelock',
+                          style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: _ink)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: CupertinoSearchTextField(
+                          controller: _cariOrang,
+                          placeholder: 'Cari orang…',
+                          backgroundColor: Colors.transparent,
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(height: 9),
+                  Wrap(spacing: 7, children: [
+                    for (final (nilai, label) in const [
+                      ('semua', 'Semua'),
+                      ('nyala', 'Nyala'),
+                      ('mati', 'Mati'),
+                      ('sos', 'SOS'),
+                    ])
+                      GestureDetector(
+                        onTap: () => setState(() => _filterStatus = nilai),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: _filterStatus == nilai
+                                ? (nilai == 'sos' ? _merah : _azure)
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(99),
+                            boxShadow: const [
+                              BoxShadow(
+                                  color: Color(0x26000000), blurRadius: 10)
+                            ],
+                          ),
+                          child: Text(label,
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: _filterStatus == nilai
+                                      ? Colors.white
+                                      : (nilai == 'sos' ? _merah : _ink))),
+                        ),
+                      ),
+                  ]),
+                ],
               ),
             ),
-            // Reset tilt/arah + fit semua pin.
+            // Kontrol kanan vertikal: layer, lokasi saya, zoom, fit.
             Positioned(
-              top: 10,
-              right: 10,
+              top: 118,
+              right: 12,
               child: Column(children: [
-                _tombolPeta(CupertinoIcons.compass_fill, 'Reset tilt & arah 3D',
-                    () => unawaited(_resetTiltArah())),
-                const SizedBox(height: 8),
-                _tombolPeta(CupertinoIcons.arrow_up_left_arrow_down_right,
+                GestureDetector(
+                  onTap: () => _gantiGaya(!_satelit),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.96),
+                      borderRadius: BorderRadius.circular(99),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x33000000), blurRadius: 9)
+                      ],
+                    ),
+                    child: Text(_satelit ? 'Peta' : 'Satelit',
+                        style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: _azureDeep)),
+                  ),
+                ),
+                const SizedBox(height: 9),
+                _tombolPeta(CupertinoIcons.location_fill, 'Lokasi saya',
+                    () => unawaited(_keLokasiSaya())),
+                const SizedBox(height: 9),
+                _tombolPeta(CupertinoIcons.add, 'Perbesar',
+                    () => unawaited(_zoomPeta(1))),
+                const SizedBox(height: 9),
+                _tombolPeta(CupertinoIcons.minus, 'Perkecil',
+                    () => unawaited(_zoomPeta(-1))),
+                const SizedBox(height: 9),
+                _tombolPeta(
+                    CupertinoIcons.arrow_up_left_arrow_down_right,
                     'Tampilkan semua pin',
                     () => unawaited(
                         _fitKePin(_statuses.where((s) => s.adaPin).toList()))),
@@ -1392,7 +1494,7 @@ class _SharelockPageState extends State<SharelockPage>
             // Atribusi sumber peta, selalu tampil di peta.
             Positioned(
               left: 8,
-              bottom: 6,
+              bottom: 210,
               child: Container(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -1402,8 +1504,8 @@ class _SharelockPageState extends State<SharelockPage>
                 ),
                 child: Text(
                   _satelit
-                      ? '© Esri, Maxar, Earthstar Geographics • AWS Terrain Tiles'
-                      : '© OpenStreetMap contributors • AWS Terrain Tiles',
+                      ? '© Esri, Maxar, Earthstar Geographics'
+                      : '© OpenStreetMap contributors',
                   style: const TextStyle(fontSize: 9.5, color: Colors.white),
                 ),
               ),
@@ -1446,8 +1548,6 @@ class _SharelockPageState extends State<SharelockPage>
                 ),
               ),
           ],
-        ),
-      ),
     );
   }
 
@@ -1610,6 +1710,263 @@ class _SharelockPageState extends State<SharelockPage>
     );
   }
 
+
+  /// Lembar pilihan durasi ala WhatsApp: pratinjau posisi,
+  /// 15 menit / 1 jam / 8 jam / Sampai saya matikan,
+  /// pilihan laporan trip, tombol Bagikan. Mode extend
+  /// untuk perpanjang/ubah durasi tanpa mati dulu.
+  Future<void> _bukaLembarDurasi({bool extend = false}) async {
+    await _muatPilihanLaporan();
+    if (!mounted) return;
+    var durasi = _durasiMenit;
+    int? reportId = _reportIdPilihan;
+    final hasil = await showModalBottomSheet<(int, int?, String)>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final pos = _posisiTerakhir;
+          Widget pilihanDurasi(int menit, String label, String ket) {
+            final aktif = durasi == menit;
+            return GestureDetector(
+              onTap: () => setSheet(() => durasi = menit),
+              child: Container(
+                margin: const EdgeInsets.only(top: 9),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 15, vertical: 14),
+                decoration: BoxDecoration(
+                  color: aktif ? const Color(0xFFEAF7FF) : Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                      color: aktif ? _azure : _lineSoft,
+                      width: aktif ? 1.8 : 1),
+                ),
+                child: Row(children: [
+                  Container(
+                    width: 21,
+                    height: 21,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                          color: aktif ? _azure : _inkSoft, width: 2),
+                    ),
+                    child: aktif
+                        ? Center(
+                            child: Container(
+                              width: 11,
+                              height: 11,
+                              decoration: const BoxDecoration(
+                                  shape: BoxShape.circle, color: _azure),
+                            ),
+                          )
+                        : null,
+                  ),
+                  const SizedBox(width: 12),
+                  Text(label,
+                      style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: _ink)),
+                  if (ket.isNotEmpty)
+                    Text('  • $ket',
+                        style: const TextStyle(
+                            fontSize: 12.5, color: _inkSoft)),
+                ]),
+              ),
+            );
+          }
+
+          return Container(
+            margin: const EdgeInsets.only(top: 50),
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: _lineSoft,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                      extend
+                          ? 'Perpanjang / ubah durasi'
+                          : 'Bagikan lokasi langsung',
+                      style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: _ink)),
+                  const SizedBox(height: 5),
+                  const Text(
+                      'Tim Barokah yang login bisa melihat posisimu '
+                      'bergerak di peta selama durasi yang dipilih.',
+                      style: TextStyle(
+                          fontSize: 13, height: 1.4, color: _inkSoft)),
+                  const SizedBox(height: 13),
+                  Container(
+                    height: 120,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: const LinearGradient(colors: [
+                        Color(0xFFDFF3E4),
+                        Color(0xFFE8F6FF),
+                        Color(0xFFFFF3D6),
+                      ]),
+                    ),
+                    child: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(CupertinoIcons.location_solid,
+                              size: 34, color: _azure),
+                          const SizedBox(height: 6),
+                          Text(
+                              pos == null
+                                  ? 'Posisi saya dicari saat Bagikan ditekan'
+                                  : 'Posisi saya • akurasi '
+                                      '±${pos.accuracy.round()} m',
+                              style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _ink)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  pilihanDurasi(15, '15 menit', ''),
+                  pilihanDurasi(60, '1 jam', ''),
+                  pilihanDurasi(480, '8 jam', 'pas satu trip'),
+                  pilihanDurasi(
+                      4320, 'Sampai saya matikan', 'maksimal 3 hari'),
+                  if (_pilihanLaporan.isNotEmpty && !extend) ...[
+                    const SizedBox(height: 15),
+                    const Text('Kaitkan ke laporan trip (opsional)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800, color: _ink)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 7, runSpacing: 7, children: [
+                      GestureDetector(
+                        onTap: () => setSheet(() => reportId = null),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: reportId == null
+                                ? _azure
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(99),
+                            border: Border.all(
+                                color: reportId == null
+                                    ? _azure
+                                    : _lineSoft),
+                          ),
+                          child: Text('Tanpa laporan',
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: reportId == null
+                                      ? Colors.white
+                                      : _ink)),
+                        ),
+                      ),
+                      for (final laporan in _pilihanLaporan.take(6))
+                        GestureDetector(
+                          onTap: () => setSheet(() => reportId =
+                              (laporan['id'] as num?)?.toInt()),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: reportId ==
+                                      (laporan['id'] as num?)?.toInt()
+                                  ? _azure
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(color: _lineSoft),
+                            ),
+                            child: Text(
+                                '${laporan['report_date']} — '
+                                '${laporan['trip_name']}',
+                                style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: reportId ==
+                                            (laporan['id'] as num?)?.toInt()
+                                        ? Colors.white
+                                        : _ink)),
+                          ),
+                        ),
+                    ]),
+                  ],
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    height: 56,
+                    child: CupertinoButton(
+                      color: _azure,
+                      borderRadius: BorderRadius.circular(16),
+                      onPressed: () =>
+                          Navigator.pop(ctx, (durasi, reportId, 'set')),
+                      child: Text(extend ? 'Terapkan Durasi Baru' : 'Bagikan',
+                          style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white)),
+                    ),
+                  ),
+                  if (extend) ...[
+                    const SizedBox(height: 9),
+                    CupertinoButton(
+                      color: const Color(0xFFEAF7FF),
+                      borderRadius: BorderRadius.circular(16),
+                      onPressed: () =>
+                          Navigator.pop(ctx, (durasi, reportId, 'add')),
+                      child: const Text(
+                          'Perpanjang sisa waktu (+ durasi pilihan)',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800, color: _ink)),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (hasil == null || !mounted) return;
+    setState(() {
+      _durasiMenit = hasil.$1;
+      _reportIdPilihan = hasil.$2;
+    });
+    if (extend) {
+      try {
+        final respons = await widget.post('/api/sharelock/extend', {
+          'duration_minutes': hasil.$1,
+          'extend_mode': hasil.$3,
+        });
+        _terapkanSesi(respons);
+        if (mounted) setState(() {});
+        _pesan('Durasi berbagi diperbarui, $_sisaWaktuTeks.');
+      } catch (e) {
+        _pesan('Perpanjang durasi gagal: $e');
+      }
+    } else {
+      await _nyalakan();
+    }
+  }
+
   Widget _panelToggle() {
     final acc = _posisiTerakhir?.accuracy;
     return Padding(
@@ -1629,13 +1986,17 @@ class _SharelockPageState extends State<SharelockPage>
               child: CupertinoButton(
                 color: _berbagi ? _merah : _azure,
                 borderRadius: BorderRadius.circular(16),
-                onPressed: _sibukToggle ? null : () => unawaited(_toggleBerbagi()),
+                onPressed: _sibukToggle
+                    ? null
+                    : () => unawaited(_berbagi
+                        ? _matikan()
+                        : _bukaLembarDurasi()),
                 child: Text(
                   _sibukToggle
                       ? 'Memproses…'
                       : _berbagi
-                          ? 'Matikan Sharelock Saya'
-                          : 'Nyalakan Sharelock Saya',
+                          ? 'Berhenti Berbagi'
+                          : '📍 Bagikan Lokasi Langsung',
                   style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w800,
@@ -1643,6 +2004,36 @@ class _SharelockPageState extends State<SharelockPage>
                 ),
               ),
             ),
+            if (_berbagi) ...[
+              const SizedBox(height: 10),
+              Row(children: [
+                Container(
+                  width: 12,
+                  height: 12,
+                  decoration: const BoxDecoration(
+                      shape: BoxShape.circle, color: _hijauNyala),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                      'Berbagi lokasi langsung'
+                      '${_sisaWaktuTeks.isEmpty ? '' : ' • $_sisaWaktuTeks'}',
+                      style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color: _ink)),
+                ),
+              ]),
+              const SizedBox(height: 10),
+              CupertinoButton(
+                color: const Color(0xFFEAF7FF),
+                borderRadius: BorderRadius.circular(15),
+                onPressed: () => unawaited(_bukaLembarDurasi(extend: true)),
+                child: const Text('Perpanjang / Ubah Durasi',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800, color: _ink)),
+              ),
+            ],
             const SizedBox(height: 8),
             if (_berbagi) ...[
               _indikatorMode(),
@@ -1704,13 +2095,46 @@ class _SharelockPageState extends State<SharelockPage>
     );
   }
 
-  Widget _daftar() {
+  bool _terlihat(_StatusOrang s) {
+    final cari = _cariOrang.text.trim().toLowerCase();
+    if (cari.isNotEmpty &&
+        !'${s.nama} ${s.username} ${s.roleLabel}'
+            .toLowerCase()
+            .contains(cari)) {
+      return false;
+    }
+    return switch (_filterStatus) {
+      'nyala' => s.state != 'mati',
+      'mati' => s.state == 'mati',
+      'sos' => s.sos,
+      _ => true,
+    };
+  }
+
+  Widget _daftar({ScrollController? scrollController}) {
     if (_memuatAwal) {
       return const Center(child: CupertinoActivityIndicator());
     }
+    final tampil = _statuses.where(_terlihat).toList();
+    final nyala = _statuses.where((s) => s.state != 'mati').length;
     return ListView(
-      padding: EdgeInsets.fromLTRB(14, 0, 14, widget.dariTab ? 110 : 28),
+      controller: scrollController,
+      padding: EdgeInsets.fromLTRB(14, 8, 14, widget.dariTab ? 120 : 32),
       children: [
+        Center(
+          child: Container(
+            width: 44,
+            height: 5,
+            decoration: BoxDecoration(
+              color: _lineSoft,
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text('$nyala berbagi • ${_statuses.length - nyala} tidak berbagi',
+            style: const TextStyle(
+                fontSize: 16, fontWeight: FontWeight.w800, color: _ink)),
         _panelToggle(),
         PanelSosPengirim(post: widget.post, username: widget.username),
         const SizedBox(height: 12),
@@ -1736,7 +2160,7 @@ class _SharelockPageState extends State<SharelockPage>
               style: TextStyle(fontSize: 13, color: _inkSoft),
             ),
           ),
-        for (final s in _statuses) _barisStatus(s),
+        for (final s in tampil) _barisStatus(s),
       ],
     );
   }
@@ -1748,6 +2172,7 @@ class _SharelockPageState extends State<SharelockPage>
       if (s.adaPin && s.accuracy != null) '±${s.accuracy!.round()} m',
       if (s.adaPin && (s.speed ?? 0) > 0.5)
         '${(s.speed! * 3.6).round()} km/jam',
+      if (s.remainingLabel.isNotEmpty) s.remainingLabel,
       if (s.adaPin && s.clientMode == 'hemat') 'hemat baterai, diam',
       if (s.agoTeks.isNotEmpty)
         s.state == 'mati' ? 'terakhir ${s.agoTeks}' : s.agoTeks,
@@ -1760,21 +2185,7 @@ class _SharelockPageState extends State<SharelockPage>
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
       child: GestureDetector(
-        onTap: s.adaPin
-            ? () {
-                final c = _controller;
-                if (c == null) return;
-                unawaited(c.animateCamera(
-                  CameraUpdate.newCameraPosition(CameraPosition(
-                    target: LatLng(s.lat!, s.lng!),
-                    zoom: 16,
-                    tilt: _tiltAwal,
-                    bearing: _bearingAwal,
-                  )),
-                  duration: const Duration(milliseconds: 800),
-                ));
-              }
-            : null,
+        onTap: () => _kartuOrang(s),
         child: Container(
           padding: const EdgeInsets.all(13),
           decoration: BoxDecoration(
@@ -1840,6 +2251,98 @@ class _SharelockPageState extends State<SharelockPage>
                       color: s.state == 'mati' ? _inkSoft : s.warna)),
             ),
           ]),
+        ),
+      ),
+    );
+  }
+
+  void _kartuOrang(_StatusOrang s) {
+    if (s.adaPin) {
+      final c = _controller;
+      if (c != null) {
+        unawaited(c.animateCamera(
+          CameraUpdate.newCameraPosition(CameraPosition(
+            target: LatLng(s.lat!, s.lng!),
+            zoom: 16,
+          )),
+          duration: const Duration(milliseconds: 800),
+        ));
+      }
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        margin: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              _avatar(s),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.nama + (s.sos ? ' 🆘 SOS' : ''),
+                        style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: _ink)),
+                    Text(s.roleLabel,
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: _azureDeep)),
+                  ],
+                ),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            Text(
+              [
+                s.sos
+                    ? 'SOS aktif'
+                    : s.state == 'mati'
+                        ? 'Tidak berbagi'
+                        : 'Berbagi lokasi langsung',
+                if (s.remainingLabel.isNotEmpty) s.remainingLabel,
+                if (s.trip.isNotEmpty) 'Trip: ${s.trip}',
+                if (s.adaPin && s.accuracy != null)
+                  'Akurasi GPS ±${s.accuracy!.round()} m',
+                if (s.adaPin && s.clientMode == 'hemat')
+                  '🔋 Hemat baterai, diam',
+                if (s.agoTeks.isNotEmpty)
+                  'Terakhir update ${s.agoTeks}',
+              ].join(' • '),
+              style: const TextStyle(
+                  fontSize: 13.5, height: 1.5, color: _inkSoft),
+            ),
+            if (s.whatsappUrl.startsWith('http')) ...[
+              const SizedBox(height: 15),
+              CupertinoButton(
+                color: const Color(0xFF16A34A),
+                borderRadius: BorderRadius.circular(15),
+                onPressed: () async {
+                  final uri = Uri.tryParse(s.whatsappUrl);
+                  if (uri != null) {
+                    await launchUrl(uri,
+                        mode: LaunchMode.externalApplication);
+                  }
+                },
+                child: const Text('Chat WhatsApp',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white)),
+              ),
+            ],
+          ],
         ),
       ),
     );

@@ -252,36 +252,59 @@ username `adminsyifa` (Teh Syifa, Admin) atau `adminzahran` (Zahran),
 passwordnya sesuai yang diisi di `.env` tadi. Login memakai
 username, bukan email.
 
-Akun lapangan permanen — `pakrizal` (Owner), `risman`, `asep`,
-`sahrul` (Tour Leader), dan tour leader lain — dibuat admin dari
-halaman **Pantau Lapangan → Akun Permanen** dengan password awal
-yang diinput saat itu juga (tanpa email, tidak ada kode undangan);
-pemiliknya wajib mengganti password pada login pertama. Alternatif
-seeder: isi `PAKRIZAL_PASSWORD`/`RISMAN_PASSWORD`/`ASEP_PASSWORD`/
-`SAHRUL_PASSWORD` di `.env` server sebelum `db:seed` (kosong =
-dilewati). Sharelock cukup satu tombol **Nyalakan/Matikan** tanpa
-pilih durasi (pengaman server 3 hari sejak kiriman terakhir), dan
-semua akun yang login bisa melihat peta satelit 3D + status
-sharelock semua orang di menu **Status Sharelock** dan halaman
-**Pantau Lapangan** (pin hanya yang nyala/basi, yang mati tampil
-di daftar tanpa koordinat; tamu tidak bisa). Peta memakai
-MapLibre GL JS 4.7.1 via cdnjs tanpa API key: satelit Esri World
-Imagery + label Esri World_Boundaries_and_Places (atribusi Esri,
-Maxar, Earthstar Geographics), peta biasa OpenStreetMap
-(© OpenStreetMap contributors), terrain 3D raster-dem terrarium
-AWS/Mapzen. Pin menampilkan foto/inisial, label nama, dan
-lingkaran akurasi GPS; akurasi >500 m ditandai "GPS tidak
-akurat" (pin kuning, state basi). Web mengirim GPS
-high-accuracy (accuracy/heading/speed/client_timestamp);
-akurasi akhir tetap tergantung GPS HP dan lokasi presisi, dan
-browser hanya mengirim selama halaman sharelock terbuka.
+Akun lapangan permanen — `OwnerBarokah` (Owner, tampil
+"Owner Barokah"), `Risman`, `Asep`, `Sahrul` (Tour Leader),
+dan tour leader lain — dibuat admin dari halaman **Pantau
+Lapangan → Akun Permanen** (tanpa email, tidak ada kode
+undangan, login case-insensitive); pemiliknya wajib
+mengganti password pada login pertama. Akun lama
+`pakrizal`/username kecil dikenali sebagai akun yang sama
+(tidak dobel) dan bisa dirapikan username-nya dari Pantau.
+Alternatif seeder: isi `PAKRIZAL_PASSWORD`/
+`RISMAN_PASSWORD`/`ASEP_PASSWORD`/`SAHRUL_PASSWORD` di
+`.env` server sebelum `db:seed` (kosong = dilewati).
+
+**Laporan pengeluaran trip** dibuat tour leader sendiri
+(web menu Laporan, aplikasi tab Laporan): kepala laporan
+tanggal + trip apa (bebas ketik, saran trip existing),
+lalu baris pengeluaran **tanpa kategori** — keterangan
+bebas (mis. parkir bus, tol), nominal, foto bukti
+**opsional** (badge halus "tanpa bukti"). Total dihitung
+server; Admin/Owner melihat total per tanggal/trip/orang
++ rincian, marketing read-only, TL hanya miliknya. Ada
+kalkulator glass gaya iPhone di form pengeluaran
+("Pakai hasil" masuk ke nominal). Penugasan admin bukan
+syarat laporan/sharelock/SOS.
+
+Sharelock ala WhatsApp live location: tekan **Bagikan
+Lokasi Langsung**, pilih durasi 15 menit / 1 jam / 8 jam /
+Sampai saya matikan (maksimal 3 hari), bisa dikaitkan ke
+laporan trip, lalu **Bagikan**. Selama aktif tampil sisa
+waktu + **Berhenti Berbagi** + perpanjang/ubah durasi;
+server menyimpan expiry per sesi (ping sesudah expiry
+ditolak, status mati otomatis; SOS mengabaikan durasi).
+Mulai berbagi mengirim notifikasi `sharelock_started`
+sekali per sesi ke pemantau. Semua akun yang login bisa
+melihat peta 2D ringan mirip Google Maps + status semua
+orang di menu **Status Sharelock** dan **Pantau
+Lapangan** (bilah cari, chip Semua/Nyala/Mati/SOS,
+kontrol kanan layer/lokasi saya/zoom, bottom-sheet
+daftar, popup orang + tombol WA; pin hanya nyala/basi,
+mati tanpa koordinat; tamu tidak bisa). Peta MapLibre
+tanpa API key: default jalan OpenStreetMap
+(© OpenStreetMap contributors), satelit Esri 2D +
+label pilihan (atribusi Esri, Maxar, Earthstar
+Geographics), tanpa terrain/pitch/3D. Pin foto/inisial,
+label nama, lingkaran akurasi GPS; akurasi >500 m
+"GPS tidak akurat" (pin kuning, basi). Browser hanya
+mengirim selama halaman sharelock terbuka.
 Hemat baterai adaptif (mode Seimbang, bawaan): bergerak
 kirim tiap ±8 detik, diam terdeteksi 2,5 menit turun
 heartbeat 90 detik (pin tetap nyala, ambang basi server
 5 menit), bergerak lagi langsung rapat; mode Akurat selalu
 5 detik; SOS aktif pengirim mengabaikan hemat (5 detik).
 Polling status terlihat 15 detik (SOS aktif 5 detik),
-tab tersembunyi 120 detik; peta 3D jeda render saat
+tab tersembunyi 120 detik; peta jeda render saat
 tersembunyi; Wake Lock hanya saat sharelock nyala +
 halaman terlihat. Indikator "Live akurat"/"Hemat baterai,
 diam" tampil di toggle, daftar, dan popup (`client_mode`).
@@ -378,8 +401,12 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `POST /api/login` | Login admin → token Bearer (maks 10x/menit) |
 | `GET /api/me` | Profil admin yang sedang login |
 | `GET /api/sharelock/status` | Status sharelock semua orang (semua role valid; payload sama web: koordinat/akurasi/heading/speed/foto hanya nyala/basi, mati null; label Admin untuk Teh Syifa) |
-| `POST /api/sharelock/location` | Kirim posisi sharelock sendiri (`latitude`, `longitude`, `accuracy` 0-10000, `heading` 0-360, `speed` 0-200 m/detik, `client_timestamp` ms epoch, `start`) |
+| `POST /api/sharelock/location` | Kirim posisi sharelock sendiri (`latitude`, `longitude`, `accuracy` 0-10000, `heading` 0-360, `speed` 0-200 m/detik, `client_timestamp` ms epoch, `start`, `duration_minutes`, `report_id` opsional) |
 | `POST /api/sharelock/stop` | Matikan sharelock sendiri |
+| `POST /api/sharelock/extend` | Perpanjang/ubah durasi sesi (`duration_minutes` 15/60/480/4320, `extend_mode` set/add) |
+| `GET/POST /api/tour-leader-reports` | Daftar/buat laporan pengeluaran mandiri (filter `date_from`/`date_to`/`q`; TL hanya miliknya, marketing read-only) |
+| `GET/PUT/DELETE /api/tour-leader-reports/{id}` | Detail/ubah/hapus laporan (pemilik TL saja untuk ubah/hapus) |
+| `POST/DELETE /api/tour-leader-reports/{id}/expenses[/{expenseId}]` | Tambah/hapus pengeluaran tanpa kategori (keterangan, nominal, foto bukti opsional) |
 | `GET /api/sos/active` | SOS aktif semua pengirim (semua role valid; polling aplikasi, cadangan push FCM) |
 | `POST /api/sos` | Kirim SOS global (`latitude`, `longitude`, `accuracy`, `message`); satu SOS aktif per pengirim, kirim lagi memperbarui/menyala ulang; push FCM ke perangkat selain pengirim bila kredensial server terisi |
 | `POST /api/sos/{id}/ack` | Tandai SOS ditangani (hanya Owner/Admin); push FCM `sos_resolved` |

@@ -101,6 +101,12 @@ class MenuCatalog
                 'active' => ['tour-leader.*'],
                 'icon' => '<path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.8"/>',
             ],
+            'laporan-trip' => [
+                'label' => 'Laporan Trip', 'short' => 'Laporan', 'route' => 'tour-leader-reports.index',
+                'roles' => [User::ROLE_TOUR_LEADER, User::ROLE_OWNER, User::ROLE_OPERASIONAL, User::ROLE_MARKETING],
+                'active' => ['tour-leader-reports.*'],
+                'icon' => '<path d="M7 3.5h7l4 4v13H7Z"/><path d="M14 3.5v4h4M10 12h5M10 15.5h5"/>',
+            ],
             'pantau' => [
                 'label' => 'Pantau Lapangan', 'short' => 'Pantau', 'route' => 'pantau.index',
                 'roles' => [User::ROLE_OWNER, User::ROLE_OPERASIONAL, User::ROLE_MARKETING],
@@ -151,7 +157,7 @@ class MenuCatalog
             // tour leader seperti owner, jadi Pantau masuk dock
             // utama; Buku Panduan tetap ada di panel Lainnya.
             User::ROLE_OPERASIONAL => ['dashboard', 'trips', 'pantau', 'packages'],
-            User::ROLE_TOUR_LEADER => ['tour-leader', 'sharelock', 'settings'],
+            User::ROLE_TOUR_LEADER => ['tour-leader', 'laporan-trip', 'sharelock', 'settings'],
             User::ROLE_OWNER => ['pantau', 'dashboard', 'keuangan', 'marketing'],
             default => [],
         };

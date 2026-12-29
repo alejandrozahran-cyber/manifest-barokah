@@ -4,13 +4,15 @@ namespace App\Services;
 
 use App\Models\DeviceToken;
 use App\Models\SosAlert;
+use App\Models\TourLeaderLocation;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Push SOS darurat lewat Firebase Cloud Messaging HTTP v1,
+ * Push SOS darurat + mulai-berbagi-lokasi lewat Firebase
+ * Cloud Messaging HTTP v1,
  * data-only prioritas tinggi: aplikasi Flutter yang memutuskan
  * bunyi alarm/getar/notifikasi, server hanya mengirim data.
  *
@@ -54,6 +56,84 @@ class FcmService
     public function sendSosResolved(SosAlert $sos, ?int $actorUserId = null): int
     {
         return $this->send($sos, 'sos_resolved', excludeUserId: $actorUserId, ttlSeconds: 600);
+    }
+
+    /**
+     * Push seseorang mulai berbagi lokasi langsung
+     * (type=sharelock_started): notifikasi biasa, BUKAN
+     * alarm SOS. Sekali per sesi mulai (controller hanya
+     * memanggil saat transisi mati -> nyala), ke semua
+     * perangkat selain pengirim, TTL pendek.
+     */
+    public function sendSharelockStarted(TourLeaderLocation $location): int
+    {
+        try {
+            $projectId = trim((string) config('services.fcm.project_id', ''));
+            $credentialsPath = trim((string) config('services.fcm.credentials_path', ''));
+            if ($projectId === '' || $credentialsPath === '') {
+                return 0;
+            }
+            $devices = DeviceToken::query()
+                ->where('user_id', '!=', $location->user_id)->get();
+            if ($devices->isEmpty()) {
+                return 0;
+            }
+            $accessToken = $this->accessToken($credentialsPath);
+            if ($accessToken === null) {
+                return 0;
+            }
+            $location->loadMissing('user', 'trip', 'report');
+            $data = [
+                'type' => 'sharelock_started',
+                'sender_name' => (string) ($location->user?->name ?? ''),
+                'sender_username' => (string) ($location->user?->username ?? ''),
+                'trip' => (string) ($location->report?->trip_name
+                    ?? $location->trip?->name ?? ''),
+                'expires_at' => $location->sharing_until?->toIso8601String() ?? '',
+                'remaining_label' => (string) ($location->remainingLabel() ?? ''),
+                'created_at' => $location->sharing_started_at?->toIso8601String() ?? '',
+            ];
+            if ($location->latitude !== null) {
+                $data['lat'] = (string) $location->latitude;
+            }
+            if ($location->longitude !== null) {
+                $data['lng'] = (string) $location->longitude;
+            }
+            $url = 'https://fcm.googleapis.com/v1/projects/'
+                .rawurlencode($projectId).'/messages:send';
+            $sent = 0;
+            foreach ($devices as $device) {
+                try {
+                    $response = Http::withToken($accessToken)
+                        ->timeout(5)->connectTimeout(3)
+                        ->post($url, ['message' => [
+                            'token' => $device->token,
+                            'data' => $data,
+                            'android' => [
+                                'priority' => 'NORMAL',
+                                'ttl' => '900s',
+                                'collapse_key' => 'sharelock-'.$location->user_id,
+                            ],
+                        ]]);
+                    if ($response->successful()) {
+                        $sent++;
+                    } elseif ($this->isDeadToken($response->json())) {
+                        $device->delete();
+                    }
+                } catch (Throwable) {
+                    // Satu perangkat gagal tidak menggagalkan sesi.
+                }
+            }
+
+            return $sent;
+        } catch (Throwable $e) {
+            Log::warning('Push FCM sharelock_started gagal.', [
+                'user_id' => $location->user_id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return 0;
+        }
     }
 
     private function send(SosAlert $sos, string $type, ?int $excludeUserId, int $ttlSeconds): int

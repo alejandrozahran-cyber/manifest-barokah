@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'fcm_sos.dart';
+import 'laporan_tl_page.dart';
 import 'sharelock_page.dart';
 import 'sos_darurat.dart';
 
@@ -336,8 +337,10 @@ final navigatorKey = GlobalKey<NavigatorState>();
 /// 'marketing' = HANYA Digital Marketing (adminzahran);
 /// 'operasional' = Admin (adminsyifa/Teh Syifa — label tampil
 /// "Admin", bukan "Operasional");
-/// 'owner' = Pak Rizal, pantau Sharelock saja di aplikasi;
-/// 'tour_leader' = kru lapangan, Sharelock saja di aplikasi.
+/// 'owner' = OwnerBarokah, pantau Sharelock + laporan
+/// pengeluaran TL di aplikasi;
+/// 'tour_leader' = kru lapangan, Sharelock + laporan
+/// pengeluaran mandiri di aplikasi.
 /// Server tetap menegakkan role di API; ini hanya tampilan/muat data.
 ///
 /// Fail-safe: belum login / role kosong / role tidak dikenal =
@@ -393,6 +396,26 @@ Widget halamanSharelock(
       dariTab: dariTab,
       fokusLat: fokusLat,
       fokusLng: fokusLng,
+    );
+
+/// Layar laporan pengeluaran trip TL (callback ApiClient
+/// yang sama, tanpa circular import).
+Widget halamanLaporanTl({bool dariTab = false}) => LaporanTlPage(
+      get: ApiClient.get,
+      post: (path, body) => ApiClient.post(path, body),
+      put: (path, body) => ApiClient.put(path, body),
+      delete: (path) => ApiClient.delete(path),
+      upload: (path,
+              {required fields,
+              required fileField,
+              required fileBytes,
+              required filename}) =>
+          ApiClient.uploadMultipart(path,
+              fields: fields,
+              fileField: fileField,
+              fileBytes: fileBytes,
+              filename: filename),
+      dariTab: dariTab,
     );
 
 /// Terapkan role dari payload user server. Role hilang/tidak
@@ -2930,13 +2953,18 @@ class _ShellState extends State<Shell> {
   final _pernahDibuka = <int>{0};
   // Tab sesuai role: marketing hanya Digital Marketing + Lainnya
   // (akun/pengaturan); Admin tanpa tab marketing; Owner & Tour
-  // Leader tab utamanya Sharelock + Lainnya (akun/pengaturan).
+  // Leader tab utamanya Sharelock + Laporan pengeluaran +
+  // Lainnya (akun/pengaturan).
   List<Widget> get pages => !peranValid
       ? const [PeranTidakValidPage()]
       : hanyaMarketing
           ? const [MarketingPage(), LainnyaPage()]
           : (hanyaOwner || hanyaTourLeader)
-              ? [halamanSharelock(dariTab: true), const LainnyaPage()]
+              ? [
+                  halamanSharelock(dariTab: true),
+                  halamanLaporanTl(dariTab: true),
+                  const LainnyaPage()
+                ]
               : const [DashboardPage(), TripPage(), ManifestPage(), ReminderPage(), LainnyaPage()];
   List<(IconData, String)> get items => !peranValid
       ? const [
@@ -2950,6 +2978,7 @@ class _ShellState extends State<Shell> {
           : (hanyaOwner || hanyaTourLeader)
               ? const [
                   (CupertinoIcons.location_solid, 'Sharelock'),
+                  (CupertinoIcons.doc_text_fill, 'Laporan'),
                   (CupertinoIcons.ellipsis_circle_fill, 'Lainnya'),
                 ]
               : const [
@@ -15382,8 +15411,13 @@ class _LainnyaPageState extends State<LainnyaPage> {
       const SizedBox(height: 10),
       // Sharelock untuk semua role (Owner/TL juga tab utama).
       _menu(context, CupertinoIcons.location_solid, 'Sharelock Lapangan',
-          'Peta satelit 3D posisi tim + nyalakan sharelock saya',
+          'Peta 2D posisi tim + bagikan lokasi langsung ala WhatsApp',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => halamanSharelock()))),
+      _menu(context, CupertinoIcons.doc_text_fill, 'Laporan Pengeluaran Trip',
+          hanyaTourLeader
+              ? 'Catat pengeluaran saat trip + foto struk, total otomatis'
+              : 'Total pengeluaran per tanggal/trip/orang + rincian struk',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => halamanLaporanTl()))),
       if (hanyaMarketing || hanyaOperasional) _menu(context, CupertinoIcons.search, 'Pencarian Global',
           hanyaMarketing
               ? 'Cari konten atau ide dalam satu kolom'

@@ -1,24 +1,84 @@
-{{-- Sharelock satu tombol besar: Nyalakan / Matikan.
-     Tanpa pilihan durasi; pengaman server 3 hari sejak
-     kiriman terakhir. Hemat baterai adaptif (Seimbang,
-     bawaan): bergerak kirim tiap ±8 detik, diam terdeteksi
-     2,5 menit turun heartbeat 90 detik (status tetap nyala,
-     ambang basi server 5 menit), bergerak lagi langsung
-     naik. Mode Akurat selalu frekuensi tinggi (5 detik).
-     SOS aktif pengirim mengabaikan hemat. Param: $shareId,
-     $startUrl, $stopUrl, $shareActive, $shareAgo,
-     $shareSosActive (bool, opsional). --}}
-<p class="muted" id="{{ $shareId }}-status">
-    @if ($shareActive)
-        Sharelock <strong>nyala</strong>@if ($shareAgo), terakhir update {{ $shareAgo }}@endif.
-        Semua akun Manifest bisa melihat statusmu nyala; peta posisimu
-        dilihat Pak Rizal, Teh Syifa, dan Zahran di Pantau.
-    @else
-        Sharelock <strong>mati</strong>. Tekan tombol di bawah untuk menyalakan,
-        tekan lagi untuk mematikan. Tidak perlu pilih durasi.
-    @endif
+{{-- Sharelock ala WhatsApp live location: Bagikan Lokasi
+     Langsung -> lembar pilihan durasi 15 menit / 1 jam /
+     8 jam / Sampai saya matikan (maksimal 3 hari) +
+     pratinjau peta kecil posisi sendiri + pilihan laporan
+     trip hari itu -> Bagikan. Selama aktif kartu status
+     "Berbagi lokasi langsung • sisa waktu" + hitung mundur
+     + Berhenti Berbagi + Perpanjang/Ubah Durasi tanpa mati
+     dulu; berhenti otomatis saat durasi habis (expiry
+     server). Hemat baterai adaptif tetap: Seimbang bergerak
+     ±8 detik, diam 2,5 menit heartbeat 90 detik; Akurat
+     5 detik; SOS aktif mengabaikan hemat + durasi.
+     Param: $shareId, $startUrl, $stopUrl, $extendUrl,
+     $shareActive, $shareAgo, $shareSosActive,
+     $shareExpiresAt (ISO/null), $reportOptions (opsional). --}}
+@php
+    $reportOptions = $reportOptions ?? collect();
+@endphp
+<style>
+.sl-sheet-backdrop{position:fixed;inset:0;z-index:80;background:rgba(6,24,40,.45);
+    display:none;align-items:flex-end;justify-content:center}
+.sl-sheet-backdrop.open{display:flex}
+.sl-sheet{background:#fff;color:#12242E;width:100%;max-width:560px;max-height:92vh;overflow:auto;
+    border-radius:26px 26px 0 0;padding:14px 18px 22px;font-family:Poppins,system-ui,sans-serif;
+    box-shadow:0 -18px 50px rgba(2,32,71,.35)}
+@media(min-width:700px){.sl-sheet-backdrop{align-items:center;padding:20px}
+    .sl-sheet{border-radius:26px}}
+.sl-sheet-handle{width:44px;height:5px;border-radius:99px;background:#D6E2EC;margin:2px auto 12px}
+.sl-preview{position:relative;height:150px;border-radius:18px;overflow:hidden;
+    background:linear-gradient(150deg,#DFF3E4,#E8F6FF 55%,#FFF3D6)}
+.sl-preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.sl-preview-pin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);
+    width:34px;height:34px;border-radius:50% 50% 50% 4px;rotate:-45deg;background:#00AAFF;
+    border:3px solid #fff;box-shadow:0 8px 20px rgba(2,32,71,.35)}
+.sl-preview-pin::after{content:"";position:absolute;inset:8px;border-radius:50%;background:#fff}
+.sl-preview-note{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.94);
+    border-radius:99px;padding:5px 11px;font-size:12px;font-weight:700}
+.sl-duration{display:flex;align-items:center;gap:12px;width:100%;text-align:left;cursor:pointer;
+    border:1.5px solid #DCE7EF;background:#fff;border-radius:16px;padding:14px 16px;margin-top:9px;
+    font-family:Poppins,system-ui,sans-serif;font-size:15px;color:#12242E}
+.sl-duration.active{border-color:#00AAFF;background:#EAF7FF;box-shadow:inset 0 0 0 1px #00AAFF}
+.sl-duration .sl-radio{width:21px;height:21px;border-radius:50%;border:2px solid #9FB6C6;flex:none;
+    display:inline-flex;align-items:center;justify-content:center}
+.sl-duration.active .sl-radio{border-color:#00AAFF}
+.sl-duration.active .sl-radio::after{content:"";width:11px;height:11px;border-radius:50%;background:#00AAFF}
+.sl-live-card{border:1.5px solid rgba(0,170,255,.45);background:rgba(0,170,255,.08);
+    border-radius:18px;padding:14px 16px;margin:10px 0}
+</style>
+<div id="{{ $shareId }}-live-card" class="sl-live-card" @unless ($shareActive) hidden @endunless>
+    <div style="display:flex;gap:10px;align-items:center">
+        <span aria-hidden="true" style="width:13px;height:13px;border-radius:50%;background:#16a34a;flex:none"></span>
+        <strong>Berbagi lokasi langsung</strong>
+        <span class="muted" id="{{ $shareId }}-remaining">{{ $shareRemainingLabel ?? '' }}</span>
+    </div>
+    <p class="muted" id="{{ $shareId }}-status" style="margin:8px 0 0">
+        @if ($shareActive)
+            Tim bisa melihat posisimu di peta. Berhenti otomatis saat durasi habis,
+            atau tekan Berhenti Berbagi kapan saja.
+            @if ($shareAgo) Terakhir update {{ $shareAgo }}.@endif
+        @endif
+    </p>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px">
+        <button type="button" id="{{ $shareId }}-stop"
+                style="flex:1;min-width:170px;padding:14px;border:0;border-radius:14px;font-size:16px;font-weight:800;cursor:pointer;color:#fff;background:#e11d48;font-family:Poppins,sans-serif">
+            Berhenti Berbagi
+        </button>
+        <button type="button" id="{{ $shareId }}-extend-open" class="btn ghost"
+                style="flex:1;min-width:170px;padding:14px">
+            Perpanjang / Ubah Durasi
+        </button>
+    </div>
+</div>
+<p class="muted" id="{{ $shareId }}-idle-status" @if ($shareActive) hidden @endif>
+    Bagikan lokasi langsung seperti WhatsApp: pilih berapa lama, tim melihat
+    posisimu bergerak di peta, lalu berhenti otomatis saat durasi habis.
 </p>
-<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0">
+<button type="button" id="{{ $shareId }}-open"
+        style="width:100%;padding:18px;border:0;border-radius:16px;font-size:19px;font-weight:800;cursor:pointer;color:#fff;background:#00AAFF;font-family:Poppins,sans-serif"
+        @if ($shareActive) hidden @endif>
+    📍 Bagikan Lokasi Langsung
+</button>
+<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0">
     <span class="muted">Mode GPS:</span>
     <span role="group" aria-label="Mode GPS sharelock"
           style="display:inline-flex;gap:4px;padding:4px;border-radius:999px;background:rgba(0,170,255,.12)">
@@ -29,41 +89,104 @@
     </span>
     <span id="{{ $shareId }}-mode" class="badge" hidden></span>
 </div>
-<button type="button" id="{{ $shareId }}-toggle"
-        style="width:100%;padding:18px;border:0;border-radius:16px;font-size:20px;font-weight:800;cursor:pointer;color:#fff;background:{{ $shareActive ? '#e11d48' : '#16a34a' }}">
-    {{ $shareActive ? 'Matikan Sharelock' : 'Nyalakan Sharelock' }}
-</button>
-<p class="muted">Hemat baterai: mode Seimbang mengirim tiap ±8 detik saat
-bergerak, lalu heartbeat 90 detik saat diam terdeteksi (pin tetap nyala);
-begitu bergerak lagi otomatis rapat lagi. Mode Akurat selalu tiap 5 detik.
-Saat SOS kamu aktif, hemat diabaikan dan kiriman maksimum. Browser HP hanya
-mengirim GPS selama halaman ini terbuka — tab ditutup/layar mati lama
-menghentikan kiriman dan status tampil "basi" sesudah 5 menit. Akurasi
-tergantung GPS HP: nyalakan lokasi presisi dan berada di area terbuka.</p>
+<p class="muted">Hemat baterai: Seimbang mengirim ±8 detik saat bergerak, heartbeat
+90 detik saat diam; Akurat tiap 5 detik; SOS aktif selalu maksimum dan mengabaikan
+durasi. Browser hanya mengirim selama halaman ini terbuka — untuk latar belakang
+pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
+
+<div class="sl-sheet-backdrop" id="{{ $shareId }}-sheet" role="dialog" aria-modal="true"
+     aria-label="Bagikan lokasi langsung">
+    <div class="sl-sheet">
+        <div class="sl-sheet-handle" aria-hidden="true"></div>
+        <strong id="{{ $shareId }}-sheet-title" style="font-size:19px">Bagikan lokasi langsung</strong>
+        <p class="muted" style="margin:6px 0 12px">Tim Barokah yang login bisa melihat
+        posisimu bergerak di peta selama durasi yang dipilih.</p>
+        <div class="sl-preview" aria-label="Pratinjau peta posisi saya">
+            <img id="{{ $shareId }}-preview-img" alt="" hidden>
+            <span class="sl-preview-pin" aria-hidden="true"></span>
+            <span class="sl-preview-note" id="{{ $shareId }}-preview-note">Mencari posisi GPS…</span>
+        </div>
+        <div id="{{ $shareId }}-durations" role="radiogroup" aria-label="Durasi berbagi">
+            @foreach ([15 => '15 menit', 60 => '1 jam', 480 => '8 jam', 4320 => 'Sampai saya matikan'] as $minutes => $label)
+            <button type="button" class="sl-duration" data-minutes="{{ $minutes }}"
+                    role="radio" aria-checked="false">
+                <span class="sl-radio" aria-hidden="true"></span>
+                <span><strong>{{ $label }}</strong>
+                @if ($minutes === 480)<span class="muted"> • pas satu trip</span>@endif
+                @if ($minutes === 4320)<span class="muted"> • maksimal 3 hari</span>@endif
+                </span>
+            </button>
+            @endforeach
+        </div>
+        @if ($reportOptions->isNotEmpty())
+        <label for="{{ $shareId }}-report">Kaitkan ke laporan trip (opsional)</label>
+        <select id="{{ $shareId }}-report">
+            <option value="">Tanpa laporan</option>
+            @foreach ($reportOptions as $option)
+            <option value="{{ $option->id }}">
+                {{ $option->report_date->translatedFormat('d M Y') }} — {{ $option->trip_name }}
+            </option>
+            @endforeach
+        </select>
+        @endif
+        <button type="button" id="{{ $shareId }}-share"
+                style="width:100%;padding:16px;border:0;border-radius:16px;font-size:17px;font-weight:800;cursor:pointer;color:#fff;background:#00AAFF;margin-top:16px;font-family:Poppins,sans-serif">
+            Bagikan
+        </button>
+        <button type="button" id="{{ $shareId }}-extend-add" class="btn ghost"
+                style="width:100%;padding:13px;margin-top:8px" hidden>
+            Perpanjang sisa waktu (+ durasi pilihan)
+        </button>
+        <button type="button" id="{{ $shareId }}-sheet-close" class="btn ghost"
+                style="width:100%;padding:12px;margin-top:8px">Batal</button>
+    </div>
+</div>
 <script>
 (function () {
     var prefix = @json($shareId);
     var startUrl = @json($startUrl);
     var stopUrl = @json($stopUrl);
+    var extendUrl = @json($extendUrl ?? null);
     var active = @json((bool) $shareActive);
     var sosActive = @json((bool) ($shareSosActive ?? false));
-    var button = document.getElementById(prefix + '-toggle');
+    var expiresAt = @json($shareExpiresAt ?? null);
+    var openButton = document.getElementById(prefix + '-open');
+    var stopButton = document.getElementById(prefix + '-stop');
+    var extendOpen = document.getElementById(prefix + '-extend-open');
+    var liveCard = document.getElementById(prefix + '-live-card');
+    var idleStatus = document.getElementById(prefix + '-idle-status');
     var status = document.getElementById(prefix + '-status');
+    var remaining = document.getElementById(prefix + '-remaining');
     var modeBadge = document.getElementById(prefix + '-mode');
+    var sheet = document.getElementById(prefix + '-sheet');
+    var sheetTitle = document.getElementById(prefix + '-sheet-title');
+    var shareButton = document.getElementById(prefix + '-share');
+    var extendAddButton = document.getElementById(prefix + '-extend-add');
+    var previewImg = document.getElementById(prefix + '-preview-img');
+    var previewNote = document.getElementById(prefix + '-preview-note');
+    var reportSelect = document.getElementById(prefix + '-report');
+    var durationButtons = Array.prototype.slice.call(
+        sheet.querySelectorAll('.sl-duration'));
     var prefButtons = {
         seimbang: document.getElementById(prefix + '-pref-seimbang'),
         akurat: document.getElementById(prefix + '-pref-akurat')
     };
     var csrf = document.querySelector('meta[name="csrf-token"]')?.content
         || document.querySelector('input[name="_token"]')?.value;
-    var watchId = null, wakeLock = null, expiryTimer = null;
+    var watchId = null, wakeLock = null, countdownTimer = null;
     var lastSentAt = 0, lastSentPos = null, lastSentText = '';
     var stillSince = null, currentMode = 'live', forceNext = false;
+    var selectedMinutes = 480, sheetMode = 'start', previewPos = null;
     var storageKey = 'sharelock-' + prefix;
     var preference = 'seimbang';
     try {
         if (localStorage.getItem('sharelock-preference') === 'akurat') {
             preference = 'akurat';
+        }
+        var saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+        if (saved && saved.until && new Date(saved.until).getTime() > Date.now()) {
+            expiresAt = expiresAt || saved.until;
+            if (saved.minutes) selectedMinutes = saved.minutes;
         }
     } catch (e) {}
 
@@ -137,9 +260,26 @@ tergantung GPS HP: nyalakan lokasi presisi dan berada di area terbuka.</p>
     }
     // [sharelock-decision:end]
 
+    function remainingText() {
+        if (!expiresAt) return '';
+        var seconds = Math.max(0,
+            Math.round((new Date(expiresAt).getTime() - Date.now()) / 1000));
+        if (seconds >= 86400) {
+            return '• sisa ' + Math.floor(seconds / 86400) + ' hari '
+                + Math.floor(seconds % 86400 / 3600) + ' jam';
+        }
+        if (seconds >= 3600) {
+            return '• sisa ' + Math.floor(seconds / 3600) + ' jam '
+                + Math.floor(seconds % 3600 / 60) + ' menit';
+        }
+        if (seconds >= 60) return '• sisa ' + Math.floor(seconds / 60) + ' menit';
+        return '• sisa ' + seconds + ' detik';
+    }
     function paint() {
-        button.textContent = active ? 'Matikan Sharelock' : 'Nyalakan Sharelock';
-        button.style.background = active ? '#e11d48' : '#16a34a';
+        liveCard.hidden = !active;
+        openButton.hidden = active;
+        idleStatus.hidden = active;
+        if (remaining) remaining.textContent = active ? remainingText() : '';
         Object.keys(prefButtons).forEach(function (key) {
             if (!prefButtons[key]) return;
             var selected = preference === key;
@@ -152,11 +292,28 @@ tergantung GPS HP: nyalakan lokasi presisi dan berada di area terbuka.</p>
             modeBadge.textContent = sosActive
                 ? '🆘 SOS aktif, kiriman maksimum'
                 : (currentMode === 'hemat'
-                    ? '🔋 Hemat baterai, diam'
-                    : '📍 Live akurat');
+                    ? '🔋 Hemat baterai, diam' : '📍 Live akurat');
             modeBadge.className = 'badge '
                 + (currentMode === 'hemat' && !sosActive ? 'belum' : 'lunas');
         }
+        durationButtons.forEach(function (button) {
+            var selected = Number(button.dataset.minutes) === selectedMinutes;
+            button.classList.toggle('active', selected);
+            button.setAttribute('aria-checked', selected ? 'true' : 'false');
+        });
+    }
+    function armCountdown() {
+        if (countdownTimer) clearInterval(countdownTimer);
+        countdownTimer = setInterval(function () {
+            if (!active) return;
+            if (expiresAt && new Date(expiresAt).getTime() <= Date.now()
+                && !sosActive) {
+                stopLocal('Berbagi lokasi berhenti otomatis, durasi habis. '
+                    + 'Bagikan lagi bila masih di lapangan.');
+                return;
+            }
+            paint();
+        }, 1000);
     }
     Object.keys(prefButtons).forEach(function (key) {
         if (!prefButtons[key]) return;
@@ -167,6 +324,12 @@ tergantung GPS HP: nyalakan lokasi presisi dan berada di area terbuka.</p>
             paint();
         });
     });
+    durationButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+            selectedMinutes = Number(button.dataset.minutes);
+            paint();
+        });
+    });
     function post(url, body) {
         return fetch(url, {
             method: 'POST',
@@ -174,8 +337,6 @@ tergantung GPS HP: nyalakan lokasi presisi dan berada di area terbuka.</p>
             body: JSON.stringify(body || {})
         });
     }
-    // Wake Lock hanya saat sharelock jalan + halaman terlihat;
-    // lepas saat mati/hidden supaya tidak boros baterai.
     function keepAwake() {
         if (!navigator.wakeLock || wakeLock || watchId === null
             || document.visibilityState !== 'visible') return;
@@ -190,58 +351,50 @@ tergantung GPS HP: nyalakan lokasi presisi dan berada di area terbuka.</p>
     function stopLocal(message) {
         if (watchId !== null) navigator.geolocation.clearWatch(watchId);
         watchId = null;
-        if (expiryTimer) clearTimeout(expiryTimer);
-        expiryTimer = null;
         releaseAwake();
         try { localStorage.removeItem(storageKey); } catch (e) {}
         lastSentAt = 0; lastSentPos = null; lastSentText = '';
-        stillSince = null; currentMode = 'live';
+        stillSince = null; currentMode = 'live'; expiresAt = null;
         active = false;
         paint();
-        if (message) status.textContent = message;
-    }
-    function armExpiry(untilIso) {
-        if (expiryTimer) clearTimeout(expiryTimer);
-        if (!untilIso) return;
-        var ms = new Date(untilIso).getTime() - Date.now();
-        if (ms <= 0) { stopLocal('Sharelock kedaluwarsa. Tekan Nyalakan Sharelock lagi bila masih di lapangan.'); return; }
-        expiryTimer = setTimeout(function () {
-            stopLocal('Sharelock berhenti otomatis (pengaman 3 hari). Tekan Nyalakan Sharelock lagi bila perlu.');
-        }, Math.min(ms, 2147483647));
+        if (message) idleStatus.textContent = message;
     }
     function accuracyNote(accuracy) {
         if (typeof accuracy !== 'number' || !isFinite(accuracy)) return '';
         var note = ' Akurasi GPS ±' + Math.round(accuracy) + ' m.';
-        if (accuracy > 500) {
-            note += ' GPS sangat tidak akurat, pin tampil kuning:'
-                + ' pindah ke area terbuka/nyalakan lokasi presisi.';
-        } else if (accuracy > 100) {
-            note += ' GPS kurang akurat, pindah ke area'
-                + ' terbuka/nyalakan lokasi presisi.';
-        }
+        if (accuracy > 500) note += ' GPS sangat tidak akurat, pin tampil kuning.';
+        else if (accuracy > 100) note += ' GPS kurang akurat, cari area terbuka.';
         return note;
     }
-    function modeNote() {
-        if (sosActive) return ' Mode SOS: kiriman maksimum tiap 5 detik.';
-        return currentMode === 'hemat'
-            ? ' Mode hemat baterai (diam): heartbeat 90 detik, pin tetap nyala.'
-            : ' Mode live akurat.';
-    }
-    // Posisi tampil = GPS terakhir yang valid, tanpa smoothing
-    // yang mengarang posisi di antaranya.
     function showStatus(pos) {
-        status.textContent = 'Sharelock nyala.'
+        status.textContent = 'Tim bisa melihat posisimu di peta.'
             + accuracyNote(pos.coords.accuracy)
-            + modeNote()
-            + (lastSentText ? ' Terakhir terkirim ' + lastSentText + '.' : '')
-            + ' Biarkan halaman ini terbuka selama di lapangan.';
+            + (sosActive ? ' SOS aktif: kiriman maksimum, durasi diabaikan.'
+                : (currentMode === 'hemat'
+                    ? ' Hemat baterai (diam), heartbeat 90 detik.'
+                    : ' Live akurat.'))
+            + (lastSentText ? ' Terakhir terkirim ' + lastSentText + '.' : '');
         paint();
     }
     function round(value, decimals) {
         var factor = Math.pow(10, decimals);
         return Math.round(value * factor) / factor;
     }
+    function applySession(d) {
+        active = true;
+        expiresAt = d.expires_at || d.sharing_until || expiresAt;
+        if (d.duration_minutes) selectedMinutes = d.duration_minutes;
+        if (typeof d.sos_active === 'boolean') sosActive = d.sos_active;
+        try {
+            localStorage.setItem(storageKey, JSON.stringify({
+                until: expiresAt, minutes: selectedMinutes
+            }));
+        } catch (e) {}
+        armCountdown();
+        paint();
+    }
     function send(pos, isStart) {
+        previewPos = pos;
         var sosLat = document.getElementById('sos-lat');
         var sosLng = document.getElementById('sos-lng');
         if (sosLat && sosLng) {
@@ -252,17 +405,13 @@ tergantung GPS HP: nyalakan lokasi presisi dan berada di area terbuka.</p>
         }
         var now = Date.now();
         var sample = {
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            accuracy: pos.coords.accuracy,
-            speed: pos.coords.speed
+            latitude: pos.coords.latitude, longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy, speed: pos.coords.speed
         };
         var decision = sharelockDecision(
-            {lastSentAt: lastSentAt, lastSentPos: lastSentPos,
-                stillSince: stillSince},
+            {lastSentAt: lastSentAt, lastSentPos: lastSentPos, stillSince: stillSince},
             sample, now,
-            {preference: preference, sosActive: sosActive,
-                isStart: !!isStart});
+            {preference: preference, sosActive: sosActive, isStart: !!isStart});
         stillSince = decision.stillSince;
         currentMode = decision.mode;
         if (!decision.send && !forceNext) {
@@ -271,74 +420,130 @@ tergantung GPS HP: nyalakan lokasi presisi dan berada di area terbuka.</p>
         }
         forceNext = false;
         lastSentAt = now;
-        lastSentPos = {
-            latitude: sample.latitude,
-            longitude: sample.longitude,
-            accuracy: sample.accuracy
-        };
-        post(startUrl, {
+        lastSentPos = {latitude: sample.latitude, longitude: sample.longitude,
+            accuracy: sample.accuracy};
+        var body = {
             latitude: round(sample.latitude, 7),
             longitude: round(sample.longitude, 7),
-            accuracy: (typeof sample.accuracy === 'number'
-                && isFinite(sample.accuracy))
+            accuracy: (typeof sample.accuracy === 'number' && isFinite(sample.accuracy))
                 ? round(sample.accuracy, 1) : null,
-            heading: (typeof pos.coords.heading === 'number'
-                && isFinite(pos.coords.heading))
+            heading: (typeof pos.coords.heading === 'number' && isFinite(pos.coords.heading))
                 ? round(pos.coords.heading, 1) : null,
-            speed: (typeof sample.speed === 'number'
-                && isFinite(sample.speed)) ? round(sample.speed, 1) : null,
+            speed: (typeof sample.speed === 'number' && isFinite(sample.speed))
+                ? round(sample.speed, 1) : null,
             client_timestamp: pos.timestamp || now,
             client_mode: decision.mode,
             start: !!isStart
-        }).then(function (r) { return r.json().then(function (d) { return {ok: r.ok, d: d}; }); })
-          .then(function (res) {
-              if (!res.ok) { stopLocal(res.d.message || 'Sharelock ditolak server.'); return; }
-              active = true;
-              if (typeof res.d.sos_active === 'boolean') {
-                  sosActive = res.d.sos_active;
-                  if (sosActive) forceNext = true;
-              }
-              paint();
-              try { localStorage.setItem(storageKey, res.d.sharing_until || ''); } catch (e) {}
-              armExpiry(res.d.sharing_until);
-              lastSentText = new Date().toLocaleTimeString('id-ID');
-              showStatus(pos);
-          }).catch(function () {
-              status.textContent = 'Sharelock nyala tapi kiriman terakhir gagal,'
-                  + ' mencoba lagi otomatis.' + accuracyNote(sample.accuracy);
-          });
+        };
+        if (isStart) {
+            body.duration_minutes = selectedMinutes;
+            if (reportSelect && reportSelect.value) {
+                body.report_id = Number(reportSelect.value);
+            }
+        }
+        post(startUrl, body)
+            .then(function (r) { return r.json().then(function (d) { return {ok: r.ok, d: d}; }); })
+            .then(function (res) {
+                if (!res.ok) { stopLocal(res.d.message || 'Berbagi lokasi ditolak server.'); return; }
+                applySession(res.d);
+                lastSentText = new Date().toLocaleTimeString('id-ID');
+                showStatus(pos);
+            }).catch(function () {
+                status.textContent = 'Berbagi lokasi nyala tapi kiriman terakhir gagal, mencoba lagi otomatis.'
+                    + accuracyNote(sample.accuracy);
+            });
     }
     function begin(isStart) {
-        if (!navigator.geolocation) { status.textContent = 'HP/browser ini tidak mendukung lokasi.'; return; }
+        if (!navigator.geolocation) {
+            idleStatus.textContent = 'HP/browser ini tidak mendukung lokasi.';
+            return;
+        }
         if (watchId !== null) navigator.geolocation.clearWatch(watchId);
         var first = true;
         watchId = navigator.geolocation.watchPosition(function (pos) {
             send(pos, isStart && first);
             first = false;
         }, function (err) {
-            status.textContent = 'Lokasi tidak bisa diakses: ' + err.message + '. Izinkan akses lokasi lalu coba lagi.';
+            idleStatus.textContent = 'Lokasi tidak bisa diakses: ' + err.message
+                + '. Izinkan akses lokasi lalu coba lagi.';
+            if (!active) stopLocal();
         }, {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
         keepAwake();
     }
-    button.addEventListener('click', function () {
-        if (active) {
-            stopLocal('Sharelock mati. Statusmu sekarang mati untuk semua orang.');
-            post(stopUrl);
-        } else {
-            status.textContent = 'Meminta izin lokasi…';
-            begin(true);
+    function tileUrl(lat, lng, zoom) {
+        var n = Math.pow(2, zoom);
+        var x = Math.floor((lng + 180) / 360 * n);
+        var latRad = lat * Math.PI / 180;
+        var y = Math.floor((1 - Math.log(Math.tan(latRad)
+            + 1 / Math.cos(latRad)) / Math.PI) / 2 * n);
+        return 'https://tile.openstreetmap.org/' + zoom + '/' + x + '/' + y + '.png';
+    }
+    function openSheet(mode) {
+        sheetMode = mode;
+        sheetTitle.textContent = mode === 'extend'
+            ? 'Perpanjang / ubah durasi' : 'Bagikan lokasi langsung';
+        shareButton.textContent = mode === 'extend'
+            ? 'Terapkan Durasi Baru' : 'Bagikan';
+        extendAddButton.hidden = mode !== 'extend';
+        sheet.classList.add('open');
+        paint();
+        if (previewPos) {
+            previewNote.textContent = 'Posisi saya'
+                + accuracyNote(previewPos.coords.accuracy);
         }
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(function (pos) {
+                previewPos = pos;
+                previewImg.src = tileUrl(
+                    pos.coords.latitude, pos.coords.longitude, 15);
+                previewImg.hidden = false;
+                previewNote.textContent = 'Posisi saya'
+                    + accuracyNote(pos.coords.accuracy);
+            }, function () {
+                previewNote.textContent = 'Posisi belum terbaca, izinkan lokasi.';
+            }, {enableHighAccuracy: true, maximumAge: 10000, timeout: 15000});
+        }
+    }
+    function closeSheet() { sheet.classList.remove('open'); }
+    openButton.addEventListener('click', function () { openSheet('start'); });
+    extendOpen.addEventListener('click', function () { openSheet('extend'); });
+    document.getElementById(prefix + '-sheet-close')
+        .addEventListener('click', closeSheet);
+    sheet.addEventListener('click', function (event) {
+        if (event.target === sheet) closeSheet();
     });
-    // Buka lagi halaman: lanjut sendiri selama sesi server
-    // masih berlaku.
-    try {
-        var savedUntil = localStorage.getItem(storageKey);
-        if (active && savedUntil && new Date(savedUntil).getTime() > Date.now()) {
-            status.textContent = 'Melanjutkan sharelock yang masih nyala…';
-            begin(false);
-            armExpiry(savedUntil);
+    shareButton.addEventListener('click', function () {
+        closeSheet();
+        if (sheetMode === 'extend' && extendUrl) {
+            post(extendUrl, {duration_minutes: selectedMinutes, extend_mode: 'set'})
+                .then(function (r) { return r.json(); })
+                .then(function (d) { if (d.ok) applySession(d); })
+                .catch(function () {});
+            return;
         }
-    } catch (e) {}
+        idleStatus.textContent = 'Meminta izin lokasi…';
+        begin(true);
+    });
+    extendAddButton.addEventListener('click', function () {
+        closeSheet();
+        if (!extendUrl) return;
+        post(extendUrl, {duration_minutes: selectedMinutes, extend_mode: 'add'})
+            .then(function (r) { return r.json(); })
+            .then(function (d) { if (d.ok) applySession(d); })
+            .catch(function () {});
+    });
+    stopButton.addEventListener('click', function () {
+        stopLocal('Berbagi lokasi berhenti. Statusmu sekarang mati untuk semua orang.');
+        post(stopUrl);
+    });
+    // Halaman dibuka lagi saat sesi server masih aktif:
+    // lanjutkan kiriman + hitung mundur dari expiry server.
+    if (active && expiresAt && new Date(expiresAt).getTime() > Date.now()) {
+        armCountdown();
+        begin(false);
+    } else if (active && !expiresAt) {
+        begin(false);
+    }
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden') {
             releaseAwake();
@@ -347,8 +552,8 @@ tergantung GPS HP: nyalakan lokasi presisi dan berada di area terbuka.</p>
         if (watchId !== null) {
             keepAwake();
             forceNext = true;
-            navigator.geolocation.getCurrentPosition(function (pos) { send(pos, false); },
-                function () {},
+            navigator.geolocation.getCurrentPosition(
+                function (pos) { send(pos, false); }, function () {},
                 {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
         }
     });
