@@ -1,0 +1,187 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:barokah_manifest/parity_pages.dart';
+
+ParitasApi apiPalsu({
+  String peran = 'operasional',
+  Map<String, dynamic> jawabanGet = const {},
+  Object? galatPost,
+}) {
+  return ParitasApi(
+    get: (path) async => jawabanGet[path] ?? <String, dynamic>{},
+    post: (path, body) async {
+      if (galatPost != null) throw galatPost;
+      return <String, dynamic>{'ok': true};
+    },
+    put: (path, body) async => <String, dynamic>{'ok': true},
+    delete: (path) async => <String, dynamic>{'ok': true},
+    bukaLink: (link) async => true,
+    peran: peran,
+  );
+}
+
+Widget bungkus(Widget anak, {Brightness terang = Brightness.light}) {
+  return MaterialApp(
+    theme: ThemeData(
+      useMaterial3: true,
+      fontFamily: 'Poppins',
+      brightness: terang,
+      colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF00AAFF), brightness: terang),
+    ),
+    home: anak,
+  );
+}
+
+void main() {
+  test('urai daftar/peta defensif + harga basi', () {
+    expect(daftarParitas([
+      {'id': 1}
+    ]).length, 1);
+    expect(
+        daftarParitas({
+          'data': [
+            {'id': 2}
+          ]
+        }).single['id'],
+        2);
+    expect(
+        daftarParitas({
+          'packages': [
+            {'id': 3}
+          ]
+        }, ['packages']).single['id'],
+        3);
+    expect(isiParitas({
+      'data': {'id': 4}
+    })['id'], 4);
+    expect(angkaParitas('1.555.000'), 1555000);
+    expect(rpParitas(345000), 'Rp345.000');
+    final sekarang = DateTime(2026, 12, 30);
+    expect(
+        hargaBasiParitas({'verified_at': '2026-12-28'}, sekarang: sekarang),
+        isFalse);
+    expect(
+        hargaBasiParitas({'verified_at': '2026-10-01'}, sekarang: sekarang),
+        isTrue);
+    expect(hargaBasiParitas({}, sekarang: sekarang), isTrue);
+    expect(
+        hargaBasiParitas({'is_stale': false, 'verified_at': '2020-01-01'},
+            sekarang: sekarang),
+        isFalse);
+  });
+
+  testWidgets('daftar paket tampil dari data palsu', (tester) async {
+    await tester.pumpWidget(bungkus(PaketPage(
+      api: apiPalsu(jawabanGet: {
+        '/api/packages': {
+          'data': [
+            {
+              'id': 7,
+              'title': 'Open Trip Dufan',
+              'destination': 'Ancol, Jakarta',
+              'duration_text': '1 hari',
+              'participants': 40,
+              'status': 'draft',
+              'price_per_person': 345000,
+            },
+          ],
+        },
+      }),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Trip Dufan'), findsOneWidget);
+    expect(find.text('Rp345.000/orang'), findsOneWidget);
+    expect(find.text('Tanya Elena'), findsOneWidget);
+  });
+
+  testWidgets('harga vendor basi berbadge + sumber terlihat',
+      (tester) async {
+    await tester.pumpWidget(bungkus(HargaVendorPage(
+      api: apiPalsu(jawabanGet: {
+        '/api/vendor-prices': [
+          {
+            'id': 1,
+            'name': 'Bus 51 seat',
+            'category': 'transportasi',
+            'vendor_name': 'Vendor Contoh',
+            'unit': 'unit',
+            'price': 2500000,
+            'source_note': 'WA vendor',
+            'verified_at': '2020-01-01',
+            'is_active': true,
+          },
+        ],
+      }),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('BASI'), findsOneWidget);
+    expect(find.textContaining('Sumber: WA vendor'), findsOneWidget);
+  });
+
+  testWidgets('pantau marketing lihat saja: tanpa tombol kelola',
+      (tester) async {
+    await tester.pumpWidget(bungkus(PantauPage(
+      api: apiPalsu(peran: 'marketing', jawabanGet: {
+        '/api/pantau': {
+          'statuses': [
+            {'name': 'Risman', 'role': 'Tour Leader', 'state': 'nyala'},
+          ],
+          'sos': [
+            {'id': 3, 'name': 'Asep', 'status': 'aktif'},
+          ],
+        },
+      }),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('lihat saja'), findsWidgets);
+    expect(find.text('Tangani (ack)'), findsNothing);
+    expect(find.text('Buat akun permanen'), findsNothing);
+    expect(find.text('Risman'), findsOneWidget);
+  });
+
+  testWidgets('pantau owner bisa ack SOS + buat akun', (tester) async {
+    await tester.pumpWidget(bungkus(PantauPage(
+      api: apiPalsu(peran: 'owner', jawabanGet: {
+        '/api/pantau': {
+          'statuses': [
+            {'name': 'Risman', 'state': 'mati'},
+          ],
+          'sos': [
+            {'id': 3, 'name': 'Asep', 'status': 'aktif'},
+          ],
+          'leaders': [
+            {'id': 5, 'name': 'Risman', 'username': 'Risman'},
+          ],
+        },
+      }),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Tangani (ack)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Buat akun permanen'), 200);
+    expect(find.text('Buat akun permanen'), findsOneWidget);
+  });
+
+  testWidgets('elena error jujur saat provider down', (tester) async {
+    await tester.pumpWidget(bungkus(ElenaChatPage(
+      api: apiPalsu(galatPost: Exception('Provider AI tidak menjawab.')),
+    )));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byType(TextField), 'Buatkan paket Pangalengan 40 orang');
+    await tester.tap(find.byIcon(CupertinoIcons.paperplane_fill));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Elena belum bisa menjawab'), findsWidgets);
+    expect(find.text('Coba kirim lagi'), findsOneWidget);
+  });
+
+  testWidgets('layar paket terbaca di tema gelap', (tester) async {
+    await tester.pumpWidget(bungkus(
+      PaketPage(api: apiPalsu(jawabanGet: {'/api/packages': []})),
+      terang: Brightness.dark,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Belum ada paket'), findsOneWidget);
+  });
+}

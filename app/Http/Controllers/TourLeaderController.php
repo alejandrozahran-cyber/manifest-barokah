@@ -472,7 +472,7 @@ class TourLeaderController extends Controller
      * nyala/basi; yang mati semua null (posisi terakhir
      * tidak dibocorkan).
      */
-    private function statusPayload(array $row): array
+    protected function statusPayload(array $row): array
     {
         $live = $row['state'] !== 'mati';
 
@@ -782,7 +782,7 @@ class TourLeaderController extends Controller
             ->where('status', '!=', 'selesai')->latest()->get();
     }
 
-    private function sosPayload(SosAlert $sos): array
+    protected function sosPayload(SosAlert $sos): array
     {
         return [
             'id' => $sos->id,
@@ -864,18 +864,24 @@ class TourLeaderController extends Controller
     /** Pak Rizal / Teh Syifa mengubah profil tour leader dari Pantau. */
     public function updateLeaderProfile(Request $request, User $user): RedirectResponse
     {
+        $this->updateLeaderProfileCore($request, $user);
+
+        return back()->with('success', 'Profil '.$user->name.' tersimpan.');
+    }
+
+    /** Inti ubah profil tour leader dari Pantau (web + API); owner/Admin saja. */
+    protected function updateLeaderProfileCore(Request $request, User $user): void
+    {
         abort_unless($request->user()->canManageField(), 403);
         abort_unless($user->isTourLeader(), 422, 'Akun itu bukan tour leader.');
         $this->applyProfile($request, $user);
-
-        return back()->with('success', 'Profil '.$user->name.' tersimpan.');
     }
 
     /**
      * Validasi + simpan profil (nama, WA, pengalaman, foto).
      * Tanpa email sama sekali; password tidak disentuh di sini.
      */
-    private function applyProfile(Request $request, User $user): void
+    protected function applyProfile(Request $request, User $user): void
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -978,7 +984,7 @@ class TourLeaderController extends Controller
         ]);
     }
 
-    private function pantauData(Request $request): array
+    protected function pantauData(Request $request): array
     {
         $trips = Trip::with(['tourLeaders', 'expenses.user'])
             ->orderByDesc('departure_date')->limit(30)->get();
@@ -1042,6 +1048,14 @@ class TourLeaderController extends Controller
 
     public function acknowledgeSos(Request $request, SosAlert $sos): RedirectResponse
     {
+        $this->acknowledgeSosCore($request, $sos);
+
+        return back()->with('success', 'SOS ditandai sedang ditangani.');
+    }
+
+    /** Inti tandai SOS ditangani (web Pantau + API); owner/Admin saja. */
+    protected function acknowledgeSosCore(Request $request, SosAlert $sos): void
+    {
         abort_unless($request->user()->canManageField(), 403);
         if ($sos->status === 'aktif') {
             $sos->update([
@@ -1051,11 +1065,17 @@ class TourLeaderController extends Controller
             ]);
             $this->notifyFcmResolved($sos, $request->user()->id);
         }
-
-        return back()->with('success', 'SOS ditandai sedang ditangani.');
     }
 
     public function resolveSos(Request $request, SosAlert $sos): RedirectResponse
+    {
+        $this->resolveSosCore($request, $sos);
+
+        return back()->with('success', 'SOS selesai.');
+    }
+
+    /** Inti selesaikan SOS (web Pantau + API); owner/Admin saja. */
+    protected function resolveSosCore(Request $request, SosAlert $sos): void
     {
         abort_unless($request->user()->canManageField(), 403);
         if ($sos->status !== 'selesai') {
@@ -1067,12 +1087,19 @@ class TourLeaderController extends Controller
             ]);
             $this->notifyFcmResolved($sos, $request->user()->id);
         }
-
-        return back()->with('success', 'SOS selesai.');
     }
 
     /** Tugaskan / lepas tour leader ke trip. */
     public function assign(Request $request): RedirectResponse
+    {
+        [$trip, $leader] = $this->assignCore($request);
+
+        return back()->with('success',
+            $leader->name.' ditugaskan ke trip itu.');
+    }
+
+    /** Inti penugasan tour leader web + API; owner/Admin saja. */
+    protected function assignCore(Request $request): array
     {
         abort_unless($request->user()->canManageField(), 403);
         $data = $request->validate([
@@ -1082,23 +1109,29 @@ class TourLeaderController extends Controller
         $leader = User::findOrFail($data['user_id']);
         abort_unless($leader->isTourLeader(), 422,
             'Akun itu bukan tour leader.');
-        Trip::findOrFail($data['trip_id'])->tourLeaders()
+        $trip = Trip::findOrFail($data['trip_id']);
+        $trip->tourLeaders()
             ->syncWithoutDetaching([
                 $leader->id => ['assigned_by' => $request->user()->id],
             ]);
 
-        return back()->with('success',
-            $leader->name.' ditugaskan ke trip itu.');
+        return [$trip, $leader];
     }
 
     public function unassign(Request $request, Trip $trip, User $user): RedirectResponse
+    {
+        $this->unassignCore($request, $trip, $user);
+
+        return back()->with('success', 'Penugasan dilepas.');
+    }
+
+    /** Inti lepas penugasan web + API; sharelock trip itu ikut mati. */
+    protected function unassignCore(Request $request, Trip $trip, User $user): void
     {
         abort_unless($request->user()->canManageField(), 403);
         $trip->tourLeaders()->detach($user->id);
         TourLeaderLocation::where('user_id', $user->id)
             ->where('trip_id', $trip->id)->update(['sharing' => false]);
-
-        return back()->with('success', 'Penugasan dilepas.');
     }
 
     /**
@@ -1119,6 +1152,32 @@ class TourLeaderController extends Controller
      */
     public function storeAccount(Request $request): RedirectResponse
     {
+        [$user, $errors] = $this->createPermanentAccount($request, allowInitialPassword: true);
+        if ($user === null) {
+            return back()->withErrors($errors)
+                ->onlyInput('name', 'username', 'role');
+        }
+
+        return back()->with('success',
+            'Akun permanen '.$user->username.' ('.$user->name.') dibuat. Password awalnya '
+            .'wajib diganti pemiliknya pada login pertama; sampaikan langsung '
+            .'ke orangnya, jangan lewat grup.');
+    }
+
+    /**
+     * Inti buat akun permanen web Pantau + API.
+     *
+     * $allowInitialPassword true HANYA untuk form web Pantau
+     * (password awal resmi pemilik 4 akun terkunci). API selalu
+     * false: password awal wajib diketik admin di request,
+     * minimal 8 karakter, tidak boleh sama username dan tidak
+     * boleh pola turunan username yang mudah ditebak. Akun
+     * yang dibuat selalu must_change_password.
+     *
+     * @return array{0: ?User, 1: array<string, string>}
+     */
+    protected function createPermanentAccount(Request $request, bool $allowInitialPassword): array
+    {
         abort_unless($request->user()->canManageField(), 403);
         $data = $request->validate([
             'name' => ['nullable', 'string', 'max:255'],
@@ -1137,14 +1196,14 @@ class TourLeaderController extends Controller
             $role = $spec['role'];
             $existing = User::findPermanentAccountUser($username);
             if ($existing) {
-                return back()->withErrors([
+                return [null, [
                     'username' => 'Akun '.$username.' sudah ada sebagai '
                         .$existing->username.', tidak dibuat dobel. '
                         .($existing->username !== $username
                             ? 'Rapikan username-nya ke '.$username
                                 .' dari kartu Akun Permanen.'
                             : 'Pakai Reset Password Awal bila passwordnya lupa.'),
-                ])->onlyInput('name', 'username', 'role');
+                ]];
             }
         } else {
             $username = trim($data['username']);
@@ -1153,35 +1212,41 @@ class TourLeaderController extends Controller
                 'Akun Owner hanya OwnerBarokah. Tour leader lain pakai role Tour Leader.');
             $name = trim((string) ($data['name'] ?? ''));
             if ($name === '') {
-                return back()->withErrors(['name' => 'Nama wajib diisi.'])
-                    ->onlyInput('name', 'username', 'role');
+                return [null, ['name' => 'Nama wajib diisi.']];
             }
             if (User::whereRaw('LOWER(TRIM(username)) = ?',
                 [strtolower($username)])->exists()) {
-                return back()->withErrors([
+                return [null, [
                     'username' => 'Akun '.$username.' sudah ada, tidak ditimpa.',
-                ])->onlyInput('name', 'username', 'role');
+                ]];
             }
         }
 
         $allowedInitial = $spec
             ? User::allowedInitialPassword($username) : null;
-        if ($spec && $request->boolean('use_initial_password')) {
+        if ($allowInitialPassword && $spec && $request->boolean('use_initial_password')) {
             $password = $allowedInitial;
         } else {
             $password = (string) ($data['password'] ?? '');
-            $isAllowedInitial = $allowedInitial !== null
+            $isAllowedInitial = $allowInitialPassword
+                && $allowedInitial !== null
                 && hash_equals($allowedInitial, $password);
             if (! $isAllowedInitial) {
+                if ($allowedInitial !== null
+                    && hash_equals($allowedInitial, $password)) {
+                    return [null, [
+                        'password' => 'Password awal tidak boleh pola yang mudah ditebak dari username. Buat password awal sendiri minimal 8 karakter.',
+                    ]];
+                }
                 if (mb_strlen($password) < 8) {
-                    return back()->withErrors([
+                    return [null, [
                         'password' => 'Password awal minimal 8 karakter.',
-                    ])->onlyInput('name', 'username', 'role');
+                    ]];
                 }
                 if (strtolower($password) === strtolower($username)) {
-                    return back()->withErrors([
+                    return [null, [
                         'password' => 'Password awal tidak boleh sama dengan username.',
-                    ])->onlyInput('name', 'username', 'role');
+                    ]];
                 }
             }
         }
@@ -1201,10 +1266,7 @@ class TourLeaderController extends Controller
             .') dibuat dari Pantau; wajib ganti password pada login pertama.',
             $user, $request->user());
 
-        return back()->with('success',
-            'Akun permanen '.$username.' ('.$name.') dibuat. Password awalnya '
-            .'wajib diganti pemiliknya pada login pertama; sampaikan langsung '
-            .'ke orangnya, jangan lewat grup.');
+        return [$user, []];
     }
 
     /**

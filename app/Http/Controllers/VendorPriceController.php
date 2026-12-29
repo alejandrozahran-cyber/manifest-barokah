@@ -14,41 +14,72 @@ class VendorPriceController extends Controller
     {
         // Pencarian dibatasi: query maks 100 karakter, kategori
         // whitelist, wildcard LIKE dari pengguna jadi karakter biasa.
-        $validated = $request->validate([
-            'q' => 'nullable|string|max:100',
-            'category' => ['nullable', Rule::in(VendorPrice::CATEGORIES)],
-        ]);
-        $prices = LikePattern::search(
-            VendorPrice::with('updater')
-                ->when(! empty($validated['category']), fn ($q) => $q->where('category', $validated['category'])),
-            ['name', 'destination', 'vendor_name'],
-            $validated['q'] ?? null
-        )->orderBy('category')->orderBy('name')->limit(500)->get();
+        $prices = $this->priceQuery($request)->limit(500)->get();
 
         return view('vendor-prices.index', ['prices' => $prices]);
     }
 
     public function store(Request $request)
     {
+        $this->storePrice($request);
+
+        return back()->with('success', 'Harga vendor tersimpan dengan sumbernya.');
+    }
+
+    /** Inti buat Harga Vendor web + API (sumber wajib, audit tercatat). */
+    protected function storePrice(Request $request): VendorPrice
+    {
         $data = $this->validated($request);
         $data['updated_by'] = $request->user()->id;
         $price = VendorPrice::create($data);
         AuditLog::record('vendor_price.created', 'Harga vendor dibuat: '.$price->name.' ('.$price->vendor_name.')', $price);
 
-        return back()->with('success', 'Harga vendor tersimpan dengan sumbernya.');
+        return $price;
+    }
+
+    /** Query daftar Harga Vendor web + API (cari + kategori whitelist). */
+    protected function priceQuery(Request $request)
+    {
+        $validated = $request->validate([
+            'q' => 'nullable|string|max:100',
+            'category' => ['nullable', Rule::in(VendorPrice::CATEGORIES)],
+        ]);
+
+        return LikePattern::search(
+            VendorPrice::with('updater')
+                ->when(! empty($validated['category']), fn ($q) => $q->where('category', $validated['category'])),
+            ['name', 'destination', 'vendor_name'],
+            $validated['q'] ?? null
+        )->orderBy('category')->orderBy('name');
     }
 
     public function update(Request $request, VendorPrice $vendorPrice)
+    {
+        $this->updatePrice($request, $vendorPrice);
+
+        return back()->with('success', 'Harga vendor diperbarui. Paket yang memakai harga lama akan ditandai perlu diperbarui sebelum export.');
+    }
+
+    /** Inti ubah Harga Vendor web + API. */
+    protected function updatePrice(Request $request, VendorPrice $vendorPrice): VendorPrice
     {
         $data = $this->validated($request);
         $data['updated_by'] = $request->user()->id;
         $vendorPrice->update($data);
         AuditLog::record('vendor_price.updated', 'Harga vendor diperbarui: '.$vendorPrice->name.' ('.$vendorPrice->vendor_name.')', $vendorPrice);
 
-        return back()->with('success', 'Harga vendor diperbarui. Paket yang memakai harga lama akan ditandai perlu diperbarui sebelum export.');
+        return $vendorPrice;
     }
 
     public function destroy(Request $request, VendorPrice $vendorPrice)
+    {
+        $this->deactivatePrice($request, $vendorPrice);
+
+        return back()->with('success', 'Harga vendor dinonaktifkan. Paket yang memakai harga ini ditandai perlu diperbarui sebelum export; aktifkan lagi lewat edit bila perlu.');
+    }
+
+    /** Inti nonaktifkan Harga Vendor web + API (soft-delete, baris utuh). */
+    protected function deactivatePrice(Request $request, VendorPrice $vendorPrice): void
     {
         // Soft-delete tanpa kolom deleted_at: nonaktifkan, jangan
         // hapus barisnya. Paket yang memakai harga ini langsung
@@ -61,11 +92,9 @@ class VendorPriceController extends Controller
                 'Harga vendor dinonaktifkan (soft-delete): '.$vendorPrice->name.' ('.$vendorPrice->vendor_name.')',
                 $vendorPrice);
         });
-
-        return back()->with('success', 'Harga vendor dinonaktifkan. Paket yang memakai harga ini ditandai perlu diperbarui sebelum export; aktifkan lagi lewat edit bila perlu.');
     }
 
-    private function validated(Request $request): array
+    protected function validated(Request $request): array
     {
         return $request->validate([
             'category' => ['required', Rule::in(VendorPrice::CATEGORIES)],

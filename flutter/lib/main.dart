@@ -16,6 +16,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'fcm_sos.dart';
 import 'laporan_tl_page.dart';
+import 'parity_pages.dart';
 import 'sharelock_page.dart';
 import 'sos_darurat.dart';
 
@@ -416,6 +417,19 @@ Widget halamanLaporanTl({bool dariTab = false}) => LaporanTlPage(
               fileBytes: fileBytes,
               filename: filename),
       dariTab: dariTab,
+    );
+
+/// Layar paritas web (Paket/Elena, Harga Vendor, Buku Panduan,
+/// Pantau kelola) di parity_pages.dart, callback ApiClient yang
+/// sama + allowlist link eksternal yang sama. Role diteruskan
+/// untuk tampilan; server menegakkan akses di API.
+ParitasApi apiParitas() => ParitasApi(
+      get: ApiClient.get,
+      post: (path, body) => ApiClient.post(path, body),
+      put: (path, body) => ApiClient.put(path, body),
+      delete: (path) => ApiClient.delete(path),
+      bukaLink: bukaLinkEksternal,
+      peran: peranPengguna,
     );
 
 /// Terapkan role dari payload user server. Role hilang/tidak
@@ -15418,6 +15432,24 @@ class _LainnyaPageState extends State<LainnyaPage> {
               ? 'Catat pengeluaran saat trip + foto struk, total otomatis'
               : 'Total pengeluaran per tanggal/trip/orang + rincian struk',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => halamanLaporanTl()))),
+      // Paritas web: Admin mengelola Paket/Elena, Harga Vendor,
+      // Buku Panduan, dan Pantau; Owner mengelola Pantau;
+      // Digital Marketing Pantau lihat saja; Tour Leader tidak
+      // melihat layar pengelolaan ini.
+      if (hanyaOperasional) _menu(context, CupertinoIcons.sparkles, 'Paket & Elena',
+          'Susun paket dari harga vendor, chat Elena, teks WhatsApp',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => PaketPage(api: apiParitas())))),
+      if (hanyaOperasional) _menu(context, CupertinoIcons.tag_fill, 'Harga Vendor',
+          'Harga asli vendor + sumber & tanggal verifikasi, badge basi',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => HargaVendorPage(api: apiParitas())))),
+      if (hanyaOperasional) _menu(context, CupertinoIcons.book_fill, 'Buku Panduan',
+          'Panduan trip peserta: edit, cetak/PDF, unduh DOCX',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => BukuPanduanPage(api: apiParitas())))),
+      if (hanyaOperasional || hanyaOwner || hanyaMarketing) _menu(context, CupertinoIcons.person_2_fill, 'Pantau Lapangan',
+          hanyaMarketing
+              ? 'Status tim & SOS, lihat saja'
+              : 'Status tim, SOS, penugasan trip, akun & profil lapangan',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => PantauPage(api: apiParitas())))),
       if (hanyaMarketing || hanyaOperasional) _menu(context, CupertinoIcons.search, 'Pencarian Global',
           hanyaMarketing
               ? 'Cari konten atau ide dalam satu kolom'

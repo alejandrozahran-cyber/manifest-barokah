@@ -22,13 +22,28 @@ class GuidebookController extends Controller
     public function store(Request $request)
     {
         return $this->guarded($request, 'guidebooks.store', function () use ($request) {
-            $data = $this->validated($request, null);
-            $orphans = $data['_orphan_photos'] ?? [];
-            unset($data['_orphan_photos']);
-            $g = Guidebook::create($data);
-            $this->deleteOrphanPhotos($orphans, $g->id);
+            $g = $this->persistGuidebook($request);
             return redirect()->route('guidebooks.edit', $g)->with('success', 'Buku panduan tersimpan.');
         });
+    }
+    /**
+     * Inti simpan Buku Panduan web + API: validasi + upload foto
+     * sama, foto yatim dibersihkan sesudah data tersimpan.
+     * Idempotency web (_idem) tetap di guarded(); API memakai
+     * middleware api.idempotency.
+     */
+    protected function persistGuidebook(Request $request, ?Guidebook $guidebook = null): Guidebook
+    {
+        $data = $this->validated($request, $guidebook);
+        $orphans = $data['_orphan_photos'] ?? [];
+        unset($data['_orphan_photos']);
+        if ($guidebook === null) {
+            $guidebook = Guidebook::create($data);
+        } else {
+            $guidebook->update($data);
+        }
+        $this->deleteOrphanPhotos($orphans, $guidebook->id);
+        return $guidebook;
     }
     public function edit(Guidebook $guidebook)
     {
@@ -37,23 +52,22 @@ class GuidebookController extends Controller
     public function update(Request $request, Guidebook $guidebook)
     {
         return $this->guarded($request, 'guidebooks.update', function () use ($request, $guidebook) {
-            $data = $this->validated($request, $guidebook);
-            $orphans = $data['_orphan_photos'] ?? [];
-            unset($data['_orphan_photos']);
-            $guidebook->update($data);
-            // Foto lama (diganti/dihapus manual/crew berkurang) baru
-            // dihapus setelah data baru tersimpan.
-            $this->deleteOrphanPhotos($orphans, $guidebook->id);
+            $this->persistGuidebook($request, $guidebook);
             return redirect()->route('guidebooks.edit', $guidebook)->with('success', 'Buku panduan tersimpan.');
         });
     }
     public function destroy(Guidebook $guidebook)
     {
+        $this->deleteGuidebook($guidebook);
+        return redirect()->route('guidebooks.index')->with('success', 'Buku panduan dihapus.');
+    }
+    /** Inti hapus Buku Panduan web + API (foto yatim ikut dibersihkan). */
+    protected function deleteGuidebook(Guidebook $guidebook): void
+    {
         $photos = self::photoPaths($guidebook->content ?? []);
         $id = $guidebook->id;
         $guidebook->delete();
         $this->deleteOrphanPhotos($photos, $id);
-        return redirect()->route('guidebooks.index')->with('success', 'Buku panduan dihapus.');
     }
     /**
      * Submit dobel form web (klik dua kali/refresh POST) diabaikan
@@ -74,7 +88,7 @@ class GuidebookController extends Controller
         }
     }
     /** Semua path foto upload satu buku panduan dari content-nya. */
-    private static function photoPaths(array $content): array
+    protected static function photoPaths(array $content): array
     {
         $paths = [];
         foreach (['cover_photo_1', 'cover_photo_2', 'bus_photo', 'hotel_photo'] as $key) {
@@ -92,7 +106,7 @@ class GuidebookController extends Controller
      * kecuali masih dirujuk buku panduan lain. Hanya file di
      * public/images/guidebooks/ dengan nama dasar aman.
      */
-    private function deleteOrphanPhotos(array $paths, ?int $excludeGuidebookId): void
+    protected function deleteOrphanPhotos(array $paths, ?int $excludeGuidebookId): void
     {
         foreach (array_unique($paths) as $path) {
             if (! is_string($path) || ! str_starts_with($path, 'images/guidebooks/')) continue;
@@ -164,7 +178,7 @@ class GuidebookController extends Controller
         $name = Str::slug($guidebook->title) ?: 'buku-panduan';
         return response()->download($tmp, $name.'.docx', ['Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'])->deleteFileAfterSend(true);
     }
-    private function validated(Request $request, ?Guidebook $existing): array
+    protected function validated(Request $request, ?Guidebook $existing): array
     {
         $rules = [
             'title' => ['required', 'string', 'max:200'],

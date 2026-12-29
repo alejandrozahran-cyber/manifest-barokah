@@ -41,19 +41,36 @@ class TourPackageController extends Controller
 
     public function store(Request $request)
     {
+        $package = $this->persistPackage($request);
+
+        return redirect()->route('packages.show', $package)->with('success', 'Paket tersimpan, harga dihitung server.');
+    }
+
+    /**
+     * Inti simpan paket web + API: validasi sama, item snapshot
+     * Harga Vendor, total selalu dihitung ulang server
+     * (PackageCalculator) — angka kiriman klien/AI tidak dipercaya.
+     */
+    protected function persistPackage(Request $request, ?TourPackage $package = null): TourPackage
+    {
         $data = $this->validated($request);
         $items = $data['items'] ?? [];
         unset($data['items']);
-        $data['created_by'] = $request->user()->id;
-        $package = DB::transaction(function () use ($data, $items) {
-            $package = TourPackage::create($data);
+        if ($package === null) {
+            $data['created_by'] = $request->user()->id;
+        }
+
+        return DB::transaction(function () use ($package, $data, $items) {
+            if ($package === null) {
+                $package = TourPackage::create($data);
+            } else {
+                $package->update($data);
+            }
             $this->syncItems($package, $items);
             AiMemoryService::recordDeal($package);
 
             return $package;
         });
-
-        return redirect()->route('packages.show', $package)->with('success', 'Paket tersimpan, harga dihitung server.');
     }
 
     public function show(TourPackage $package)
@@ -80,19 +97,20 @@ class TourPackageController extends Controller
 
     public function update(Request $request, TourPackage $package)
     {
-        $data = $this->validated($request);
-        $items = $data['items'] ?? [];
-        unset($data['items']);
-        DB::transaction(function () use ($package, $data, $items) {
-            $package->update($data);
-            $this->syncItems($package, $items);
-            AiMemoryService::recordDeal($package);
-        });
+        $this->persistPackage($request, $package);
 
         return redirect()->route('packages.show', $package)->with('success', 'Paket diperbarui, harga dihitung ulang server.');
     }
 
     public function destroy(TourPackage $package)
+    {
+        $this->deletePackage($package);
+
+        return redirect()->route('packages.index')->with('success', 'Paket dihapus.');
+    }
+
+    /** Soft-delete paket (web + API): status 'deleted', data + audit utuh. */
+    protected function deletePackage(TourPackage $package): void
     {
         // Soft-delete (status 'deleted', disembunyikan global scope
         // model): data paket + item + gambar promo tidak hilang
@@ -101,13 +119,19 @@ class TourPackageController extends Controller
             $package->update(['status' => 'deleted']);
             AuditLog::record('package.deleted', 'Paket dihapus (soft-delete): '.$package->title, $package);
         });
-
-        return redirect()->route('packages.index')->with('success', 'Paket dihapus.');
     }
 
     public function duplicate(TourPackage $package)
     {
-        $copy = DB::transaction(function () use ($package) {
+        $copy = $this->duplicatePackage($package);
+
+        return redirect()->route('packages.edit', $copy)->with('success', 'Paket diduplikat, sesuaikan untuk pelanggan lain.');
+    }
+
+    /** Inti duplikat paket web + API (salinan draft, tanpa riwayat chat AI). */
+    protected function duplicatePackage(TourPackage $package): TourPackage
+    {
+        return DB::transaction(function () use ($package) {
             $copy = $package->replicate(['ai_messages']);
             $copy->title = mb_substr($package->title, 0, 180).' (salinan)';
             $copy->status = 'draft';
@@ -119,8 +143,6 @@ class TourPackageController extends Controller
 
             return $copy;
         });
-
-        return redirect()->route('packages.edit', $copy)->with('success', 'Paket diduplikat, sesuaikan untuk pelanggan lain.');
     }
 
     /**
@@ -149,6 +171,13 @@ class TourPackageController extends Controller
                 ->withErrors(['export' => 'Export WhatsApp diblokir: '.implode('; ', $package->exportProblems())
                     .'. Cek ke vendor dan update Harga Vendor dulu.']);
         }
+        return response($this->whatsappText($package))
+            ->header('Content-Type', 'text/plain; charset=utf-8');
+    }
+
+    /** Teks penawaran WA (web + API); pemanggil wajib cek canExport() dulu. */
+    protected function whatsappText(TourPackage $package): string
+    {
         $calc = PackageCalculator::forPackage($package);
         $lines = [
             '*Penawaran Paket '.AiPackageAssistant::stripPriceClaims($package->title).'*',
@@ -159,8 +188,7 @@ class TourPackageController extends Controller
             '', '*Exclude:*', AiPackageAssistant::stripPriceClaims((string) $package->excludes),
         ];
 
-        return response(implode("
-", $lines))->header('Content-Type', 'text/plain; charset=utf-8');
+        return implode("\n", $lines);
     }
 
     /**
@@ -419,10 +447,18 @@ class TourPackageController extends Controller
     public function aiImage(TourPackage $package)
     {
         try {
-            $img = AiPackageAssistant::generateImage($package->only(['title', 'destination', 'duration_text']));
+            $this->generatePromoImage($package);
         } catch (\RuntimeException $e) {
             return back()->withErrors(['media' => $e->getMessage()]);
         }
+
+        return back()->with('success', 'Gambar promosi Elena Travel ✈️ jadi, bisa diunduh dan ikut di PDF.');
+    }
+
+    /** Inti generate gambar promo web + API; gagal = RuntimeException ramah. */
+    protected function generatePromoImage(TourPackage $package): void
+    {
+        $img = AiPackageAssistant::generateImage($package->only(['title', 'destination', 'duration_text']));
         // Byte sudah divalidasi MIME/ukuran + di-resize di
         // AiPackageAssistant::validatePromoImage. Simpan di disk
         // PRIVAT dengan nama acak (bukan public + timestamp yang
@@ -431,15 +467,13 @@ class TourPackageController extends Controller
         $path = 'package-media/package-'.$package->id.'-'.\Illuminate\Support\Str::random(32).'.'.$ext;
         $oldPath = $package->promo_image_path;
         if (! Storage::disk('local')->put($path, $img['bytes'])) {
-            return back()->withErrors(['media' => 'Gambar promosi gagal disimpan di server.']);
+            throw new \RuntimeException('Gambar promosi gagal disimpan di server.');
         }
         $package->update(['promo_image_path' => $path]);
         if ($oldPath && $oldPath !== $path) {
             Storage::disk('local')->delete($oldPath);
             Storage::disk('public')->delete($oldPath); // file lama pra-privat
         }
-
-        return back()->with('success', 'Gambar promosi Elena Travel ✈️ jadi, bisa diunduh dan ikut di PDF.');
     }
 
     public function promoImage(TourPackage $package)
@@ -467,7 +501,7 @@ class TourPackageController extends Controller
         return back()->with('success', 'Prompt video promosi siap disalin. Generate video otomatis belum aktif: provider video gratis via API belum terbukti tersedia.');
     }
 
-    private function vendors()
+    protected function vendors()
     {
         return VendorPrice::where('is_active', true)->orderBy('category')->orderBy('name')->get();
     }
@@ -478,7 +512,7 @@ class TourPackageController extends Controller
      * memblokir export. Angka harga kiriman form/AI tidak dipercaya
      * bila vendor_price_id valid: selalu ambil dari database.
      */
-    private function syncItems(TourPackage $package, array $items, bool $allowPreserve = false): void
+    protected function syncItems(TourPackage $package, array $items, bool $allowPreserve = false): void
     {
         // Hapus+isi ulang dalam SATU transaksi: kegagalan di tengah
         // tidak meninggalkan paket tanpa item. Item AI divalidasi
@@ -533,7 +567,7 @@ class TourPackageController extends Controller
         });
     }
 
-    private function validated(Request $request): array
+    protected function validated(Request $request): array
     {
         $data = $request->validate([
             'title' => 'required|string|max:191',

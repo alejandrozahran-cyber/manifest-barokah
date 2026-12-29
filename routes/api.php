@@ -1,6 +1,11 @@
 <?php
 
+use App\Http\Controllers\Api\AiMemoryController;
 use App\Http\Controllers\Api\AuditLogController;
+use App\Http\Controllers\Api\GuidebookController;
+use App\Http\Controllers\Api\PantauController;
+use App\Http\Controllers\Api\TourPackageController;
+use App\Http\Controllers\Api\VendorPriceController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\DeviceTokenController;
@@ -251,6 +256,90 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
     Route::delete('/trash/receipts/{receipt}', [TrashController::class, 'forceDeleteReceipt'])->whereNumber('receipt')->name('api.trash.receipts.forceDelete');
 
     }); // akhir role operasional (sampah)
+
+
+    // Buat Paket + Elena Travel ✈️, Harga Vendor, Memori Elena,
+    // Buku Panduan: paritas web untuk aplikasi. Admin
+    // (operasional) mengelola; owner read-only GET seperti web
+    // (middleware role); marketing/tour leader 403. Throttle
+    // AI sama persis web.
+    Route::middleware('role:operasional')->group(function () {
+    Route::get('/packages', [TourPackageController::class, 'index'])->name('api.packages.index');
+    Route::get('/packages/meta', [TourPackageController::class, 'meta'])->name('api.packages.meta');
+    Route::post('/packages', [TourPackageController::class, 'store'])->name('api.packages.store');
+    Route::post('/packages/ai-chat', [TourPackageController::class, 'aiChatDraft'])
+        ->middleware('throttle:ai-chat')->name('api.packages.ai-chat-draft');
+    Route::get('/packages/{package}', [TourPackageController::class, 'show'])
+        ->whereNumber('package')->name('api.packages.show');
+    Route::put('/packages/{package}', [TourPackageController::class, 'update'])
+        ->whereNumber('package')->name('api.packages.update');
+    Route::delete('/packages/{package}', [TourPackageController::class, 'destroy'])
+        ->whereNumber('package')->name('api.packages.destroy');
+    Route::post('/packages/{package}/duplicate', [TourPackageController::class, 'duplicate'])
+        ->whereNumber('package')->name('api.packages.duplicate');
+    Route::get('/packages/{package}/print', [TourPackageController::class, 'print'])
+        ->whereNumber('package')->name('api.packages.print');
+    Route::get('/packages/{package}/whatsapp', [TourPackageController::class, 'whatsapp'])
+        ->whereNumber('package')->name('api.packages.whatsapp');
+    Route::post('/packages/{package}/ai-chat', [TourPackageController::class, 'aiChat'])
+        ->whereNumber('package')->middleware('throttle:ai-chat')->name('api.packages.ai-chat');
+    Route::post('/packages/{package}/ai-image', [TourPackageController::class, 'aiImage'])
+        ->whereNumber('package')->middleware('throttle:ai-image')->name('api.packages.ai-image');
+    Route::get('/packages/{package}/promo-image', [TourPackageController::class, 'promoImage'])
+        ->whereNumber('package')->middleware('throttle:sensitive-web')->name('api.packages.promo-image');
+    Route::post('/packages/{package}/ai-video-prompt', [TourPackageController::class, 'aiVideoPrompt'])
+        ->whereNumber('package')->middleware('throttle:sensitive-web')->name('api.packages.ai-video-prompt');
+
+    Route::get('/vendor-prices', [VendorPriceController::class, 'index'])->name('api.vendor-prices.index');
+    Route::post('/vendor-prices', [VendorPriceController::class, 'store'])->name('api.vendor-prices.store');
+    Route::get('/vendor-prices/{vendorPrice}', [VendorPriceController::class, 'show'])
+        ->whereNumber('vendorPrice')->name('api.vendor-prices.show');
+    Route::put('/vendor-prices/{vendorPrice}', [VendorPriceController::class, 'update'])
+        ->whereNumber('vendorPrice')->name('api.vendor-prices.update');
+    Route::delete('/vendor-prices/{vendorPrice}', [VendorPriceController::class, 'destroy'])
+        ->whereNumber('vendorPrice')->name('api.vendor-prices.destroy');
+
+    Route::get('/ai-memories', [AiMemoryController::class, 'index'])->name('api.ai-memories.index');
+    Route::post('/ai-memories', [AiMemoryController::class, 'store'])->name('api.ai-memories.store');
+    Route::put('/ai-memories/{memory}', [AiMemoryController::class, 'update'])
+        ->whereNumber('memory')->name('api.ai-memories.update');
+    Route::post('/ai-memories/{memory}/toggle', [AiMemoryController::class, 'toggle'])
+        ->whereNumber('memory')->name('api.ai-memories.toggle');
+    Route::delete('/ai-memories/{memory}', [AiMemoryController::class, 'destroy'])
+        ->whereNumber('memory')->name('api.ai-memories.destroy');
+
+    Route::get('/guidebooks', [GuidebookController::class, 'index'])->name('api.guidebooks.index');
+    Route::get('/guidebooks/defaults', [GuidebookController::class, 'defaults'])->name('api.guidebooks.defaults');
+    Route::post('/guidebooks', [GuidebookController::class, 'store'])->name('api.guidebooks.store');
+    Route::get('/guidebooks/{guidebook}', [GuidebookController::class, 'show'])
+        ->whereNumber('guidebook')->name('api.guidebooks.show');
+    Route::put('/guidebooks/{guidebook}', [GuidebookController::class, 'update'])
+        ->whereNumber('guidebook')->name('api.guidebooks.update');
+    Route::delete('/guidebooks/{guidebook}', [GuidebookController::class, 'destroy'])
+        ->whereNumber('guidebook')->name('api.guidebooks.destroy');
+    Route::get('/guidebooks/{guidebook}/print', [GuidebookController::class, 'print'])
+        ->whereNumber('guidebook')->name('api.guidebooks.print');
+    Route::get('/guidebooks/{guidebook}/docx', [GuidebookController::class, 'docx'])
+        ->whereNumber('guidebook')->name('api.guidebooks.docx');
+    }); // akhir role operasional (paket/vendor/memori/panduan)
+
+    // Pantau Lapangan: baca untuk role monitor (owner + Admin
+    // + marketing); kelola hanya owner + Admin (controller
+    // canManageField), marketing read-only, tour leader 403.
+    Route::middleware('role:monitor')->group(function () {
+    Route::get('/pantau/data', [PantauController::class, 'data'])->name('api.pantau.data');
+    Route::post('/pantau/sos/{sos}/ack', [PantauController::class, 'sosAck'])
+        ->whereNumber('sos')->name('api.pantau.sos.ack');
+    Route::post('/pantau/sos/{sos}/resolve', [PantauController::class, 'sosResolve'])
+        ->whereNumber('sos')->name('api.pantau.sos.resolve');
+    Route::post('/pantau/assign', [PantauController::class, 'assignLeader'])->name('api.pantau.assign');
+    Route::delete('/pantau/assign/{trip}/{user}', [PantauController::class, 'unassignLeader'])
+        ->whereNumber(['trip', 'user'])->name('api.pantau.unassign');
+    Route::post('/pantau/accounts', [PantauController::class, 'createAccount'])
+        ->middleware('throttle:sensitive-web')->name('api.pantau.accounts.store');
+    Route::post('/pantau/profile/{user}', [PantauController::class, 'updateLeaderProfileApi'])
+        ->whereNumber('user')->name('api.pantau.profile.update');
+    }); // akhir role monitor (pantau)
 
     // Token API aktif milik akun yang login (kedua role).
     Route::get('/tokens', [AuthController::class, 'tokens'])->name('api.tokens.index');
