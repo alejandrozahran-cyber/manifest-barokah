@@ -1,4 +1,4 @@
-{{-- Form profil tour leader: foto, nama, WA, email, pengalaman.
+{{-- Form profil tour leader: foto, nama, WA, pengalaman (tanpa email).
      Dipakai halaman Profil Saya dan edit dari Pantau. --}}
 <form method="POST" action="{{ $action }}" enctype="multipart/form-data">
     @csrf
@@ -12,10 +12,6 @@
     <input id="profil-wa-{{ $profileUser->id }}" name="whatsapp" maxlength="20"
            inputmode="tel" placeholder="cth. 081234567890"
            value="{{ old('whatsapp', $profileUser->whatsapp) }}">
-    <label for="profil-email-{{ $profileUser->id }}">Email</label>
-    <input id="profil-email-{{ $profileUser->id }}" name="email" type="email" maxlength="255"
-           placeholder="cth. nama@email.com"
-           value="{{ old('email', $profileUser->displayEmail()) }}">
     <label for="profil-pengalaman-{{ $profileUser->id }}">Pengalaman</label>
     <textarea id="profil-pengalaman-{{ $profileUser->id }}" name="experience" rows="3"
               maxlength="2000" placeholder="cth. 5 tahun tour leader Pangalengan, Lembang, Yogyakarta">{{ old('experience', $profileUser->experience) }}</textarea>

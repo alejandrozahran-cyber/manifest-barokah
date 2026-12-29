@@ -46,6 +46,12 @@ class AuthController extends Controller
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
         AuditLog::record('auth.login', 'Admin login ke web.', $user);
+        // Password awal akun permanen wajib diganti dulu.
+        if ($user->must_change_password ?? false) {
+            return redirect()->route('password.edit')->with('error',
+                'Ini login pertamamu dengan password awal dari kantor. '
+                .'Ganti password dulu, setelah itu kamu bisa masuk seperti biasa.');
+        }
         // Intended URL dari role lain akan ditolak middleware role
         // dan diarahkan ke beranda sendiri; fallback-nya beranda role.
         return redirect()->intended(route($user->homeRouteName()));
@@ -70,7 +76,8 @@ class AuthController extends Controller
         ]);
 
         $user = $request->user();
-        $user->update(['password' => Hash::make($data['password'])]);
+        $user->update(['password' => Hash::make($data['password']),
+            'must_change_password' => false]);
         // Semua token API + sesi web lain dicabut: login ulang.
         $user->apiTokens()->delete();
         $revoked = $user->revokeOtherWebSessions($request->session()->getId());
@@ -149,6 +156,7 @@ class AuthController extends Controller
             function (User $user, string $password) {
                 $user->forceFill([
                     'password' => Hash::make($password),
+                    'must_change_password' => false,
                     'remember_token' => Str::random(60),
                 ])->save();
                 $user->apiTokens()->delete();

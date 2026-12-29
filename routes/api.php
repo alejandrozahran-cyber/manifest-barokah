@@ -38,7 +38,7 @@ Route::post('/login', [AuthController::class, 'login'])
     ->name('api.login');
 
 // throttle:api sesudah api.token: bucket per user, bukan per token/IP.
-Route::middleware(['api.token', 'api.idempotency', 'throttle:api'])->group(function () {
+Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle:api'])->group(function () {
     Route::get('/me', [AuthController::class, 'me'])->name('api.me');
     Route::post('/logout', [AuthController::class, 'logout'])->name('api.logout');
     Route::post('/change-password', [AuthController::class, 'changePassword'])

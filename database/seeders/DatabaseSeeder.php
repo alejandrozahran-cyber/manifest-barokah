@@ -30,6 +30,16 @@ class DatabaseSeeder extends Seeder
      * tidak pernah ditimpa seeder — db:seed ulang di server live
      * aman tanpa mengisi ulang env password, dan password hasil
      * ganti lewat halaman Ganti Password tetap utuh.
+     *
+     * Akun permanen lapangan (pakrizal/risman/asep/sahrul) juga
+     * bisa dibuat di sini BILA password awalnya diisi di .env
+     * server (PAKRIZAL_PASSWORD dst): username/nama/role terkunci,
+     * tanpa email, wajib ganti password pada login pertama.
+     * Env kosong = akun itu dilewati (cara utama membuatnya tetap
+     * form Akun Permanen di Pantau, password diinput admin saat
+     * itu juga). Env terisi tapi lemah/sama username = seeder
+     * berhenti, tidak membuat akun berpassword tebakan. Akun
+     * permanen yang sudah ada tidak disentuh sama sekali.
      */
     public function run(): void
     {
@@ -127,6 +137,60 @@ class DatabaseSeeder extends Seeder
                 // Bentrok unik (username/email) karena balapan atau
                 // data lama: lewati akun ini, akun berikutnya tetap
                 // dicoba. Error database lain tetap dilempar.
+                if (! \App\Support\DocumentNumbers::isUniqueViolation($e, 'username')
+                    && ! \App\Support\DocumentNumbers::isUniqueViolation($e, 'email')
+                    && ! str_contains(strtolower($e->getMessage()), 'unique')
+                    && ! str_contains(strtolower($e->getMessage()), 'duplicate')) {
+                    throw $e;
+                }
+            }
+        }
+
+        $this->seedPermanentAccounts($hasRoleColumn);
+    }
+
+    private function seedPermanentAccounts(bool $hasRoleColumn): void
+    {
+        if (! $hasRoleColumn) {
+            return;
+        }
+        $planned = [];
+        foreach (User::PERMANENT_ACCOUNTS as $username => $spec) {
+            $existing = User::query()
+                ->whereRaw('LOWER(TRIM(username)) = ?', [$username])
+                ->orWhereRaw('LOWER(TRIM(email)) = ?', [$username.'@barokah.local'])
+                ->first();
+            if ($existing) {
+                continue; // tidak ditimpa/direset diam-diam
+            }
+            $password = (string) (env($spec['password_env']) ?? '');
+            if (trim($password) === '') {
+                continue; // dibuat lewat form Pantau saja
+            }
+            if (mb_strlen($password) < 8
+                || mb_strtolower($password) === $username) {
+                throw new RuntimeException(
+                    'Seeder dibatalkan: '.$spec['password_env']
+                    .' di .env harus minimal 8 karakter dan tidak boleh '
+                    .'sama dengan username '.$username.'.'
+                );
+            }
+            $planned[] = [$username, $spec, $password];
+        }
+        foreach ($planned as [$username, $spec, $password]) {
+            try {
+                $baru = [
+                    'name' => $spec['name'],
+                    'username' => $username,
+                    'email' => $username.'@barokah.local',
+                    'role' => $spec['role'],
+                    'password' => Hash::make($password),
+                ];
+                if (Schema::hasColumn('users', 'must_change_password')) {
+                    $baru['must_change_password'] = true;
+                }
+                User::create($baru);
+            } catch (\Illuminate\Database\QueryException $e) {
                 if (! \App\Support\DocumentNumbers::isUniqueViolation($e, 'username')
                     && ! \App\Support\DocumentNumbers::isUniqueViolation($e, 'email')
                     && ! str_contains(strtolower($e->getMessage()), 'unique')

@@ -4,7 +4,7 @@
 @php use App\Support\Rupiah; @endphp
 <span class="eyebrow">Pantau Lapangan</span>
 <h1>Pantau Tour Leader</h1>
-<p class="muted">Sharelock live, SOS, dan laporan biaya semua trip. Pak Rizal (Owner), Teh Syifa (Operasional), dan Zahran (Marketing) sama-sama bisa melihat posisi tour leader di halaman ini; lokasi diperbarui otomatis tanpa reload. Mengelola lapangan (tugaskan, tanggapi SOS, undangan) hanya Pak Rizal dan Teh Syifa.</p>
+<p class="muted">Sharelock live, SOS, dan laporan biaya semua trip. Pak Rizal (Owner), Teh Syifa (Operasional), dan Zahran (Marketing) sama-sama bisa melihat posisi tour leader di halaman ini; lokasi diperbarui otomatis tanpa reload. Mengelola lapangan (tugaskan, tanggapi SOS, akun permanen) hanya Pak Rizal dan Teh Syifa. Semua akun yang login juga bisa melihat peta dan status sharelock semua orang di halaman Status Sharelock.</p>
 
 @if ($activeSos->isNotEmpty())
 <div class="card" style="margin:12px 0;border:2px solid #e11d48" id="sos-banner">
@@ -36,8 +36,14 @@
 @endif
 
 <div class="card" style="margin:12px 0">
+    <strong>Siapa yang Sharelock?</strong>
+    <p class="muted">Hijau nyala, kuning basi, abu mati. Semua akun Manifest yang login melihat daftar yang sama.</p>
+    @include('tour-leader._status-list', ['statuses' => $statuses])
+</div>
+
+<div class="card" style="margin:12px 0">
     <strong>Peta Sharelock Tour Leader</strong>
-    <p class="muted" style="margin:4px 0 0">Posisi tour leader yang sesi sharelock-nya masih berlaku (pilihan durasi 1 jam sampai 3 hari), terlihat oleh Pak Rizal (Owner), Teh Syifa (Operasional), dan Zahran (Marketing).</p>
+    <p class="muted" style="margin:4px 0 0">Posisi tour leader yang sharelock-nya nyala, terlihat oleh Pak Rizal (Owner), Teh Syifa (Operasional), dan Zahran (Marketing).</p>
     <div id="monitor-locations" class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">
         @forelse ($monitorLocations as $mon)
             <span class="badge {{ $mon->isStale() ? 'belum' : 'lunas' }}">📍 {{ $mon->user->name }} ({{ $mon->user->roleLabel() }}) {{ $mon->isStale() ? 'basi' : 'live' }}, {{ $mon->recorded_at?->diffForHumans() }}</span>
@@ -78,26 +84,14 @@
 
 <div class="card" style="margin:12px 0">
     <strong>Sharelock Saya ({{ $me->name }})</strong>
-    <p class="muted">Aktifkan supaya posisimu tampil di peta bersama posisi tour leader. Pilih durasi 1 jam sampai 3 hari; otomatis berhenti saat durasi habis. Browser HP hanya mengirim GPS selama halaman ini terbuka — tab ditutup/layar mati lama menghentikan kiriman, posisi terakhir tampil "basi" sampai durasi habis, dan membuka lagi halaman ini otomatis melanjutkan selama belum kedaluwarsa.</p>
     @php $myLoc = $monitorLocations->firstWhere('user_id', $me->id); @endphp
-    @if ($myLoc)
-        <span class="badge {{ $myLoc->isStale() ? 'belum' : 'lunas' }}">{{ $myLoc->isStale() ? 'Basi' : 'Live' }}, terakhir {{ $myLoc->recorded_at?->diffForHumans() }}</span>
-    @endif
-    <label for="my-share-duration">Durasi sharelock saya</label>
-    <select id="my-share-duration">
-        <option value="1">1 jam</option>
-        <option value="3">3 jam</option>
-        <option value="6">6 jam</option>
-        <option value="12" selected>12 jam</option>
-        <option value="24">1 hari (24 jam)</option>
-        <option value="48">2 hari (48 jam)</option>
-        <option value="72">3 hari (72 jam)</option>
-    </select>
-    <div class="row" style="gap:8px;margin-top:8px">
-        <button class="btn" type="button" id="my-sharelock-start">Aktifkan Sharelock Saya</button>
-        <button class="btn ghost" type="button" id="my-sharelock-stop">Berhenti Berbagi</button>
-    </div>
-    <p class="muted" id="my-sharelock-status"></p>
+    @include('tour-leader._sharelock-toggle', [
+        'shareId' => 'sharelock-pantau-'.$me->id,
+        'startUrl' => route('pantau.location'),
+        'stopUrl' => route('pantau.location.stop'),
+        'shareActive' => $myLoc && $myLoc->isSharingActive(),
+        'shareAgo' => $myLoc?->recorded_at?->diffForHumans(),
+    ])
 </div>
 
 <div class="card" style="margin:12px 0">
@@ -119,11 +113,6 @@
                         WA: <a href="{{ $leader->whatsappUrl() }}" target="_blank" rel="noopener">{{ $leader->whatsapp }}</a>
                     @else <span class="muted">WA belum diisi</span> @endif
                 </div>
-                <div>
-                    @if ($leader->displayEmail())
-                        Email: <a href="mailto:{{ $leader->displayEmail() }}">{{ $leader->displayEmail() }}</a>
-                    @else <span class="muted">Email belum diisi</span> @endif
-                </div>
                 @if ($leader->experience)
                     <div class="muted">Pengalaman: {{ $leader->experience }}</div>
                 @else
@@ -142,7 +131,7 @@
         @endif
     </div>
     @empty
-        <p class="muted">Belum ada akun tour leader, buat dulu di bawah.</p>
+        <p class="muted">Belum ada akun tour leader, buat akun permanennya di bawah.</p>
     @endforelse
 </div>
 
@@ -196,7 +185,7 @@
             @forelse ($tourLeaders as $leader)
                 <option value="{{ $leader->id }}">{{ $leader->name }} ({{ $leader->username }})</option>
             @empty
-                <option value="">Belum ada akun tour leader, beri kode undangan di bawah</option>
+                <option value="">Belum ada akun tour leader, buat akun permanen di bawah</option>
             @endforelse
         </select>
         <label for="assign-trip">Trip</label>
@@ -210,157 +199,93 @@
 </div>
 
 <div class="card" style="margin:12px 0">
-    <strong>Kode Undangan Tour Leader</strong>
-    <p class="muted">Tiap tour leader punya akun sendiri-sendiri: buat satu kode untuk satu orang, sampaikan langsung ke dia, lalu dia daftar sendiri (nama + username + password pilihannya, tanpa email) di halaman Daftar Tour Leader. Admin tidak membuatkan akun tour leader dari akun lain. Kode sekali pakai, berlaku 7 hari, hanya tampil sekali saat dibuat.</p>
-    <form method="POST" action="{{ route('pantau.invites.store') }}">
-        @csrf
-        <button class="btn" type="submit">Buat Kode Undangan</button>
-    </form>
-    @forelse ($invites as $invite)
-        <div class="row between" style="padding:8px 0;border-bottom:1px solid rgba(128,128,128,.25)">
-            <span class="muted">Dibuat {{ $invite->created_at->diffForHumans() }}
-                oleh {{ $invite->creator?->name ?? 'admin' }} •
-                @if ($invite->used_at)
-                    dipakai {{ $invite->usedBy?->name }} ({{ $invite->usedBy?->username }})
-                @elseif ($invite->expires_at->isPast())
-                    kedaluwarsa
-                @else
-                    berlaku sampai {{ $invite->expires_at->translatedFormat('d M Y H.i') }}
-                @endif
-            </span>
-            @if (! $invite->used_at && $invite->expires_at->isFuture())
-            <form method="POST" action="{{ route('pantau.invites.destroy', $invite) }}"
-                  onsubmit="return confirm('Cabut kode undangan ini?')">
-                @csrf @method('DELETE')
-                <button class="btn ghost small" type="submit">Cabut</button>
-            </form>
+    <strong>Akun Permanen</strong>
+    <p class="muted">Akun owner + tour leader permanen, login username + password
+    tanpa email, sama seperti adminsyifa/adminzahran. Password awal kamu tentukan
+    di sini dan sampaikan langsung ke orangnya; dia wajib menggantinya pada
+    login pertama. Tidak ada password bawaan dan tidak ada kode undangan lagi.</p>
+    @foreach ($permanentAccounts as $account)
+    <div style="padding:12px 0;border-bottom:1px solid rgba(128,128,128,.25)">
+        <div class="row between">
+            <div>
+                <strong>{{ $account['name'] }}</strong>
+                <span class="muted">• username {{ $account['username'] }} •
+                {{ $account['role'] === 'owner' ? 'Owner' : 'Tour Leader' }}</span>
+            </div>
+            @if ($account['user'])
+                <span class="badge lunas">Akun sudah ada</span>
+            @else
+                <span class="badge belum">Belum dibuat</span>
             @endif
         </div>
-    @empty
-        <p class="muted">Belum ada kode undangan dibuat.</p>
-    @endforelse
-</div>
-
-<div class="card" style="margin:12px 0">
-    <strong>Buat Akun Owner (Pak Rizal)</strong>
-    <p class="muted">Khusus akun Owner. Password kamu tentukan sendiri di sini, lalu sampaikan langsung ke Pak Rizal. Tidak ada password bawaan. Akun tour leader tidak dibuat di sini — pakai kode undangan di atas.</p>
-    <form method="POST" action="{{ route('pantau.accounts.store') }}">
-        @csrf
-        <input type="hidden" name="role" value="owner">
-        <label for="acc-name">Nama</label>
-        <input id="acc-name" name="name" required maxlength="255" placeholder="cth. Rizal">
-        <label for="acc-username">Username login</label>
-        <input id="acc-username" name="username" required maxlength="50" placeholder="cth. pakrizal">
-        <label for="acc-email">Email (opsional, untuk lupa sandi)</label>
-        <input id="acc-email" name="email" type="email" maxlength="255" placeholder="cth. nama@email.com">
-        <label for="acc-password">Password (min. 8 karakter)</label>
-        <input id="acc-password" name="password" type="password" required minlength="8" autocomplete="new-password">
-        <label for="acc-password-confirm">Ulangi password</label>
-        <input id="acc-password-confirm" name="password_confirmation" type="password" required minlength="8" autocomplete="new-password">
-        <button class="btn" type="submit" style="margin-top:10px">Buat Akun Owner</button>
-    </form>
+        @if (! $account['user'])
+        <form method="POST" action="{{ route('pantau.accounts.store') }}">
+            @csrf
+            <input type="hidden" name="username" value="{{ $account['username'] }}">
+            <label for="acc-{{ $account['username'] }}-password">Password awal {{ $account['name'] }} (min. 8 karakter)</label>
+            <input id="acc-{{ $account['username'] }}-password" name="password" type="password"
+                   required minlength="8" autocomplete="new-password">
+            <label for="acc-{{ $account['username'] }}-password-confirm">Ulangi password awal</label>
+            <input id="acc-{{ $account['username'] }}-password-confirm" name="password_confirmation"
+                   type="password" required minlength="8" autocomplete="new-password">
+            <button class="btn" type="submit" style="margin-top:10px">Buat Akun {{ $account['username'] }}</button>
+        </form>
+        @elseif ($account['user']->id !== $me->id)
+        <details style="margin-top:8px">
+            <summary style="cursor:pointer">Reset password awal {{ $account['username'] }}</summary>
+            <form method="POST" action="{{ route('pantau.accounts.reset-password', $account['user']) }}"
+                  onsubmit="return confirm('Reset password {{ $account['username'] }}? Sesi dan tokennya dicabut.')">
+                @csrf
+                <label for="reset-{{ $account['username'] }}-password">Password awal baru (min. 8 karakter)</label>
+                <input id="reset-{{ $account['username'] }}-password" name="password" type="password"
+                       required minlength="8" autocomplete="new-password">
+                <label for="reset-{{ $account['username'] }}-password-confirm">Ulangi password awal baru</label>
+                <input id="reset-{{ $account['username'] }}-password-confirm" name="password_confirmation"
+                       type="password" required minlength="8" autocomplete="new-password">
+                <button class="btn ghost" type="submit" style="margin-top:10px">Reset Password {{ $account['username'] }}</button>
+            </form>
+        </details>
+        @endif
+    </div>
+    @endforeach
+    <details style="margin-top:12px">
+        <summary style="cursor:pointer">Buat akun tour leader permanen lain</summary>
+        <form method="POST" action="{{ route('pantau.accounts.store') }}">
+            @csrf
+            <input type="hidden" name="role" value="tour_leader">
+            <label for="acc-name">Nama</label>
+            <input id="acc-name" name="name" required maxlength="255" placeholder="cth. Aufa">
+            <label for="acc-username">Username login</label>
+            <input id="acc-username" name="username" required maxlength="50" placeholder="cth. aufa">
+            <label for="acc-password">Password awal (min. 8 karakter)</label>
+            <input id="acc-password" name="password" type="password" required minlength="8" autocomplete="new-password">
+            <label for="acc-password-confirm">Ulangi password awal</label>
+            <input id="acc-password-confirm" name="password_confirmation" type="password" required minlength="8" autocomplete="new-password">
+            <button class="btn" type="submit" style="margin-top:10px">Buat Akun Tour Leader</button>
+        </form>
+    </details>
+    @foreach ($tourLeaders as $leader)
+        @unless (collect($permanentAccounts)->contains(fn ($a) => $a['user'] && $a['user']->id === $leader->id))
+        <details style="margin-top:8px">
+            <summary style="cursor:pointer">Reset password awal {{ $leader->username }} ({{ $leader->name }})</summary>
+            <form method="POST" action="{{ route('pantau.accounts.reset-password', $leader) }}"
+                  onsubmit="return confirm('Reset password {{ $leader->username }}? Sesi dan tokennya dicabut.')">
+                @csrf
+                <label for="reset-{{ $leader->id }}-password">Password awal baru (min. 8 karakter)</label>
+                <input id="reset-{{ $leader->id }}-password" name="password" type="password"
+                       required minlength="8" autocomplete="new-password">
+                <label for="reset-{{ $leader->id }}-password-confirm">Ulangi password awal baru</label>
+                <input id="reset-{{ $leader->id }}-password-confirm" name="password_confirmation"
+                       type="password" required minlength="8" autocomplete="new-password">
+                <button class="btn ghost" type="submit" style="margin-top:10px">Reset Password {{ $leader->username }}</button>
+            </form>
+        </details>
+        @endunless
+    @endforeach
 </div>
 @endif
 
 <script>
-// Sharelock saya (pemantau): durasi 1 jam s.d. 3 hari,
-// kirim posisi GPS berkala selama halaman Pantau terbuka,
-// otomatis lanjut bila halaman dibuka lagi sebelum
-// kedaluwarsa. Browser tidak bisa GPS latar belakang sejati.
-(function () {
-    var watchId = null, wakeLock = null, expiryTimer = null, lastSent = 0;
-    var storageKey = 'sharelock-pantau-{{ $me->id }}';
-    var status = document.getElementById('my-sharelock-status');
-    var csrf = document.querySelector('meta[name="csrf-token"]')?.content
-        || document.querySelector('input[name="_token"]')?.value;
-    function keepAwake() {
-        if (navigator.wakeLock && !wakeLock) {
-            navigator.wakeLock.request('screen').then(function (lock) {
-                wakeLock = lock;
-                lock.addEventListener('release', function () { wakeLock = null; });
-            }).catch(function () {});
-        }
-    }
-    function stopLocal(message) {
-        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-        watchId = null;
-        if (expiryTimer) clearTimeout(expiryTimer);
-        expiryTimer = null;
-        if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
-        try { localStorage.removeItem(storageKey); } catch (e) {}
-        if (message && status) status.textContent = message;
-    }
-    function armExpiry(untilIso) {
-        if (expiryTimer) clearTimeout(expiryTimer);
-        if (!untilIso) return;
-        var ms = new Date(untilIso).getTime() - Date.now();
-        if (ms <= 0) { stopLocal('Sharelock kedaluwarsa. Pilih durasi lalu aktifkan lagi.'); return; }
-        expiryTimer = setTimeout(function () {
-            stopLocal('Durasi sharelock habis, berbagi lokasi berhenti otomatis.');
-        }, Math.min(ms, 2147483647));
-    }
-    function send(pos, isStart) {
-        var now = Date.now();
-        if (!isStart && now - lastSent < 15000) return;
-        lastSent = now;
-        var body = {latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy};
-        if (isStart) {
-            body.start = true;
-            body.duration_hours = parseInt(document.getElementById('my-share-duration').value, 10);
-        }
-        fetch(@json(route('pantau.location')), {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf},
-            body: JSON.stringify(body)
-        }).then(function (r) { return r.json().then(function (d) { return {ok: r.ok, d: d}; }); })
-          .then(function (res) {
-              if (!res.ok) { stopLocal(res.d.message || 'Sharelock ditolak server.'); return; }
-              try { localStorage.setItem(storageKey, res.d.sharing_until || ''); } catch (e) {}
-              armExpiry(res.d.sharing_until);
-              status.textContent = 'Sharelock aktif ' + (res.d.sharing_until_label || '')
-                  + ', posisi terkirim ' + new Date().toLocaleTimeString('id-ID') + '.';
-          }).catch(function () { status.textContent = 'Gagal mengirim posisi, cek koneksi.'; });
-    }
-    function begin(isStart) {
-        if (!navigator.geolocation) { status.textContent = 'HP/browser ini tidak mendukung GPS.'; return; }
-        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-        var first = true;
-        watchId = navigator.geolocation.watchPosition(function (pos) {
-            send(pos, isStart && first);
-            first = false;
-        }, function () {
-            status.textContent = 'Izin lokasi ditolak atau GPS mati.';
-        }, {enableHighAccuracy: true, maximumAge: 10000});
-        keepAwake();
-    }
-    document.getElementById('my-sharelock-start')?.addEventListener('click', function () {
-        status.textContent = 'Meminta izin lokasi…';
-        begin(true);
-    });
-    document.getElementById('my-sharelock-stop')?.addEventListener('click', function () {
-        stopLocal('Berhenti berbagi lokasi.');
-        fetch(@json(route('pantau.location.stop')), {
-            method: 'POST',
-            headers: {'Accept': 'application/json', 'X-CSRF-TOKEN': csrf}
-        });
-    });
-    try {
-        var savedUntil = localStorage.getItem(storageKey);
-        if (savedUntil && new Date(savedUntil).getTime() > Date.now()) {
-            status.textContent = 'Melanjutkan sharelock yang masih berlaku…';
-            begin(false);
-            armExpiry(savedUntil);
-        }
-    } catch (e) {}
-    document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState === 'visible' && watchId !== null) {
-            keepAwake();
-            lastSent = 0;
-            navigator.geolocation.getCurrentPosition(function (pos) { send(pos, false); },
-                function () {}, {maximumAge: 0});
-        }
-    });
-})();
 // Perbarui posisi tour leader + pemantau tiap 15 detik tanpa
 // reload, supaya Pak Rizal dan Teh Syifa melihat TL bergerak.
 // Render ulang hanya bila posisi/status benar-benar berubah,
@@ -445,12 +370,47 @@
             box.appendChild(wrap);
         });
     }
+    function renderStatuses(rows) {
+        var box = document.getElementById('sharelock-status-list');
+        if (!box) return;
+        box.replaceChildren();
+        rows.forEach(function (row) {
+            var wrap = el('div', null, 'padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)');
+            wrap.className = 'row between';
+            var left = el('div');
+            left.appendChild(el('span', null, 'display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:'
+                + (row.sos ? '#e11d48' : (row.state === 'nyala' ? '#16a34a' : (row.state === 'basi' ? '#f59e0b' : '#9ca3af')))));
+            left.appendChild(el('strong', row.name));
+            var meta = el('span', ' • ' + row.role + (row.trip ? ' • ' + row.trip : ''));
+            meta.className = 'muted';
+            left.appendChild(meta);
+            if (row.sos) {
+                var sos = el('span', ' 🆘 SOS');
+                sos.className = 'badge belum';
+                left.appendChild(sos);
+            }
+            var right = el('div', null, 'text-align:right');
+            var badge = el('span', row.state === 'nyala' ? 'Sharelock nyala'
+                : (row.state === 'basi' ? 'Basi' : 'Sharelock mati'));
+            badge.className = 'badge' + (row.state === 'nyala' ? ' lunas' : (row.state === 'basi' ? ' belum' : ''));
+            right.appendChild(badge);
+            if (row.ago) {
+                var ago = el('div', 'terakhir update ' + row.ago);
+                ago.className = 'muted';
+                right.appendChild(ago);
+            }
+            wrap.appendChild(left);
+            wrap.appendChild(right);
+            box.appendChild(wrap);
+        });
+    }
     function poll() {
         fetch(@json(route('pantau.data')), {headers: {'Accept': 'application/json'}})
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 if (d.sos.length && !document.getElementById('sos-banner')) { location.reload(); return; }
                 render(d);
+                renderStatuses(d.statuses || []);
             }).catch(function () {});
     }
     setInterval(poll, 15000);

@@ -81,7 +81,8 @@ class AuthController extends Controller
         ]);
 
         $user = $request->user();
-        $user->update(['password' => Hash::make($data['password'])]);
+        $user->update(['password' => Hash::make($data['password']),
+            'must_change_password' => false]);
         $user->apiTokens()->delete();
         $revoked = $user->revokeOtherWebSessions();
         AuditLog::record('password.changed',
@@ -163,6 +164,7 @@ class AuthController extends Controller
             'role' => $user->normalizedRole(),
             'role_valid' => $user->hasValidRole(),
             'role_label' => $user->roleLabel(),
+            'must_change_password' => (bool) ($user->must_change_password ?? false),
         ];
     }
 }

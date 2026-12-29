@@ -12,7 +12,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'username', 'email', 'password', 'role', 'photo_path', 'whatsapp', 'experience'])]
+#[Fillable(['name', 'username', 'email', 'password', 'must_change_password', 'role', 'photo_path', 'whatsapp', 'experience'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -30,6 +30,33 @@ class User extends Authenticatable
 
     /** Owner (Pak Rizal): pantau semua, read-only di luar Pantau. */
     public const ROLE_OWNER = 'owner';
+
+    /**
+     * Akun permanen lapangan: username + nama tampil + role
+     * terkunci, login username+password tanpa email, sama
+     * seperti adminsyifa/adminzahran. Password awal TIDAK ada
+     * di sini: diinput admin saat membuat akun di Pantau (atau
+     * lewat .env server saat db:seed), lalu wajib diganti
+     * pemiliknya pada login pertama.
+     *
+     * @var array<string, array{name:string, role:string, password_env:string}>
+     */
+    public const PERMANENT_ACCOUNTS = [
+        'pakrizal' => ['name' => 'Rizal', 'role' => self::ROLE_OWNER,
+            'password_env' => 'PAKRIZAL_PASSWORD'],
+        'risman' => ['name' => 'Risman', 'role' => self::ROLE_TOUR_LEADER,
+            'password_env' => 'RISMAN_PASSWORD'],
+        'asep' => ['name' => 'Asep', 'role' => self::ROLE_TOUR_LEADER,
+            'password_env' => 'ASEP_PASSWORD'],
+        'sahrul' => ['name' => 'Sahrul', 'role' => self::ROLE_TOUR_LEADER,
+            'password_env' => 'SAHRUL_PASSWORD'],
+    ];
+
+    /** Spesifikasi akun permanen untuk username ini, bila ada. */
+    public static function permanentAccount(string $username): ?array
+    {
+        return self::PERMANENT_ACCOUNTS[strtolower(trim($username))] ?? null;
+    }
 
     /**
      * Role ternormalisasi (trim + huruf kecil), atau null bila
@@ -84,7 +111,7 @@ class User extends Authenticatable
 
     /**
      * Boleh mengelola lapangan dari Pantau (tugaskan tour
-     * leader, tanggapi SOS, buat kode undangan/akun owner,
+     * leader, tanggapi SOS, buat/reset akun permanen,
      * ubah profil tour leader). Marketing hanya memantau.
      */
     public function canManageField(): bool
@@ -225,6 +252,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'must_change_password' => 'boolean',
             'menu_preferences' => 'array',
         ];
     }

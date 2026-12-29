@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\ApiIdempotency;
 use App\Http\Middleware\AuthenticateApiToken;
+use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\SanitizeScalarQuery;
 use App\Http\Middleware\SecurityHeaders;
@@ -40,6 +41,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api.token' => AuthenticateApiToken::class,
             'api.idempotency' => ApiIdempotency::class,
             'role' => EnsureRole::class,
+            'password.changed' => EnsurePasswordChanged::class,
         ]);
         // Redirect auth eksplisit + relatif (path saja, host yang sama):
         // guest -> GET /login (route 'login'), user yang sudah login

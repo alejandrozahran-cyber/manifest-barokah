@@ -15,7 +15,11 @@ API, dan cara menjalankan; `docs/` untuk runbook deploy.
 - **Tidak ada password bawaan.** Seeder fail-closed: akun admin
   baru hanya dibuat bila `ADMIN_SYIFA_PASSWORD` /
   `ADMIN_ZAHRAN_PASSWORD` terisi di `.env` (kuat, beda dari
-  username). Jangan tambahkan fallback password di kode, tes,
+  username). Akun permanen lapangan dibuat dari form Pantau
+  (password awal diinput admin) atau seeder opsional dari
+  `PAKRIZAL_PASSWORD`/`RISMAN_PASSWORD`/`ASEP_PASSWORD`/
+  `SAHRUL_PASSWORD` di `.env` server, wajib ganti pada login
+  pertama. Jangan tambahkan fallback password di kode, tes,
   atau dokumentasi. Akun yang sudah ada tidak ditimpa seeder.
 - **Data open trip asli tidak boleh dihapus.** Data contoh/dummy
   hanya yang jelas ditandai uji (mis. AUDIT-TEST) dan itu pun
@@ -35,15 +39,22 @@ API, dan cara menjalankan; `docs/` untuk runbook deploy.
 
 - Empat role: `operasional` (adminsyifa), `marketing`
   (adminzahran, Digital Marketing + ikut memantau Pantau
-  Lapangan/SOS, tanpa mengelola lapangan dan tanpa
-  notifikasi operasional lain), `tour_leader` (hanya trip
-  yang ditugaskan; sharelock berdurasi 1 jam–3 hari, SOS,
-  laporan biaya + foto struk; tiap TL membuat akunnya
-  sendiri pakai kode undangan sekali pakai, tanpa email —
-  admin tidak meng-generate akun TL), dan `owner` (Pak
-  Rizal, pantau semua read-only di luar halaman Pantau).
-  Ditegakkan middleware web + API, bukan cuma menu —
-  perubahan akses wajib tes role.
+  Lapangan/SOS, tanpa mengelola lapangan), `tour_leader`
+  (hanya trip yang ditugaskan; sharelock satu tombol
+  Nyalakan/Matikan tanpa pilih durasi, pengaman server
+  3 hari sejak kiriman terakhir, SOS, laporan biaya +
+  foto struk), dan `owner` (Pak Rizal, pantau semua
+  read-only di luar halaman Pantau). Akun owner + tour
+  leader PERMANEN (pakrizal, risman, asep, sahrul, TL
+  lain), login username+password tanpa email, dibuat
+  admin dari Pantau dengan password awal yang diinput
+  saat itu juga dan wajib diganti pada login pertama;
+  tidak ada pendaftaran publik/kode undangan. Semua akun
+  yang login bisa melihat peta + status sharelock semua
+  orang di halaman Status Sharelock (pin koordinat hanya
+  yang nyala/basi, yang mati tanpa koordinat); tamu tidak
+  bisa. Ditegakkan middleware web + API,
+  bukan cuma menu — perubahan akses wajib tes role.
 - Nominal uang integer rupiah; total invoice/paket dihitung
   ulang di server, jangan percaya angka dari klien/AI.
 - Setelah clone: `python3 tool/restore_invoice_images.py` untuk

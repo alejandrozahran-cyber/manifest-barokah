@@ -252,6 +252,19 @@ username `adminsyifa` (Teh Syifa) atau `adminzahran` (Zahran),
 passwordnya sesuai yang diisi di `.env` tadi. Login memakai
 username, bukan email.
 
+Akun lapangan permanen — `pakrizal` (Owner), `risman`, `asep`,
+`sahrul` (Tour Leader), dan tour leader lain — dibuat admin dari
+halaman **Pantau Lapangan → Akun Permanen** dengan password awal
+yang diinput saat itu juga (tanpa email, tidak ada kode undangan);
+pemiliknya wajib mengganti password pada login pertama. Alternatif
+seeder: isi `PAKRIZAL_PASSWORD`/`RISMAN_PASSWORD`/`ASEP_PASSWORD`/
+`SAHRUL_PASSWORD` di `.env` server sebelum `db:seed` (kosong =
+dilewati). Sharelock cukup satu tombol **Nyalakan/Matikan** tanpa
+pilih durasi (pengaman server 3 hari sejak kiriman terakhir), dan
+semua akun yang login bisa melihat peta + status sharelock semua
+orang di menu **Status Sharelock** (pin hanya yang nyala/basi,
+yang mati tampil di daftar tanpa koordinat; tamu tidak bisa).
+
 Untuk MySQL: ubah `DB_CONNECTION=mysql` di `.env` dan isi
 `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`,
 lalu jalankan ulang `php artisan migrate --seed`.

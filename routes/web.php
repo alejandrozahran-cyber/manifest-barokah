@@ -35,13 +35,9 @@ use App\Http\Controllers\VendorPriceController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-// Daftar tour leader: tiap TL membuat akunnya sendiri pakai
-// kode undangan sekali pakai dari kantor (tanpa email).
-// Bukan pendaftaran publik bebas.
-Route::get('/daftar-tour-leader', [TourLeaderController::class, 'showRegister'])
-    ->name('tour-leader.register');
-Route::post('/daftar-tour-leader', [TourLeaderController::class, 'register'])
-    ->middleware('throttle:10,1')->name('tour-leader.register.store');
+// Akun tour leader + owner bersifat permanen (username +
+// password, tanpa email) dan dibuat admin dari Pantau.
+// Tidak ada pendaftaran publik / kode undangan lagi.
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 // Lupa sandi: tautan reset lewat email (token ter-hash, sekali
@@ -62,7 +58,7 @@ Route::get('/tanda-tangan-snapshot', [InvoiceSignerController::class, 'signature
 Route::get('/tanda-tangan/{signer}', [InvoiceSignerController::class, 'signatureFile'])
     ->middleware('signed')->name('invoice-signers.signature');
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'password.changed'])->group(function () {
     // Pencarian global: hasil dibatasi role di controller
     // (operasional vs marketing tidak pernah tercampur).
     Route::get('/cari', [SearchController::class, 'index'])->name('search.index');
@@ -265,6 +261,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/trips/{trip}/manifest.csv', [ReportController::class, 'csv'])->name('trips.csv');
     }); // akhir role operasional (laporan)
 
+    // Peta + status sharelock semua orang: SEMUA akun yang
+    // login (owner/operasional/marketing/tour leader) bisa
+    // melihat pin siapa yang nyala/basi dan daftar siapa yang
+    // mati (tanpa koordinat). Tamu tanpa login tidak bisa.
+    Route::get('/sharelock', [TourLeaderController::class, 'sharelockStatus'])
+        ->name('sharelock.index');
+    Route::get('/sharelock/data', [TourLeaderController::class, 'sharelockStatusJson'])
+        ->name('sharelock.data');
+
     // Lapangan: tour leader hanya trip yang ditugaskan; Pantau
     // untuk Pak Rizal (owner) + Teh Syifa (operasional).
     Route::middleware('role:tour_leader')->group(function () {
@@ -273,6 +278,12 @@ Route::middleware('auth')->group(function () {
         // tertangkap sebagai id trip).
         Route::get('/trip-saya/profil', [TourLeaderController::class, 'profile'])->name('tour-leader.profile');
         Route::post('/trip-saya/profil', [TourLeaderController::class, 'updateProfile'])->name('tour-leader.profile.update');
+        // Sharelock global satu tombol dari beranda TL
+        // (tanpa harus membuka trip dulu).
+        Route::post('/trip-saya/lokasi', [TourLeaderController::class, 'updateOwnLocation'])
+            ->middleware('throttle:120,1')->name('tour-leader.location.own');
+        Route::post('/trip-saya/lokasi/berhenti', [TourLeaderController::class, 'stopOwnSharing'])
+            ->name('tour-leader.location.own.stop');
         Route::get('/trip-saya/{trip}', [TourLeaderController::class, 'show'])->name('tour-leader.show');
         Route::post('/trip-saya/{trip}/lokasi', [TourLeaderController::class, 'updateLocation'])
             ->middleware('throttle:120,1')->name('tour-leader.location');
@@ -303,8 +314,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/pantau/tugaskan', [TourLeaderController::class, 'assign'])->name('pantau.assign');
         Route::delete('/pantau/tugaskan/{trip}/{user}', [TourLeaderController::class, 'unassign'])->name('pantau.unassign');
         Route::post('/pantau/akun', [TourLeaderController::class, 'storeAccount'])->name('pantau.accounts.store');
-        Route::post('/pantau/undangan', [TourLeaderController::class, 'createInvite'])->name('pantau.invites.store');
-        Route::delete('/pantau/undangan/{invite}', [TourLeaderController::class, 'revokeInvite'])->name('pantau.invites.destroy');
+        Route::post('/pantau/akun/{user}/reset-password', [TourLeaderController::class, 'resetAccountPassword'])
+            ->name('pantau.accounts.reset-password');
         Route::post('/pantau/profil/{user}', [TourLeaderController::class, 'updateLeaderProfile'])->name('pantau.profile.update');
         Route::post('/pantau/lokasi', [TourLeaderController::class, 'updateMonitorLocation'])
             ->middleware('throttle:120,1')->name('pantau.location');

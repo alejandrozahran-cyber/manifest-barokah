@@ -16,7 +16,8 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * CSP: default-src 'self' dengan pengecualian seperlunya — inline
  * script/style yang sudah ada ('unsafe-inline'), font Google Fonts,
- * gambar data:/blob:, peta Google Maps di Pantau, GPS sharelock
+ * gambar data:/blob:, peta Google Maps di Pantau, peta Leaflet
+ * (cdnjs) + ubin OpenStreetMap di Status Sharelock, GPS sharelock
  * + kamera foto struk/profil untuk origin sendiri saja.
  * X-Frame-Options SAMEORIGIN (bukan DENY)
  * karena pratinjau invoice memakai iframe satu origin yang sama.
@@ -31,10 +32,10 @@ class SecurityHeaders
 
         $csp = [
             "default-src 'self'",
-            "script-src 'self' 'unsafe-inline'",
-            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+            "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
             "font-src 'self' https://fonts.gstatic.com data:",
-            "img-src 'self' data: blob:",
+            "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://cdnjs.cloudflare.com",
             "connect-src 'self'",
             "frame-src 'self' https://www.google.com",
             "frame-ancestors 'self'",
