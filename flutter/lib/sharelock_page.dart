@@ -815,22 +815,6 @@ class _SharelockPageState extends State<SharelockPage>
     } catch (_) {}
   }
 
-  Future<void> _resetTiltArah() async {
-    final c = _controller;
-    if (c == null) return;
-    try {
-      final posisi = await c.queryCameraPosition();
-      await c.animateCamera(
-        CameraUpdate.newCameraPosition(CameraPosition(
-          target: posisi?.target ?? _targetAwal,
-          zoom: posisi?.zoom ?? 11,
-          tilt: _tiltAwal,
-          bearing: _bearingAwal,
-        )),
-        duration: const Duration(milliseconds: 600),
-      );
-    } catch (_) {}
-  }
 
   Future<void> _zoomPeta(double delta) async {
     final c = _controller;
@@ -1551,22 +1535,6 @@ class _SharelockPageState extends State<SharelockPage>
     );
   }
 
-  Widget _tombolGaya(String teks, bool aktif, VoidCallback onTap) =>
-      GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-          decoration: BoxDecoration(
-            color: aktif ? _azure : Colors.transparent,
-            borderRadius: BorderRadius.circular(99),
-          ),
-          child: Text(teks,
-              style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: aktif ? Colors.white : _ink)),
-        ),
-      );
 
   Widget _tombolPeta(IconData ikon, String tooltip, VoidCallback onTap) =>
       Tooltip(
