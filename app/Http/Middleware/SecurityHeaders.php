@@ -16,9 +16,11 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * CSP: default-src 'self' dengan pengecualian seperlunya — inline
  * script/style yang sudah ada ('unsafe-inline'), font Google Fonts,
- * gambar data:/blob:, peta Google Maps di Pantau, peta Leaflet
- * (cdnjs) + ubin OpenStreetMap di Status Sharelock, GPS sharelock
- * + kamera foto struk/profil untuk origin sendiri saja.
+ * gambar data:/blob:, peta satelit 3D MapLibre GL (cdnjs) +
+ * ubin OpenStreetMap, satelit/label Esri (server.arcgisonline.com),
+ * dan terrain terrarium AWS (s3.amazonaws.com) di Status
+ * Sharelock + Pantau, GPS sharelock + kamera foto struk/profil
+ * untuk origin sendiri saja. Worker MapLibre dari blob:.
  * X-Frame-Options SAMEORIGIN (bukan DENY)
  * karena pratinjau invoice memakai iframe satu origin yang sama.
  * Seluruh aplikasi privat: X-Robots-Tag noindex (termasuk login).
@@ -35,9 +37,9 @@ class SecurityHeaders
             "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
             "font-src 'self' https://fonts.gstatic.com data:",
-            "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://cdnjs.cloudflare.com",
-            "connect-src 'self'",
-            "frame-src 'self' https://www.google.com",
+            "img-src 'self' data: blob: https://*.tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com https://cdnjs.cloudflare.com",
+            "connect-src 'self' https://*.tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com",
+            "frame-src 'self'",
             "frame-ancestors 'self'",
             "base-uri 'self'",
             "object-src 'none'",

@@ -72,9 +72,9 @@ class EnsureRole
         }
 
         $message = match (true) {
-            $user->isMarketing() => 'Akun ini khusus Digital Marketing, jadi halaman operasional tidak bisa dibuka.',
+            $user->isMarketing() => 'Akun ini khusus Digital Marketing, jadi halaman Admin tidak bisa dibuka.',
             $user->isTourLeader() => 'Akun Tour Leader hanya bisa membuka trip yang ditugaskan.',
-            default => 'Akun operasional tidak punya akses Digital Marketing.',
+            default => 'Akun Admin tidak punya akses Digital Marketing.',
         };
 
         if ($request->is('api/*') || $request->expectsJson()) {

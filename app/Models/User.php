@@ -22,7 +22,8 @@ class User extends Authenticatable
     /** Hanya Digital Marketing (adminzahran). */
     public const ROLE_MARKETING = 'marketing';
 
-    /** Semua operasional, tanpa Digital Marketing (adminsyifa). */
+    /** Admin (adminsyifa/Teh Syifa), tanpa Digital Marketing.
+     *  Nilai role internal tetap 'operasional'; label tampil "Admin". */
     public const ROLE_OPERASIONAL = 'operasional';
 
     /** Tour leader lapangan: hanya trip yang ditugaskan ke dia. */
@@ -100,7 +101,7 @@ class User extends Authenticatable
 
     /**
      * Boleh membuka halaman Pantau (lokasi live, SOS, biaya):
-     * Pak Rizal (owner), Teh Syifa (operasional), dan Zahran
+     * Pak Rizal (owner), Teh Syifa (Admin), dan Zahran
      * (marketing) — tiga role berbeda, sama-sama memantau
      * tour leader.
      */
@@ -159,7 +160,7 @@ class User extends Authenticatable
     }
 
     /**
-     * Beranda sesuai role: operasional mendarat di Dashboard
+     * Beranda sesuai role: Admin mendarat di Dashboard
      * ringkasan (bukan langsung Daftar Trip), marketing di
      * Digital Marketing.
      * Role tidak valid diarahkan ke Ganti Password (route auth tanpa
@@ -181,7 +182,7 @@ class User extends Authenticatable
     {
         return match ($this->normalizedRole()) {
             self::ROLE_MARKETING => 'Digital Marketing',
-            self::ROLE_OPERASIONAL => 'Operasional',
+            self::ROLE_OPERASIONAL => 'Admin',
             self::ROLE_TOUR_LEADER => 'Tour Leader',
             self::ROLE_OWNER => 'Owner',
             default => 'Role tidak valid',

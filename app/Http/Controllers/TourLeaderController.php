@@ -22,7 +22,7 @@ use Illuminate\View\View;
 /**
  * Lapangan: tour leader, sharelock live, SOS, laporan biaya,
  * dan halaman Pantau untuk Pak Rizal (owner) + Teh Syifa
- * (operasional).
+ * (Admin; role internal operasional).
  *
  * Batas akses ditegakkan di server:
  * - tour leader HANYA trip yang ditugaskan ke dia (trip lain 403,
@@ -65,6 +65,7 @@ class TourLeaderController extends Controller
                 ?? TourLeaderLocation::where('user_id', $user->id)
                     ->whereNull('trip_id')->first(),
             'statuses' => $this->sharelockStatuses(),
+            'mySosActive' => $this->hasActiveSos($user->id),
         ]);
     }
 
@@ -82,6 +83,7 @@ class TourLeaderController extends Controller
             'categories' => TripExpense::CATEGORIES,
             'location' => TourLeaderLocation::where('user_id', $request->user()->id)
                 ->where('trip_id', $trip->id)->first(),
+            'mySosActive' => $this->hasActiveSos($request->user()->id),
         ]);
     }
 
@@ -141,10 +143,35 @@ class TourLeaderController extends Controller
         $data = $request->validate([
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
-            'accuracy' => ['nullable', 'numeric', 'min:0'],
+            // Akurasi GPS meter; >500 m ditandai tidak akurat
+            // (pin kuning), bukan ditolak, supaya perkiraan
+            // kasarnya tetap diketahui pemantau/SOS.
+            'accuracy' => ['nullable', 'numeric', 'between:0,10000'],
+            'heading' => ['nullable', 'numeric', 'between:0,360'],
+            // Kecepatan GPS m/detik (200 m/detik = 720 km/jam,
+            // di atas itu pasti glitch sensor).
+            'speed' => ['nullable', 'numeric', 'between:0,200'],
+            // Waktu rekam perangkat, ms epoch. Nilai masa depan
+            // >5 menit / terlalu lama diabaikan (jam HP bisa
+            // ngawur); recorded_at server tetap otoritas.
+            'client_timestamp' => ['nullable', 'integer',
+                'between:0,4102444800000'],
+            // Mode hemat baterai adaptif dari klien: live
+            // (bergerak/akurat/SOS) atau hemat (diam,
+            // heartbeat jarang). Hanya indikator tampilan.
+            'client_mode' => ['nullable', Rule::in(['live', 'hemat'])],
             'start' => ['nullable', 'boolean'],
             'duration_hours' => ['nullable', 'integer'],
         ]);
+        $clientRecordedAt = null;
+        if (! empty($data['client_timestamp'])) {
+            $clientAt = \Illuminate\Support\Carbon::createFromTimestampMs(
+                (int) $data['client_timestamp']);
+            if ($clientAt->lte(now()->addMinutes(5))
+                && $clientAt->gte(now()->subDays(7))) {
+                $clientRecordedAt = $clientAt;
+            }
+        }
 
         $location = TourLeaderLocation::where('user_id', $request->user()->id)
             ->when($tripId === null,
@@ -169,6 +196,10 @@ class TourLeaderController extends Controller
             'latitude' => $data['latitude'],
             'longitude' => $data['longitude'],
             'accuracy' => $data['accuracy'] ?? null,
+            'heading' => $data['heading'] ?? null,
+            'speed' => $data['speed'] ?? null,
+            'client_recorded_at' => $clientRecordedAt,
+            'client_mode' => $data['client_mode'] ?? null,
             'sharing' => true,
             'sharing_until' => now()->addHours(TourLeaderLocation::MAX_HOURS),
             'recorded_at' => now(),
@@ -177,6 +208,12 @@ class TourLeaderController extends Controller
         return response()->json([
             'ok' => true,
             'sharing' => true,
+            'accuracy' => $location->accuracy,
+            'inaccurate' => $location->isInaccurate(),
+            'client_mode' => $location->client_mode,
+            // Pengirim SOS aktif wajib frekuensi maksimum:
+            // klien memakai ini untuk mengabaikan mode hemat.
+            'sos_active' => $this->hasActiveSos($request->user()->id),
             'sharing_until' => $location->sharing_until?->toIso8601String(),
             'sharing_until_label' => $location->sharingUntilLabel(),
         ]);
@@ -195,6 +232,7 @@ class TourLeaderController extends Controller
         return view('tour-leader.sharelock-status', [
             'me' => $request->user(),
             'statuses' => $this->sharelockStatuses(),
+            'activeSos' => $this->activeSosAlerts(),
         ]);
     }
 
@@ -203,25 +241,80 @@ class TourLeaderController extends Controller
         abort_unless($request->user()->hasValidRole(), 403);
 
         return response()->json([
-            'statuses' => $this->sharelockStatuses()->map(fn ($row) => [
-                'user_id' => $row['user']->id,
-                'name' => $row['user']->name,
-                'username' => $row['user']->username,
-                'role' => $row['user']->roleLabel(),
-                'state' => $row['state'],
-                'lat' => $row['lat'],
-                'lng' => $row['lng'],
-                'trip' => $row['trip'],
-                'ago' => $row['recorded_at']?->diffForHumans(),
-                'sos' => $row['sos'],
-            ])->values(),
+            'statuses' => $this->sharelockStatuses()
+                ->map(fn ($row) => $this->statusPayload($row))->values(),
+            // SOS aktif ikut polling yang sama: banner darurat
+            // menyala untuk semua akun login sampai ditangani.
+            'sos' => $this->activeSosAlerts()
+                ->map(fn ($sos) => $this->sosPayload($sos))->values(),
         ]);
     }
 
     /**
+     * API Flutter: status sharelock semua orang, payload sama
+     * persis web. Semua role valid boleh; tamu ditolak
+     * middleware token (401), role tidak valid 403 di sini.
+     */
+    public function apiSharelockStatus(Request $request): JsonResponse
+    {
+        return $this->sharelockStatusJson($request);
+    }
+
+    /**
+     * API Flutter: kirim posisi sharelock sendiri (global,
+     * tanpa trip) untuk tour leader maupun pemantau
+     * (owner/Admin/marketing). Logika sama persis web.
+     */
+    public function apiSharelockLocation(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->hasValidRole(), 403);
+
+        return $this->handleSharelock($request, null);
+    }
+
+    /** API Flutter: matikan sharelock sendiri. */
+    public function apiSharelockStop(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->hasValidRole(), 403);
+
+        return $this->stopOwnSharing($request);
+    }
+
+    /**
+     * Satu baris status untuk JSON web + API. Koordinat,
+     * akurasi, heading, speed, dan foto HANYA untuk yang
+     * nyala/basi; yang mati semua null (posisi terakhir
+     * tidak dibocorkan).
+     */
+    private function statusPayload(array $row): array
+    {
+        $live = $row['state'] !== 'mati';
+
+        return [
+            'user_id' => $row['user']->id,
+            'name' => $row['user']->name,
+            'username' => $row['user']->username,
+            'role' => $row['user']->roleLabel(),
+            'state' => $row['state'],
+            'lat' => $live ? $row['lat'] : null,
+            'lng' => $live ? $row['lng'] : null,
+            'accuracy' => $live ? $row['accuracy'] : null,
+            'heading' => $live ? $row['heading'] : null,
+            'speed' => $live ? $row['speed'] : null,
+            'inaccurate' => $live && $row['inaccurate'],
+            'photo' => $live ? $row['photo'] : null,
+            'client_mode' => $live ? ($row['client_mode'] ?? null) : null,
+            'trip' => $row['trip'],
+            'ago' => $row['recorded_at']?->diffForHumans(),
+            'sos' => $row['sos'],
+        ];
+    }
+
+    /**
      * Satu baris per akun lapangan/kantor (tour leader, owner,
-     * operasional, marketing): state nyala (hijau, kiriman
-     * segar), basi (berbagi tapi >10 menit tanpa kabar), atau
+     * Admin, marketing): state nyala (hijau, kiriman segar dan
+     * akurasi wajar), basi (berbagi tapi >5 menit tanpa kabar
+     * ATAU akurasi GPS >500 m sehingga tidak akurat), atau
      * mati. SOS aktif menandai barisnya.
      */
     private function sharelockStatuses(): \Illuminate\Support\Collection
@@ -247,11 +340,20 @@ class TourLeaderController extends Controller
 
             return [
                 'user' => $person,
-                'state' => ! $loc ? 'mati' : ($loc->isStale() ? 'basi' : 'nyala'),
-                // Koordinat hanya saat sharelock nyala/basi;
-                // yang mati tidak membocorkan posisi terakhir.
+                'state' => ! $loc ? 'mati'
+                    : (($loc->isStale() || $loc->isInaccurate())
+                        ? 'basi' : 'nyala'),
+                // Koordinat + akurasi hanya saat sharelock
+                // nyala/basi; yang mati tidak membocorkan
+                // posisi terakhir.
                 'lat' => $loc ? (float) $loc->latitude : null,
                 'lng' => $loc ? (float) $loc->longitude : null,
+                'accuracy' => $loc?->accuracy,
+                'heading' => $loc?->heading,
+                'speed' => $loc?->speed,
+                'inaccurate' => $loc ? $loc->isInaccurate() : false,
+                'photo' => $loc ? $person->profilePhotoUrl() : null,
+                'client_mode' => $loc?->client_mode,
                 'trip' => $loc?->trip?->name,
                 'recorded_at' => $loc?->recorded_at,
                 'sos' => $sosUserIds->contains($person->id),
@@ -259,37 +361,201 @@ class TourLeaderController extends Controller
         });
     }
 
-    /** Tombol SOS bahaya. */
+    /**
+     * Tombol SOS bahaya per trip (web tour leader). Anti
+     * duplikat: satu SOS aktif per pengirim, kirim lagi
+     * memperbarui posisi/pesan SOS yang sama.
+     */
     public function sos(Request $request, Trip $trip): RedirectResponse|JsonResponse
     {
         $this->assertAssigned($request, $trip);
-        $data = $request->validate([
-            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
-            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
-            'message' => ['nullable', 'string', 'max:255'],
-        ]);
-
-        // Tanpa koordinat dari tombol, pakai posisi sharelock terakhir.
-        if (empty($data['latitude']) || empty($data['longitude'])) {
-            $last = TourLeaderLocation::where('user_id', $request->user()->id)
-                ->where('trip_id', $trip->id)->first();
-            $data['latitude'] = $last?->latitude;
-            $data['longitude'] = $last?->longitude;
-        }
-
-        $sos = SosAlert::create($data + [
-            'user_id' => $request->user()->id,
-            'trip_id' => $trip->id,
-            'status' => 'aktif',
-        ]);
-        AdminNotification::sosCreated($sos);
+        $data = $this->validateSos($request);
+        [$sos] = $this->storeSos($request->user(), $trip->id, $data);
 
         if ($request->expectsJson()) {
-            return response()->json(['ok' => true, 'id' => $sos->id]);
+            return response()->json(['ok' => true, 'id' => $sos->id,
+                'sos' => $this->sosPayload($sos->loadMissing('user', 'trip'))]);
         }
 
         return back()->with('success',
-            'SOS terkirim. Pak Rizal, Teh Syifa, dan Zahran langsung dapat notifikasi.');
+            'SOS terkirim. Pak Rizal, Teh Syifa, dan Zahran langsung dapat '
+            .'notifikasi darurat yang menyala terus sampai SOS ditangani.');
+    }
+
+    /**
+     * API: daftar SOS aktif (belum selesai) untuk semua role
+     * valid — Pak Rizal, Teh Syifa (Admin), Zahran, dan tour
+     * leader lain sama-sama melihatnya. Tamu 401 middleware
+     * token. Belum ada FCM/APNs: aplikasi polling endpoint
+     * ini (atau /api/sharelock/status yang membawa sos sama).
+     */
+    public function apiSosActive(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->hasValidRole(), 403);
+
+        return response()->json([
+            'sos' => $this->activeSosAlerts()
+                ->map(fn ($sos) => $this->sosPayload($sos))->values(),
+        ]);
+    }
+
+    /**
+     * API: kirim SOS global tanpa trip (tour leader maupun
+     * pemantau yang login). Anti duplikat sama seperti web:
+     * satu SOS aktif per pengirim, kirim lagi memperbarui;
+     * SOS yang sudah ditangani lalu dikirim lagi menyala
+     * ulang sebagai aktif dan menotifikasi ulang.
+     */
+    public function apiSosStore(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->hasValidRole(), 403);
+        $data = $this->validateSos($request);
+        [$sos, $created] = $this->storeSos($request->user(), null, $data);
+
+        return response()->json([
+            'ok' => true,
+            'created' => $created,
+            'sos' => $this->sosPayload($sos->loadMissing('user', 'trip')),
+        ], $created ? 201 : 200);
+    }
+
+    /**
+     * API: tandai SOS ditangani. Hanya owner + Admin;
+     * marketing dan tour leader 403. Alarm/banner penerima
+     * berhenti berkedip sesudah ini.
+     */
+    public function apiSosAck(Request $request, SosAlert $sos): JsonResponse
+    {
+        abort_unless($request->user()->canManageField(), 403);
+        if ($sos->status === 'aktif') {
+            $sos->update([
+                'status' => 'ditangani',
+                'acknowledged_by' => $request->user()->id,
+                'acknowledged_at' => now(),
+            ]);
+        }
+
+        return response()->json(['ok' => true,
+            'sos' => $this->sosPayload($sos->loadMissing('user', 'trip'))]);
+    }
+
+    /**
+     * API: batalkan SOS. Pengirim membatalkan SOS-nya sendiri;
+     * owner/Admin juga boleh menyelesaikan SOS siapa pun.
+     * Tour leader/marketing lain 403.
+     */
+    public function apiSosCancel(Request $request, SosAlert $sos): JsonResponse
+    {
+        abort_unless(
+            $sos->user_id === $request->user()->id
+                || $request->user()->canManageField(),
+            403
+        );
+        if ($sos->status !== 'selesai') {
+            $sos->update([
+                'status' => 'selesai',
+                'acknowledged_by' => $sos->acknowledged_by
+                    ?? $request->user()->id,
+                'acknowledged_at' => $sos->acknowledged_at ?? now(),
+                'resolved_at' => now(),
+            ]);
+        }
+
+        return response()->json(['ok' => true,
+            'sos' => $this->sosPayload($sos->loadMissing('user', 'trip'))]);
+    }
+
+    private function validateSos(Request $request): array
+    {
+        return $request->validate([
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'accuracy' => ['nullable', 'numeric', 'between:0,10000'],
+            'message' => ['nullable', 'string', 'max:255'],
+        ]);
+    }
+
+    /**
+     * Inti kirim SOS web + API. Tanpa koordinat dari tombol,
+     * pakai posisi sharelock terakhir pengirim. Notifikasi
+     * hanya pada SOS baru / menyala ulang sesudah ditangani,
+     * bukan tiap pembaruan posisi.
+     *
+     * @return array{0: SosAlert, 1: bool} SOS + baru dibuat?
+     */
+    private function storeSos(User $user, ?int $tripId, array $data): array
+    {
+        if (empty($data['latitude']) || empty($data['longitude'])) {
+            $last = TourLeaderLocation::where('user_id', $user->id)
+                ->when($tripId !== null,
+                    fn ($q) => $q->where('trip_id', $tripId))
+                ->latest('recorded_at')->first();
+            $data['latitude'] = $data['latitude'] ?? $last?->latitude;
+            $data['longitude'] = $data['longitude'] ?? $last?->longitude;
+            $data['accuracy'] = $data['accuracy'] ?? $last?->accuracy;
+        }
+
+        $sos = SosAlert::where('user_id', $user->id)
+            ->where('status', '!=', 'selesai')
+            ->latest()->first();
+        $created = $sos === null;
+        $reactivated = $sos !== null && $sos->status === 'ditangani';
+
+        if ($created) {
+            $sos = new SosAlert(['user_id' => $user->id]);
+        }
+        $sos->fill([
+            'trip_id' => $tripId ?? $sos->trip_id,
+            'latitude' => $data['latitude'] ?? $sos->latitude,
+            'longitude' => $data['longitude'] ?? $sos->longitude,
+            'accuracy' => $data['accuracy'] ?? $sos->accuracy,
+            'message' => filled($data['message'] ?? null)
+                ? $data['message'] : $sos->message,
+            'status' => 'aktif',
+            'acknowledged_by' => $reactivated ? null : $sos->acknowledged_by,
+            'acknowledged_at' => $reactivated ? null : $sos->acknowledged_at,
+            'resolved_at' => null,
+        ])->save();
+
+        if ($created || $reactivated) {
+            AdminNotification::sosCreated($sos);
+        }
+
+        return [$sos, $created];
+    }
+
+    private function hasActiveSos(int $userId): bool
+    {
+        return SosAlert::where('user_id', $userId)
+            ->where('status', 'aktif')->exists();
+    }
+
+    /** SOS belum selesai, terbaru dulu, untuk banner + API. */
+    private function activeSosAlerts(): \Illuminate\Support\Collection
+    {
+        return SosAlert::with('user', 'trip')
+            ->where('status', '!=', 'selesai')->latest()->get();
+    }
+
+    private function sosPayload(SosAlert $sos): array
+    {
+        return [
+            'id' => $sos->id,
+            'user_id' => $sos->user_id,
+            'name' => $sos->user->name,
+            'username' => $sos->user->username,
+            'role' => $sos->user->roleLabel(),
+            'trip_id' => $sos->trip_id,
+            'trip' => $sos->trip?->name,
+            'message' => $sos->message,
+            'lat' => $sos->latitude !== null ? (float) $sos->latitude : null,
+            'lng' => $sos->longitude !== null ? (float) $sos->longitude : null,
+            'accuracy' => $sos->accuracy,
+            'maps' => $sos->mapsUrl(),
+            'status' => $sos->status,
+            'created_at' => $sos->created_at?->toIso8601String(),
+            'ago' => $sos->created_at?->diffForHumans(),
+        ];
     }
 
     /** Laporan biaya: kategori + nominal + bukti foto struk. */
@@ -436,7 +702,7 @@ class TourLeaderController extends Controller
                 'user_id' => $l->user_id,
                 'name' => $l->user->name,
                 'role' => $l->user->roleLabel(),
-                // Pemantau = owner (Pak Rizal) + operasional
+                // Pemantau = owner (Pak Rizal) + Admin
                 // (Teh Syifa) + marketing (Zahran); ketiganya
                 // melihat lokasi TL yang sama.
                 'is_monitor' => $l->user->canMonitor(),
@@ -445,31 +711,21 @@ class TourLeaderController extends Controller
                 'trip' => $l->trip?->name,
                 'lat' => (float) $l->latitude,
                 'lng' => (float) $l->longitude,
+                'accuracy' => $l->accuracy,
+                'heading' => $l->heading,
+                'speed' => $l->speed,
+                'inaccurate' => $l->isInaccurate(),
+                'client_mode' => $l->client_mode,
                 'maps' => $l->mapsUrl(),
-                'stale' => $l->isStale(),
+                'stale' => $l->isStale() || $l->isInaccurate(),
                 'ago' => $l->recorded_at?->diffForHumans(),
                 'sharing_until' => $l->sharing_until?->toIso8601String(),
                 'sharing_until_label' => $l->sharingUntilLabel(),
             ])->values(),
-            'statuses' => $data['statuses']->map(fn ($row) => [
-                'user_id' => $row['user']->id,
-                'name' => $row['user']->name,
-                'username' => $row['user']->username,
-                'role' => $row['user']->roleLabel(),
-                'state' => $row['state'],
-                'trip' => $row['trip'],
-                'ago' => $row['recorded_at']?->diffForHumans(),
-                'sos' => $row['sos'],
-            ])->values(),
-            'sos' => $data['activeSos']->map(fn ($s) => [
-                'id' => $s->id,
-                'name' => $s->user->name,
-                'trip' => $s->trip?->name,
-                'message' => $s->message,
-                'maps' => $s->mapsUrl(),
-                'status' => $s->status,
-                'ago' => $s->created_at->diffForHumans(),
-            ])->values(),
+            'statuses' => $data['statuses']
+                ->map(fn ($row) => $this->statusPayload($row))->values(),
+            'sos' => $data['activeSos']
+                ->map(fn ($sos) => $this->sosPayload($sos))->values(),
         ]);
     }
 

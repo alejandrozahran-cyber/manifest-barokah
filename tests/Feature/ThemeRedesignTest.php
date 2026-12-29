@@ -62,8 +62,9 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('theme-animating', false)
             ->assertSee('sidebar-extra', false)
             ->assertSee('nav-toggle-lainnya', false)
-            ->assertSee('Ringkasan operasional keseluruhan')
-            ->assertDontSee('Ringkasan operasional hari ini')
+            ->assertSee('Ringkasan Admin keseluruhan')
+            ->assertDontSee('Ringkasan Admin hari ini')
+            ->assertDontSee('Ringkasan operasional')
             ->assertSee('Belum ada keberangkatan terdekat');
 
         // Island React CDN dihapus (CSP script-src 'self'):

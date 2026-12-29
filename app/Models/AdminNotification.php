@@ -206,7 +206,7 @@ class AdminNotification extends Model
         ]);
     }
 
-    /** SOS tour leader: masuk kotak operasional + owner (Pak Rizal). */
+    /** SOS: masuk kotak Pak Rizal (owner), Teh Syifa (Admin), Zahran. */
     public static function sosCreated(SosAlert $sos): void
     {
         if (! static::ready() || static::$suppress) {
@@ -221,9 +221,14 @@ class AdminNotification extends Model
             'url' => route('pantau.index'),
             'trip_id' => $sos->trip_id,
             'participant_id' => null,
-            'dedupe_key' => 'sos:'.$sos->id,
+            // Per kejadian: SOS yang diaktifkan lagi sesudah
+            // ditangani harus menotifikasi ulang, bukan kena
+            // dedupe kejadian pertama.
+            'dedupe_key' => 'sos:'.$sos->id.':'.now()->format('YmdHisu'),
             // SOS sampai ke tiga pemantau: Pak Rizal (owner),
-            // Teh Syifa (operasional), Zahran (marketing).
+            // Teh Syifa (Admin), Zahran (marketing). Tour
+            // leader lain melihat banner darurat via polling
+            // status sharelock/API SOS aktif.
         ], ['operasional', 'owner', 'marketing']);
     }
 

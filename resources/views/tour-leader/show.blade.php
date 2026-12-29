@@ -9,15 +9,24 @@
 
 <div class="card" style="margin:12px 0;border:2px solid #e11d48">
     <strong style="color:#e11d48">Darurat?</strong>
-    <p class="muted">Tekan SOS, Pak Rizal, Teh Syifa, dan Zahran langsung dapat notifikasi beserta lokasimu.</p>
-    <form method="POST" action="{{ route('tour-leader.sos', $trip) }}" id="sos-form"
-          onsubmit="return confirm('Kirim SOS darurat sekarang?')">
+    <p class="muted">Tahan tombol SOS 2 detik: Pak Rizal, Teh Syifa, dan Zahran
+    langsung dapat notifikasi darurat yang menyala terus sampai ditangani,
+    beserta lokasimu. Tekan-tahan mencegah SOS terkirim karena salah tekan.</p>
+    <form method="POST" action="{{ route('tour-leader.sos', $trip) }}" id="sos-form">
         @csrf
         <input type="hidden" name="latitude" id="sos-lat">
         <input type="hidden" name="longitude" id="sos-lng">
+        <input type="hidden" name="accuracy" id="sos-accuracy">
         <label for="sos-message">Keterangan (opsional)</label>
         <input id="sos-message" name="message" maxlength="255" placeholder="cth. bus mogok, peserta sakit">
-        <button type="submit" style="margin-top:12px;width:100%;padding:18px;border:0;border-radius:16px;background:#e11d48;color:#fff;font-size:22px;font-weight:800;cursor:pointer">🆘 SOS</button>
+        <button type="button" id="sos-hold-btn" aria-describedby="sos-hold-hint"
+                style="position:relative;overflow:hidden;margin-top:12px;width:100%;padding:18px;border:0;border-radius:16px;background:#e11d48;color:#fff;font-size:22px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none">
+            <span id="sos-hold-fill" aria-hidden="true"
+                  style="position:absolute;inset:0;width:0;background:rgba(255,255,255,.38)"></span>
+            <span style="position:relative">🆘 SOS — tahan 2 detik</span>
+        </button>
+        <p class="muted" id="sos-hold-hint">Tekan dan tahan tombol sampai penuh
+        untuk mengirim SOS. Lepas sebelum penuh = batal.</p>
     </form>
 </div>
 
@@ -29,6 +38,7 @@
         'stopUrl' => route('tour-leader.location.stop', $trip),
         'shareActive' => $location && $location->isSharingActive(),
         'shareAgo' => $location?->recorded_at?->diffForHumans(),
+        'shareSosActive' => $mySosActive ?? false,
     ])
 </div>
 
@@ -107,13 +117,62 @@
 </div>
 
 <script>
-// Siapkan koordinat SOS sejak halaman dibuka.
+// Siapkan koordinat + akurasi SOS sejak halaman dibuka,
+// dan tekan-tahan 2 detik sebagai anti salah tekan.
 (function () {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(function (pos) {
-        document.getElementById('sos-lat').value = pos.coords.latitude;
-        document.getElementById('sos-lng').value = pos.coords.longitude;
-    }, function () {}, {maximumAge: 60000});
+    if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(function (pos) {
+            document.getElementById('sos-lat').value = pos.coords.latitude;
+            document.getElementById('sos-lng').value = pos.coords.longitude;
+            document.getElementById('sos-accuracy').value = pos.coords.accuracy;
+        }, function () {},
+        {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
+    }
+    var form = document.getElementById('sos-form');
+    var button = document.getElementById('sos-hold-btn');
+    var fill = document.getElementById('sos-hold-fill');
+    if (!form || !button || !fill) return;
+    var holdMs = 2000, startedAt = 0, frame = null, sent = false;
+    function cancelHold() {
+        if (frame) cancelAnimationFrame(frame);
+        frame = null;
+        startedAt = 0;
+        fill.style.width = '0';
+    }
+    function tick() {
+        var progress = Math.min((Date.now() - startedAt) / holdMs, 1);
+        fill.style.width = (progress * 100) + '%';
+        if (progress >= 1) {
+            if (!sent) {
+                sent = true;
+                button.disabled = true;
+                form.submit();
+            }
+            return;
+        }
+        frame = requestAnimationFrame(tick);
+    }
+    function startHold(event) {
+        if (sent || startedAt) return;
+        if (event) event.preventDefault();
+        startedAt = Date.now();
+        frame = requestAnimationFrame(tick);
+    }
+    button.addEventListener('pointerdown', startHold);
+    button.addEventListener('pointerup', cancelHold);
+    button.addEventListener('pointerleave', cancelHold);
+    button.addEventListener('pointercancel', cancelHold);
+    button.addEventListener('contextmenu', function (event) {
+        event.preventDefault();
+    });
+    button.addEventListener('keydown', function (event) {
+        if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) {
+            startHold(event);
+        }
+    });
+    button.addEventListener('keyup', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') cancelHold();
+    });
 })();
 </script>
 @endsection

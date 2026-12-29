@@ -4,6 +4,25 @@
          pengingat posting) + pasang ulang jadwal sesudah restart. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- SOS darurat lapangan: notifikasi alarm ongoing yang
+         tidak bisa digeser penerima + fullScreenIntent (layar
+         merah penuh, termasuk saat HP terkunci) + getar pola
+         panjang. Android 14+ membatasi USE_FULL_SCREEN_INTENT
+         untuk aplikasi telepon/alarm; aplikasi lain butuh izin
+         pengguna di pengaturan (layar SOS menyediakan tombolnya,
+         tanpa izin alarm tetap ongoing + berbunyi). WAKE_LOCK
+         tidak ditambah: fullScreenIntent yang membangunkan layar,
+         bukan wake lock parsial. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- Sharelock Lapangan: lokasi presisi (pin akurat) + foreground
+         service lokasi geolocator agar posisi tetap terkirim saat
+         aplikasi di latar belakang (notifikasi Sharelock tampil).
+         FOREGROUND_SERVICE_LOCATION wajib sejak Android 14. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

@@ -41,7 +41,7 @@
         <span class="eyebrow">Barokah Tour Indonesia</span>
         <h1>Halo, {{ auth()->user()->name }}</h1>
         {{-- Angka di bawah adalah total keseluruhan, bukan hanya hari ini. --}}
-        <p class="muted">Ringkasan operasional keseluruhan (semua trip). Pilih menu di bawah untuk mulai kerja.</p>
+        <p class="muted">Ringkasan Admin keseluruhan (semua trip). Pilih menu di bawah untuk mulai kerja.</p>
     </div>
     <a class="btn" href="{{ route('trips.create') }}">+ Trip Baru</a>
 </div>

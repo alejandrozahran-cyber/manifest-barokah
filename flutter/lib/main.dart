@@ -14,6 +14,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'sharelock_page.dart';
+import 'sos_darurat.dart';
 
 
 // Barokah Manifest — Flutter, tema terang premium (latar putih/abu sangat
@@ -325,23 +327,66 @@ final navigatorKey = GlobalKey<NavigatorState>();
 
 /// Role akun yang login (dari server, login + GET /api/me):
 /// 'marketing' = HANYA Digital Marketing (adminzahran);
-/// 'operasional' = semua operasional tanpa marketing (adminsyifa).
+/// 'operasional' = Admin (adminsyifa/Teh Syifa — label tampil
+/// "Admin", bukan "Operasional");
+/// 'owner' = Pak Rizal, pantau Sharelock saja di aplikasi;
+/// 'tour_leader' = kru lapangan, Sharelock saja di aplikasi.
 /// Server tetap menegakkan role di API; ini hanya tampilan/muat data.
 ///
 /// Fail-safe: belum login / role kosong / role tidak dikenal =
-/// null, TIDAK PERNAH dianggap operasional. Layar hanya dibuka
+/// null, TIDAK PERNAH dianggap Admin. Layar hanya dibuka
 /// setelah role valid dari server atau cache ber-role valid.
 String? peranPengguna;
+
+/// Username akun yang login (dari respons login / GET /api/me).
+/// Dipakai SOS darurat untuk membedakan SOS sendiri (status
+/// terkirim + tombol batalkan) dari SOS orang lain (alarm
+/// menyala terus). Kosong pada login cache offline; manager SOS
+/// meresolusinya sekali dari /api/me.
+String? usernamePengguna;
 bool get hanyaMarketing => peranPengguna == 'marketing';
 bool get hanyaOperasional => peranPengguna == 'operasional';
-bool get peranValid => hanyaMarketing || hanyaOperasional;
+bool get hanyaOwner => peranPengguna == 'owner';
+bool get hanyaTourLeader => peranPengguna == 'tour_leader';
+bool get peranValid =>
+    hanyaMarketing || hanyaOperasional || hanyaOwner || hanyaTourLeader;
 
-/// Parse role mentah (trim + huruf kecil); di luar dua role sah
-/// hasilnya null (tidak valid), bukan default operasional.
+/// Parse role mentah (trim + huruf kecil); di luar empat role sah
+/// hasilnya null (tidak valid), bukan default Admin.
 String? parsePeran(dynamic mentah) {
   final r = '${mentah ?? ''}'.trim().toLowerCase();
-  return (r == 'marketing' || r == 'operasional') ? r : null;
+  return const {'marketing', 'operasional', 'owner', 'tour_leader'}
+          .contains(r)
+      ? r
+      : null;
 }
+
+/// Label tampil role untuk semua teks UI. Nilai internal server
+/// tetap 'operasional', yang tampil "Admin" (Teh Syifa itu Admin).
+String labelPeranTampil(dynamic mentah) =>
+    switch (parsePeran(mentah) ?? '${mentah ?? ''}'.trim().toLowerCase()) {
+      'operasional' => 'Admin',
+      'marketing' => 'Digital Marketing',
+      'owner' => 'Owner',
+      'tour_leader' => 'Tour Leader',
+      _ => '—',
+    };
+
+/// Halaman Sharelock dengan akses API lewat ApiClient yang sama
+/// (token Bearer + host terkunci); sharelock_page.dart tidak
+/// mengimpor main.dart agar tidak circular.
+Widget halamanSharelock(
+        {bool dariTab = false, double? fokusLat, double? fokusLng}) =>
+    SharelockPage(
+      get: ApiClient.get,
+      post: (path, body) => ApiClient.post(path, body),
+      peranLabel: labelPeranTampil(peranPengguna),
+      peran: peranPengguna,
+      username: usernamePengguna,
+      dariTab: dariTab,
+      fokusLat: fokusLat,
+      fokusLng: fokusLng,
+    );
 
 /// Terapkan role dari payload user server. Role hilang/tidak
 /// dikenal ME-RESET peran lama (bukan memakai sisa akun sebelumnya)
@@ -349,6 +394,8 @@ String? parsePeran(dynamic mentah) {
 /// jelas, bukan masuk Shell dengan peran tebakan.
 bool terapkanPeran(dynamic user) {
   peranPengguna = user is Map ? parsePeran(user['role']) : null;
+  final u = user is Map ? '${user['username'] ?? ''}'.trim() : '';
+  usernamePengguna = u.isEmpty ? null : u;
   return peranValid;
 }
 
@@ -475,6 +522,10 @@ bool _sedangKeLogin = false;
 /// antar-akun. Dipakai logout, 401 global, dan ganti password.
 void bersihkanStateSesi() {
   peranPengguna = null;
+  usernamePengguna = null;
+  // Polling SOS berhenti + alarm/layar SOS lokal dibersihkan
+  // (SOS di server tidak ikut dibatalkan).
+  SosDaruratManager.berhenti();
   dataDariCacheOffline = false;
   _snapTerakhir = null;
   unawaited(hapusLogErrorLokal());
@@ -529,6 +580,14 @@ void bersihkanStateSesi() {
       baris1: '🎯 Konten terjadwal minggu ini: $terjadwal',
       baris2: '✅ Sudah posting minggu ini: $terposting',
       baris3: '💡 Ide belum dipakai: $ideBelum',
+    );
+  }
+  if (peran == 'owner' || peran == 'tour_leader') {
+    return (
+      judul: judul,
+      baris1: '📍 Pantau Sharelock Lapangan',
+      baris2: 'Ketuk untuk membuka peta posisi tim',
+      baris3: '',
     );
   }
   if (peran == 'operasional') {
@@ -1982,6 +2041,12 @@ Future<void> _muatDataLiveInternal({Set<String>? hanya}) async {
   if (!peranValid) {
     throw const ApiException(pesanPeranTidakValid, statusCode: 403);
   }
+  if (hanyaOwner || hanyaTourLeader) {
+    // Owner/Tour Leader di aplikasi hanya Sharelock (dimuat
+    // SharelockPage sendiri). Endpoint Admin/marketing TIDAK
+    // disentuh sama sekali (server 403 untuk role ini).
+    return;
+  }
   if (hanyaMarketing) {
     // Akun marketing: HANYA data Digital Marketing yang dimuat.
     // Endpoint operasional tidak disentuh sama sekali (server 403).
@@ -2087,6 +2152,8 @@ Future<void> _muatSebagian(Set<String> bagian, {String tokenAwal = ''}) async {
   if (!peranValid) {
     throw const ApiException(pesanPeranTidakValid, statusCode: 403);
   }
+  // Owner/Tour Leader tidak punya bagian data Admin/marketing.
+  if (hanyaOwner || hanyaTourLeader) return;
   bagian = hanyaMarketing
       ? bagian.intersection({'marketing'})
       : bagian.difference({'marketing'});
@@ -2706,7 +2773,7 @@ class _LoginScreenState extends State<LoginScreen>
                 Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('Log in', style: cardTitle),
                   const SizedBox(height: 4),
-                  Text('Masuk sebagai admin Barokah Tour Indonesia.', style: sub),
+                  Text('Masuk dengan akun Barokah Tour Indonesia Anda.', style: sub),
                   const SizedBox(height: 14),
                   _field(username, 'Username', CupertinoIcons.person),
                   const SizedBox(height: 12),
@@ -2716,13 +2783,13 @@ class _LoginScreenState extends State<LoginScreen>
                     child: CupertinoButton(
                       color: azure, borderRadius: BorderRadius.circular(16),
                       onPressed: sibuk ? null : masuk,
-                      child: Text(sibuk ? 'Memproses…' : 'Masuk sebagai Admin',
+                      child: Text(sibuk ? 'Memproses…' : 'Masuk',
                           style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
                     )),
                   const SizedBox(height: 10),
                   Text(_cekSesi
                           ? 'Terhubung ke manifest.barokahevent.com.\nMemeriksa sesi tersimpan…'
-                          : 'Terhubung ke manifest.barokahevent.com.\nMasuk dengan akun admin Anda.',
+                          : 'Terhubung ke manifest.barokahevent.com.\nMasuk dengan akun Anda.',
                       textAlign: TextAlign.center, style: sub),
                 ])),
               ]),
@@ -2798,14 +2865,43 @@ class Shell extends StatefulWidget {
 }
 class _ShellState extends State<Shell> {
   int idx = 0;
+  @override
+  void initState() {
+    super.initState();
+    // SOS darurat: polling global selama aplikasi terbuka/login
+    // untuk SEMUA role (Owner, Admin, Digital Marketing, tour
+    // leader). Alarm penerima menyala terus sampai ditangani
+    // Owner/Admin atau dibatalkan pengirim; berhenti saat
+    // logout/401 (bersihkanStateSesi) atau Shell dispose.
+    if (peranValid) {
+      SosDaruratManager.mulai(
+        get: ApiClient.get,
+        post: (path, body) => ApiClient.post(path, body),
+        peran: () => peranPengguna,
+        username: () => usernamePengguna,
+        navigatorKey: navigatorKey,
+        halamanPeta: (sos) =>
+            halamanSharelock(fokusLat: sos.lat, fokusLng: sos.lng),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    SosDaruratManager.berhenti();
+    super.dispose();
+  }
   final _pernahDibuka = <int>{0};
   // Tab sesuai role: marketing hanya Digital Marketing + Lainnya
-  // (akun/pengaturan); operasional tanpa tab marketing.
+  // (akun/pengaturan); Admin tanpa tab marketing; Owner & Tour
+  // Leader tab utamanya Sharelock + Lainnya (akun/pengaturan).
   List<Widget> get pages => !peranValid
       ? const [PeranTidakValidPage()]
       : hanyaMarketing
           ? const [MarketingPage(), LainnyaPage()]
-          : const [DashboardPage(), TripPage(), ManifestPage(), ReminderPage(), LainnyaPage()];
+          : (hanyaOwner || hanyaTourLeader)
+              ? [halamanSharelock(dariTab: true), const LainnyaPage()]
+              : const [DashboardPage(), TripPage(), ManifestPage(), ReminderPage(), LainnyaPage()];
   List<(IconData, String)> get items => !peranValid
       ? const [
           (CupertinoIcons.lock_shield_fill, 'Akses'),
@@ -2815,7 +2911,12 @@ class _ShellState extends State<Shell> {
               (CupertinoIcons.speaker_2_fill, 'Marketing'),
               (CupertinoIcons.ellipsis_circle_fill, 'Lainnya'),
             ]
-          : const [
+          : (hanyaOwner || hanyaTourLeader)
+              ? const [
+                  (CupertinoIcons.location_solid, 'Sharelock'),
+                  (CupertinoIcons.ellipsis_circle_fill, 'Lainnya'),
+                ]
+              : const [
           (CupertinoIcons.square_grid_2x2_fill, 'Beranda'),
           (CupertinoIcons.bus, 'Trip'),
           (CupertinoIcons.person_2_fill, 'Peserta'),
@@ -15239,9 +15340,15 @@ class _LainnyaPageState extends State<LainnyaPage> {
         padding: const EdgeInsets.only(bottom: 120), children: [
       pageHeader(context, 'Lainnya', hanyaMarketing
           ? 'Digital Marketing & pengaturan akun'
-          : 'Laporan, operasional & pengaturan'),
+          : hanyaOperasional
+              ? 'Laporan, Admin & pengaturan'
+              : 'Sharelock & pengaturan akun'),
       const SizedBox(height: 10),
-      _menu(context, CupertinoIcons.search, 'Pencarian Global',
+      // Sharelock untuk semua role (Owner/TL juga tab utama).
+      _menu(context, CupertinoIcons.location_solid, 'Sharelock Lapangan',
+          'Peta satelit 3D posisi tim + nyalakan sharelock saya',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => halamanSharelock()))),
+      if (hanyaMarketing || hanyaOperasional) _menu(context, CupertinoIcons.search, 'Pencarian Global',
           hanyaMarketing
               ? 'Cari konten atau ide dalam satu kolom'
               : 'Cari trip, peserta, atau invoice dalam satu kolom',
@@ -15279,7 +15386,7 @@ class _LainnyaPageState extends State<LainnyaPage> {
           'Riwayat aktivitas admin di server: pembayaran, refund, backup, dan lainnya',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const AuditLogPage()))),
       _menu(context, CupertinoIcons.lock_rotation, 'Ganti Password',
-          'Ganti password akun admin yang sedang login',
+          'Ganti password akun yang sedang login',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const GantiPasswordPage()))),
       if (hanyaOperasional) _menu(context, CupertinoIcons.bus, 'Denah Duduk',
           'Pilih trip asli: preset bus/Hiace/custom 1-100, kursi terisi terlihat, bagikan link/WA',
@@ -15332,7 +15439,7 @@ class _LainnyaPageState extends State<LainnyaPage> {
               'Server terkunci ke ${ApiClient.defaultBaseUrl}. '
               'Tidak ada pengaturan ganti URL di aplikasi ini.')),
       _menu(context, CupertinoIcons.square_arrow_right, 'Logout',
-          'Keluar dari akun admin di HP ini; token dicabut di server',
+          'Keluar dari akun di HP ini; token dicabut di server',
           onTap: () => _logout(context)),
       Padding(padding: const EdgeInsets.all(18),
         child: Center(child: Text('Barokah Manifest • Barokah Tour Indonesia\nIngat Liburan, Ingat Barokah Tour Indonesia!',
@@ -20867,7 +20974,7 @@ class _GantiPasswordPageState extends State<GantiPasswordPage> {
     final yakin = await konfirmasi(
       context,
       'Ganti password?',
-      'Password akun admin diganti sekarang. Setelah berhasil, Anda akan '
+      'Password akun Anda diganti sekarang. Setelah berhasil, Anda akan '
           'dikeluarkan dari aplikasi ini dan harus LOGIN ULANG dengan '
           'password baru. Sesi di HP lain juga mungkin diminta login ulang.',
       labelYa: 'Ya, Ganti Password',
@@ -20917,7 +21024,7 @@ class _GantiPasswordPageState extends State<GantiPasswordPage> {
     return halamanTurunan(
       context,
       'Ganti Password',
-      'Untuk akun admin yang sedang login',
+      'Untuk akun yang sedang login',
       ListView(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
         children: [

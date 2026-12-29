@@ -3,6 +3,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:barokah_manifest/main.dart';
+import 'package:barokah_manifest/sharelock_page.dart';
+import 'package:barokah_manifest/sos_darurat.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -2261,6 +2263,8 @@ void main() {
     addTearDown(() => peranPengguna = null);
     expect(parsePeran('marketing'), 'marketing');
     expect(parsePeran(' Operasional '), 'operasional');
+    expect(parsePeran('owner'), 'owner');
+    expect(parsePeran(' Tour_Leader '), 'tour_leader');
     expect(parsePeran(''), isNull);
     expect(parsePeran(null), isNull);
     expect(parsePeran('admin'), isNull);
@@ -2274,6 +2278,44 @@ void main() {
     expect(terapkanPeran({}), isFalse);
     expect(peranPengguna, isNull);
     expect(terapkanPeran(null), isFalse);
+
+    // Owner/Tour Leader sah (tab Sharelock), getter-nya tepat.
+    expect(terapkanPeran({'role': 'owner'}), isTrue);
+    expect(hanyaOwner, isTrue);
+    expect(hanyaTourLeader, isFalse);
+    expect(peranValid, isTrue);
+    expect(terapkanPeran({'role': 'tour_leader'}), isTrue);
+    expect(hanyaTourLeader, isTrue);
+    expect(hanyaOperasional, isFalse);
+
+    // Label tampil: operasional = Admin (Teh Syifa), bukan
+    // "Operasional"; label server yang sudah jadi tetap utuh.
+    expect(labelPeranTampil('operasional'), 'Admin');
+    expect(labelPeranTampil('marketing'), 'Digital Marketing');
+    expect(labelPeranTampil('owner'), 'Owner');
+    expect(labelPeranTampil('tour_leader'), 'Tour Leader');
+    expect(labelRoleSharelock('operasional'), 'Admin');
+    expect(labelRoleSharelock('Admin'), 'Admin');
+    expect(labelRoleSharelock('Tour Leader'), 'Tour Leader');
+  });
+
+  testWidgets('Role owner: Lainnya ada Sharelock, tanpa menu Admin',
+      (tester) async {
+    tester.view.physicalSize = const Size(1080, 2600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    peranPengguna = 'owner';
+    addTearDown(() => peranPengguna = null);
+    await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: LainnyaPage())));
+    expect(find.text('Sharelock Lapangan'), findsOneWidget);
+    expect(find.text('Sharelock & pengaturan akun'), findsOneWidget);
+    expect(find.text('Pencarian Global'), findsNothing);
+    expect(find.text('Invoice'), findsNothing);
+    expect(find.text('Digital Marketing'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Logout'), 300);
+    expect(find.text('Ganti Password'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   test('Muat marketing gagal: data lama dipertahankan, cache tidak ditimpa',
@@ -2552,5 +2594,115 @@ void main() {
     await tester.pumpWidget(
         MaterialApp(home: Scaffold(body: liveBadge())));
     expect(find.text('Data server live'), findsNothing);
+  });
+
+  test('SOS: parsing aktif, label Admin, hak tangani/batalkan', () {
+    final daftar = parseSosAktif({
+      'sos': [
+        {
+          'id': 7,
+          'name': 'Kang Asep',
+          'username': 'asep',
+          'role': 'tour_leader',
+          'trip': 'Pangalengan',
+          'message': 'Ban pecah',
+          'lat': -7.1,
+          'lng': '107,5',
+          'accuracy': 12.4,
+          'ago': 125,
+          'created_at': '2026-12-29T10:00:00+07:00',
+          'status': 'active',
+          'whatsapp': '0812-3456-7890',
+        },
+        // Sudah ditangani/dibatalkan tidak boleh menyalakan alarm.
+        {'id': 8, 'name': 'Selesai', 'username': 'risman',
+         'status': 'acknowledged'},
+        {'id': 9, 'name': 'Batal', 'username': 'sahrul',
+         'status': 'cancelled'},
+        'bukan map',
+        {'id': 0, 'name': 'Tanpa id', 'status': 'active'},
+      ],
+    });
+    expect(daftar, hasLength(1));
+    final sos = daftar.single;
+    expect(sos.name, 'Kang Asep');
+    expect(sos.roleLabel, 'Tour Leader');
+    expect(sos.lng, 107.5);
+    expect(sos.agoTeks, '2 mnt lalu');
+    expect(sos.milikSendiri('ASEP'), isTrue);
+    expect(sos.bolehDibatalkanOleh('asep'), isTrue);
+    expect(sos.bolehDibatalkanOleh('risman'), isFalse);
+    expect(sos.bolehDibatalkanOleh(null), isFalse);
+    expect(uriWaSos(sos).toString(), contains('wa.me/6281234567890'));
+    expect(uriTeleponSos(sos).toString(), 'tel:+6281234567890');
+
+    // Label tampil: operasional selalu Admin.
+    expect(labelRoleSos('operasional'), 'Admin');
+    expect(labelRoleSos('Admin'), 'Admin');
+    expect(labelRoleSos('owner'), 'Owner');
+
+    // Tangani (ack) hanya Owner/Admin; marketing/TL tidak bisa
+    // mematikan alarm.
+    expect(sosBolehTangani('owner'), isTrue);
+    expect(sosBolehTangani('operasional'), isTrue);
+    expect(sosBolehTangani('marketing'), isFalse);
+    expect(sosBolehTangani('tour_leader'), isFalse);
+    expect(sosBolehTangani(null), isFalse);
+
+    expect(parseSosAktif({'sos': []}), isEmpty);
+    expect(parseSosAktif(null), isEmpty);
+    expect(parseSosAktif({'lain': 1}), isEmpty);
+  });
+
+  testWidgets('SOS: layar merah penerima tanpa tombol tutup/matikan',
+      (tester) async {
+    tester.view.physicalSize = const Size(900, 1700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(() {
+      SosDaruratManager.aktif.value = const [];
+      SosDaruratManager.izin.value = null;
+    });
+    SosDaruratManager.aktif.value = [
+      const SosDarurat(
+        id: 7, name: 'Kang Asep', username: 'asep',
+        roleMentah: 'tour_leader', trip: 'Pangalengan',
+        message: 'Ban pecah', lat: -7.1, lng: 107.5,
+        accuracy: 12, agoTeks: '2 mnt lalu', createdAt: '',
+        status: 'active', whatsapp: '081234567890',
+      ),
+    ];
+    Widget layar(String peran, String username) => MaterialApp(
+          home: LayarSosDarurat(
+            peran: () => peran,
+            username: () => username,
+            onTangani: (_) async {},
+            onBatalkan: (_) async {},
+            onLihatPeta: (_, __) {},
+          ),
+        );
+
+    // Marketing penerima: tidak ada Tangani, tidak ada
+    // Tutup/Batalkan; hanya peta/telepon/WA + menunggu.
+    await tester.pumpWidget(layar('marketing', 'adminzahran'));
+    expect(find.text('SOS DARURAT'), findsOneWidget);
+    expect(find.text('Kang Asep'), findsOneWidget);
+    expect(find.textContaining('tidak bisa'), findsWidgets);
+    expect(find.textContaining('Sudah Ditangani'), findsNothing);
+    expect(find.text('Batalkan SOS Saya'), findsNothing);
+    expect(find.text('Tutup'), findsNothing);
+    expect(find.text('Lihat Peta'), findsOneWidget);
+    expect(find.text('Telepon'), findsOneWidget);
+    expect(find.text('WhatsApp'), findsOneWidget);
+
+    // Admin penerima: tombol Tangani tampil.
+    await tester.pumpWidget(layar('operasional', 'adminsyifa'));
+    expect(find.textContaining('Sudah Ditangani'), findsOneWidget);
+    expect(find.text('Batalkan SOS Saya'), findsNothing);
+
+    // Pengirim sendiri: tombol Batalkan, bukan Tangani.
+    await tester.pumpWidget(layar('tour_leader', 'asep'));
+    expect(find.text('Batalkan SOS Saya'), findsOneWidget);
+    expect(find.textContaining('Sudah Ditangani'), findsNothing);
   });
 }

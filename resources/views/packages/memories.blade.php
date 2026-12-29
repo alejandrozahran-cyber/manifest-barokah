@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title','Memori Elena Travel ✈️')
 @section('content')
-<span class="eyebrow">Operasional</span>
+<span class="eyebrow">Admin</span>
 <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
 <img src="{{ asset('images/elena-travel.svg') }}" alt="Elena Travel ✈️" width="72" height="72" loading="lazy" decoding="async" style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:3px solid #fff;box-shadow:0 8px 20px rgba(0,110,180,.25)">
 <h1 style="margin:0">Memori Elena Travel ✈️</h1>
@@ -22,7 +22,7 @@
 <option value="deal_history">Riwayat paket deal</option>
 </select>
 <select name="scope" required>
-<option value="organization">Organisasi (semua operasional)</option>
+<option value="organization">Organisasi (semua Admin)</option>
 <option value="user">Saya saja</option>
 </select>
 </div>

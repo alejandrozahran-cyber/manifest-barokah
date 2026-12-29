@@ -19,13 +19,15 @@ use App\Http\Controllers\Api\SeatMapController;
 use App\Http\Controllers\Api\TempleController;
 use App\Http\Controllers\Api\TrashController;
 use App\Http\Controllers\Api\TripController;
+use App\Http\Controllers\TourLeaderController;
 use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
 | API Barokah Manifest (aplikasi Flutter)
 | Role: marketing = hanya Digital Marketing (adminzahran);
-| operasional = semua operasional tanpa marketing (adminsyifa).
+| Admin (adminsyifa, role internal operasional) = semua
+| urusan Admin tanpa marketing.
 | Me/logout/ganti password/token sendiri boleh kedua role.
 |--------------------------------------------------------------------------
 | Login mengembalikan token Bearer; semua endpoint lain wajib mengirim
@@ -43,6 +45,31 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
     Route::post('/logout', [AuthController::class, 'logout'])->name('api.logout');
     Route::post('/change-password', [AuthController::class, 'changePassword'])
         ->middleware('throttle:change-password')->name('api.changePassword');
+
+    // Sharelock aplikasi: SEMUA role valid (tour leader, owner,
+    // Admin, marketing) melihat status semua orang dan mengirim
+    // posisi sendiri; tamu ditolak api.token (401). Payload
+    // status sama persis web: koordinat/akurasi/foto hanya
+    // yang nyala/basi, yang mati null.
+    Route::get('/sharelock/status', [TourLeaderController::class, 'apiSharelockStatus'])
+        ->name('api.sharelock.status');
+    Route::post('/sharelock/location', [TourLeaderController::class, 'apiSharelockLocation'])
+        ->middleware('throttle:120,1')->name('api.sharelock.location');
+    Route::post('/sharelock/stop', [TourLeaderController::class, 'apiSharelockStop'])
+        ->name('api.sharelock.stop');
+
+    // SOS darurat aplikasi: semua role valid melihat SOS aktif
+    // dan mengirim SOS sendiri; ack hanya owner/Admin,
+    // cancel pengirim sendiri atau owner/Admin (controller).
+    // Belum ada FCM/APNs: aplikasi polling /sos/active.
+    Route::get('/sos/active', [TourLeaderController::class, 'apiSosActive'])
+        ->name('api.sos.active');
+    Route::post('/sos', [TourLeaderController::class, 'apiSosStore'])
+        ->middleware('throttle:60,1')->name('api.sos.store');
+    Route::post('/sos/{sos}/ack', [TourLeaderController::class, 'apiSosAck'])
+        ->whereNumber('sos')->name('api.sos.ack');
+    Route::post('/sos/{sos}/cancel', [TourLeaderController::class, 'apiSosCancel'])
+        ->whereNumber('sos')->name('api.sos.cancel');
 
     Route::middleware('role:operasional')->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('api.audit-log.index');

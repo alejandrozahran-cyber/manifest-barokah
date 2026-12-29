@@ -12,7 +12,7 @@
     <div class="row" style="justify-content:center;margin-top:18px">
         @auth
             {{-- Tombol mengikuti role: marketing tidak diarahkan ke
-                 halaman operasional yang pasti menolaknya. --}}
+                 halaman Admin yang pasti menolaknya. --}}
             @if (auth()->user()->isMarketing())
                 <a class="btn" href="{{ route('marketing.index') }}">Ke Pusat Konten</a>
                 <a class="btn ghost" href="{{ route('marketing.ideas.index') }}">Ke Bank Ide</a>

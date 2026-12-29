@@ -27,12 +27,33 @@ class TourLeaderLocation extends Model
     /** @deprecated Klien lama; durasi tidak lagi dipilih pengguna. */
     public const DURATION_OPTIONS = [72];
 
+    /**
+     * Akurasi GPS lebih buruk dari ini (meter) dianggap tidak
+     * akurat: pin kuning + label "GPS tidak akurat", state
+     * basi walau kiriman segar. Posisi tetap disimpan supaya
+     * SOS/pemantau tahu perkiraan kasarnya.
+     */
+    public const INACCURATE_METERS = 500;
+
+    /**
+     * Ambang basi: >5 menit tanpa kabar. Heartbeat hemat
+     * baterai saat diam 90 detik, jauh di bawah ambang ini,
+     * jadi mode hemat tetap tampil nyala; basi hanya bila
+     * halaman ditutup/HP mati/sinyal hilang >5 menit.
+     */
+    public const STALE_MINUTES = 5;
+
     protected $fillable = [
         'user_id', 'trip_id', 'latitude', 'longitude',
-        'accuracy', 'sharing', 'sharing_until', 'recorded_at',
+        'accuracy', 'heading', 'speed', 'client_recorded_at',
+        'client_mode', 'sharing', 'sharing_until', 'recorded_at',
     ];
 
     protected $casts = [
+        'accuracy' => 'float',
+        'heading' => 'float',
+        'speed' => 'float',
+        'client_recorded_at' => 'datetime',
         'sharing' => 'boolean',
         'sharing_until' => 'datetime',
         'recorded_at' => 'datetime',
@@ -71,10 +92,17 @@ class TourLeaderLocation extends Model
             : null;
     }
 
-    /** Posisi dianggap basi bila tidak ada kabar > 10 menit. */
+    /** GPS terlalu kasar untuk ditampilkan seolah persis. */
+    public function isInaccurate(): bool
+    {
+        return $this->accuracy !== null
+            && $this->accuracy > self::INACCURATE_METERS;
+    }
+
+    /** Posisi basi bila tidak ada kabar > STALE_MINUTES. */
     public function isStale(): bool
     {
         return ! $this->recorded_at
-            || $this->recorded_at->lt(now()->subMinutes(10));
+            || $this->recorded_at->lt(now()->subMinutes(self::STALE_MINUTES));
     }
 }

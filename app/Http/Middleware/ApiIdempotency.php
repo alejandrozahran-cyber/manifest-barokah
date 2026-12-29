@@ -67,8 +67,8 @@ class ApiIdempotency
             $message = $user === null || ! $user->hasValidRole()
                 ? 'Role akun ini tidak valid atau belum diatur, jadi akses ditolak. Hubungi admin untuk memperbaiki role akun, lalu login ulang.'
                 : ($user->isMarketing()
-                    ? 'Akun ini khusus Digital Marketing, jadi halaman operasional tidak bisa dibuka.'
-                    : 'Akun operasional tidak punya akses Digital Marketing.');
+                    ? 'Akun ini khusus Digital Marketing, jadi halaman Admin tidak bisa dibuka.'
+                    : 'Akun Admin tidak punya akses Digital Marketing.');
 
             return response()->json(['message' => $message], 403);
         }

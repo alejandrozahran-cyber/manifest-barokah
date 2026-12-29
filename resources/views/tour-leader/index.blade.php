@@ -29,6 +29,7 @@
         'stopUrl' => route('tour-leader.location.own.stop'),
         'shareActive' => $ownLocation && $ownLocation->isSharingActive(),
         'shareAgo' => $ownLocation?->recorded_at?->diffForHumans(),
+        'shareSosActive' => $mySosActive ?? false,
     ])
 </div>
 <div class="card" style="margin:12px 0">

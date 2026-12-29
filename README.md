@@ -248,7 +248,7 @@ repo ini publik, jadi seeder fail-closed: env password kosong =
 seeder berhenti dengan error dan tidak membuat akun apa pun.
 
 Buka http://localhost:8000 lalu login dengan salah satu akun admin:
-username `adminsyifa` (Teh Syifa) atau `adminzahran` (Zahran),
+username `adminsyifa` (Teh Syifa, Admin) atau `adminzahran` (Zahran),
 passwordnya sesuai yang diisi di `.env` tadi. Login memakai
 username, bukan email.
 
@@ -261,9 +261,37 @@ seeder: isi `PAKRIZAL_PASSWORD`/`RISMAN_PASSWORD`/`ASEP_PASSWORD`/
 `SAHRUL_PASSWORD` di `.env` server sebelum `db:seed` (kosong =
 dilewati). Sharelock cukup satu tombol **Nyalakan/Matikan** tanpa
 pilih durasi (pengaman server 3 hari sejak kiriman terakhir), dan
-semua akun yang login bisa melihat peta + status sharelock semua
-orang di menu **Status Sharelock** (pin hanya yang nyala/basi,
-yang mati tampil di daftar tanpa koordinat; tamu tidak bisa).
+semua akun yang login bisa melihat peta satelit 3D + status
+sharelock semua orang di menu **Status Sharelock** dan halaman
+**Pantau Lapangan** (pin hanya yang nyala/basi, yang mati tampil
+di daftar tanpa koordinat; tamu tidak bisa). Peta memakai
+MapLibre GL JS 4.7.1 via cdnjs tanpa API key: satelit Esri World
+Imagery + label Esri World_Boundaries_and_Places (atribusi Esri,
+Maxar, Earthstar Geographics), peta biasa OpenStreetMap
+(© OpenStreetMap contributors), terrain 3D raster-dem terrarium
+AWS/Mapzen. Pin menampilkan foto/inisial, label nama, dan
+lingkaran akurasi GPS; akurasi >500 m ditandai "GPS tidak
+akurat" (pin kuning, state basi). Web mengirim GPS
+high-accuracy (accuracy/heading/speed/client_timestamp);
+akurasi akhir tetap tergantung GPS HP dan lokasi presisi, dan
+browser hanya mengirim selama halaman sharelock terbuka.
+Hemat baterai adaptif (mode Seimbang, bawaan): bergerak
+kirim tiap ±8 detik, diam terdeteksi 2,5 menit turun
+heartbeat 90 detik (pin tetap nyala, ambang basi server
+5 menit), bergerak lagi langsung rapat; mode Akurat selalu
+5 detik; SOS aktif pengirim mengabaikan hemat (5 detik).
+Polling status terlihat 15 detik (SOS aktif 5 detik),
+tab tersembunyi 120 detik; peta 3D jeda render saat
+tersembunyi; Wake Lock hanya saat sharelock nyala +
+halaman terlihat. Indikator "Live akurat"/"Hemat baterai,
+diam" tampil di toggle, daftar, dan popup (`client_mode`).
+SOS darurat: banner merah berkedip di Status Sharelock + Pantau
+yang tidak bisa ditutup penerima sampai SOS ditangani
+Pak Rizal/Teh Syifa atau dibatalkan pengirim, dengan bunyi
+alarm (sesudah pengguna berinteraksi dengan halaman, batas
+autoplay browser) dan getar di HP. Tombol SOS web
+tekan-tahan 2 detik anti salah tekan. Belum ada push
+FCM/APNs; aplikasi polling `GET /api/sos/active`.
 
 Untuk MySQL: ubah `DB_CONNECTION=mysql` di `.env` dan isi
 `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`,
@@ -327,6 +355,13 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | --- | --- |
 | `POST /api/login` | Login admin → token Bearer (maks 10x/menit) |
 | `GET /api/me` | Profil admin yang sedang login |
+| `GET /api/sharelock/status` | Status sharelock semua orang (semua role valid; payload sama web: koordinat/akurasi/heading/speed/foto hanya nyala/basi, mati null; label Admin untuk Teh Syifa) |
+| `POST /api/sharelock/location` | Kirim posisi sharelock sendiri (`latitude`, `longitude`, `accuracy` 0-10000, `heading` 0-360, `speed` 0-200 m/detik, `client_timestamp` ms epoch, `start`) |
+| `POST /api/sharelock/stop` | Matikan sharelock sendiri |
+| `GET /api/sos/active` | SOS aktif semua pengirim (semua role valid; polling aplikasi, belum ada FCM/APNs) |
+| `POST /api/sos` | Kirim SOS global (`latitude`, `longitude`, `accuracy`, `message`); satu SOS aktif per pengirim, kirim lagi memperbarui/menyala ulang |
+| `POST /api/sos/{id}/ack` | Tandai SOS ditangani (hanya Owner/Admin) |
+| `POST /api/sos/{id}/cancel` | Batalkan/selesaikan SOS (pengirim sendiri atau Owner/Admin) |
 | `POST /api/logout` | Revoke token saat ini |
 | `POST /api/change-password` | Ganti password sendiri (`current_password`, `password`, `password_confirmation`); semua token API dicabut, login ulang |
 | `GET /api/audit-log` | Audit log admin terbaru dulu (opsional `?page=`, `?per_page=` 1-100, `?action=`) |

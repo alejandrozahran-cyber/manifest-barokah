@@ -19,7 +19,9 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 version: 1.8.1+12
 
 environment:
-  sdk: ^3.9.0
+  # maplibre_gl 0.28.x + geolocator 14.2.x menuntut Dart >=3.12
+  # (Flutter >=3.44); CI memakai Flutter stable terbaru + JDK 21.
+  sdk: ^3.12.0
 
 # Dependencies specify other packages that your package needs in order to work.
 # To automatically upgrade your package dependencies to the latest versions
@@ -49,6 +51,15 @@ dependencies:
   share_plus: ^11.0.0
   # Pilih file CSV peserta dari HP untuk import.
   file_picker: ^10.2.0
+  # Peta satelit 3D Sharelock (MapLibre Native; Android API 24+,
+  # iOS 15.5+). Versi stabil terbaru per 29 Des 2026.
+  maplibre_gl: ^0.28.2
+  # GPS presisi Sharelock: stream bestForNavigation + foreground
+  # service Android. geolocator_android/apple diimpor langsung
+  # untuk AndroidSettings/AppleSettings, jadi dependensi langsung.
+  geolocator: ^14.2.0
+  geolocator_android: ^5.3.0
+  geolocator_apple: ^2.5.0
 
 dev_dependencies:
   flutter_test:

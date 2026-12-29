@@ -43,6 +43,41 @@ kode QR/check-in di aplikasi ini.
   dari laporan server bila tersedia.
 - Notifikasi: ketuk membuka tujuan (manifest/invoice/reminder/denah)
   sekaligus menandai dibaca.
+- Sharelock Lapangan + **SOS darurat** (`lib/sharelock_page.dart`,
+  `lib/sos_darurat.dart`, logika murni `lib/sharelock_baterai.dart`):
+  peta satelit 3D + berbagi posisi GPS **hemat baterai adaptif**
+  (pengaturan Seimbang default/Akurat tersimpan di
+  SharedPreferences): bergerak GPS maksimum kirim 5–10 detik,
+  diam terbukti 2,5 menit (<10 m + kecepatan rendah) turun hemat
+  (GPS 20 m/30 detik, heartbeat 90 detik, `client_mode`
+  `live`/`hemat` ke `POST /api/sharelock/location`, ambang basi
+  server 5 menit jadi status tetap nyala), bergerak lagi naik
+  live + kirim segera; posisi sama tidak dikirim ulang sebelum
+  heartbeat. SOS aktif milik sendiri mengabaikan hemat (GPS
+  3 m/3 detik maksimum, kirim tiap 5 detik, sharelock menyala
+  otomatis bila belum nyala; matikan manual selama SOS yang sama
+  dihormati) sampai ditangani/dibatalkan. Polling status peta
+  terlihat 15 detik (5 detik bila SOS aktif), background 120
+  detik (30 detik bila SOS aktif); foreground service/notifikasi
+  Android hanya selama sharelock nyala. Tanpa klaim persen
+  baterai — harus diukur di HP lapangan;
+  tombol SOS merah tahan 2 detik + konfirmasi + pesan opsional
+  mengirim lokasi ke `POST /api/sos`. Semua akun login polling
+  `GET /api/sos/active` tiap 12 detik selama aplikasi terbuka:
+  penerima mendapat notifikasi Android ongoing yang **tidak bisa
+  digeser/dimatikan** (bunyi alarm sistem berulang
+  `FLAG_INSISTENT`, getar, fullScreenIntent) + layar merah penuh
+  yang tidak bisa ditutup/back. Alarm hanya berhenti setelah
+  ditangani Owner/Admin (`POST /api/sos/{id}/ack`) atau
+  dibatalkan pengirim (`POST /api/sos/{id}/cancel`); penerima
+  lain hanya bisa Lihat Peta/Telepon/WhatsApp. Batas jujur:
+  aplikasi ditutup total/dibunuh Android tidak bisa polling —
+  push FCM dari server adalah langkah berikutnya (belum ada
+  key/config). Android 14+ fullScreenIntent butuh izin pengguna
+  (tombol pengaturan tampil di layar SOS bila belum diberikan).
+  iOS belum ada folder `ios/`; saat dibuat wajib entitlement
+  time-sensitive + background modes remote-notification/location
+  (critical alert butuh persetujuan Apple, tidak diklaim).
 - Lainnya: Laporan (+export CSV/PDF), Import Peserta (**preview baris
   + status duplikat/invalid sebelum import, pilih file CSV dari HP**,
   tempel CSV, baris contoh template tidak ikut terimport, sumber lead

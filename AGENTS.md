@@ -37,7 +37,8 @@ API, dan cara menjalankan; `docs/` untuk runbook deploy.
 
 ## Cara kerja di repo ini
 
-- Empat role: `operasional` (adminsyifa), `marketing`
+- Empat role: Admin (adminsyifa/Teh Syifa; role internal
+  `operasional`, label tampil selalu "Admin"), `marketing`
   (adminzahran, Digital Marketing + ikut memantau Pantau
   Lapangan/SOS, tanpa mengelola lapangan), `tour_leader`
   (hanya trip yang ditugaskan; sharelock satu tombol
@@ -50,10 +51,32 @@ API, dan cara menjalankan; `docs/` untuk runbook deploy.
   admin dari Pantau dengan password awal yang diinput
   saat itu juga dan wajib diganti pada login pertama;
   tidak ada pendaftaran publik/kode undangan. Semua akun
-  yang login bisa melihat peta + status sharelock semua
-  orang di halaman Status Sharelock (pin koordinat hanya
-  yang nyala/basi, yang mati tanpa koordinat); tamu tidak
-  bisa. Ditegakkan middleware web + API,
+  yang login bisa melihat peta satelit 3D + status
+  sharelock semua orang di halaman Status Sharelock dan
+  Pantau (MapLibre GL via cdnjs tanpa API key: satelit
+  Esri World Imagery + label Esri, peta OpenStreetMap,
+  terrain terrarium AWS/Mapzen; atribusi tampil di peta;
+  pin foto/inisial + lingkaran akurasi GPS, akurasi
+  >500 m = basi/tidak akurat pin kuning; koordinat +
+  akurasi hanya yang nyala/basi, yang mati null); tamu
+  tidak bisa. API Flutter sharelock: `GET
+  /api/sharelock/status`, `POST /api/sharelock/location`,
+  `POST /api/sharelock/stop` (semua role valid, token).
+  SOS darurat menyala terus untuk semua akun login
+  (banner berkedip+bunyi sesudah interaksi+getar, tanpa
+  tombol tutup) sampai ditangani owner/Admin atau
+  dibatalkan pengirim; API `GET /api/sos/active`,
+  `POST /api/sos` (anti duplikat per pengirim),
+  `POST /api/sos/{id}/ack` (owner/Admin),
+  `POST /api/sos/{id}/cancel` (pengirim/owner/Admin).
+  Belum ada FCM/APNs: jalur sekarang polling, push
+  adalah langkah berikutnya (jangan karang key).
+  Hemat baterai adaptif web: Seimbang bergerak 8 detik,
+  diam 2,5 menit heartbeat 90 detik (ambang basi 5 menit
+  jadi tetap nyala), Akurat/SOS 5 detik; polling terlihat
+  15 detik (SOS 5), tersembunyi 120 detik; mode tampil
+  via client_mode live/hemat. Tanpa klaim persen baterai.
+  Ditegakkan middleware web + API,
   bukan cuma menu — perubahan akses wajib tes role.
 - Nominal uang integer rupiah; total invoice/paket dihitung
   ulang di server, jangan percaya angka dari klien/AI.

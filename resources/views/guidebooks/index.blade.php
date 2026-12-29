@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title','Buku Panduan')
 @section('content')
-<span class="eyebrow">Operasional</span>
+<span class="eyebrow">Admin</span>
 <h1>Buku Panduan</h1>
 <p class="muted">Buat dan ubah isi buku panduan perjalanan. Isinya bisa diganti keseluruhan, ada pratinjau langsung, dan bisa diunduh sebagai DOCX atau PDF.</p>
 <p><a class="btn" href="{{ route('guidebooks.create') }}">＋ Buat Buku Panduan</a></p>

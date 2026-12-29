@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title','Buku Panduan')
 @section('content')
-<span class="eyebrow">Operasional</span>
+<span class="eyebrow">Admin</span>
 <h1>{{ $guidebook->exists ? 'Ubah Buku Panduan' : 'Buat Buku Panduan' }}</h1>
 <p class="muted">Yang bisa diganti hanya nama trip, destinasi, tanggal, foto, itinerary, peserta, crew, dan bus. About Us, doa-doa, tata tertib, dan kontak terkunci persis contoh. Ketik di kiri, pratinjau di kanan langsung berubah.</p>
 <style>

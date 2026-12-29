@@ -9,11 +9,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class SosAlert extends Model
 {
     protected $fillable = [
-        'user_id', 'trip_id', 'latitude', 'longitude', 'message',
-        'status', 'acknowledged_by', 'acknowledged_at', 'resolved_at',
+        'user_id', 'trip_id', 'latitude', 'longitude', 'accuracy',
+        'message', 'status', 'acknowledged_by', 'acknowledged_at',
+        'resolved_at',
     ];
 
     protected $casts = [
+        'latitude' => 'float',
+        'longitude' => 'float',
+        'accuracy' => 'float',
         'acknowledged_at' => 'datetime',
         'resolved_at' => 'datetime',
     ];

@@ -77,7 +77,9 @@ android {
 
     defaultConfig {
         applicationId = "id.barokahtour.barokah_manifest"
-        minSdk = flutter.minSdkVersion
+        // maplibre_gl 0.28.x menuntut Android API 24+; jangan
+        // turun di bawah itu walau default Flutter berubah.
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

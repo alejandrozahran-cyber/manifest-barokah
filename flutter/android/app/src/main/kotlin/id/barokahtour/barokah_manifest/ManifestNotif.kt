@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.app.Notification
@@ -24,6 +25,22 @@ import org.json.JSONObject
  */
 object ManifestNotif {
     private const val CHANNEL_ID = "manifest_imut_v1"
+    // Channel khusus SOS darurat: kepentingan tertinggi, bunyi
+    // alarm sistem, getar panjang. Terpisah dari pengingat biasa
+    // agar pengguna tidak mematikan SOS saat mematikan reminder
+    // (dan sebaliknya). Channel yang sudah dibuat tidak bisa
+    // dinaikkan kepentingannya dari aplikasi bila pengguna
+    // menurunkannya di pengaturan HP — batas Android.
+    private const val CHANNEL_SOS_ID = "manifest_sos_darurat_v1"
+    private const val ID_SOS = 9901
+    // Re-bunyi SOS yang sama paling cepat tiap 60 detik: bunyi
+    // insistent berulang sendiri, polling Dart 12 detik tidak
+    // boleh me-restart notifikasi (dan fullScreenIntent) terus
+    // menerus saat penerima sedang menelepon/membuka WA. SOS
+    // BARU (daftar id berubah) selalu langsung berbunyi.
+    private const val JARAK_REBUNYI_SOS_MS = 60_000L
+    private var sosIdsAktif: Set<Int> = emptySet()
+    private var sosTerakhirBunyiMs = 0L
     private const val PREFS = "manifest_notif"
     private const val KEY_JADWAL = "jadwal_json"
     private const val KEY_DIBUAT_PADA = "jadwal_dibuat_pada"
@@ -146,6 +163,156 @@ object ManifestNotif {
         } catch (_: SecurityException) {
             // Izin notifikasi belum diberikan user: diam saja.
         }
+    }
+
+    /**
+     * Nyalakan alarm SOS: notifikasi ongoing + no-clear (tidak
+     * bisa digeser/dismiss penerima), autoCancel false, kategori
+     * alarm, fullScreenIntent, bunyi alarm sistem dengan
+     * FLAG_INSISTENT (berulang sampai notifikasi dibatalkan
+     * aplikasi sesudah server menyatakan SOS selesai), getar
+     * pola panjang dari channel. Mengembalikan status izin agar
+     * layar SOS bisa menampilkan peringatan jujur + tombol
+     * pengaturan bila izin notifikasi/layar penuh belum ada.
+     */
+    fun sosMulai(
+        context: Context,
+        ids: List<Int>,
+        judul: String,
+        isi: String
+    ): Map<String, Boolean> {
+        buatChannelSos(context)
+        val manager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val izinNotif = Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        // Android 14+: fullScreenIntent hanya otomatis untuk
+        // aplikasi telepon/alarm; aplikasi lain butuh izin
+        // pengguna di pengaturan. Tanpa izin, notifikasi tetap
+        // ongoing + heads-up + bunyi, hanya tidak membuka layar
+        // penuh saat HP terkunci.
+        val fullScreen = if (Build.VERSION.SDK_INT >= 34) {
+            manager.canUseFullScreenIntent()
+        } else {
+            true
+        }
+        val hasil = mapOf("izinNotif" to izinNotif, "fullScreen" to fullScreen)
+        val sekarang = System.currentTimeMillis()
+        val idSet = ids.toSet()
+        if (idSet == sosIdsAktif &&
+            sekarang - sosTerakhirBunyiMs < JARAK_REBUNYI_SOS_MS
+        ) {
+            // SOS yang sama masih menyala: jangan restart bunyi/
+            // layar penuh tiap polling.
+            return hasil
+        }
+        sosIdsAktif = idSet
+        sosTerakhirBunyiMs = sekarang
+        val bukaApp = PendingIntent.getActivity(
+            context, ID_SOS,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("sos_darurat", true)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val bunyiAlarm = RingtoneManager.getDefaultUri(
+            RingtoneManager.TYPE_ALARM
+        ) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(context, CHANNEL_SOS_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context)
+                .setSound(bunyiAlarm)
+                .setVibrate(longArrayOf(0, 700, 300, 700, 300, 1000))
+        }
+        @Suppress("DEPRECATION")
+        val notif = builder
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(judul)
+            .setContentText(isi)
+            .setStyle(Notification.BigTextStyle().bigText(isi))
+            .setContentIntent(bukaApp)
+            .setFullScreenIntent(bukaApp, true)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setPriority(Notification.PRIORITY_MAX)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(false)
+            .setColor(0xFFC62828.toInt())
+            .setWhen(sekarang)
+            .setShowWhen(true)
+            .build()
+        // INSISTENT: bunyi berulang terus. ONGOING + NO_CLEAR:
+        // tidak bisa digeser/dihapus penerima, termasuk tombol
+        // "hapus semua". Hanya sosBerhenti() yang membatalkan,
+        // dipanggil Dart sesudah polling server menyatakan SOS
+        // ditangani Owner/Admin atau dibatalkan pengirim.
+        notif.flags = notif.flags or Notification.FLAG_INSISTENT or
+            Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
+        try {
+            manager.notify(ID_SOS, notif)
+        } catch (_: SecurityException) {
+            // Izin notifikasi belum diberikan: layar merah di
+            // aplikasi tetap tampil; status izin dikembalikan
+            // ke Dart untuk peringatan + tombol izinkan.
+        }
+        return hasil
+    }
+
+    /** Matikan alarm SOS (server menyatakan selesai / logout). */
+    fun sosBerhenti(context: Context) {
+        sosIdsAktif = emptySet()
+        sosTerakhirBunyiMs = 0L
+        val manager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(ID_SOS)
+    }
+
+    private fun buatChannelSos(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (manager.getNotificationChannel(CHANNEL_SOS_ID) != null) return
+        val bunyiAlarm = RingtoneManager.getDefaultUri(
+            RingtoneManager.TYPE_ALARM
+        ) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val channel = NotificationChannel(
+            CHANNEL_SOS_ID, "SOS Darurat Lapangan",
+            // IMPORTANCE_HIGH adalah kepentingan channel tertinggi
+            // yang efektif di Android (heads-up + bunyi); builder
+            // memakai PRIORITY_MAX untuk Android lama.
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Alarm SOS darurat tim lapangan. Menyala " +
+                "terus sampai ditangani Owner/Admin atau " +
+                "dibatalkan pengirim."
+            setSound(
+                bunyiAlarm,
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 700, 300, 700, 300, 1000)
+            enableLights(true)
+            lightColor = 0xFFC62828.toInt()
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            // Tembus mode Jangan Ganggu hanya bila pengguna
+            // memberi akses kebijakan DND ke aplikasi; tanpa itu
+            // panggilan ini tidak berpengaruh (batas Android).
+            try {
+                setBypassDnd(true)
+            } catch (_: Exception) {
+            }
+        }
+        manager.createNotificationChannel(channel)
     }
 
     private fun buatChannel(context: Context) {

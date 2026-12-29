@@ -4,36 +4,14 @@
 @php use App\Support\Rupiah; @endphp
 <span class="eyebrow">Pantau Lapangan</span>
 <h1>Pantau Tour Leader</h1>
-<p class="muted">Sharelock live, SOS, dan laporan biaya semua trip. Pak Rizal (Owner), Teh Syifa (Operasional), dan Zahran (Marketing) sama-sama bisa melihat posisi tour leader di halaman ini; lokasi diperbarui otomatis tanpa reload. Mengelola lapangan (tugaskan, tanggapi SOS, akun permanen) hanya Pak Rizal dan Teh Syifa. Semua akun yang login juga bisa melihat peta dan status sharelock semua orang di halaman Status Sharelock.</p>
+<p class="muted">Sharelock live, SOS, dan laporan biaya semua trip. Pak Rizal (Owner), Teh Syifa (Admin), dan Zahran (Marketing) sama-sama bisa melihat posisi tour leader di peta satelit 3D halaman ini; lokasi diperbarui otomatis tanpa reload. Mengelola lapangan (tugaskan, tanggapi SOS, akun permanen) hanya Pak Rizal dan Teh Syifa. Semua akun yang login juga bisa melihat peta dan status sharelock semua orang di halaman Status Sharelock.</p>
 
-@if ($activeSos->isNotEmpty())
-<div class="card" style="margin:12px 0;border:2px solid #e11d48" id="sos-banner">
-    <strong style="color:#e11d48">🆘 SOS AKTIF ({{ $activeSos->count() }})</strong>
-    @foreach ($activeSos as $sos)
-    <div class="row between" style="padding:10px 0;border-bottom:1px solid rgba(225,29,72,.35)">
-        <div>
-            <strong>{{ $sos->user->name }}</strong> • {{ $sos->trip?->name ?? 'Tanpa trip' }}
-            <span class="badge belum">{{ $sos->status === 'aktif' ? 'Belum ditangani' : 'Sedang ditangani' }}</span>
-            @if ($sos->message)<div>{{ $sos->message }}</div>@endif
-            <div class="muted">{{ $sos->created_at->diffForHumans() }}
-                @if ($sos->mapsUrl()) • <a href="{{ $sos->mapsUrl() }}" target="_blank" rel="noopener">Lihat lokasi di peta</a>@endif
-            </div>
-        </div>
-        @if ($me->canManageField())
-        <div class="row">
-            @if ($sos->status === 'aktif')
-            <form method="POST" action="{{ route('pantau.sos.ack', $sos) }}">@csrf
-                <button class="btn small" type="submit">Tangani</button></form>
-            @endif
-            <form method="POST" action="{{ route('pantau.sos.resolve', $sos) }}"
-                  onsubmit="return confirm('SOS ini sudah selesai?')">@csrf
-                <button class="btn ghost small" type="submit">Selesai</button></form>
-        </div>
-        @endif
-    </div>
-    @endforeach
-</div>
-@endif
+@include('tour-leader._sos-banner', [
+    'activeSos' => $activeSos,
+    'mapId' => 'pantau-map',
+    'me' => $me,
+    'sosResolve' => true,
+])
 
 <div class="card" style="margin:12px 0">
     <strong>Siapa yang Sharelock?</strong>
@@ -43,38 +21,32 @@
 
 <div class="card" style="margin:12px 0">
     <strong>Peta Sharelock Tour Leader</strong>
-    <p class="muted" style="margin:4px 0 0">Posisi tour leader yang sharelock-nya nyala, terlihat oleh Pak Rizal (Owner), Teh Syifa (Operasional), dan Zahran (Marketing).</p>
-    <div id="monitor-locations" class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+    <p class="muted" style="margin:4px 0 0">Peta satelit 3D posisi semua yang sharelock-nya nyala, terlihat oleh Pak Rizal (Owner), Teh Syifa (Admin), dan Zahran (Marketing). Klik pin atau baris nama di daftar untuk detail akurasi GPS-nya.</p>
+    <div id="monitor-locations" class="row" style="gap:8px;flex-wrap:wrap;margin:10px 0">
         @forelse ($monitorLocations as $mon)
-            <span class="badge {{ $mon->isStale() ? 'belum' : 'lunas' }}">📍 {{ $mon->user->name }} ({{ $mon->user->roleLabel() }}) {{ $mon->isStale() ? 'basi' : 'live' }}, {{ $mon->recorded_at?->diffForHumans() }}</span>
+            <span class="badge {{ $mon->isStale() || $mon->isInaccurate() ? 'belum' : 'lunas' }}">📍 {{ $mon->user->name }} ({{ $mon->user->roleLabel() }}) {{ $mon->isInaccurate() ? 'GPS tidak akurat ±'.(int) round($mon->accuracy).' m' : ($mon->isStale() ? 'basi' : 'live') }}, {{ $mon->recorded_at?->diffForHumans() }}</span>
         @empty
             <span class="muted">Pemantau belum berbagi posisi; aktifkan Sharelock Saya di bawah supaya posisi pemantau ikut tampil.</span>
         @endforelse
     </div>
-    <div id="live-locations">
+    @include('tour-leader._sharelock-map3d', [
+        'statuses' => $statuses,
+        'mapId' => 'pantau-map',
+        'listId' => 'sharelock-status-list',
+    ])
+    <div id="live-locations" style="margin-top:6px">
     @forelse ($leaderLocations as $loc)
-        <div style="padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)">
-            <div class="row between">
-                <div>
-                    <strong>{{ $loc->user->name }}</strong> • {{ $loc->trip?->name }}
-                    @if ($loc->isStale())<span class="badge belum">Basi, terakhir {{ $loc->recorded_at?->diffForHumans() }}</span>
-                    @else<span class="badge lunas">Live, {{ $loc->recorded_at?->diffForHumans() }}</span>@endif
-                    @if ($loc->sharingUntilLabel())<span class="muted">sharelock {{ $loc->sharingUntilLabel() }}</span>@endif
-                </div>
-                <a class="btn ghost small" href="{{ $loc->mapsUrl() }}" target="_blank" rel="noopener">Buka Peta</a>
+        <div class="row between" style="padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)">
+            <div>
+                <strong>{{ $loc->user->name }}</strong> • {{ $loc->trip?->name }}
+                @if ($loc->isInaccurate())<span class="badge belum">GPS tidak akurat ±{{ (int) round($loc->accuracy) }} m, terakhir {{ $loc->recorded_at?->diffForHumans() }}</span>
+                @elseif ($loc->isStale())<span class="badge belum">Basi, terakhir {{ $loc->recorded_at?->diffForHumans() }}</span>
+                @else<span class="badge lunas">Live, {{ $loc->recorded_at?->diffForHumans() }}</span>@endif
+                <span class="muted">{{ $loc->client_mode === 'hemat' ? '🔋 Hemat baterai, diam' : '📍 Live akurat' }}</span>
+                @if ($loc->accuracy !== null && ! $loc->isInaccurate())<span class="muted">akurasi ±{{ (int) round($loc->accuracy) }} m</span>@endif
+                @if ($loc->sharingUntilLabel())<span class="muted">sharelock {{ $loc->sharingUntilLabel() }}</span>@endif
             </div>
-            @php $monitor = $monitorLocations->firstWhere('user_id', $me->id) ?? $monitorLocations->first(); @endphp
-            @if ($monitor)
-                <div class="muted" style="margin-top:6px">📍 {{ $monitor->user->name }} ({{ $monitor->user->roleLabel() }}) → 🏁 {{ $loc->user->name }} (Tour Leader)</div>
-                <iframe title="Peta {{ $monitor->user->name }} ke {{ $loc->user->name }}" loading="lazy"
-                    src="https://www.google.com/maps?saddr={{ $monitor->latitude }},{{ $monitor->longitude }}&daddr={{ $loc->latitude }},{{ $loc->longitude }}&output=embed"
-                    style="width:100%;height:320px;border:0;border-radius:14px;margin-top:8px"></iframe>
-            @else
-                <div class="muted" style="margin-top:6px">Belum ada pemantau yang berbagi posisi, peta menampilkan tour leader saja.</div>
-                <iframe title="Peta {{ $loc->user->name }}" loading="lazy"
-                    src="https://www.google.com/maps?q={{ $loc->latitude }},{{ $loc->longitude }}&z=15&output=embed"
-                    style="width:100%;height:320px;border:0;border-radius:14px;margin-top:8px"></iframe>
-            @endif
+            <a class="btn ghost small" href="{{ $loc->mapsUrl() }}" target="_blank" rel="noopener">Buka Peta</a>
         </div>
     @empty
         <p class="muted">Belum ada tour leader yang berbagi lokasi. Tour leader mengaktifkannya dari halaman Trip Saya.</p>
@@ -91,6 +63,7 @@
         'stopUrl' => route('pantau.location.stop'),
         'shareActive' => $myLoc && $myLoc->isSharingActive(),
         'shareAgo' => $myLoc?->recorded_at?->diffForHumans(),
+        'shareSosActive' => $activeSos->contains(fn ($sos) => $sos->user_id === $me->id && $sos->status === 'aktif'),
     ])
 </div>
 
@@ -286,12 +259,13 @@
 @endif
 
 <script>
-// Perbarui posisi tour leader + pemantau tiap 15 detik tanpa
-// reload, supaya Pak Rizal dan Teh Syifa melihat TL bergerak.
-// Render ulang hanya bila posisi/status benar-benar berubah,
-// agar iframe peta tidak berkedip. Semua teks lewat textContent.
+// Perbarui posisi tour leader + pemantau berkala adaptif tanpa
+// reload, supaya Pak Rizal dan Teh Syifa melihat TL bergerak
+// di peta satelit 3D bersama (pin + lingkaran akurasi +
+// daftar status diurus partial _sharelock-map3d, kamera
+// tidak direset). Di sini hanya badge pemantau + daftar
+// live tour leader ringkas. Semua teks lewat textContent.
 (function () {
-    var meId = @json($me->id);
     var lastSignature = null;
     function el(tag, text, style) {
         var node = document.createElement(tag);
@@ -303,7 +277,7 @@
         var leaders = d.locations.filter(function (l) { return l.is_tour_leader; });
         var monitors = d.locations.filter(function (l) { return l.is_monitor; });
         var signature = JSON.stringify(d.locations.map(function (l) {
-            return [l.user_id, l.lat, l.lng, l.stale];
+            return [l.user_id, l.lat, l.lng, l.stale, l.accuracy, l.inaccurate, l.client_mode];
         }));
         if (signature === lastSignature) return;
         lastSignature = signature;
@@ -318,7 +292,10 @@
             }
             monitors.forEach(function (m) {
                 var chip = el('span', '📍 ' + m.name + ' (' + m.role + ') '
-                    + (m.stale ? 'basi' : 'live') + ', ' + (m.ago || ''));
+                    + (m.inaccurate
+                        ? 'GPS tidak akurat ±' + Math.round(m.accuracy || 0) + ' m'
+                        : (m.stale ? 'basi' : 'live'))
+                    + ', ' + (m.ago || ''));
                 chip.className = 'badge ' + (m.stale ? 'belum' : 'lunas');
                 monBox.appendChild(chip);
             });
@@ -333,87 +310,72 @@
             box.appendChild(empty);
             return;
         }
-        var mine = monitors.filter(function (m) { return m.user_id === meId; })[0]
-            || monitors[0] || null;
         leaders.forEach(function (loc) {
             var wrap = el('div', null, 'padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)');
-            var head = el('div', null, null); head.className = 'row between';
+            wrap.className = 'row between';
             var title = el('div');
             title.appendChild(el('strong', loc.name));
             title.appendChild(document.createTextNode(' • ' + (loc.trip || '')));
-            var badge = el('span', (loc.stale ? 'Basi, terakhir ' : 'Live, ') + (loc.ago || '')
-                + (loc.sharing_until_label ? ' • sharelock ' + loc.sharing_until_label : ''));
+            var badgeText = loc.inaccurate
+                ? 'GPS tidak akurat ±' + Math.round(loc.accuracy || 0)
+                    + ' m, terakhir ' + (loc.ago || '')
+                : (loc.stale ? 'Basi, terakhir ' : 'Live, ') + (loc.ago || '');
+            var badge = el('span', badgeText);
             badge.className = 'badge ' + (loc.stale ? 'belum' : 'lunas');
             title.appendChild(document.createTextNode(' '));
             title.appendChild(badge);
-            head.appendChild(title);
+            var mode = el('span', loc.client_mode === 'hemat'
+                ? ' 🔋 Hemat baterai, diam' : ' 📍 Live akurat');
+            mode.className = 'muted';
+            title.appendChild(mode);
+            if (!loc.inaccurate && typeof loc.accuracy === 'number') {
+                var acc = el('span', ' akurasi ±' + Math.round(loc.accuracy) + ' m');
+                acc.className = 'muted';
+                title.appendChild(acc);
+            }
+            if (loc.sharing_until_label) {
+                var until = el('span', ' sharelock ' + loc.sharing_until_label);
+                until.className = 'muted';
+                title.appendChild(until);
+            }
+            wrap.appendChild(title);
             if (loc.maps) {
                 var link = el('a', 'Buka Peta'); link.className = 'btn ghost small';
                 link.href = loc.maps; link.target = '_blank'; link.rel = 'noopener';
-                head.appendChild(link);
+                wrap.appendChild(link);
             }
-            wrap.appendChild(head);
-            var note = el('div', mine
-                ? '📍 ' + mine.name + ' (' + mine.role + ') → 🏁 ' + loc.name + ' (Tour Leader)'
-                : 'Belum ada pemantau yang berbagi posisi, peta menampilkan tour leader saja.');
-            note.className = 'muted'; note.setAttribute('style', 'margin-top:6px');
-            wrap.appendChild(note);
-            var frame = document.createElement('iframe');
-            frame.title = 'Peta ' + loc.name;
-            frame.loading = 'lazy';
-            frame.setAttribute('style', 'width:100%;height:320px;border:0;border-radius:14px;margin-top:8px');
-            frame.src = mine
-                ? 'https://www.google.com/maps?saddr=' + mine.lat + ',' + mine.lng
-                    + '&daddr=' + loc.lat + ',' + loc.lng + '&output=embed'
-                : 'https://www.google.com/maps?q=' + loc.lat + ',' + loc.lng + '&z=15&output=embed';
-            wrap.appendChild(frame);
             box.appendChild(wrap);
         });
     }
-    function renderStatuses(rows) {
-        var box = document.getElementById('sharelock-status-list');
-        if (!box) return;
-        box.replaceChildren();
-        rows.forEach(function (row) {
-            var wrap = el('div', null, 'padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)');
-            wrap.className = 'row between';
-            var left = el('div');
-            left.appendChild(el('span', null, 'display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:'
-                + (row.sos ? '#e11d48' : (row.state === 'nyala' ? '#16a34a' : (row.state === 'basi' ? '#f59e0b' : '#9ca3af')))));
-            left.appendChild(el('strong', row.name));
-            var meta = el('span', ' • ' + row.role + (row.trip ? ' • ' + row.trip : ''));
-            meta.className = 'muted';
-            left.appendChild(meta);
-            if (row.sos) {
-                var sos = el('span', ' 🆘 SOS');
-                sos.className = 'badge belum';
-                left.appendChild(sos);
-            }
-            var right = el('div', null, 'text-align:right');
-            var badge = el('span', row.state === 'nyala' ? 'Sharelock nyala'
-                : (row.state === 'basi' ? 'Basi' : 'Sharelock mati'));
-            badge.className = 'badge' + (row.state === 'nyala' ? ' lunas' : (row.state === 'basi' ? ' belum' : ''));
-            right.appendChild(badge);
-            if (row.ago) {
-                var ago = el('div', 'terakhir update ' + row.ago);
-                ago.className = 'muted';
-                right.appendChild(ago);
-            }
-            wrap.appendChild(left);
-            wrap.appendChild(right);
-            box.appendChild(wrap);
-        });
+    // Polling adaptif hemat baterai: terlihat 15 detik,
+    // SOS aktif terlihat 5 detik, tersembunyi 120 detik;
+    // terlihat lagi langsung polling.
+    var sosAktif = false, pollTimer = null;
+    function schedulePoll() {
+        if (pollTimer) clearTimeout(pollTimer);
+        pollTimer = setTimeout(poll,
+            document.hidden ? 120000 : (sosAktif ? 5000 : 15000));
     }
     function poll() {
         fetch(@json(route('pantau.data')), {headers: {'Accept': 'application/json'}})
             .then(function (r) { return r.json(); })
             .then(function (d) {
-                if (d.sos.length && !document.getElementById('sos-banner')) { location.reload(); return; }
+                sosAktif = (d.sos || []).some(function (sos) {
+                    return sos.status === 'aktif';
+                });
                 render(d);
-                renderStatuses(d.statuses || []);
-            }).catch(function () {});
+                if (window.SosBanner) window.SosBanner.update(d.sos || []);
+                if (window.SharelockMap3D && window.SharelockMap3D['pantau-map']) {
+                    window.SharelockMap3D['pantau-map'].update(d.statuses || []);
+                }
+            }).catch(function () {})
+            .then(schedulePoll);
     }
-    setInterval(poll, 15000);
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) poll();
+        else schedulePoll();
+    });
+    schedulePoll();
 })();
 </script>
 @endsection

@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title','Buat Paket')
 @section('content')
-<span class="eyebrow">Operasional</span>
+<span class="eyebrow">Admin</span>
 <h1>Buat Paket</h1>
 <p class="muted">Susun paket wisata bareng <strong>Elena Travel ✈️</strong>, harga selalu dari database Harga Vendor dan dihitung server. Paket dengan harga belum terverifikasi tidak bisa diexport PDF.</p>
 <p class="row"><a class="btn" href="{{ route('packages.create') }}">＋ Buat Paket</a>

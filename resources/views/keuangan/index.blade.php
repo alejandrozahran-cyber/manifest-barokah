@@ -41,7 +41,7 @@
 
 <div class="page-head">
     <div class="page-head-text">
-        <span class="eyebrow">Operasional</span>
+        <span class="eyebrow">Admin</span>
         <h1>Keuangan</h1>
         <p class="muted">Uang pembayaran peserta trip: masuk per bulan, sisa belum lunas per trip, dan rekap metode bayar. </p>
     </div>

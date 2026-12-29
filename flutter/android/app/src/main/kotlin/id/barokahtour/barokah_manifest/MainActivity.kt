@@ -1,13 +1,39 @@
 package id.barokahtour.barokah_manifest
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+
+    // Layar SOS boleh tampil di atas kunci layar HANYA saat
+    // dibuka dari notifikasi/fullScreenIntent SOS (extra
+    // sos_darurat). Peluncuran biasa tetap di belakang kunci
+    // layar seperti aplikasi normal, agar data peserta tidak
+    // terbuka tanpa membuka kunci HP.
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        terapkanModeSos(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        terapkanModeSos(intent)
+    }
+
+    private fun terapkanModeSos(intent: Intent?) {
+        if (Build.VERSION.SDK_INT < 27) return
+        val sos = intent?.getBooleanExtra("sos_darurat", false) == true
+        setShowWhenLocked(sos)
+        setTurnScreenOn(sos)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -62,6 +88,57 @@ class MainActivity : FlutterActivity() {
                 }
                 "batalkanSemua" -> {
                     ManifestNotif.batalkanSemua(applicationContext)
+                    result.success(null)
+                }
+                "sosMulai" -> {
+                    // Alarm SOS darurat ongoing/insistent/full
+                    // screen; lihat ManifestNotif.sosMulai.
+                    val m = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
+                    val ids = (m["ids"] as? List<*>)?.mapNotNull {
+                        (it as? Number)?.toInt()
+                    } ?: emptyList()
+                    result.success(
+                        ManifestNotif.sosMulai(
+                            applicationContext,
+                            ids,
+                            m["judul"] as? String ?: "🚨 SOS DARURAT",
+                            m["isi"] as? String ?: ""
+                        )
+                    )
+                }
+                "sosBerhenti" -> {
+                    ManifestNotif.sosBerhenti(applicationContext)
+                    // Selesai SOS: aplikasi kembali normal di
+                    // belakang kunci layar.
+                    if (Build.VERSION.SDK_INT >= 27) {
+                        setShowWhenLocked(false)
+                        setTurnScreenOn(false)
+                    }
+                    result.success(null)
+                }
+                "bukaPengaturanFullScreen" -> {
+                    // Android 14+: izin notifikasi layar penuh
+                    // diatur pengguna per aplikasi.
+                    try {
+                        if (Build.VERSION.SDK_INT >= 34) {
+                            startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                    Uri.parse("package:$packageName")
+                                )
+                            )
+                        } else {
+                            startActivity(
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(
+                                        Settings.EXTRA_APP_PACKAGE, packageName
+                                    )
+                            )
+                        }
+                    } catch (_: Exception) {
+                        // Pengaturan tidak tersedia di HP ini: diam,
+                        // layar SOS tetap menjelaskan batasnya.
+                    }
                     result.success(null)
                 }
                 "sekarang" -> {

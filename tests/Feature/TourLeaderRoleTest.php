@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AdminNotification;
+use App\Models\ApiToken;
 use App\Models\SosAlert;
 use App\Models\TourLeaderLocation;
 use App\Models\Trip;
@@ -261,11 +262,18 @@ class TourLeaderRoleTest extends TestCase
             'start' => true,
         ])->assertOk();
 
-        // Peta Pantau menampilkan rute posisi Pak Rizal -> TL.
+        // Peta Pantau: satelit 3D MapLibre bersama (bukan iframe
+        // Google per orang), pin Pak Rizal + TL, daftar live
+        // ringkas dengan tombol Buka Peta.
         $this->actingAs($owner)->get(route('pantau.index'))->assertOk()
             ->assertSee('Peta Sharelock Tour Leader')
-            ->assertSee('saddr=-6.9', false)
-            ->assertSee('daddr=-7.1', false);
+            ->assertSee('pantau-map', false)
+            ->assertSee('maplibre-gl', false)
+            ->assertSee('World_Imagery', false)
+            ->assertSee('Satelit 3D')
+            ->assertSee('Buka Peta')
+            ->assertDontSee('google.com/maps?saddr', false)
+            ->assertDontSee('<iframe', false);
 
         // Berhenti berbagi menyembunyikan posisi Pak Rizal.
         $this->actingAs($owner)->postJson(route('pantau.location.stop'))->assertOk();
@@ -307,8 +315,9 @@ class TourLeaderRoleTest extends TestCase
                 ->assertSee('Peta Sharelock Tour Leader')
                 ->assertSee('Asep')
                 ->assertSee('Pak Rizal (Owner)')
-                ->assertSee('Teh Syifa (Operasional)')
-                ->assertSee('daddr=-7.1', false);
+                ->assertSee('Teh Syifa (Admin)')
+                ->assertDontSee('Teh Syifa (Operasional)')
+                ->assertSee('World_Imagery', false);
             // Data live polling: TL + kedua pemantau terbedakan.
             $this->actingAs($monitor)->getJson(route('pantau.data'))->assertOk()
                 ->assertJsonFragment([
@@ -328,7 +337,7 @@ class TourLeaderRoleTest extends TestCase
         // Zahran (marketing) ikut memantau lokasi yang sama,
         // tapi hanya melihat: mengelola lapangan ditolak.
         $this->actingAs($marketing)->get(route('pantau.index'))->assertOk()
-            ->assertSee('Asep')->assertSee('daddr=-7.1', false);
+            ->assertSee('Asep')->assertSee('World_Imagery', false);
         $this->actingAs($marketing)->getJson(route('pantau.data'))->assertOk()
             ->assertJsonFragment(['name' => 'Asep', 'is_tour_leader' => true]);
         $this->actingAs($marketing)->post(route('pantau.assign'), [
@@ -460,13 +469,16 @@ class TourLeaderRoleTest extends TestCase
         $trip->tourLeaders()->attach($leader->id);
         $this->actingAs($leader)->postJson(route('tour-leader.location', $trip), [
             'latitude' => -7.1234567, 'longitude' => 107.654321,
+            'accuracy' => 12, 'heading' => 90, 'speed' => 8.5,
+            'client_timestamp' => now()->getTimestampMs(),
             'start' => true,
         ])->assertOk();
-        // Asep berbagi tapi basi (>10 menit tanpa kabar): pinnya
+        // Asep berbagi tapi basi (>5 menit tanpa kabar): pinnya
         // tetap tampil di peta dengan koordinat.
         TourLeaderLocation::create([
             'user_id' => $stale->id, 'trip_id' => $trip->id,
             'latitude' => -6.9876543, 'longitude' => 106.876543,
+            'accuracy' => 800,
             'sharing' => true,
             'sharing_until' => now()->addDays(2),
             'recorded_at' => now()->subMinutes(30),
@@ -484,6 +496,10 @@ class TourLeaderRoleTest extends TestCase
             $this->actingAs($viewer)->get(route('sharelock.index'))->assertOk()
                 ->assertSee('Siapa yang Sharelock?')
                 ->assertSee('sharelock-map', false)
+                ->assertSee('maplibre-gl', false)
+                ->assertSee('World_Imagery', false)
+                ->assertSee('Satelit 3D')
+                ->assertSee('GPS tidak akurat ±800 m')
                 ->assertSee('Risman')->assertSee('Sharelock nyala')
                 ->assertSee('Asep')->assertSee('Basi')
                 ->assertSee('Sahrul')->assertSee('Sharelock mati')
@@ -493,15 +509,20 @@ class TourLeaderRoleTest extends TestCase
                 ->assertJsonFragment([
                     'name' => 'Risman', 'state' => 'nyala',
                     'lat' => -7.1234567, 'lng' => 107.654321,
+                    'accuracy' => 12.0, 'heading' => 90.0,
+                    'speed' => 8.5, 'inaccurate' => false,
                 ])
+                // Basi + akurasi >500 m: ditandai tidak akurat.
                 ->assertJsonFragment([
                     'name' => 'Asep', 'state' => 'basi',
                     'lat' => -6.9876543, 'lng' => 106.876543,
+                    'accuracy' => 800.0, 'inaccurate' => true,
                 ])
-                // Yang mati: tanpa koordinat.
+                // Yang mati: koordinat + akurasi + foto null.
                 ->assertJsonFragment([
                     'name' => 'Sahrul', 'state' => 'mati', 'sos' => true,
-                    'lat' => null, 'lng' => null,
+                    'lat' => null, 'lng' => null, 'accuracy' => null,
+                    'heading' => null, 'speed' => null, 'photo' => null,
                 ]);
         }
 
@@ -511,5 +532,299 @@ class TourLeaderRoleTest extends TestCase
             ->assertRedirect(route('tour-leader.index'));
         $this->actingAs($other)->get(route('dashboard'))
             ->assertRedirect(route('tour-leader.index'));
+    }
+
+    public function test_label_admin_bukan_operasional_di_semua_ui(): void
+    {
+        $ops = User::factory()->operasional()
+            ->create(['name' => 'Teh Syifa', 'username' => 'adminsyifa']);
+        // Role internal tetap operasional, label tampil Admin.
+        $this->assertSame('operasional', $ops->normalizedRole());
+        $this->assertSame('Admin', $ops->roleLabel());
+
+        $this->actingAs($ops)->get(route('dashboard'))->assertOk()
+            ->assertSee('Ringkasan Admin keseluruhan')
+            ->assertDontSee('Operasional');
+        foreach (['keuangan.index', 'packages.index', 'guidebooks.index'] as $route) {
+            $this->actingAs($ops)->get(route($route))->assertOk()
+                ->assertSee('<span class="eyebrow">Admin</span>', false)
+                ->assertDontSee('<span class="eyebrow">Operasional</span>', false);
+        }
+        $this->actingAs($ops)->get(route('pantau.index'))->assertOk()
+            ->assertSee('Teh Syifa (Admin)')
+            ->assertDontSee('(Operasional)');
+        $this->actingAs($ops)->getJson(route('sharelock.data'))->assertOk()
+            ->assertJsonFragment(['name' => 'Teh Syifa', 'role' => 'Admin']);
+    }
+
+    public function test_akurasi_heading_speed_tersimpan_dan_tervalidasi(): void
+    {
+        $leader = User::factory()->tourLeader()->create();
+        $clientMs = now()->subSeconds(5)->getTimestampMs();
+
+        $this->actingAs($leader)->postJson(route('tour-leader.location.own'), [
+            'latitude' => -6.92, 'longitude' => 106.93,
+            'accuracy' => 9.5, 'heading' => 123.4, 'speed' => 11.1,
+            'client_timestamp' => $clientMs, 'start' => true,
+        ])->assertOk()->assertJsonPath('inaccurate', false);
+        $loc = TourLeaderLocation::where('user_id', $leader->id)->firstOrFail();
+        $this->assertEqualsWithDelta(9.5, $loc->accuracy, 0.001);
+        $this->assertEqualsWithDelta(123.4, $loc->heading, 0.001);
+        $this->assertEqualsWithDelta(11.1, $loc->speed, 0.001);
+        $this->assertEqualsWithDelta(
+            $clientMs, $loc->client_recorded_at->getTimestampMs(), 1000);
+
+        // Di luar rentang: 422 dan posisi lama tidak tertimpa.
+        foreach ([
+            ['accuracy' => 10001], ['accuracy' => -1],
+            ['heading' => 361], ['heading' => -5],
+            ['speed' => 201], ['speed' => -1],
+            ['client_timestamp' => 'bukan-angka'],
+        ] as $bad) {
+            $this->actingAs($leader)->postJson(route('tour-leader.location.own'),
+                $bad + ['latitude' => -6.92, 'longitude' => 106.93])
+                ->assertUnprocessable();
+        }
+        $this->assertEqualsWithDelta(9.5, $loc->fresh()->accuracy, 0.001);
+
+        // client_timestamp masa depan jauh diabaikan, bukan
+        // dipercaya; recorded_at server tetap otoritas.
+        $this->actingAs($leader)->postJson(route('tour-leader.location.own'), [
+            'latitude' => -6.92, 'longitude' => 106.93, 'accuracy' => 15,
+            'client_timestamp' => now()->addDays(2)->getTimestampMs(),
+        ])->assertOk();
+        $this->assertNull($loc->fresh()->client_recorded_at);
+
+        // Akurasi >500 m: tetap disimpan, state basi/tidak
+        // akurat (pin kuning), bukan tampil seolah persis.
+        $this->actingAs($leader)->postJson(route('tour-leader.location.own'), [
+            'latitude' => -6.92, 'longitude' => 106.93, 'accuracy' => 750,
+        ])->assertOk()->assertJsonPath('inaccurate', true);
+        $this->actingAs($leader)->getJson(route('sharelock.data'))->assertOk()
+            ->assertJsonFragment([
+                'user_id' => $leader->id, 'state' => 'basi',
+                'accuracy' => 750.0, 'inaccurate' => true,
+            ]);
+    }
+
+    public function test_api_sharelock_semua_role_valid_tamu_ditolak(): void
+    {
+        $users = [
+            User::factory()->tourLeader()->create(['name' => 'TL Api']),
+            User::factory()->owner()->create(['name' => 'Owner Api']),
+            User::factory()->operasional()->create(['name' => 'Teh Syifa']),
+            User::factory()->marketing()->create(['name' => 'Marketing Api']),
+        ];
+
+        // Tamu tanpa token: 401 di semua endpoint.
+        $this->getJson('/api/sharelock/status')->assertUnauthorized();
+        $this->postJson('/api/sharelock/location', [
+            'latitude' => -6.9, 'longitude' => 106.9, 'start' => true,
+        ])->assertUnauthorized();
+        $this->postJson('/api/sharelock/stop')->assertUnauthorized();
+
+        foreach ($users as $user) {
+            [, $token] = ApiToken::issue($user);
+            $headers = ['Authorization' => 'Bearer '.$token];
+            // Kirim posisi sendiri (TL + pemantau sama-sama bisa).
+            $this->postJson('/api/sharelock/location', [
+                'latitude' => -6.92, 'longitude' => 106.93,
+                'accuracy' => 10, 'heading' => 45, 'speed' => 5,
+                'client_timestamp' => now()->getTimestampMs(),
+                'start' => true,
+            ], $headers)->assertOk()->assertJsonPath('ok', true);
+            $this->getJson('/api/sharelock/status', $headers)->assertOk()
+                ->assertJsonFragment([
+                    'user_id' => $user->id, 'state' => 'nyala',
+                    'accuracy' => 10.0,
+                ]);
+            // Matikan: status mati, koordinat + akurasi null.
+            $this->postJson('/api/sharelock/stop', [], $headers)
+                ->assertOk()->assertJsonPath('ok', true);
+            $this->getJson('/api/sharelock/status', $headers)->assertOk()
+                ->assertJsonFragment([
+                    'user_id' => $user->id, 'state' => 'mati',
+                    'lat' => null, 'lng' => null, 'accuracy' => null,
+                    'photo' => null,
+                ]);
+        }
+        // Label Admin ikut di payload API.
+        [, $tokenOps] = ApiToken::issue($users[2]);
+        $this->getJson('/api/sharelock/status',
+            ['Authorization' => 'Bearer '.$tokenOps])->assertOk()
+            ->assertJsonFragment(['name' => 'Teh Syifa', 'role' => 'Admin']);
+    }
+
+    public function test_sos_darurat_api_web_semua_role_ack_dan_cancel(): void
+    {
+        $leader = User::factory()->tourLeader()->create(['name' => 'Asep SOS']);
+        $otherLeader = User::factory()->tourLeader()->create(['name' => 'TL Lain']);
+        $owner = User::factory()->owner()->create(['name' => 'Pak Rizal']);
+        $ops = User::factory()->operasional()->create(['name' => 'Teh Syifa']);
+        $marketing = User::factory()->marketing()->create(['name' => 'Zahran']);
+        $tokens = [];
+        foreach ([$leader, $otherLeader, $owner, $ops, $marketing] as $user) {
+            [, $tokens[$user->id]] = ApiToken::issue($user);
+        }
+        $auth = fn (User $user) => ['Authorization' => 'Bearer '.$tokens[$user->id]];
+
+        // Tamu ditolak di semua endpoint SOS API + web.
+        $this->getJson('/api/sos/active')->assertUnauthorized();
+        $this->postJson('/api/sos', ['message' => 'tolong'])->assertUnauthorized();
+        $this->postJson('/api/sos/1/ack')->assertUnauthorized();
+        $this->postJson('/api/sos/1/cancel')->assertUnauthorized();
+        $this->get(route('sharelock.index'))->assertRedirect(route('login'));
+
+        // TL kirim SOS global + akurasi; kirim lagi memperbarui
+        // SOS yang sama (anti duplikat), bukan baris baru.
+        $this->postJson('/api/sos', [
+            'latitude' => -7.1, 'longitude' => 107.6, 'accuracy' => 14,
+            'message' => 'bus mogok',
+        ], $auth($leader))->assertCreated()
+            ->assertJsonPath('created', true)
+            ->assertJsonPath('sos.status', 'aktif')
+            ->assertJsonPath('sos.accuracy', 14.0);
+        $sos = SosAlert::firstOrFail();
+        $this->postJson('/api/sos', [
+            'latitude' => -7.11, 'longitude' => 107.61, 'accuracy' => 9,
+            'message' => 'bus mogok, butuh derek',
+        ], $auth($leader))->assertOk()->assertJsonPath('created', false);
+        $this->assertSame(1, SosAlert::count());
+        $this->assertSame('bus mogok, butuh derek', $sos->fresh()->message);
+        $this->assertEqualsWithDelta(9, $sos->fresh()->accuracy, 0.001);
+
+        // Semua role login melihat SOS aktif via API + web data
+        // + banner darurat yang tidak bisa ditutup.
+        foreach ([$leader, $otherLeader, $owner, $ops, $marketing] as $viewer) {
+            $this->getJson('/api/sos/active', $auth($viewer))->assertOk()
+                ->assertJsonFragment([
+                    'id' => $sos->id, 'name' => 'Asep SOS',
+                    'role' => 'Tour Leader', 'status' => 'aktif',
+                    'accuracy' => 9.0,
+                ]);
+            $this->actingAs($viewer)->getJson(route('sharelock.data'))
+                ->assertOk()->assertJsonFragment([
+                    'id' => $sos->id, 'name' => 'Asep SOS',
+                    'status' => 'aktif',
+                ]);
+            $this->actingAs($viewer)->get(route('sharelock.index'))->assertOk()
+                ->assertSee('sos-banner', false)
+                ->assertSee('SOS AKTIF')
+                ->assertSee('Asep SOS')
+                ->assertSee('Aktifkan bunyi SOS')
+                ->assertSee('tidak bisa ditutup');
+        }
+        // Tombol Tangani hanya owner/Admin di banner web.
+        $this->actingAs($owner)->get(route('sharelock.index'))
+            ->assertSee('pantau/sos/__ID__/tangani', false);
+        $this->actingAs($marketing)->get(route('sharelock.index'))
+            ->assertDontSee('pantau/sos/__ID__/tangani', false);
+
+        // Ack hanya owner + Admin; marketing/TL (termasuk
+        // pengirim) 403.
+        $this->postJson("/api/sos/{$sos->id}/ack", [], $auth($marketing))
+            ->assertForbidden();
+        $this->postJson("/api/sos/{$sos->id}/ack", [], $auth($otherLeader))
+            ->assertForbidden();
+        $this->postJson("/api/sos/{$sos->id}/ack", [], $auth($leader))
+            ->assertForbidden();
+        $this->assertSame('aktif', $sos->fresh()->status);
+        $this->postJson("/api/sos/{$sos->id}/ack", [], $auth($owner))
+            ->assertOk()->assertJsonPath('sos.status', 'ditangani');
+        $this->assertSame($owner->id, $sos->fresh()->acknowledged_by);
+
+        // Pengirim kirim lagi sesudah ditangani: menyala ulang
+        // aktif pada baris yang sama.
+        $this->postJson('/api/sos', ['message' => 'masih darurat'],
+            $auth($leader))->assertOk()
+            ->assertJsonPath('sos.status', 'aktif');
+        $this->assertSame(1, SosAlert::count());
+        $this->assertNull($sos->fresh()->acknowledged_by);
+
+        // Cancel: TL lain/marketing tidak bisa membatalkan SOS
+        // orang; pengirim bisa membatalkan SOS-nya sendiri.
+        $this->postJson("/api/sos/{$sos->id}/cancel", [], $auth($otherLeader))
+            ->assertForbidden();
+        $this->postJson("/api/sos/{$sos->id}/cancel", [], $auth($marketing))
+            ->assertForbidden();
+        $this->assertSame('aktif', $sos->fresh()->status);
+        $this->postJson("/api/sos/{$sos->id}/cancel", [], $auth($leader))
+            ->assertOk()->assertJsonPath('sos.status', 'selesai');
+        $this->getJson('/api/sos/active', $auth($owner))->assertOk()
+            ->assertJsonCount(0, 'sos');
+
+        // Admin juga boleh menyelesaikan SOS orang lain, dan
+        // SOS web per trip tetap jalan + anti duplikat.
+        $trip = $this->trip('Trip SOS Web');
+        $trip->tourLeaders()->attach($leader->id);
+        $this->actingAs($leader)->postJson(route('tour-leader.sos', $trip), [
+            'latitude' => -7.2, 'longitude' => 107.7, 'accuracy' => 20,
+            'message' => 'peserta sakit',
+        ])->assertOk();
+        $this->actingAs($leader)->postJson(route('tour-leader.sos', $trip), [
+            'latitude' => -7.21, 'longitude' => 107.71, 'accuracy' => 18,
+        ])->assertOk();
+        $webSos = SosAlert::where('status', 'aktif')->firstOrFail();
+        $this->assertSame($trip->id, $webSos->trip_id);
+        $this->assertEqualsWithDelta(18, $webSos->accuracy, 0.001);
+        $this->postJson("/api/sos/{$webSos->id}/cancel", [], $auth($ops))
+            ->assertOk()->assertJsonPath('sos.status', 'selesai');
+    }
+
+    public function test_mode_hemat_baterai_client_mode_dan_ambang_basi(): void
+    {
+        $leader = User::factory()->tourLeader()->create(['name' => 'Hemat']);
+        $viewer = User::factory()->owner()->create();
+
+        // Heartbeat hemat 90 detik lalu: tetap nyala (ambang
+        // basi 5 menit), mode tampil di status JSON.
+        $this->actingAs($leader)->postJson(route('tour-leader.location.own'), [
+            'latitude' => -6.92, 'longitude' => 106.93, 'accuracy' => 12,
+            'client_mode' => 'hemat', 'start' => true,
+        ])->assertOk()->assertJsonPath('client_mode', 'hemat')
+            ->assertJsonPath('sos_active', false);
+        TourLeaderLocation::where('user_id', $leader->id)
+            ->update(['recorded_at' => now()->subSeconds(90)]);
+        $this->actingAs($viewer)->getJson(route('sharelock.data'))->assertOk()
+            ->assertJsonFragment([
+                'user_id' => $leader->id, 'state' => 'nyala',
+                'client_mode' => 'hemat',
+            ]);
+        $this->actingAs($viewer)->get(route('sharelock.index'))->assertOk()
+            ->assertSee('Hemat baterai, diam');
+
+        // >5 menit tanpa kabar: basi.
+        TourLeaderLocation::where('user_id', $leader->id)
+            ->update(['recorded_at' => now()->subMinutes(6)]);
+        $this->actingAs($viewer)->getJson(route('sharelock.data'))->assertOk()
+            ->assertJsonFragment([
+                'user_id' => $leader->id, 'state' => 'basi',
+                'client_mode' => 'hemat',
+            ]);
+
+        // client_mode ngawur ditolak; mode live tersimpan dan
+        // sos_active memberi tahu klien mengabaikan hemat.
+        $this->actingAs($leader)->postJson(route('tour-leader.location.own'), [
+            'latitude' => -6.92, 'longitude' => 106.93,
+            'client_mode' => 'turbo',
+        ])->assertUnprocessable();
+        SosAlert::create([
+            'user_id' => $leader->id, 'status' => 'aktif',
+            'message' => 'darurat',
+        ]);
+        $this->actingAs($leader)->postJson(route('tour-leader.location.own'), [
+            'latitude' => -6.92, 'longitude' => 106.93,
+            'client_mode' => 'live',
+        ])->assertOk()->assertJsonPath('client_mode', 'live')
+            ->assertJsonPath('sos_active', true);
+
+        // Mati: client_mode null di payload.
+        $this->actingAs($leader)
+            ->postJson(route('tour-leader.location.own.stop'))->assertOk();
+        $this->actingAs($viewer)->getJson(route('sharelock.data'))->assertOk()
+            ->assertJsonFragment([
+                'user_id' => $leader->id, 'state' => 'mati',
+                'client_mode' => null,
+            ]);
     }
 }

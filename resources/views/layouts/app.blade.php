@@ -996,7 +996,7 @@
         @php
             // syncReminders tidak lagi jalan tiap page load: cukup lewat
             // polling badge / halaman notifikasi (di-throttle 15 menit).
-            // Notifikasi peserta/pembayaran khusus operasional;
+            // Notifikasi peserta/pembayaran khusus Admin;
             // akun marketing tidak melihat loncengnya sama sekali.
             $unreadNotifications = auth()->user()->canMonitor()
                 ? \App\Models\AdminNotification::unreadCount() : 0;
