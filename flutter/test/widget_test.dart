@@ -170,7 +170,9 @@ void main() {
   testWidgets('Login Barokah Manifest tampil', (tester) async {
     await tester.pumpWidget(const BarokahManifestApp());
     expect(find.text('Barokah Manifest'), findsOneWidget);
-    expect(find.text('Masuk sebagai Admin'), findsOneWidget);
+    expect(find.text('Log in'), findsOneWidget);
+    expect(find.text('Masuk'), findsOneWidget);
+    expect(find.text('Masuk dengan akun Barokah Tour Indonesia Anda.'), findsOneWidget);
     // Login ringan tanpa bumi hologram/doodle, tanpa logo dekat maskot.
     expect(find.textContaining('maskotnya ngikutin kamu'), findsOneWidget);
     expect(find.textContaining('manifest.barokahevent.com'), findsOneWidget);
@@ -269,7 +271,7 @@ void main() {
             matching: find.byType(Scrollable)).first);
     await tester.tap(find.text('Bank Ide'));
     await tester.pump();
-    expect(find.text('Data server live'), findsOneWidget);
+    expect(find.text('Data terbaru'), findsOneWidget);
     await tester.tap(find.text('Laporan'));
     await tester.pump();
     expect(find.text('Laporan Bulan Ini'), findsOneWidget);
@@ -278,7 +280,7 @@ void main() {
   testWidgets('Manifest tanpa login tidak menampilkan data dummy', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ManifestPage())));
     expect(find.text('Manifest Peserta'), findsOneWidget);
-    expect(find.text('Data server live'), findsOneWidget);
+    expect(find.text('Data terbaru'), findsOneWidget);
     expect(find.textContaining('Contoh Peserta'), findsNothing);
   });
 
@@ -521,7 +523,7 @@ void main() {
     await tester.pump();
     expect(find.text('Invoice'), findsOneWidget);
     expect(find.textContaining('Satu orang satu invoice'), findsOneWidget);
-    expect(find.text('Advance'), findsOneWidget);
+    expect(find.text('Invoice Lanjutan'), findsOneWidget);
     expect(find.text('Pengaturan'), findsOneWidget);
   });
 
@@ -695,7 +697,7 @@ void main() {
     expect(baris, contains('Balance Due: Rp798.700'));
   });
 
-  testWidgets('Invoice Advance: daftar, kategori, cari, chip status',
+  testWidgets('Invoice Lanjutan: daftar, kategori, cari, chip status',
       (tester) async {
     tester.view.physicalSize = const Size(1080, 3200);
     tester.view.devicePixelRatio = 1.0;
@@ -732,7 +734,7 @@ void main() {
       ),
     ));
     await tester.pump();
-    expect(find.text('Invoice Advance'), findsOneWidget);
+    expect(find.text('Invoice Lanjutan'), findsOneWidget);
     expect(find.text('Buat Invoice'), findsOneWidget);
     expect(find.text('PT Contoh Bus'), findsOneWidget);
     expect(find.text('Sewa Bus'), findsOneWidget);
@@ -753,7 +755,7 @@ void main() {
     expect(find.text('PT Contoh Bus'), findsNothing);
   });
 
-  testWidgets('Form Buat Invoice Advance: item, discount/tax, preview live',
+  testWidgets('Form Buat Invoice Lanjutan: item, discount/tax, preview live',
       (tester) async {
     tester.view.physicalSize = const Size(1080, 3600);
     tester.view.devicePixelRatio = 1.0;
@@ -812,7 +814,7 @@ void main() {
     expect(find.byKey(const ValueKey('item-deskripsi-1')), findsNothing);
   });
 
-  testWidgets('Form Edit Invoice Advance: kategori bebas terisi Lainnya',
+  testWidgets('Form Edit Invoice Lanjutan: kategori bebas terisi Lainnya',
       (tester) async {
     tester.view.physicalSize = const Size(1080, 3200);
     tester.view.devicePixelRatio = 1.0;
@@ -831,7 +833,7 @@ void main() {
       home: InvoiceAdvanceFormPage(invoice: inv, signersAwal: const []),
     ));
     await tester.pump();
-    expect(find.text('Edit Invoice Advance'), findsOneWidget);
+    expect(find.text('Edit Invoice Lanjutan'), findsOneWidget);
     expect(find.text('Jenis layanan bebas'), findsOneWidget);
     expect(find.text('Catering'), findsWidgets);
     expect(find.text('-Rp125.000'), findsOneWidget); // 5% dari 2.500.000
@@ -962,7 +964,7 @@ void main() {
       ),
     ));
     await tester.pump();
-    expect(find.text('Invoice Advance'), findsOneWidget);
+    expect(find.text('Invoice Lanjutan'), findsOneWidget);
     expect(find.text('Estimates'), findsOneWidget);
     expect(find.text('Purchase Orders'), findsOneWidget);
     expect(find.text('Inventory'), findsOneWidget);
@@ -1274,7 +1276,7 @@ void main() {
     expect(find.text('Rp600.000'), findsOneWidget); // sisa = total - paid
   });
 
-  testWidgets('Form Inventory & Receipt dari invoice Advance',
+  testWidgets('Form Inventory & Receipt dari invoice Lanjutan',
       (tester) async {
     tester.view.physicalSize = const Size(1080, 3600);
     tester.view.devicePixelRatio = 1.0;
@@ -1300,7 +1302,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ReceiptFormPage(invoiceAwal: inv)));
     await tester.pump();
     expect(find.text('Buat Receipt'), findsWidgets);
-    expect(find.textContaining('Dari Invoice Advance INV-007'),
+    expect(find.textContaining('Dari Invoice Lanjutan INV-007'),
         findsOneWidget);
     expect(find.text('PT Contoh Bus'), findsOneWidget);
     expect(find.text('798700'), findsOneWidget);
@@ -1309,13 +1311,13 @@ void main() {
     await tester.pumpWidget(
         MaterialApp(home: ReceiptFormPage(daftarInvoiceAwal: [inv])));
     await tester.pump();
-    await tester.tap(find.text('Pilih Invoice Advance'));
+    await tester.tap(find.text('Pilih Invoice Lanjutan'));
     await tester.pumpAndSettle();
     expect(find.text('Sisa Rp798.700'), findsOneWidget);
     await tester.tap(find.text('Sisa Rp798.700'));
     await tester.pumpAndSettle();
     expect(find.text('798700'), findsOneWidget);
-    expect(find.textContaining('Dari Invoice Advance INV-007'),
+    expect(find.textContaining('Dari Invoice Lanjutan INV-007'),
         findsOneWidget);
   });
 
@@ -1457,7 +1459,7 @@ void main() {
         find.byKey(const ValueKey('temple-item-inventory-0')));
     await tester.tap(find.byKey(const ValueKey('temple-item-inventory-0')));
     await tester.pumpAndSettle();
-    expect(find.text('Pilih Barang Inventory'), findsOneWidget);
+    expect(find.text('Pilih Barang Stok'), findsOneWidget);
     expect(find.textContaining('stok 2,5 dus'), findsOneWidget);
     await tester.tap(find.text('Air mineral 600ml'));
     await tester.pumpAndSettle();
@@ -1601,7 +1603,7 @@ void main() {
   // Audit viewport sempit: layar 320px tidak boleh overflow, kategori
   // form Advance semua terlihat (Wrap), menu modul InvoiceTemple ada di
   // Lainnya, tab hub semua terlihat, denah & laporan marketing aman.
-  testWidgets('Layar sempit 320: menu, form Advance, hub, denah, marketing',
+  testWidgets('Layar sempit 320: menu, form Lanjutan, hub, denah, marketing',
       (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1.0;
@@ -1616,7 +1618,7 @@ void main() {
     expect(tester.takeException(), isNull);
     for (final menu in [
       'Denah Duduk',
-      'Invoice Advance',
+      'Invoice Lanjutan',
       'Estimates',
       'Purchase Orders',
       'Inventory',
@@ -2582,18 +2584,18 @@ void main() {
     livePeringatan.clear();
     await tester.pumpWidget(
         MaterialApp(home: Scaffold(body: liveBadge())));
-    expect(find.text('Data server live'), findsOneWidget);
+    expect(find.text('Data terbaru'), findsOneWidget);
 
     dataDariCacheOffline = true;
     await tester.pumpWidget(
         MaterialApp(home: Scaffold(body: liveBadge())));
-    expect(find.text('Data server live'), findsNothing);
+    expect(find.text('Data terbaru'), findsNothing);
 
     dataDariCacheOffline = false;
     livePeringatan.add('Konten marketing gagal dimuat: server sibuk');
     await tester.pumpWidget(
         MaterialApp(home: Scaffold(body: liveBadge())));
-    expect(find.text('Data server live'), findsNothing);
+    expect(find.text('Data terbaru'), findsNothing);
   });
 
   test('SOS: parsing aktif, label Admin, hak tangani/batalkan', () {

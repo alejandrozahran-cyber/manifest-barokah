@@ -412,7 +412,7 @@ const pesanPeranTidakValid =
     'lalu login ulang.';
 
 /// Data yang sedang tampil berasal dari cache offline (bukan server
-/// live): badge "Data server live" wajib disembunyikan.
+/// live): badge "Data terbaru" wajib disembunyikan.
 bool dataDariCacheOffline = false;
 
 /// Peringatan degradasi: endpoint non-kritis yang gagal dimuat.
