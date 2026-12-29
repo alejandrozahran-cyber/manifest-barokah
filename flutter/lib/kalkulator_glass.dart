@@ -15,6 +15,7 @@ class KalkulatorMurni {
   String? _operator;
   bool _menunggu = false;
   bool _desimal = false;
+  int _tempatDesimal = 0;
   bool _error = false;
   String _ekspresi = '';
 
@@ -33,6 +34,7 @@ class KalkulatorMurni {
     _operator = null;
     _menunggu = false;
     _desimal = false;
+    _tempatDesimal = 0;
     _error = false;
     _ekspresi = '';
   }
@@ -43,10 +45,14 @@ class KalkulatorMurni {
       _nilai = digit.toDouble();
       _menunggu = false;
       _desimal = false;
+      _tempatDesimal = 0;
     } else if (_desimal) {
-      var teks = _nilai.toString();
-      if (!teks.contains('.')) teks += '.';
-      _nilai = double.tryParse('$teks$digit') ?? _nilai;
+      _tempatDesimal++;
+      var pembagi = 1.0;
+      for (var i = 0; i < _tempatDesimal; i++) {
+        pembagi *= 10;
+      }
+      _nilai = _rapikan(_nilai + digit / pembagi);
     } else {
       final gabung = '${_nilai.truncate().abs()}$digit';
       if (gabung.length <= 15) {
@@ -79,6 +85,7 @@ class KalkulatorMurni {
     _operator = op;
     _menunggu = true;
     _desimal = false;
+    _tempatDesimal = 0;
     _ekspresi = '${_format(_tersimpan!)} ${_simbol(op)}';
   }
 
@@ -96,6 +103,7 @@ class KalkulatorMurni {
     _operator = null;
     _menunggu = true;
     _desimal = false;
+    _tempatDesimal = 0;
   }
 
   void tekanPersen() {
