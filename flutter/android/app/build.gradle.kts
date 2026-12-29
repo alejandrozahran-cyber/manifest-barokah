@@ -7,6 +7,24 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// FCM SOS darurat: plugin google-services HANYA diterapkan bila
+// google-services.json sudah dipasang Zahran di folder ini
+// (flutter/android/app/, di-.gitignore, JANGAN commit file aslinya
+// ke repo publik ini — langkahnya di flutter/README.md "Aktivasi
+// FCM SOS"). Tanpa file itu build tetap jalan dan aplikasi
+// berfungsi dengan polling SOS; status di aplikasi "FCM belum
+// aktif". Versi plugin dideklarasikan di settings.gradle.kts.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+} else {
+    println(
+        "PERINGATAN: android/app/google-services.json belum ada — " +
+            "FCM SOS belum aktif di build ini (SOS lewat polling " +
+            "saat aplikasi terbuka). Lihat flutter/README.md " +
+            "\"Aktivasi FCM SOS\"."
+    )
+}
+
 // Signing rilis TANPA commit keystore/sandi:
 // 1) CI: env KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
 //    (GitHub Actions secrets; keystore di-decode dari secret base64 ke
@@ -118,6 +136,18 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    // ManifestFcmService.kt (subclass service firebase_messaging)
+    // butuh kelas FirebaseMessagingService/RemoteMessage saat
+    // compile. Dependensi eksplisit ini menyelaraskan versi
+    // dengan BoM yang dibawa firebase_messaging 17.x (BoM 35.3.0, terbaru Des 2026);
+    // Gradle memilih versi tertinggi bila plugin membawa lebih
+    // baru. Tanpa google-services.json dependensi ini tetap
+    // compile dan aplikasi jalan (tidak ada pesan FCM datang).
+    implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+    implementation("com.google.firebase:firebase-messaging")
 }
 
 flutter {

@@ -176,8 +176,8 @@ Admin klik kursi lalu pilih
   Klik notifikasi menandai sudah dibaca dan membuka tujuannya; ada tombol
   tandai semua sudah dibaca. Notifikasi browser muncul bila admin memberi
   izin dan tab aplikasi terbuka (badge diperbarui berkala). Batas jujur:
-  push ke HP saat aplikasi tertutup butuh server online + FCM/APNs, belum
-  termasuk. API: `GET /api/notifications`,
+  push SOS ke HP saat aplikasi tertutup lewat FCM siap aktivasi
+  (lihat Push SOS FCM di bawah); notifikasi admin lain belum push. API: `GET /api/notifications`,
   `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
 - **Sumber lead per peserta** (Instagram/TikTok/Facebook/WhatsApp/Lainnya)
   + laporan peserta dan uang masuk per sumber.
@@ -290,8 +290,30 @@ yang tidak bisa ditutup penerima sampai SOS ditangani
 Pak Rizal/Teh Syifa atau dibatalkan pengirim, dengan bunyi
 alarm (sesudah pengguna berinteraksi dengan halaman, batas
 autoplay browser) dan getar di HP. Tombol SOS web
-tekan-tahan 2 detik anti salah tekan. Belum ada push
-FCM/APNs; aplikasi polling `GET /api/sos/active`.
+tekan-tahan 2 detik anti salah tekan. Aplikasi polling
+`GET /api/sos/active` sebagai jalur cadangan.
+
+Push SOS FCM (server): SOS baru/menyala ulang mengirim push
+FCM HTTP v1 data-only prioritas HIGH ke semua perangkat
+terdaftar selain pengirim; SOS ditangani/selesai (ack/cancel
+API maupun web Pantau) mengirim `sos_resolved` ke semua
+perangkat selain aktor ack/cancel — termasuk pengirim, agar
+alarm berhenti di mana pun. Data payload semua string:
+`type` (`sos`/`sos_resolved`), `sos_id`, `status`,
+`sender_name`, `sender_username`, `lat`/`lng`/`accuracy`
+bila ada, `created_at` ISO; Android `collapse_key`
+`sos-{id}`, TTL SOS 1 jam / resolved 10 menit. Aplikasi
+mendaftar token lewat `POST /api/device-token` sesudah login
+dan menghapusnya lewat `DELETE /api/device-token` saat
+logout; token yang sama berganti akun pindah ke akun baru,
+token ditolak FCM sebagai UNREGISTERED dihapus otomatis.
+Aktifkan di server: isi `FCM_PROJECT_ID` +
+`FCM_CREDENTIALS_PATH` (path file JSON service account di
+luar `public_html`, tidak pernah masuk repo) di `.env`
+server lalu `php artisan migrate` untuk tabel
+`device_tokens`. Tanpa kredensial itu push diam dan SOS
+tetap jalan lewat polling/banner; kegagalan FCM tidak pernah
+menggagalkan SOS (fail-soft, tercatat di log tanpa token).
 
 Untuk MySQL: ubah `DB_CONNECTION=mysql` di `.env` dan isi
 `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`,
@@ -358,10 +380,12 @@ dan aksi pentingnya tercatat di audit log atas nama admin yang login.
 | `GET /api/sharelock/status` | Status sharelock semua orang (semua role valid; payload sama web: koordinat/akurasi/heading/speed/foto hanya nyala/basi, mati null; label Admin untuk Teh Syifa) |
 | `POST /api/sharelock/location` | Kirim posisi sharelock sendiri (`latitude`, `longitude`, `accuracy` 0-10000, `heading` 0-360, `speed` 0-200 m/detik, `client_timestamp` ms epoch, `start`) |
 | `POST /api/sharelock/stop` | Matikan sharelock sendiri |
-| `GET /api/sos/active` | SOS aktif semua pengirim (semua role valid; polling aplikasi, belum ada FCM/APNs) |
-| `POST /api/sos` | Kirim SOS global (`latitude`, `longitude`, `accuracy`, `message`); satu SOS aktif per pengirim, kirim lagi memperbarui/menyala ulang |
-| `POST /api/sos/{id}/ack` | Tandai SOS ditangani (hanya Owner/Admin) |
-| `POST /api/sos/{id}/cancel` | Batalkan/selesaikan SOS (pengirim sendiri atau Owner/Admin) |
+| `GET /api/sos/active` | SOS aktif semua pengirim (semua role valid; polling aplikasi, cadangan push FCM) |
+| `POST /api/sos` | Kirim SOS global (`latitude`, `longitude`, `accuracy`, `message`); satu SOS aktif per pengirim, kirim lagi memperbarui/menyala ulang; push FCM ke perangkat selain pengirim bila kredensial server terisi |
+| `POST /api/sos/{id}/ack` | Tandai SOS ditangani (hanya Owner/Admin); push FCM `sos_resolved` |
+| `POST /api/sos/{id}/cancel` | Batalkan/selesaikan SOS (pengirim sendiri atau Owner/Admin); push FCM `sos_resolved` |
+| `POST /api/device-token` | Daftar/perbarui token FCM perangkat sendiri (`token`, `platform?`, `app_version?`); token berganti akun pindah pemilik |
+| `DELETE /api/device-token` | Hapus token FCM perangkat sendiri (`token`, saat logout) |
 | `POST /api/logout` | Revoke token saat ini |
 | `POST /api/change-password` | Ganti password sendiri (`current_password`, `password`, `password_confirmation`); semua token API dicabut, login ulang |
 | `GET /api/audit-log` | Audit log admin terbaru dulu (opsional `?page=`, `?per_page=` 1-100, `?action=`) |

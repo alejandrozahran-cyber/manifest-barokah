@@ -69,8 +69,13 @@ API, dan cara menjalankan; `docs/` untuk runbook deploy.
   `POST /api/sos` (anti duplikat per pengirim),
   `POST /api/sos/{id}/ack` (owner/Admin),
   `POST /api/sos/{id}/cancel` (pengirim/owner/Admin).
-  Belum ada FCM/APNs: jalur sekarang polling, push
-  adalah langkah berikutnya (jangan karang key).
+  FCM SOS siap aktivasi (device_tokens, /api/device-token,
+  FcmService HTTP v1 fail-soft, Flutter firebase_messaging +
+  service native alarm saat aplikasi tertutup); aktif sesudah
+  Zahran menaruh google-services.json + service account di
+  luar public_html dan mengisi FCM_PROJECT_ID/
+  FCM_CREDENTIALS_PATH di .env server (jangan karang key,
+  jangan commit file itu). APNs/iOS belum.
   Hemat baterai adaptif web: Seimbang bergerak 8 detik,
   diam 2,5 menit heartbeat 90 detik (ambang basi 5 menit
   jadi tetap nyala), Akurat/SOS 5 detik; polling terlihat

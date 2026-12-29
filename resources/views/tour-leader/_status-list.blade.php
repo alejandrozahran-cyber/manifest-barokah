@@ -11,7 +11,7 @@
         <div>
             <span aria-hidden="true" style="display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:{{ $row['sos'] ? '#e11d48' : ($row['state'] === 'nyala' ? '#16a34a' : ($row['state'] === 'basi' ? '#f59e0b' : '#9ca3af')) }}"></span>
             <strong>{{ $row['user']->name }}</strong>
-            <span class="muted">• {{ $row['user']->roleLabel() }}@if ($row['state'] !== 'mati') • {{ ($row['client_mode'] ?? null) === 'hemat' ? '🔋 Hemat baterai, diam' : '📍 Live akurat' }}@endif@if ($row['trip'] && $row['state'] !== 'mati') • {{ $row['trip'] }}@endif@if ($row['state'] !== 'mati' && ($row['accuracy'] ?? null) !== null) • akurasi ±{{ (int) round($row['accuracy']) }} m@endif</span>
+            <span class="muted">• {{ $row['user']->roleLabel() }}@if ($row['state'] !== 'mati') • {{ ($row['client_mode'] ?? null) === 'hemat' ? '🔋 Hemat baterai, diam' : '📍 Live akurat' }}@endif @if ($row['trip'] && $row['state'] !== 'mati') • {{ $row['trip'] }}@endif @if ($row['state'] !== 'mati' && ($row['accuracy'] ?? null) !== null) • akurasi ±{{ (int) round($row['accuracy']) }} m @endif</span>
             @if ($row['sos'])<span class="badge belum">🆘 SOS</span>@endif
         </div>
         <div style="text-align:right">

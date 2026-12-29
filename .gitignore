@@ -56,3 +56,15 @@ Thumbs.db
 *.jks
 *.keystore
 key.properties
+
+# FCM SOS: config Firebase Android + kunci service account server
+# TIDAK pernah di-commit (repo publik). google-services.json
+# dipasang lokal/CI secret di flutter/android/app/; service
+# account hanya di server di luar public_html (lihat
+# flutter/README.md "Aktivasi FCM SOS"). Pola spesifik saja,
+# file .json lain tidak diblokir.
+/flutter/android/app/google-services.json
+*service-account*.json
+*firebase-adminsdk*.json
+fcm-credentials*.json
+google-credentials*.json

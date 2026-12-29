@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Warna aksen notifikasi FCM SOS (merah SOS yang sama
+         dengan ManifestNotif.kt 0xFFC62828). -->
+    <color name="fcm_sos_color">#C62828</color>
+</resources>

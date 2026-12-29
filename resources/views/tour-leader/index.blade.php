@@ -15,7 +15,7 @@
             @endif
             <div>
                 <strong>{{ $user->name }}</strong>
-                <div class="muted">Tour Leader@if ($user->whatsapp) • WA {{ $user->whatsapp }}@endif</div>
+                <div class="muted">Tour Leader @if ($user->whatsapp) • WA {{ $user->whatsapp }}@endif</div>
             </div>
         </div>
         <a class="btn ghost" href="{{ route('tour-leader.profile') }}">Profil Saya</a>

@@ -106,6 +106,12 @@ class MainActivity : FlutterActivity() {
                         )
                     )
                 }
+                "buatChannelSos" -> {
+                    // Channel SOS dibuat sebelum token FCM
+                    // didaftarkan ke server (lihat fcm_sos.dart).
+                    ManifestNotif.buatChannelSos(applicationContext)
+                    result.success(null)
+                }
                 "sosBerhenti" -> {
                     ManifestNotif.sosBerhenti(applicationContext)
                     // Selesai SOS: aplikasi kembali normal di

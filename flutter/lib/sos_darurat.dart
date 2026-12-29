@@ -37,8 +37,11 @@ import 'package:url_launcher/url_launcher.dart';
 // BATAS JUJUR (jangan diklaim lebih):
 // - Polling 12 detik hanya jalan selama aplikasi terbuka / proses
 //   masih hidup di latar belakang. Aplikasi yang ditutup total /
-//   dibunuh Android TIDAK bisa polling; untuk itu wajib FCM push
-//   dari server (langkah berikutnya, belum ada key/config di sini).
+//   dibunuh Android dibangunkan FCM push (lib/fcm_sos.dart +
+//   ManifestFcmService.kt) BILA FCM sudah diaktifkan
+//   (google-services.json terpasang + server mengirim push);
+//   sebelum itu status aplikasi "FCM belum aktif" dan SOS hanya
+//   sampai lewat polling. Polling tetap penentu keadaan akhir.
 // - Android 14+: fullScreenIntent butuh izin khusus pengguna
 //   (USE_FULL_SCREEN_INTENT dibatasi untuk aplikasi telepon/alarm);
 //   tanpa izin itu notifikasi tetap ongoing + heads-up + bunyi,
@@ -681,9 +684,9 @@ class _LayarSosDaruratState extends State<LayarSosDarurat> {
                   const SizedBox(height: 14),
                   const Text(
                     'Catatan: alarm berbunyi selama aplikasi terbuka '
-                    'atau prosesnya masih hidup. Aplikasi yang '
-                    'ditutup total/dibunuh HP tidak bisa menerima '
-                    'SOS sampai dibuka lagi (push FCM menyusul).',
+                    'atau prosesnya masih hidup, dan lewat push FCM '
+                    'bila FCM aktif di HP ini (cek Lainnya → Status '
+                    'FCM SOS).',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: 11.5,
@@ -1277,8 +1280,8 @@ class _PanelSosPengirimState extends State<PanelSosPengirim> {
                   'tidak bisa mematikan alarmnya sampai ditangani '
                   'Owner/Admin atau Anda batalkan. Alarm berbunyi '
                   'di HP penerima selama aplikasi mereka terbuka/'
-                  'prosesnya hidup; aplikasi yang ditutup total '
-                  'baru menerima saat dibuka lagi.',
+                  'prosesnya hidup, dan lewat push FCM bila FCM '
+                  'aktif di HP mereka.',
                   style: TextStyle(
                       fontSize: 11.5,
                       height: 1.45,

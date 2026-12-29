@@ -48,3 +48,12 @@ app.*.map.json
 android/key.properties
 *.jks
 *.keystore
+
+# FCM SOS: google-services.json asli + kunci service account
+# tidak pernah di-commit (repo publik); pasang lokal saja,
+# langkahnya di README.md "Aktivasi FCM SOS".
+android/app/google-services.json
+*service-account*.json
+*firebase-adminsdk*.json
+fcm-credentials*.json
+google-credentials*.json

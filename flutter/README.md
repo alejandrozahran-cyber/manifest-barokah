@@ -70,10 +70,15 @@ kode QR/check-in di aplikasi ini.
   yang tidak bisa ditutup/back. Alarm hanya berhenti setelah
   ditangani Owner/Admin (`POST /api/sos/{id}/ack`) atau
   dibatalkan pengirim (`POST /api/sos/{id}/cancel`); penerima
-  lain hanya bisa Lihat Peta/Telepon/WhatsApp. Batas jujur:
-  aplikasi ditutup total/dibunuh Android tidak bisa polling —
-  push FCM dari server adalah langkah berikutnya (belum ada
-  key/config). Android 14+ fullScreenIntent butuh izin pengguna
+  lain hanya bisa Lihat Peta/Telepon/WhatsApp. Push FCM
+  (`lib/fcm_sos.dart`, `lib/fcm_sos_payload.dart`,
+  `ManifestFcmService.kt`) membangunkan HP penerima walau
+  aplikasi ditutup total/dibunuh Android, dengan notifikasi
+  alarm native yang sama; polling tetap penentu keadaan akhir.
+  FCM baru aktif sesudah langkah "Aktivasi FCM SOS" di bawah —
+  sebelum itu aplikasi menampilkan status "FCM belum aktif"
+  (Lainnya → Status FCM SOS) dan SOS hanya lewat polling.
+  Android 14+ fullScreenIntent butuh izin pengguna
   (tombol pengaturan tampil di layar SOS bila belum diberikan).
   iOS belum ada folder `ios/`; saat dibuat wajib entitlement
   time-sensitive + background modes remote-notification/location
@@ -188,6 +193,61 @@ Laravel** (rekonsiliasi 17 Desember 2026, dites di
 - Pembayaran/pelunasan menerima `method`, `paid_at`, `note`,
   `idempotency_key`; import menerima `idempotency_key`;
   invoice menerima `limit`/`offset` dan mengembalikan total.
+
+## Aktivasi FCM SOS (sekali, oleh Zahran)
+
+Kode FCM sudah terpasang, tetapi **belum aktif** sampai langkah
+ini selesai. Tanpa langkah ini aplikasi tetap jalan normal
+(SOS lewat polling saat aplikasi terbuka, status "FCM belum
+aktif" di Lainnya → Status FCM SOS). **Jangan pernah mengirim
+password Google, file kunci, atau isi `google-services.json` /
+service account lewat chat, dan jangan commit file itu ke repo
+publik ini** (sudah di-`.gitignore`).
+
+1. Buka [Firebase Console](https://console.firebase.google.com)
+   dan login dengan akun Google sendiri. Buat proyek baru
+   (mis. "Barokah Manifest"; Google Analytics boleh dimatikan).
+2. Di proyek itu: **Add app → Android**. Package name persis:
+   `id.barokahtour.barokah_manifest` (nickname bebas, SHA-1
+   boleh dikosongkan untuk FCM). Unduh **`google-services.json`**
+   yang ditawarkan.
+3. Letakkan file itu persis di **`flutter/android/app/google-services.json`**
+   (sejajar `build.gradle.kts`). Plugin Gradle google-services
+   diterapkan otomatis hanya bila file ini ada; build tanpa file
+   ini tidak crash, hanya FCM-nya belum aktif.
+4. Kunci server: Firebase Console → ⚙️ Project settings →
+   **Service accounts** → **Generate new private key**. File JSON
+   yang terunduh adalah kunci rahasia server: unggah ke server
+   Manifest di **luar `public_html`** (mis. folder home hosting,
+   bukan folder web/repo), lalu isi `.env` server:
+   `FCM_PROJECT_ID=<project id Firebase>` dan
+   `FCM_CREDENTIALS_PATH=<path absolut file kunci di server>`.
+   Jangan taruh kunci ini di aplikasi HP, repo, atau chat.
+5. Build ulang APK (`flutter pub get` lalu
+   `flutter build apk --release`, atau workflow Build APK —
+   untuk CI, `google-services.json` harus disediakan lewat
+   secret/file runner, bukan commit) dan install di HP tim.
+   Setiap HP login sekali agar token perangkatnya terdaftar ke
+   server (`POST /api/device-token` otomatis sesudah login;
+   logout menghapusnya).
+6. Di tiap HP penerima: izinkan **notifikasi** Barokah Manifest,
+   dan di Android 14+ izinkan **notifikasi layar penuh**
+   (Pengaturan → Aplikasi → Barokah Manifest → Notifikasi →
+   "Izinkan notifikasi layar penuh" / tombol di layar SOS).
+   HP dengan penghemat baterai agresif (Xiaomi/Oppo/Vivo dll):
+   izinkan aplikasi berjalan di latar belakang/autostart agar
+   push tidak ditahan.
+7. Tes: tutup total aplikasi di HP penerima (geser dari recent
+   apps, kunci layar), lalu kirim SOS dari HP lain. Alarm merah
+   harus berbunyi terus dan tidak bisa digeser; ketuk membuka
+   aplikasi ke peta/layar SOS. Tangani SOS dari Owner/Admin —
+   alarm di HP penerima harus berhenti sendiri
+   (`sos_resolved`). Ulangi tes sesudah HP restart.
+
+Catatan batas: iOS/APNs belum ada (belum ada folder `ios/`);
+FCM Android butuh Google Play Services di HP penerima; pengguna
+yang mematikan izin notifikasi/channel SOS di pengaturan HP
+tidak bisa dipaksa dari aplikasi.
 
 ## Signing rilis
 `android/app/build.gradle.kts` membaca keystore dari env CI

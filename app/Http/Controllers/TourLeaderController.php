@@ -9,6 +9,7 @@ use App\Models\TourLeaderLocation;
 use App\Models\Trip;
 use App\Models\TripExpense;
 use App\Models\User;
+use App\Services\FcmService;
 use App\Support\ManifestRules;
 use App\Support\Rupiah;
 use App\Support\SecureImageUpload;
@@ -16,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -386,8 +388,8 @@ class TourLeaderController extends Controller
      * API: daftar SOS aktif (belum selesai) untuk semua role
      * valid — Pak Rizal, Teh Syifa (Admin), Zahran, dan tour
      * leader lain sama-sama melihatnya. Tamu 401 middleware
-     * token. Belum ada FCM/APNs: aplikasi polling endpoint
-     * ini (atau /api/sharelock/status yang membawa sos sama).
+     * token. Push FCM (FcmService) jalan bila kredensial server
+     * terisi; polling endpoint ini tetap jalur cadangan.
      */
     public function apiSosActive(Request $request): JsonResponse
     {
@@ -433,6 +435,7 @@ class TourLeaderController extends Controller
                 'acknowledged_by' => $request->user()->id,
                 'acknowledged_at' => now(),
             ]);
+            $this->notifyFcmResolved($sos, $request->user()->id);
         }
 
         return response()->json(['ok' => true,
@@ -459,6 +462,7 @@ class TourLeaderController extends Controller
                 'acknowledged_at' => $sos->acknowledged_at ?? now(),
                 'resolved_at' => now(),
             ]);
+            $this->notifyFcmResolved($sos, $request->user()->id);
         }
 
         return response()->json(['ok' => true,
@@ -519,9 +523,39 @@ class TourLeaderController extends Controller
 
         if ($created || $reactivated) {
             AdminNotification::sosCreated($sos);
+            // Push FCM ke semua perangkat selain pengirim;
+            // gagal/belum konfigurasi tidak menggagalkan SOS.
+            $this->notifyFcm(fn (FcmService $fcm) => $fcm->sendSos($sos), $sos);
         }
 
         return [$sos, $created];
+    }
+
+    /** Push FCM SOS ditangani/selesai: alarm berhenti di HP penerima. */
+    private function notifyFcmResolved(SosAlert $sos, int $actorUserId): void
+    {
+        $this->notifyFcm(
+            fn (FcmService $fcm) => $fcm->sendSosResolved($sos, $actorUserId),
+            $sos
+        );
+    }
+
+    /**
+     * Jalankan push FCM fail-soft: service sendiri sudah
+     * menangkap error, bungkus ini pengaman terakhir supaya
+     * SOS/ack/cancel tidak pernah gagal gara-gara push.
+     * Service di-resolve dari container agar bisa di-mock di tes.
+     */
+    private function notifyFcm(callable $push, SosAlert $sos): void
+    {
+        try {
+            $push(app(FcmService::class));
+        } catch (\Throwable $e) {
+            Log::warning('Push FCM SOS gagal (SOS tetap tercatat).', [
+                'sos_id' => $sos->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     private function hasActiveSos(int $userId): bool
@@ -784,6 +818,7 @@ class TourLeaderController extends Controller
                 'acknowledged_by' => $request->user()->id,
                 'acknowledged_at' => now(),
             ]);
+            $this->notifyFcmResolved($sos, $request->user()->id);
         }
 
         return back()->with('success', 'SOS ditandai sedang ditangani.');
@@ -792,12 +827,15 @@ class TourLeaderController extends Controller
     public function resolveSos(Request $request, SosAlert $sos): RedirectResponse
     {
         abort_unless($request->user()->canManageField(), 403);
-        $sos->update([
-            'status' => 'selesai',
-            'acknowledged_by' => $sos->acknowledged_by ?? $request->user()->id,
-            'acknowledged_at' => $sos->acknowledged_at ?? now(),
-            'resolved_at' => now(),
-        ]);
+        if ($sos->status !== 'selesai') {
+            $sos->update([
+                'status' => 'selesai',
+                'acknowledged_by' => $sos->acknowledged_by ?? $request->user()->id,
+                'acknowledged_at' => $sos->acknowledged_at ?? now(),
+                'resolved_at' => now(),
+            ]);
+            $this->notifyFcmResolved($sos, $request->user()->id);
+        }
 
         return back()->with('success', 'SOS selesai.');
     }

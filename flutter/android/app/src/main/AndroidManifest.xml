@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Notifikasi lokal terjadwal (reminder H-5, pembayaran baru,
          pengingat posting) + pasang ulang jadwal sesudah restart. -->
@@ -74,6 +75,41 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- FCM SOS darurat: service Manifest (subclass service
+             firebase_messaging) menyalakan alarm ongoing/
+             fullScreenIntent native saat aplikasi tertutup total,
+             lalu meneruskan pesan ke Dart. Service bawaan plugin
+             di-remove karena FCM hanya mengantar ke satu service
+             MESSAGING_EVENT. Tanpa google-services.json tidak ada
+             pesan datang; aplikasi tetap jalan dengan polling.
+             POST_NOTIFICATIONS + USE_FULL_SCREEN_INTENT sudah
+             dideklarasikan di atas (Android 14+ full screen butuh
+             izin pengguna, tombolnya di layar SOS). -->
+        <service
+            android:name=".ManifestFcmService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService"
+            tools:node="remove" />
+        <!-- Notifikasi FCM yang ditampilkan sistem (bila server
+             suatu saat mengirim notification payload) masuk
+             channel SOS yang sama dengan ManifestNotif.kt
+             (CHANNEL_SOS_ID, kepentingan tertinggi), ikon launcher,
+             warna merah SOS. Jalur utama tetap data-only +
+             notifikasi alarm native. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="manifest_sos_darurat_v1" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@mipmap/ic_launcher" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/fcm_sos_color" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

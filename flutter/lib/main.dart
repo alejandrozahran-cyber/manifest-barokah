@@ -14,6 +14,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'fcm_sos.dart';
 import 'sharelock_page.dart';
 import 'sos_darurat.dart';
 
@@ -105,7 +106,13 @@ void pasangPenangkapError() {
   };
 }
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   pasangPenangkapError();
+  // FCM SOS: init Firebase + background handler sedini mungkin.
+  // Aman gagal tanpa google-services.json (status "FCM belum
+  // aktif", SOS lewat polling); tidak ditunggu agar layar login
+  // tidak tertahan jaringan/Play Services.
+  unawaited(FcmSos.inisialisasiAwal());
   runZonedGuarded(
     () => runApp(const BarokahManifestApp()),
     (error, stack) => catatErrorLokal('async', error, stack),
@@ -526,6 +533,10 @@ void bersihkanStateSesi() {
   // Polling SOS berhenti + alarm/layar SOS lokal dibersihkan
   // (SOS di server tidak ikut dibatalkan).
   SosDaruratManager.berhenti();
+  // Listener FCM sesi ini berhenti (token refresh/pesan tidak
+  // memakai akun lama); pendaftaran token server dihapus di
+  // ApiClient.logout sebelum token login dicabut.
+  FcmSos.berhentiSesi();
   dataDariCacheOffline = false;
   _snapTerakhir = null;
   unawaited(hapusLogErrorLokal());
@@ -1003,7 +1014,11 @@ class ApiClient {
       final uri = _uri(path);
       r = await switch (method) {
         'PUT' => http.put(uri, headers: headers, body: jsonEncode(body ?? {})),
-        'DELETE' => http.delete(uri, headers: headers),
+        // DELETE boleh membawa body JSON (mis. DELETE
+        // /api/device-token {token}); tanpa body tetap seperti lama.
+        'DELETE' => body == null
+            ? http.delete(uri, headers: headers)
+            : http.delete(uri, headers: headers, body: jsonEncode(body)),
         'POST' => http.post(uri, headers: headers, body: jsonEncode(body ?? {})),
         _ => http.get(uri, headers: headers),
       }.timeout(timeout ?? _timeout);
@@ -1049,8 +1064,9 @@ class ApiClient {
   static Future<dynamic> post(String path, Map<String, dynamic> body,
           {String? idempotencyKey}) =>
       _kirim('POST', path, body, idempotencyKey);
-  static Future<dynamic> delete(String path, {String? idempotencyKey}) =>
-      _kirim('DELETE', path, null, idempotencyKey);
+  static Future<dynamic> delete(String path,
+          {String? idempotencyKey, Map<String, dynamic>? body}) =>
+      _kirim('DELETE', path, body, idempotencyKey);
 
   /// Unduh file biner (backup) dengan token Bearer yang sama.
   /// Host tetap terkunci lewat [_uri]; 401 memaksa kembali ke login.
@@ -1200,6 +1216,11 @@ class ApiClient {
   /// di server MUNGKIN masih hidup sampai kedaluwarsa/dicabut, dan
   /// pemanggil wajib menyampaikan itu jujur ke admin.
   static Future<bool> logout() async {
+    // Hapus pendaftaran token FCM perangkat ini DULU, selagi
+    // token login masih berlaku untuk DELETE /api/device-token.
+    // Gagal/offline tidak memblokir logout (ditangani di FcmSos).
+    await FcmSos.hapusTokenDariServer(
+        (path, body) => delete(path, body: body));
     var tercabutDiServer = false;
     try {
       await post('/api/logout', {});
@@ -2883,6 +2904,21 @@ class _ShellState extends State<Shell> {
         halamanPeta: (sos) =>
             halamanSharelock(fokusLat: sos.lat, fokusLng: sos.lng),
       );
+      // FCM SOS sesudah login: izin notifikasi + daftarkan token
+      // perangkat ke server (POST /api/device-token lewat
+      // ApiClient yang sama). Tanpa google-services.json ini
+      // no-op dan polling di atas tetap jalan. Ketuk notifikasi
+      // FCM membuka peta Sharelock terfokus ke pengirim; layar
+      // merah SOS tampil dari polling.
+      unawaited(FcmSos.aktifkanSetelahLogin(
+        post: (path, body) => ApiClient.post(path, body),
+        username: () => usernamePengguna,
+        bukaSos: (payload) {
+          navigatorKey.currentState?.push(CupertinoPageRoute(
+              builder: (_) => halamanSharelock(
+                  fokusLat: payload.lat, fokusLng: payload.lng)));
+        },
+      ));
     }
   }
 
@@ -15428,6 +15464,15 @@ class _LainnyaPageState extends State<LainnyaPage> {
           'Kop perusahaan, rekening bank, terms, dan penanda tangan invoice',
           onTap: () => Navigator.push(context,
               CupertinoPageRoute(builder: (_) => const InvoiceSettingsPage()))),
+      ValueListenableBuilder<FcmSosStatus>(
+        valueListenable: FcmSos.status,
+        builder: (context, statusFcm, _) => _menu(
+            context,
+            CupertinoIcons.bell_fill,
+            'Status FCM SOS',
+            statusFcm.teks,
+            onTap: () => _info(context, statusFcm.teks)),
+      ),
       _menu(context, CupertinoIcons.exclamationmark_triangle_fill, 'Log Error Aplikasi',
           'Catatan gangguan di HP ini. Bagikan hanya bila diminta pengelola aplikasi.',
           onTap: () => Navigator.push(context,

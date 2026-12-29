@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
+use App\Http\Controllers\Api\DeviceTokenController;
 use App\Http\Controllers\Api\FinanceController;
 use App\Http\Controllers\Api\ImportController;
 use App\Http\Controllers\Api\InvoiceDashboardController;
@@ -61,7 +62,8 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
     // SOS darurat aplikasi: semua role valid melihat SOS aktif
     // dan mengirim SOS sendiri; ack hanya owner/Admin,
     // cancel pengirim sendiri atau owner/Admin (controller).
-    // Belum ada FCM/APNs: aplikasi polling /sos/active.
+    // Push FCM data-only (FcmService) menyusul bila kredensial
+    // server terisi; polling /sos/active tetap jalur cadangan.
     Route::get('/sos/active', [TourLeaderController::class, 'apiSosActive'])
         ->name('api.sos.active');
     Route::post('/sos', [TourLeaderController::class, 'apiSosStore'])
@@ -70,6 +72,13 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
         ->whereNumber('sos')->name('api.sos.ack');
     Route::post('/sos/{sos}/cancel', [TourLeaderController::class, 'apiSosCancel'])
         ->whereNumber('sos')->name('api.sos.cancel');
+
+    // Token FCM perangkat untuk push SOS: aplikasi mendaftar
+    // sesudah login / token berubah, menghapus saat logout.
+    Route::post('/device-token', [DeviceTokenController::class, 'store'])
+        ->middleware('throttle:60,1')->name('api.device-token.store');
+    Route::delete('/device-token', [DeviceTokenController::class, 'destroy'])
+        ->name('api.device-token.destroy');
 
     Route::middleware('role:operasional')->group(function () {
     Route::get('/audit-log', [AuditLogController::class, 'index'])->name('api.audit-log.index');

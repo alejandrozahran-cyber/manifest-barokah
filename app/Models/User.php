@@ -195,6 +195,12 @@ class User extends Authenticatable
         return $this->hasMany(ApiToken::class);
     }
 
+    /** Token FCM perangkat aplikasi Flutter (push SOS). */
+    public function deviceTokens(): HasMany
+    {
+        return $this->hasMany(DeviceToken::class);
+    }
+
     /**
      * Cabut sesi web lain (driver database) + remember-me cookie:
      * dipakai saat ganti password supaya perangkat lain wajib

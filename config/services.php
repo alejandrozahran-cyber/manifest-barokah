@@ -49,6 +49,15 @@ return [
         'image_deadline_seconds' => (int) env('AI_IMAGE_DEADLINE_SECONDS', 85),
     ],
 
+    // Push SOS darurat FCM HTTP v1 (aplikasi Flutter). File JSON
+    // service account hanya di server, di luar public_html, dan
+    // tidak pernah masuk repo. Kosong = push mati, SOS tetap
+    // jalan lewat polling/banner. Lihat app/Services/FcmService.
+    'fcm' => [
+        'project_id' => env('FCM_PROJECT_ID'),
+        'credentials_path' => env('FCM_CREDENTIALS_PATH'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

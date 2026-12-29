@@ -274,7 +274,10 @@ object ManifestNotif {
         manager.cancel(ID_SOS)
     }
 
-    private fun buatChannelSos(context: Context) {
+    /** Buat channel SOS lebih awal (sesudah login, sebelum token
+     *  FCM didaftarkan) agar notifikasi FCM pertama sudah masuk
+     *  channel kepentingan tertinggi ini, bukan channel bawaan. */
+    fun buatChannelSos(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
