@@ -36,6 +36,18 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Siapkan google-services.json dari secret (FCM)
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > android/app/google-services.json
+            python3 -m json.tool android/app/google-services.json > /dev/null
+            echo "google-services.json siap, FCM aktif di APK ini."
+          else
+            echo "::warning::Secret GOOGLE_SERVICES_JSON_B64 kosong, APK dibangun tanpa konfigurasi FCM. Isi secret di Settings > Secrets and variables > Actions."
+          fi
+
       - name: Ambil dependencies
         run: flutter pub get
 
