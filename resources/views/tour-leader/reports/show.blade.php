@@ -41,8 +41,11 @@
         <input id="description" name="description" required maxlength="255"
                value="{{ old('description') }}" placeholder="cth. parkir bus / tol / BBM">
         <label for="amount">Nominal (Rp)</label>
-        <input id="amount" name="amount" type="number" min="1" step="1" required
-               value="{{ old('amount') }}" placeholder="cth. 150000" inputmode="numeric">
+        <div style="display:flex;gap:8px;align-items:stretch">
+            <input id="amount" name="amount" type="number" min="1" step="1" required
+                   value="{{ old('amount') }}" placeholder="cth. 150000" inputmode="numeric" style="flex:1">
+            <button type="button" class="btn" onclick="window.bukaKalkulator('amount')" aria-label="Buka kalkulator" style="white-space:nowrap">🧮 Kalkulator</button>
+        </div>
         <label for="expense_date">Tanggal biaya</label>
         <input id="expense_date" name="expense_date" type="date"
                value="{{ old('expense_date', $report->report_date->format('Y-m-d')) }}">
@@ -85,6 +88,5 @@
     @endforelse
 </div>
 <a class="btn ghost" href="{{ route('tour-leader-reports.index') }}">← Semua Laporan</a>
-@endsection
-
 @include('tour-leader._kalkulator')
+@endsection

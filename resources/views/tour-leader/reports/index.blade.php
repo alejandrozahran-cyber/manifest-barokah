@@ -92,6 +92,5 @@
     @endforeach
 </details>
 @endif
-@endsection
-
 @include('tour-leader._kalkulator')
+@endsection

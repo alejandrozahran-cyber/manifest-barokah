@@ -36,6 +36,8 @@
 @media (min-width:720px){.kalkulator-latar{align-items:center}}
 </style>
 
+<button type="button" onclick="window.bukaKalkulator(document.getElementById('amount') ? 'amount' : null)" aria-label="Buka kalkulator"
+    style="position:fixed;right:18px;bottom:96px;z-index:110;border:0;cursor:pointer;border-radius:999px;padding:14px 18px;font-family:Poppins,system-ui,sans-serif;font-size:15px;font-weight:800;color:#06283D;background:linear-gradient(160deg,rgba(255,255,255,.9),rgba(255,255,255,.62));backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.8);box-shadow:0 14px 34px rgba(6,40,61,.28)">🧮 Kalkulator</button>
 <div class="kalkulator-latar" id="kalkulator-latar" role="dialog" aria-label="Kalkulator" aria-hidden="true">
     <div class="kalkulator-kaca">
         <div class="kalkulator-layar">
