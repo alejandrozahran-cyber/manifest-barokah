@@ -24,6 +24,7 @@ class TourLeaderLocation extends Model
 {
     /** Maksimal sesi: Sampai saya matikan, pengaman 3 hari. */
     public const MAX_MINUTES = 4320;
+
     public const MAX_HOURS = 72;
 
     /** Pilihan durasi ala WhatsApp + Sampai saya matikan. */
@@ -96,7 +97,6 @@ class TourLeaderLocation extends Model
     }
 
     /** Sesi masih berlaku: berbagi dan belum lewat expiry. */
-
     public function isSharingActive(): bool
     {
         return $this->sharing

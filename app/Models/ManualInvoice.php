@@ -210,8 +210,8 @@ class ManualInvoice extends Model
             'overdue' => $query->whereColumn('paid_amount', '<', 'total')
                 ->whereNotNull('due_date')->where('due_date', '<', $today),
             'belum' => $query->where(fn (Builder $q) => $q
-                    ->where('total', '<=', 0)
-                    ->orWhereColumn('paid_amount', '<', 'total'))
+                ->where('total', '<=', 0)
+                ->orWhereColumn('paid_amount', '<', 'total'))
                 ->where(fn (Builder $q) => $q->whereNull('due_date')
                     ->orWhere('due_date', '>=', $today)),
             default => $query,
@@ -226,6 +226,7 @@ class ManualInvoice extends Model
             return $query;
         }
         $digits = preg_replace('/\D+/', '', $search);
+
         // Semua cabang OR dibungkus satu grup: orWhere WA di level
         // atas akan membocorkan baris soft-deleted (deleted_at is
         // null OR client_whatsapp LIKE ...) ke hasil pencarian.
@@ -291,6 +292,7 @@ class ManualInvoice extends Model
         if ($this->signer_id && $this->signerProfile) {
             return $this->signerProfile->signatureUrl();
         }
+
         // Nama manual tanpa profil tidak meminjam TTD default orang lain.
         return null;
     }

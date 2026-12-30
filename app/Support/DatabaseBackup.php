@@ -3,6 +3,8 @@
 namespace App\Support;
 
 use App\Models\AuditLog;
+use App\Models\TripExpense;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
@@ -42,6 +44,9 @@ class DatabaseBackup
     public const TABLES = [
         'users' => ['password', 'remember_token'],
         'trips' => [],
+        'trip_tour_leaders' => [],
+        'tour_leader_reports' => [],
+        'trip_expenses' => [],
         'participants' => [],
         'payments' => [],
         'participant_histories' => [],
@@ -54,14 +59,14 @@ class DatabaseBackup
         'estimates' => [],
         'estimate_items' => [],
         'purchase_orders' => [],
-        'purchase_order_items' => [],
         'inventory_items' => [],
+        'purchase_order_items' => [],
         'inventory_movements' => [],
         'receipts' => [],
         'seat_maps' => [],
         'seat_assignments' => [],
-        'content_items' => [],
         'content_ideas' => [],
+        'content_items' => [],
         'marketing_monthly_stats' => [],
         'marketing_follower_snapshots' => [],
         'guidebooks' => [],
@@ -230,6 +235,7 @@ class DatabaseBackup
             foreach (self::TABLES as $table => $exclude) {
                 if (! Schema::hasTable($table)) {
                     $skipped[] = $table;
+
                     continue;
                 }
                 $columns = array_values(array_diff(Schema::getColumnListing($table), $exclude));
@@ -267,8 +273,7 @@ class DatabaseBackup
         $files = [];
         $problems = [];
         $totalBytes = 0;
-        $add = function (string $kind, ?string $path, ?string $full)
-        use (&$files, &$problems, &$totalBytes, $tolerateMissing) {
+        $add = function (string $kind, ?string $path, ?string $full) use (&$files, &$problems, &$totalBytes, $tolerateMissing) {
             if (! $path || ! $full) {
                 return;
             }
@@ -340,6 +345,17 @@ class DatabaseBackup
                 $add('trip_photo', $path, public_path($path));
             } else {
                 $problems[$path] = $path.' (path foto trip tidak dikenal/tidak aman)';
+            }
+        }
+        foreach ($data['trip_expenses'] ?? [] as $expense) {
+            $path = $expense['receipt_path'] ?? null;
+            if ($path === null || $path === '') {
+                continue;
+            }
+            if (is_string($path) && ($full = TripExpense::receiptFileFor($path)) !== null) {
+                $add('expense_receipt', $path, $full);
+            } else {
+                $problems[(string) $path] = (string) $path.' (file struk tidak ditemukan atau path tidak aman)';
             }
         }
         foreach ($data['guidebooks'] ?? [] as $guidebook) {
@@ -592,6 +608,16 @@ class DatabaseBackup
         $payload = self::read($path);
         $data = $payload['data'];
         self::assertRestoreDataValid($data);
+        // A legacy archive without field expenses cannot restore over
+        // a database that already contains them. IDs may differ across
+        // installations; preserving only orphaned rows is unsafe.
+        foreach (['trip_tour_leaders', 'tour_leader_reports', 'trip_expenses'] as $table) {
+            if (! array_key_exists($table, $data) && Schema::hasTable($table)
+                && DB::table($table)->exists()) {
+                throw new \RuntimeException('Backup lama tidak berisi '.$table
+                    .'; restore ditolak agar data lapangan saat ini tidak hilang.');
+            }
+        }
         // File divalidasi + distaging SEBELUM database disentuh:
         // file .php/traversal/collision tidak pernah sampai disk tujuan.
         $stagedFiles = self::stageRestoreFiles($payload['files'] ?? []);
@@ -609,6 +635,16 @@ class DatabaseBackup
                 throw new \RuntimeException(
                     'Backup tidak lengkap: gambar promo '.$promo
                     .' dirujuk paket tetapi tidak ada di file backup. Restore ditolak sebelum data disentuh.');
+            }
+        }
+        foreach ($data['trip_expenses'] ?? [] as $expense) {
+            $receipt = $expense['receipt_path'] ?? null;
+            if ($receipt !== null && $receipt !== ''
+                && (! is_string($receipt) || TripExpense::receiptFilename($receipt) === null
+                    || (! in_array($receipt, $stagedPaths, true)
+                        && ! in_array($receipt, $knownMissing, true)))) {
+                self::discardStagedFiles($stagedFiles);
+                throw new \RuntimeException('Backup tidak lengkap: foto struk biaya tidak tersedia atau path tidak aman. Restore ditolak.');
             }
         }
         // Restore itu destruktif (semua tabel dikosongkan): buat
@@ -649,6 +685,11 @@ class DatabaseBackup
         Schema::disableForeignKeyConstraints();
         try {
             DB::transaction(function () use ($data, $existingUsers, &$counts) {
+                // Invoice/estimate refer to each other. Insert invoices
+                // first with the nullable back-reference deferred until
+                // both sides exist, even when SQLite can't disable FK
+                // checking in an outer transaction.
+                $deferredEstimateReferences = [];
                 foreach (array_reverse(array_keys(self::TABLES)) as $table) {
                     if (Schema::hasTable($table)) {
                         DB::table($table)->delete();
@@ -716,13 +757,10 @@ class DatabaseBackup
                             $rolePayload = $normal($row['role'] ?? '');
                             $row['role'] = match (true) {
                                 in_array($username, $marketing['username'], true)
-                                    || in_array($email, $marketing['email'], true)
-                                    => 'marketing',
+                                    || in_array($email, $marketing['email'], true) => 'marketing',
                                 in_array($username, $operasional['username'], true)
-                                    || in_array($email, $operasional['email'], true)
-                                    => 'operasional',
-                                in_array($rolePayload, ['marketing', 'operasional'], true)
-                                    => $rolePayload,
+                                    || in_array($email, $operasional['email'], true) => 'operasional',
+                                in_array($rolePayload, ['marketing', 'operasional', 'tour_leader', 'owner'], true) => $rolePayload,
                                 // Fail-safe: user tak dikenal dengan
                                 // role kosong/tidak valid TIDAK dapat
                                 // akses apa pun (bukan operasional)
@@ -734,6 +772,10 @@ class DatabaseBackup
                             $row['password'] = self::preservedPassword(
                                 $existingUsers, $username, $email, $row['id'] ?? null)
                                 ?? Hash::make(Str::random(32));
+                        }
+                        if ($table === 'manual_invoices' && isset($row['source_estimate_id'])) {
+                            $deferredEstimateReferences[] = [$row['id'], $row['source_estimate_id']];
+                            $row['source_estimate_id'] = null;
                         }
                         // Samakan kunci semua baris supaya insert
                         // massal tidak gagal karena kolom hilang di
@@ -753,6 +795,10 @@ class DatabaseBackup
                         }
                     }
                     $counts[$table] = count($rows);
+                }
+                foreach ($deferredEstimateReferences as [$invoiceId, $estimateId]) {
+                    DB::table('manual_invoices')->where('id', $invoiceId)
+                        ->update(['source_estimate_id' => $estimateId]);
                 }
             });
         } catch (\Throwable $e) {
@@ -788,9 +834,9 @@ class DatabaseBackup
         try {
             // Token idempotency web (cache) tidak bisa dienumerasi:
             // naikkan versi namespace-nya supaya token lama tidak berlaku.
-            \Illuminate\Support\Facades\Cache::forever(
+            Cache::forever(
                 'idem:web:version',
-                (int) \Illuminate\Support\Facades\Cache::get('idem:web:version', 1) + 1);
+                (int) Cache::get('idem:web:version', 1) + 1);
         } catch (\Throwable $e) {
             $warnings[] = 'Invalidasi token idempotency gagal: '.$e->getMessage();
             Log::warning('Restore: cache idempotency gagal', ['exception' => $e]);
@@ -928,6 +974,9 @@ class DatabaseBackup
             ->map(fn ($id) => (int) $id)->flip();
         $references = [
             // tabel => [kolom, tabel tujuan]
+            'trip_tour_leaders' => [['trip_id', 'trips'], ['user_id', 'users'], ['assigned_by', 'users']],
+            'tour_leader_reports' => [['trip_id', 'trips'], ['user_id', 'users']],
+            'trip_expenses' => [['trip_id', 'trips'], ['user_id', 'users'], ['report_id', 'tour_leader_reports']],
             'participants' => [['trip_id', 'trips'], ['invoice_signer_id', 'invoice_signers']],
             'payments' => [['participant_id', 'participants']],
             'participant_histories' => [
@@ -1096,6 +1145,9 @@ class DatabaseBackup
                 } elseif ($kind === 'guidebook_photo'
                     && ($relative = self::relativeAfterPrefix($path, 'images/guidebooks/')) !== null) {
                     $target = public_path('images/guidebooks/'.$relative);
+                } elseif ($kind === 'expense_receipt'
+                    && ($relative = TripExpense::receiptFilename($path)) !== null) {
+                    $target = storage_path('app/private/receipts/'.$relative);
                 } elseif ($kind === 'package_promo'
                     && ($relative = self::relativeAfterPrefix($path, 'package-media/')) !== null) {
                     $target = storage_path('app/private/package-media/'.$relative);

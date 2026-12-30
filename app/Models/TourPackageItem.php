@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
@@ -7,6 +8,7 @@ class TourPackageItem extends Model
 {
     protected $fillable = ['tour_package_id', 'vendor_price_id', 'category', 'name', 'unit', 'unit_price',
         'capacity', 'occupancy', 'quantity', 'multiplier', 'source_vendor', 'source_date', 'sort'];
+
     protected $casts = ['source_date' => 'date', 'unit_price' => 'int'];
 
     public function package()

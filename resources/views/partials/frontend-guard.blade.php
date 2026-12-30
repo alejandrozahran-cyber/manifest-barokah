@@ -541,18 +541,11 @@
     return /_(amount|price)$/.test(name) && !/percent/.test(name);
   }
   function normalizeMoney(value) {
-    var text = String(value == null ? '' : value).trim()
-      .replace(/^rp\.?\s*/i, '').replace(/\s+/g, '');
+    var text = String(value == null ? '' : value).trim().replace(/^rp\.?\s*/i, '');
     if (text === '') return '';
-    if (text.indexOf(',') >= 0) {
-      var parts = text.split(',');
-      var intPart = parts[0].replace(/\./g, '');
-      var decPart = parts.slice(1).join('');
-      if (/^0*$/.test(decPart)) return intPart;
-      return intPart + '.' + decPart;
-    }
-    if (/^-?\d{1,3}(\.\d{3})+$/.test(text)) return text.replace(/\./g, '');
-    return text;
+    var m = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,0+)?$/.exec(text);
+    if (!m) return text;
+    return m[1].replace(/\./g, '').replace(/^0+(?=\d)/, '');
   }
   function moneyInputs() {
     return Array.prototype.filter.call(

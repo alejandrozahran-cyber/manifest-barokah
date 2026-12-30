@@ -403,6 +403,7 @@ Widget halamanSharelock(
 /// yang sama, tanpa circular import).
 Widget halamanLaporanTl({bool dariTab = false}) => LaporanTlPage(
       get: ApiClient.get,
+      unduhFoto: ApiClient.downloadBytes,
       post: (path, body) => ApiClient.post(path, body),
       put: (path, body) => ApiClient.put(path, body),
       delete: (path) => ApiClient.delete(path),

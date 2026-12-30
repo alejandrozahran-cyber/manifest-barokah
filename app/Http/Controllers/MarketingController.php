@@ -6,6 +6,8 @@ use App\Models\AuditLog;
 use App\Models\ContentIdea;
 use App\Models\ContentItem;
 use App\Support\Idempotency;
+use App\Support\ManifestRules;
+use App\Support\WeeklyStrategy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -63,7 +65,7 @@ class MarketingController extends Controller
     /** Panel Strategi Mingguan: rekomendasi, jam terbaik, format, hook tren. */
     public function strategy(): View
     {
-        return view('marketing.strategy', ['s' => \App\Support\WeeklyStrategy::build()]);
+        return view('marketing.strategy', ['s' => WeeklyStrategy::build()]);
     }
 
     public function create(Request $request): View
@@ -158,8 +160,8 @@ class MarketingController extends Controller
             'script' => ['nullable', 'string', 'max:10000'],
             'caption' => ['nullable', 'string', 'max:10000'],
             'status' => [...$required, Rule::in(array_keys(ContentItem::STATUSES))],
-            'scheduled_at' => ['nullable', 'required_if:status,scheduled', 'date', \App\Support\ManifestRules::strictDate()],
-            'posted_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
+            'scheduled_at' => ['nullable', 'required_if:status,scheduled', 'date', ManifestRules::strictDate()],
+            'posted_at' => ['nullable', 'date', ManifestRules::strictDate()],
             'post_url' => ['nullable', 'url', 'max:500'],
             'views' => ['nullable', 'integer', 'min:0', 'max:1000000000'],
             'likes' => ['nullable', 'integer', 'min:0', 'max:1000000000'],

@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -85,7 +86,7 @@ class RefundReport
     }
 
     /** History refund peserta aktif di trip aktif. */
-    private static function historyQuery(): \Illuminate\Database\Query\Builder
+    private static function historyQuery(): Builder
     {
         return DB::table('participant_histories')
             ->join('participants', 'participants.id', '=', 'participant_histories.participant_id')
@@ -97,7 +98,7 @@ class RefundReport
     }
 
     /** Peserta aktif di trip aktif yang punya tanggal refund. */
-    private static function residualQuery(): \Illuminate\Database\Query\Builder
+    private static function residualQuery(): Builder
     {
         return DB::table('participants')
             ->join('trips', 'trips.id', '=', 'participants.trip_id')

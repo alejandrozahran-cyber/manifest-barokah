@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\InvoiceSigner;
 use App\Support\Idempotency;
+use App\Support\SecureImageUpload;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -22,7 +23,7 @@ class InvoiceSignerController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'signature' => \App\Support\SecureImageUpload::rules(2048),
+            'signature' => SecureImageUpload::rules(2048),
             'is_default' => ['nullable', 'boolean'],
         ]);
 
@@ -53,7 +54,7 @@ class InvoiceSignerController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'signature' => \App\Support\SecureImageUpload::rules(2048),
+            'signature' => SecureImageUpload::rules(2048),
         ]);
 
         $oldPath = $signer->signature_path;
@@ -64,7 +65,7 @@ class InvoiceSignerController extends Controller
         }
         $signer->name = $data['name'];
         $signer->save();
-        if ($oldPath !== $signer->signature_path) {
+        if ($oldPath && $oldPath !== $signer->signature_path) {
             $signer->deleteSignatureFile($oldPath);
         }
         AuditLog::record('invoice_signer.updated',

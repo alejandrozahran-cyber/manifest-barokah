@@ -434,31 +434,38 @@ public function test_simpan_kursi_tanpa_label_warna_mempertahankan_data_lama(): 
 
         // Editor: script klik ter-render, sel NO + NAMA tabel punya
         // data-seat yang sama dengan tombol kursi di grid.
-        $this->actingAs($admin)->get(route('seat-maps.show', $trip))
+        $editor = $this->actingAs($admin)->get(route('seat-maps.show', $trip))
             ->assertOk()
             ->assertSee('const pickMode = false', false)
             ->assertSee("querySelectorAll('button.seat, td.seat-cell')", false)
-            ->assertSee('<td class="no seat-cell" data-seat="1"', false)
-            ->assertSee('<td class="seat-cell" data-seat="1"', false)
             ->assertSee('td.seat-cell{cursor:pointer}', false);
+        $assertClickableCells = function ($response, int $seat) {
+            $dom = new \DOMDocument();
+            $dom->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+            $xpath = new \DOMXPath($dom);
+            $cells = $xpath->query('//td[contains(concat(" ", normalize-space(@class), " "), " seat-cell ") and @data-seat="'.$seat.'" and @role="button"]');
+            $this->assertSame(2, $cells->length);
+            $this->assertSame(1, $xpath->query('//td[contains(concat(" ", normalize-space(@class), " "), " no ") and contains(concat(" ", normalize-space(@class), " "), " seat-cell ") and @data-seat="'.$seat.'" and @role="button"]')->length);
+        };
+        $assertClickableCells($editor, 1);
 
         // Mode Pilih Kursi: script klik HARUS ikut ter-render (dulu
         // script terjebak di dalam @if editor sehingga klik mati).
-        $this->actingAs($admin)->get(route('participants.seats.pick', $zahran))
+        $picker = $this->actingAs($admin)->get(route('participants.seats.pick', $zahran))
             ->assertOk()
             ->assertSee('Pilih Kursi untuk Zahran')
             ->assertSee('const pickMode = true', false)
             ->assertSee('gambarPilihan', false)
             ->assertSee("querySelectorAll('button.seat, td.seat-cell')", false)
-            ->assertSee('data-seat="2"', false)
-            ->assertSee('<td class="no seat-cell" data-seat="2"', false);
+            ->assertSee('data-seat="2"', false);
+        $assertClickableCells($picker, 2);
 
         // Publik read-only: tidak ada data-seat / script klik sama sekali.
         $this->get($map->shareUrl())->assertOk()
             ->assertDontSee('data-seat=', false)
             ->assertDontSee('const pickMode', false)
-            ->assertDontSee('seat-modal', false)
-            ->assertDontSee('pengaturan-denah', false);
+            ->assertDontSee('id="seat-modal"', false)
+            ->assertDontSee('id="pengaturan-denah"', false);
     }
 
     public function test_header_logo_kecil_tanpa_maskot_dan_login_maskot_bergerak(): void
@@ -495,7 +502,7 @@ public function test_simpan_kursi_tanpa_label_warna_mempertahankan_data_lama(): 
         auth()->logout();
         $this->get(route('login'))->assertOk()
             ->assertSee('id="login-maskot"', false)
-            ->assertSee('mousemove')
+            ->assertSee('pointermove')
             ->assertSee('Masuk sebagai Admin')
             // Tanpa logo di dekat maskot, tanpa garis border-image di nav,
             // tanpa doodle, tanpa bumi hologram (login ringan RAM 4GB):
@@ -505,9 +512,11 @@ public function test_simpan_kursi_tanpa_label_warna_mempertahankan_data_lama(): 
             ->assertDontSee('login-doodles')
             ->assertDontSee('hologram-globe')
             ->assertDontSee('bumiPerak')
-            ->assertSee('maskotHidup', false)
-            // Animasi berangkat (berhasil) + terkunci & sound meme lokal (salah).
-            ->assertSee('Berangkat!')
+            ->assertSee('function arahkan', false)
+            ->assertSee('eagleJepret', false)
+            // Flash kamera singkat (berhasil) + terkunci & sound meme lokal (salah).
+            ->assertSee('jepretKamera();', false)
+            ->assertSee('window.location.href = tujuanHilang ? dashboardUrl : res.url', false)
             ->assertSee('Terkunci!')
             ->assertSee('bunyiMemeTerkunci', false)
             ->assertSee('AudioContext', false);

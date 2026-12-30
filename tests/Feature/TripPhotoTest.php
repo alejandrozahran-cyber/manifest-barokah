@@ -113,6 +113,7 @@ class TripPhotoTest extends TestCase
             'remove_photo' => true,
         ])->assertOk()->assertJsonPath('data.photo_path', null)
             ->assertJsonPath('data.photo_url', null);
+        $this->assertFileDoesNotExist(public_path($this->createdFiles[0]));
     }
 
     public function test_preview_invoice_modal_dan_embed_tanpa_aksi(): void
@@ -130,19 +131,19 @@ class TripPhotoTest extends TestCase
             ->assertSee('Pratinjau Invoice')
             ->assertSee('id="invoice-preview"', false)
             ->assertSee('embed=1', false)
-            ->assertSee('Muat Ulang Preview');
+            ->assertSee('Muat Ulang Pratinjau');
 
         // Embed: lembar invoice persis format asli, tanpa tombol aksi/custom.
         $this->actingAs($admin)->get(route('participants.invoice', $peserta).'?embed=1')
             ->assertOk()
-            ->assertSee('class="embed"', false)
-            ->assertSee('INVOICE')->assertSee('Bill To')
-            ->assertSee('Balance Due')->assertSee('535.000,00')
-            ->assertDontSee('Custom invoice ini');
+            ->assertSee('class="invoice-standalone embed"', false)
+            ->assertSee('INVOICE')->assertSee('Ditagihkan kepada')
+            ->assertSee('Sisa Tagihan')->assertSee('535.000,00')
+            ->assertDontSee('Edit / Sesuaikan invoice ini');
 
         // Halaman invoice penuh tetap ada aksi + custom (desain cetak utuh).
         $this->actingAs($admin)->get(route('participants.invoice', $peserta))
             ->assertOk()->assertSee('Cetak / Simpan PDF')
-            ->assertSee('Custom invoice ini');
+            ->assertSee('Edit / Sesuaikan invoice ini');
     }
 }

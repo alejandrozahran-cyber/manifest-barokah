@@ -2,12 +2,17 @@
 
 namespace App\Models;
 
+use App\Support\DocumentNumbers;
 use App\Support\ManifestRules;
 use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class Participant extends Model
 {
@@ -117,9 +122,19 @@ class Participant extends Model
     }
 
     protected $casts = ['refunded_at' => 'datetime', 'invoice_issued_at' => 'date', 'invoice_price_per_person' => 'integer', 'invoice_due_date' => 'date'];
-    public const LEAD_SOURCES = ['Instagram','TikTok','Facebook','WhatsApp','Lainnya'];
-    public function histories(): HasMany { return $this->hasMany(ParticipantHistory::class)->latest(); }
-    public function isRefunded(): bool { return $this->booking_status === 'refund'; }
+
+    public const LEAD_SOURCES = ['Instagram', 'TikTok', 'Facebook', 'WhatsApp', 'Lainnya'];
+
+    public function histories(): HasMany
+    {
+        return $this->hasMany(ParticipantHistory::class)->latest();
+    }
+
+    public function isRefunded(): bool
+    {
+        return $this->booking_status === 'refund';
+    }
+
     /**
      * Uang bersih yang masih dipegang dari peserta ini:
      * total pembayaran dikurangi refund kumulatif. refund_amount
@@ -127,7 +142,11 @@ class Participant extends Model
      * saat reschedule), jadi saldo/status/invoice memakai angka
      * bersih ini — bukan pembayaran kotor.
      */
-    public function netPaid(): int { return $this->totalPaid() - (int) $this->refund_amount; }
+    public function netPaid(): int
+    {
+        return $this->totalPaid() - (int) $this->refund_amount;
+    }
+
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class)->orderBy('paid_at');
@@ -173,29 +192,34 @@ class Participant extends Model
 
     public function status(): string
     {
-        if ($this->isRefunded()) return 'Refund';
+        if ($this->isRefunded()) {
+            return 'Refund';
+        }
         // Harga 0 (gratis/komplimen) = tidak ada tagihan = Lunas,
         // konsisten dengan dashboard invoice.
-        if ($this->totalDue() <= 0) return 'Lunas';
+        if ($this->totalDue() <= 0) {
+            return 'Lunas';
+        }
         $paid = $this->netPaid();
         if ($paid <= 0) {
             return 'Belum DP';
         }
+
         return $paid >= $this->totalDue() ? 'Lunas' : 'Sudah DP';
     }
 
     /** Jatuh tempo pelunasan: custom peserta, selain itu H-5 keberangkatan. */
-    public function invoiceDueDate(): ?\Illuminate\Support\Carbon
+    public function invoiceDueDate(): ?Carbon
     {
         if (! empty($this->invoice_due_date)) {
-            return \Illuminate\Support\Carbon::parse($this->invoice_due_date->toDateString());
+            return Carbon::parse($this->invoice_due_date->toDateString());
         }
         $this->loadMissing('trip');
         if (! $this->trip?->departure_date) {
             return null;
         }
 
-        return \Illuminate\Support\Carbon::parse(
+        return Carbon::parse(
             $this->trip->departure_date->toDateString())->subDays(5);
     }
 
@@ -219,6 +243,7 @@ class Participant extends Model
     {
         // 0062... mentah dari data lama -> 62..., 08... -> 628...
         $number = ManifestRules::whatsappInternational($this->whatsapp);
+
         return 'https://wa.me/'.$number.'?text='.urlencode($text);
     }
 
@@ -245,6 +270,7 @@ class Participant extends Model
             .'Sudah dibayar: '.Rupiah::format($this->netPaid())."\n"
             .'Sisa pembayaran: '.Rupiah::format($this->balance())."\n\n"
             .'Mohon konfirmasi setelah transfer ya Kak. Terima kasih 🙏';
+
         return $this->whatsappLink($text);
     }
 
@@ -260,7 +286,7 @@ class Participant extends Model
         // bersamaan tidak menerbitkan dua nomor berbeda.
         if ($this->exists && (! $this->invoice_no || ($issuedBy && ! $this->invoice_issued_by)
             || (! $this->invoice_signer_id && ! $this->invoice_signer_name))) {
-            return \Illuminate\Support\Facades\DB::transaction(function () use ($issuedBy) {
+            return DB::transaction(function () use ($issuedBy) {
                 $locked = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
                 $number = $locked->issueInvoiceLocked($issuedBy);
                 $this->forceFill($locked->only([
@@ -305,7 +331,7 @@ class Participant extends Model
             // hilang: jangan snapshot Rp0 diam-diam.
             $this->loadMissing('trip');
             if (! $this->trip || $this->trip->trashed()) {
-                throw \Illuminate\Validation\ValidationException::withMessages([
+                throw ValidationException::withMessages([
                     'invoice' => 'Trip peserta ini sudah dihapus; invoice tidak bisa diterbitkan. Pulihkan tripnya dulu.',
                 ]);
             }
@@ -320,9 +346,9 @@ class Participant extends Model
                 try {
                     $this->saveQuietly();
                     break;
-                } catch (\Illuminate\Database\QueryException $e) {
+                } catch (QueryException $e) {
                     if (! $newlyIssued || ++$attempt >= 5
-                        || ! \App\Support\DocumentNumbers::isUniqueViolation($e, 'invoice_no')) {
+                        || ! DocumentNumbers::isUniqueViolation($e, 'invoice_no')) {
                         throw $e;
                     }
                     do {
@@ -339,6 +365,7 @@ class Participant extends Model
                 .($this->invoice_issued_by ? ' oleh '.$this->invoice_issued_by : '').'.',
                 $this, strict: true);
         }
+
         return $this->invoice_no;
     }
 
@@ -371,6 +398,7 @@ class Participant extends Model
         if ($this->invoice_signer_id && $this->invoiceSignerProfile) {
             return $this->invoiceSignerProfile->signatureUrl();
         }
+
         // Nama manual tanpa profil TIDAK meminjam TTD default orang
         // lain, walau namanya sama dengan pemilik TTD bawaan.
         return null;
@@ -400,14 +428,16 @@ class Participant extends Model
 
     public static function tanggalSingkat($date): string
     {
-        $bulan = [1=>'Jan',2=>'Feb',3=>'Mar',4=>'Apr',5=>'Mei',6=>'Jun',7=>'Jul',8=>'Agu',9=>'Sep',10=>'Okt',11=>'Nov',12=>'Des'];
-        $d = \Illuminate\Support\Carbon::parse($date);
+        $bulan = [1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr', 5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu', 9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des'];
+        $d = Carbon::parse($date);
+
         return $d->format('d').'-'.$bulan[(int) $d->format('n')].'-'.$d->format('Y');
     }
 
     public function lastPaymentDate(): ?string
     {
         $last = $this->payments->sortBy('paid_at')->last();
+
         return $last ? self::tanggalSingkat($last->paid_at) : null;
     }
 
@@ -446,6 +476,11 @@ class Participant extends Model
         $lines[] = 'Sisa pelunasan: '.Rupiah::format($this->balance());
         $lines[] = 'Status: '.strtoupper($status);
         $lines[] = '';
+        if (! $this->trip || $this->trip->trashed()) {
+            $lines[] = 'ARSIP: trip ini di Sampah / sudah dihapus. Jangan lakukan pembayaran baru; hubungi admin untuk konfirmasi.';
+
+            return implode("\n", $lines);
+        }
         $lines[] = match ($status) {
             'Lunas' => 'Pembayaran Kakak sudah LUNAS ✅ Kursi sudah terkunci. Sampai jumpa di hari keberangkatan.',
             'Sudah DP' => 'DP Kakak sudah kami terima dan kursi sudah terkunci. Sisa pelunasan mohon dibayar sebelum jatuh tempo ya Kak.',
@@ -475,6 +510,7 @@ class Participant extends Model
         $lines[] = '';
         $lines[] = '— Barokah Tour Indonesia';
         $lines[] = 'Ingat Liburan, Ingat Barokah Tour Indonesia! Barokah Tour? Barokallah!';
+
         return implode("\n", $lines);
     }
 
@@ -489,7 +525,7 @@ class Participant extends Model
             ."Pembayaran Kakak untuk {$this->tripLabel()} sebanyak {$this->pax} orang sebesar "
             .Rupiah::format($this->netPaid())." sudah kami terima dan statusnya LUNAS ✅\n\n"
             .'Sampai jumpa di hari keberangkatan. Terima kasih 🙏';
+
         return $this->whatsappLink($text);
     }
-
 }

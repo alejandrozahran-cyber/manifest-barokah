@@ -3,14 +3,19 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Support\ManifestRules;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 #[Fillable(['name', 'username', 'email', 'password', 'must_change_password', 'role', 'photo_path', 'whatsapp', 'experience'])]
 #[Hidden(['password', 'remember_token'])]
@@ -200,7 +205,7 @@ class User extends Authenticatable
     /** Link chat WhatsApp profil, null bila nomor belum diisi. */
     public function whatsappUrl(): ?string
     {
-        $number = \App\Support\ManifestRules::whatsappInternational($this->whatsapp);
+        $number = ManifestRules::whatsappInternational($this->whatsapp);
 
         return $number !== '' ? 'https://wa.me/'.$number : null;
     }
@@ -219,7 +224,7 @@ class User extends Authenticatable
     }
 
     /** Trip yang ditugaskan ke tour leader ini. */
-    public function assignedTrips(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function assignedTrips(): BelongsToMany
     {
         return $this->belongsToMany(Trip::class, 'trip_tour_leaders')
             ->withTimestamps();
@@ -281,8 +286,8 @@ class User extends Authenticatable
     public function revokeOtherWebSessions(?string $exceptSessionId = null): int
     {
         $revoked = 0;
-        if (\Illuminate\Support\Facades\Schema::hasTable('sessions')) {
-            $revoked = \Illuminate\Support\Facades\DB::table('sessions')
+        if (Schema::hasTable('sessions')) {
+            $revoked = DB::table('sessions')
                 ->where('user_id', $this->id)
                 ->when($exceptSessionId, fn ($q) => $q->where('id', '!=', $exceptSessionId))
                 ->delete();
@@ -291,7 +296,6 @@ class User extends Authenticatable
 
         return $revoked;
     }
-
 
     /**
      * Email tautan reset sandi (Bahasa Indonesia). Tautan memakai
@@ -303,10 +307,15 @@ class User extends Authenticatable
         $url = url(route('password.reset', [
             'token' => $token, 'email' => $this->email,
         ], false));
-        $this->notify(new class($url, $this->name) extends \Illuminate\Notifications\Notification
+        $this->notify(new class($url, $this->name) extends Notification
         {
             public function __construct(private string $url, private string $name) {}
-            public function via($notifiable): array { return ['mail']; }
+
+            public function via($notifiable): array
+            {
+                return ['mail'];
+            }
+
             public function toMail($notifiable): MailMessage
             {
                 return (new MailMessage)

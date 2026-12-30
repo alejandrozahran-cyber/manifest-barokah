@@ -44,8 +44,8 @@ class TourPackageTest extends TestCase
             'fee_type' => 'per_pax', 'fee_value' => 50000,
             'dp_type' => 'percent', 'dp_value' => 30, 'child_percent' => 75, 'rounding' => 5000,
         ]);
-        // tiket 40x300rb=12jt, bus 1 unit x3 hari=9jt, kamar 20x400rb=8jt
-        $this->assertSame(29000000, $calc['total_cost']);
+        // 42 kepala biaya: 38 + 2 FOC + 2 crew; tiket 12,6jt, bus 9jt, kamar 21x400rb=8,4jt.
+        $this->assertSame(30000000, $calc['total_cost']);
         $this->assertGreaterThan(0, $calc['profit']);
         $this->assertNotNull($calc['bep']);
         $this->assertArrayHasKey(40, $calc['scenarios']);
@@ -73,7 +73,7 @@ class TourPackageTest extends TestCase
         ])->assertRedirect();
         $package = TourPackage::first();
         $this->assertSame(300000, $package->items->first()->unit_price);
-        $this->assertSame('Andreas Resort', $package->items->first()->source_vendor);
+        $this->assertSame('Andreas Resort | sumber: WA vendor', $package->items->first()->source_vendor);
         $this->assertTrue($package->canExport());
         $this->actingAs($user)->get("/buat-paket/{$package->id}")->assertOk()->assertSee('Elena Travel ✈️');
         $this->actingAs($user)->get("/buat-paket/{$package->id}/cetak")->assertOk()->assertSee('Penawaran Paket');
@@ -145,7 +145,9 @@ class TourPackageTest extends TestCase
     {
         $marketing = User::create(['name' => 'Zahran', 'username' => 'marketinguji', 'email' => 'm@example.test',
             'password' => bcrypt('rahasia-uji'), 'role' => 'marketing']);
-        $this->actingAs($marketing)->get('/buat-paket')->assertForbidden();
+        $this->actingAs($marketing)->get('/buat-paket')->assertRedirect(route('marketing.index'));
+        $this->actingAs($marketing)->getJson('/buat-paket')->assertForbidden();
+        $this->actingAs($marketing)->post('/buat-paket', [])->assertForbidden();
         auth()->logout();
         $this->get('/buat-paket')->assertRedirect('/login');
     }
@@ -174,24 +176,29 @@ class TourPackageTest extends TestCase
 
     public function test_generate_gambar_dan_prompt_video_tanpa_harga_karangan(): void
     {
+        Storage::fake('local');
         Storage::fake('public');
         config(['services.ai.gemini_keys' => 'kunci-g1,kunci-g2', 'services.ai.gemini_key' => null]);
         $package = TourPackage::create(['title' => 'Pahawang', 'destination' => 'Lampung',
             'duration_text' => '3H1M', 'participants' => 38, 'days' => 3, 'nights' => 1]);
         $calls = 0;
-        Http::fake(function () use (&$calls) {
+        $promoImage = \Illuminate\Http\UploadedFile::fake()->image('promo.png', 400, 300);
+        $promoBytes = file_get_contents($promoImage->getPathname());
+        Http::fake(function () use (&$calls, $promoBytes) {
             $calls++;
             if ($calls === 1) {
                 return Http::response('kuota habis', 429);
             }
             return Http::response(['candidates' => [['content' => ['parts' => [
-                ['inlineData' => ['mimeType' => 'image/png', 'data' => base64_encode('png-uji')]],
+                ['inlineData' => ['mimeType' => 'image/png', 'data' => base64_encode($promoBytes)]],
             ]]]]]);
         });
         $user = $this->operasional();
-        $this->actingAs($user)->post("/buat-paket/{$package->id}/ai-image")->assertRedirect();
+        $this->actingAs($user)->post("/buat-paket/{$package->id}/ai-image")->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(2, $calls);
         $this->assertNotNull($package->fresh()->promo_image_path);
-        Storage::disk('public')->assertExists($package->fresh()->promo_image_path);
+        Storage::disk('local')->assertExists($package->fresh()->promo_image_path);
+        Storage::disk('public')->assertMissing($package->fresh()->promo_image_path);
         $this->actingAs($user)->post("/buat-paket/{$package->id}/ai-video-prompt")->assertRedirect();
         $prompt = $package->fresh()->promo_video_prompt;
         $this->assertStringContainsString('Pahawang', $prompt);
@@ -209,9 +216,9 @@ class TourPackageTest extends TestCase
                 ->assertSee('Kirim ke Elena Travel ✈️')->assertDontSee('Masbro');
         }
         // Halaman baru mengarah ke endpoint draft (paket belum ada), edit ke endpoint paketnya.
-        $this->actingAs($user)->get('/buat-paket/baru')->assertSee('/buat-paket/ai-chat', false);
+        $this->actingAs($user)->get('/buat-paket/baru')->assertSee(json_encode(route('packages.ai-chat-draft')), false);
         $this->actingAs($user)->get("/buat-paket/{$package->id}/edit")
-            ->assertSee("/buat-paket/{$package->id}/ai-chat", false);
+            ->assertSee(json_encode(route('packages.ai-chat', $package)), false);
     }
 
     public function test_box_chat_elena_tidak_terisi_undefined_saat_gagal(): void
@@ -230,23 +237,26 @@ class TourPackageTest extends TestCase
         $this->assertStringContainsString('Number.isFinite(Number(d.calc.price_per_pax))', $source);
     }
 
-    public function test_blade_tidak_memakai_direktif_array_multi_baris(): void
+    public function test_semua_blade_dapat_dikompilasi_ke_php_valid(): void
     {
-        // Regresi 500 "unexpected end of file" di detail paket: array untuk
-        // @include/@json/@foreach harus disiapkan di blok @php, direktifnya
-        // sendiri satu baris dengan variabel.
+        // Regresi 500 "unexpected end of file": periksa hasil kompilasi
+        // PHP sesungguhnya, bukan pola regex yang juga menolak direktif
+        // multi-baris valid pada Laravel versi ini.
+        $compiler = app('blade.compiler');
         $views = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(resource_path('views')));
+        $compiled = 0;
         foreach ($views as $file) {
             if (! $file->isFile() || ! str_ends_with($file->getFilename(), '.blade.php')) {
                 continue;
             }
-            $source = file_get_contents($file->getPathname());
-            $this->assertDoesNotMatchRegularExpression(
-                '/@(include|json|foreach|forelse)\([^)\n]*\[[^\]\n]*\n/',
-                $source,
-                $file->getPathname().' masih memakai direktif array multi-baris'
-            );
+            try {
+                token_get_all($compiler->compileString(file_get_contents($file->getPathname())), TOKEN_PARSE);
+                $compiled++;
+            } catch (\ParseError $error) {
+                $this->fail($file->getPathname().' tidak dapat dikompilasi: '.$error->getMessage());
+            }
         }
+        $this->assertGreaterThan(0, $compiled);
     }
 
     public function test_semua_blade_terkompilasi_tanpa_error_sintaks(): void

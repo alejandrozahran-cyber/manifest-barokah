@@ -19,14 +19,16 @@
 </div>
 @endif
 
-<div class="grid">
+<div class="grid trip-summary-grid">
     <div class="stat"><div class="label">Peserta</div><div class="value">{{ $trip->seatsTaken() }} <small>org / {{ $stats->participants_count }} nama</small></div></div>
     <div class="stat"><div class="label">Sisa kursi</div><div class="value">{{ $trip->seatsLeft() }} <small>dari {{ $trip->seat_quota }}</small></div></div>
-    <div class="stat"><div class="label">Uang masuk</div><div class="value">{{ Rupiah::format($trip->moneyIn()) }}</div></div>
-    <div class="stat"><div class="label">Belum lunas</div><div class="value">{{ Rupiah::format($trip->moneyOutstanding()) }}</div></div>
+    <div class="stat trip-money-stat"><div class="label">Uang masuk</div><div class="value money-value">{{ Rupiah::format($trip->moneyIn()) }}</div></div>
+    <div class="stat trip-money-stat"><div class="label">Belum lunas</div><div class="value money-value">{{ Rupiah::format($trip->moneyOutstanding()) }}</div></div>
 </div>
 
+<style>@media(max-width:480px){.trip-summary-grid .trip-money-stat{grid-column:1/-1}.trip-summary-grid .money-value{font-size:clamp(20px,5vw,25px);white-space:nowrap}}</style>
 <div class="row" style="margin:14px 0">
+    <a class="btn small" href="#tambah-peserta">+ Tambah Peserta</a>
     <a class="btn small" href="{{ route('trips.report', $trip) }}">Laporan</a>
     <a class="btn yellow small" href="{{ route('seat-maps.show', $trip) }}">Denah Duduk</a>
     <a class="btn ghost small" href="{{ route('trips.csv', $trip) }}">Unduh CSV</a>
@@ -191,7 +193,7 @@
 </div>
 
 <div class="card">
-    <h2 style="margin-top:0">Impor Peserta dari CSV / Excel</h2>
+    <h2 style="margin-top:0">Impor Peserta dari CSV (ekspor dari Excel)</h2>
     <p class="muted">Simpan file Excel sebagai CSV, kolom: nama, whatsapp, jumlah, titik_kumpul, sumber_lead. Ada pratinjau dan cek duplikat nomor WA sebelum masuk.</p>
     <div class="row"><a class="btn ghost small" href="{{ route('participants.import.template', $trip) }}">Unduh Contoh Format CSV</a></div>
     <form method="POST" action="{{ route('participants.import.preview', $trip) }}" enctype="multipart/form-data" style="margin-top:10px">
@@ -201,7 +203,7 @@
 </div>
 
 <div class="card">
-    <h2 style="margin-top:0">Tambah Peserta</h2>
+    <h2 style="margin-top:0" id="tambah-peserta">Tambah Peserta</h2>
     <form method="POST" action="{{ route('participants.store', $trip) }}">
         @csrf<input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
         <div class="grid">

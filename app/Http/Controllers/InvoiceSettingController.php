@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\InvoiceSetting;
+use App\Models\InvoiceSigner;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -12,7 +13,7 @@ class InvoiceSettingController extends Controller
     public function edit(): View
     {
         $setting = InvoiceSetting::current();
-        $signers = \App\Models\InvoiceSigner::orderByDesc('is_default')->orderBy('name')->get();
+        $signers = InvoiceSigner::orderByDesc('is_default')->orderBy('name')->get();
         $defaultSigner = $signers->firstWhere('is_default', true) ?? $signers->first();
 
         return view('settings.invoice', [

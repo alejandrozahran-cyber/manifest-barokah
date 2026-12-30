@@ -10,6 +10,8 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -32,10 +34,10 @@ return Application::configure(basePath: dirname(__DIR__))
             explode(',', (string) env('TRUSTED_PROXIES', '')))));
         $middleware->trustProxies(
             at: $trustedProxies,
-            headers: \Illuminate\Http\Request::HEADER_X_FORWARDED_FOR
-                | \Illuminate\Http\Request::HEADER_X_FORWARDED_HOST
-                | \Illuminate\Http\Request::HEADER_X_FORWARDED_PORT
-                | \Illuminate\Http\Request::HEADER_X_FORWARDED_PROTO,
+            headers: Request::HEADER_X_FORWARDED_FOR
+                | Request::HEADER_X_FORWARDED_HOST
+                | Request::HEADER_X_FORWARDED_PORT
+                | Request::HEADER_X_FORWARDED_PROTO,
         );
         $middleware->alias([
             'api.token' => AuthenticateApiToken::class,
@@ -56,8 +58,10 @@ return Application::configure(basePath: dirname(__DIR__))
             fn () => route(auth()->user()?->homeRouteName() ?? 'trips.index', [], false));
         // Auth token API jalan sebelum route-model binding: request tanpa
         // token selalu 401, bukan 404 yang membocorkan ada/tidaknya ID.
+        // API limiter must see the authenticated user, not an IP
+        // fallback (or the previous request's guard in test workers).
         $middleware->prependToPriorityList(
-            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            ThrottleRequests::class,
             AuthenticateApiToken::class,
         );
         // Role dicek sebelum binding DAN sebelum idempotency:
@@ -69,13 +73,19 @@ return Application::configure(basePath: dirname(__DIR__))
         // SubstituteBindings (yang di-prepend terakhir duduk paling
         // dekat sebelum binding).
         $middleware->prependToPriorityList(
-            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            SubstituteBindings::class,
             EnsureRole::class,
+        );
+        // Password awal harus diganti sebelum respons idempotent
+        // yang tersimpan dapat diputar ulang.
+        $middleware->prependToPriorityList(
+            EnsureRole::class,
+            EnsurePasswordChanged::class,
         );
         // Idempotency API sesudah auth + role (kunci terikat user),
         // sebelum binding.
         $middleware->prependToPriorityList(
-            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            SubstituteBindings::class,
             ApiIdempotency::class,
         );
     })

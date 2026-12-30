@@ -41,7 +41,7 @@ class FinanceDashboardTest extends TestCase
         ]);
         $refund->payments()->create(['amount' => 300000, 'paid_at' => now()->toDateString(), 'method' => 'Tunai']);
         // Pembayaran tanpa metode tercatat.
-        $dp->payments()->create(['amount' => 50000, 'paid_at' => now()->subMonth()->toDateString(), 'method' => null]);
+        $dp->payments()->create(['amount' => 50000, 'paid_at' => now()->subMonthNoOverflow()->toDateString(), 'method' => null]);
 
         return $trip;
     }

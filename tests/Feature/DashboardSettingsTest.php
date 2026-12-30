@@ -45,7 +45,8 @@ class DashboardSettingsTest extends TestCase
 
     public function test_menu_settings_hanya_di_settings_bukan_di_lainnya(): void
     {
-        $response = $this->actingAs($this->operasional())->get('/');
+        $user = $this->operasional();
+        $response = $this->actingAs($user)->get('/');
         $response->assertOk()
             ->assertSee('Settings')
             ->assertDontSee('Audit Log')
@@ -54,7 +55,7 @@ class DashboardSettingsTest extends TestCase
             ->assertDontSee('Reminder H-5')
             ->assertDontSee('Ganti Password');
 
-        $this->actingAs($this->operasional())->get('/settings')->assertOk()
+        $this->actingAs($user)->get('/settings')->assertOk()
             ->assertSee('Audit Log')
             ->assertSee('Cadangan Data')
             ->assertSee('Sesi Perangkat')

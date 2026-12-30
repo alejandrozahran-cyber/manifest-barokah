@@ -1,8 +1,13 @@
 <?php
 
+use App\Http\Controllers\AiMemoryController;
+use App\Http\Controllers\ApiTokenController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BackupController;
+use App\Http\Controllers\ContentIdeaController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ExpenseReceiptController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\GuidebookController;
 use App\Http\Controllers\InvoiceController;
@@ -10,28 +15,24 @@ use App\Http\Controllers\InvoiceDashboardController;
 use App\Http\Controllers\InvoiceSettingController;
 use App\Http\Controllers\InvoiceSignerController;
 use App\Http\Controllers\ManualInvoiceController;
-use App\Http\Controllers\TempleController;
-use App\Http\Controllers\ParticipantImportController;
-use App\Http\Controllers\ReminderController;
-use App\Http\Controllers\ParticipantController;
-use App\Http\Controllers\PaymentController;
-use App\Http\Controllers\ReportController;
-use App\Http\Controllers\ContentIdeaController;
-use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\MarketingController;
 use App\Http\Controllers\MarketingReportController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\ParticipantController;
+use App\Http\Controllers\ParticipantImportController;
 use App\Http\Controllers\ParticipantNoteController;
+use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\ReminderController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SeatMapController;
-use App\Http\Controllers\ApiTokenController;
-use App\Http\Controllers\TrashController;
+use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\TempleController;
 use App\Http\Controllers\TourLeaderController;
 use App\Http\Controllers\TourLeaderReportController;
-use App\Http\Controllers\TripController;
 use App\Http\Controllers\TourPackageController;
-use App\Http\Controllers\AiMemoryController;
+use App\Http\Controllers\TrashController;
+use App\Http\Controllers\TripController;
 use App\Http\Controllers\VendorPriceController;
 use Illuminate\Support\Facades\Route;
 
@@ -60,6 +61,9 @@ Route::get('/tanda-tangan/{signer}', [InvoiceSignerController::class, 'signature
     ->middleware('signed')->name('invoice-signers.signature');
 
 Route::middleware(['auth', 'password.changed'])->group(function () {
+    Route::get('/biaya-trip/{expense}/struk', [ExpenseReceiptController::class, 'show'])
+        ->whereNumber('expense')->name('expenses.receipt');
+
     // Pencarian global: hasil dibatasi role di controller
     // (operasional vs marketing tidak pernah tercampur).
     Route::get('/cari', [SearchController::class, 'index'])->name('search.index');
@@ -81,175 +85,175 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     // Role operasional (adminsyifa): semua operasional, TANPA
     // Digital Marketing. Akun marketing ditolak middleware role.
     Route::middleware('role:operasional')->group(function () {
-    Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index');
-    // Beranda operasional = Dashboard ringkasan; Daftar Trip
-    // halaman sendiri supaya login tidak langsung masuk daftar.
-    Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
-    Route::get('/daftar-trip', [TripController::class, 'index'])->name('trips.index');
-    // Buat Paket: AI wisata + kalkulator harga + database Harga Vendor.
-    Route::get('/buat-paket', [TourPackageController::class, 'index'])->name('packages.index');
-    Route::get('/buat-paket/baru', [TourPackageController::class, 'create'])->name('packages.create');
-    Route::post('/buat-paket', [TourPackageController::class, 'store'])->name('packages.store');
-    // Chat Elena Travel ✈️ sebelum paket ada (daftar & halaman baru): hasil chat jadi draft paket.
-    Route::post('/buat-paket/ai-chat', [TourPackageController::class, 'aiChatDraft'])->middleware('throttle:ai-chat')->name('packages.ai-chat-draft');
-    Route::get('/buat-paket/{package}', [TourPackageController::class, 'show'])->name('packages.show');
-    Route::get('/buat-paket/{package}/edit', [TourPackageController::class, 'edit'])->name('packages.edit');
-    Route::put('/buat-paket/{package}', [TourPackageController::class, 'update'])->name('packages.update');
-    Route::delete('/buat-paket/{package}', [TourPackageController::class, 'destroy'])->name('packages.destroy');
-    Route::post('/buat-paket/{package}/duplikat', [TourPackageController::class, 'duplicate'])->name('packages.duplicate');
-    Route::get('/buat-paket/{package}/cetak', [TourPackageController::class, 'print'])->name('packages.print');
-    Route::get('/buat-paket/{package}/whatsapp', [TourPackageController::class, 'whatsapp'])->name('packages.whatsapp');
-    Route::post('/buat-paket/{package}/ai-image', [TourPackageController::class, 'aiImage'])->middleware('throttle:ai-image')->name('packages.ai-image');
-    Route::post('/buat-paket/{package}/ai-video-prompt', [TourPackageController::class, 'aiVideoPrompt'])->middleware('throttle:sensitive-web')->name('packages.ai-video-prompt');
-    Route::get('/buat-paket/{package}/promo-image', [TourPackageController::class, 'promoImage'])->middleware('throttle:sensitive-web')->name('packages.promo-image');
-    Route::post('/buat-paket/{package}/ai-chat', [TourPackageController::class, 'aiChat'])->middleware('throttle:ai-chat')->name('packages.ai-chat');
-    // Memori Elena Travel ✈️: preferensi/gaya/koreksi/riwayat deal, bisa dilihat & dihapus user.
-    Route::get('/memori-elena', [AiMemoryController::class, 'index'])->name('ai-memories.index');
-    Route::post('/memori-elena', [AiMemoryController::class, 'store'])->name('ai-memories.store');
-    Route::post('/memori-elena/{memory}/toggle', [AiMemoryController::class, 'toggle'])->name('ai-memories.toggle');
-    Route::delete('/memori-elena/{memory}', [AiMemoryController::class, 'destroy'])->name('ai-memories.destroy');
-    // Alias lama agar tautan/bookmark sebelumnya tetap berfungsi.
-    Route::get('/memori-masbro', [AiMemoryController::class, 'index']);
-    Route::post('/memori-masbro', [AiMemoryController::class, 'store']);
-    Route::post('/memori-masbro/{memory}/toggle', [AiMemoryController::class, 'toggle']);
-    Route::delete('/memori-masbro/{memory}', [AiMemoryController::class, 'destroy']);
-    Route::get('/harga-vendor', [VendorPriceController::class, 'index'])->name('vendor-prices.index');
-    Route::post('/harga-vendor', [VendorPriceController::class, 'store'])->name('vendor-prices.store');
-    Route::put('/harga-vendor/{vendorPrice}', [VendorPriceController::class, 'update'])->name('vendor-prices.update');
-    Route::delete('/harga-vendor/{vendorPrice}', [VendorPriceController::class, 'destroy'])->name('vendor-prices.destroy');
-    Route::get('/keuangan', [FinanceController::class, 'index'])->name('keuangan.index');
-    // Buku Panduan peserta: isi bisa diganti keseluruhan, pratinjau live, unduh PDF/DOCX.
-    Route::get('/buku-panduan', [GuidebookController::class, 'index'])->name('guidebooks.index');
-    Route::get('/buku-panduan/buat', [GuidebookController::class, 'create'])->name('guidebooks.create');
-    Route::post('/buku-panduan', [GuidebookController::class, 'store'])->name('guidebooks.store');
-    Route::get('/buku-panduan/{guidebook}/edit', [GuidebookController::class, 'edit'])->name('guidebooks.edit');
-    Route::put('/buku-panduan/{guidebook}', [GuidebookController::class, 'update'])->name('guidebooks.update');
-    Route::delete('/buku-panduan/{guidebook}', [GuidebookController::class, 'destroy'])->name('guidebooks.destroy');
-    Route::get('/buku-panduan/{guidebook}/cetak', [GuidebookController::class, 'print'])->name('guidebooks.print');
-    Route::get('/buku-panduan/{guidebook}/docx', [GuidebookController::class, 'docx'])->name('guidebooks.docx');
-    Route::get('/trips/create', [TripController::class, 'create'])->name('trips.create');
-    Route::post('/trips', [TripController::class, 'store'])->name('trips.store');
-    Route::get('/trips/{trip}', [TripController::class, 'show'])->name('trips.show');
-    Route::get('/trips/{trip}/edit', [TripController::class, 'edit'])->name('trips.edit');
-    Route::put('/trips/{trip}', [TripController::class, 'update'])->name('trips.update');
-    Route::delete('/trips/{trip}', [TripController::class, 'destroy'])->name('trips.destroy');
+        Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index');
+        // Beranda operasional = Dashboard ringkasan; Daftar Trip
+        // halaman sendiri supaya login tidak langsung masuk daftar.
+        Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
+        Route::get('/daftar-trip', [TripController::class, 'index'])->name('trips.index');
+        // Buat Paket: AI wisata + kalkulator harga + database Harga Vendor.
+        Route::get('/buat-paket', [TourPackageController::class, 'index'])->name('packages.index');
+        Route::get('/buat-paket/baru', [TourPackageController::class, 'create'])->name('packages.create');
+        Route::post('/buat-paket', [TourPackageController::class, 'store'])->name('packages.store');
+        // Chat Elena Travel ✈️ sebelum paket ada (daftar & halaman baru): hasil chat jadi draft paket.
+        Route::post('/buat-paket/ai-chat', [TourPackageController::class, 'aiChatDraft'])->middleware('throttle:ai-chat')->name('packages.ai-chat-draft');
+        Route::get('/buat-paket/{package}', [TourPackageController::class, 'show'])->name('packages.show');
+        Route::get('/buat-paket/{package}/edit', [TourPackageController::class, 'edit'])->name('packages.edit');
+        Route::put('/buat-paket/{package}', [TourPackageController::class, 'update'])->name('packages.update');
+        Route::delete('/buat-paket/{package}', [TourPackageController::class, 'destroy'])->name('packages.destroy');
+        Route::post('/buat-paket/{package}/duplikat', [TourPackageController::class, 'duplicate'])->name('packages.duplicate');
+        Route::get('/buat-paket/{package}/cetak', [TourPackageController::class, 'print'])->name('packages.print');
+        Route::get('/buat-paket/{package}/whatsapp', [TourPackageController::class, 'whatsapp'])->name('packages.whatsapp');
+        Route::post('/buat-paket/{package}/ai-image', [TourPackageController::class, 'aiImage'])->middleware('throttle:ai-image')->name('packages.ai-image');
+        Route::post('/buat-paket/{package}/ai-video-prompt', [TourPackageController::class, 'aiVideoPrompt'])->middleware('throttle:sensitive-web')->name('packages.ai-video-prompt');
+        Route::get('/buat-paket/{package}/promo-image', [TourPackageController::class, 'promoImage'])->middleware('throttle:sensitive-web')->name('packages.promo-image');
+        Route::post('/buat-paket/{package}/ai-chat', [TourPackageController::class, 'aiChat'])->middleware('throttle:ai-chat')->name('packages.ai-chat');
+        // Memori Elena Travel ✈️: preferensi/gaya/koreksi/riwayat deal, bisa dilihat & dihapus user.
+        Route::get('/memori-elena', [AiMemoryController::class, 'index'])->name('ai-memories.index');
+        Route::post('/memori-elena', [AiMemoryController::class, 'store'])->name('ai-memories.store');
+        Route::post('/memori-elena/{memory}/toggle', [AiMemoryController::class, 'toggle'])->name('ai-memories.toggle');
+        Route::delete('/memori-elena/{memory}', [AiMemoryController::class, 'destroy'])->name('ai-memories.destroy');
+        // Alias lama agar tautan/bookmark sebelumnya tetap berfungsi.
+        Route::get('/memori-masbro', [AiMemoryController::class, 'index']);
+        Route::post('/memori-masbro', [AiMemoryController::class, 'store']);
+        Route::post('/memori-masbro/{memory}/toggle', [AiMemoryController::class, 'toggle']);
+        Route::delete('/memori-masbro/{memory}', [AiMemoryController::class, 'destroy']);
+        Route::get('/harga-vendor', [VendorPriceController::class, 'index'])->name('vendor-prices.index');
+        Route::post('/harga-vendor', [VendorPriceController::class, 'store'])->name('vendor-prices.store');
+        Route::put('/harga-vendor/{vendorPrice}', [VendorPriceController::class, 'update'])->name('vendor-prices.update');
+        Route::delete('/harga-vendor/{vendorPrice}', [VendorPriceController::class, 'destroy'])->name('vendor-prices.destroy');
+        Route::get('/keuangan', [FinanceController::class, 'index'])->name('keuangan.index');
+        // Buku Panduan peserta: isi bisa diganti keseluruhan, pratinjau live, unduh PDF/DOCX.
+        Route::get('/buku-panduan', [GuidebookController::class, 'index'])->name('guidebooks.index');
+        Route::get('/buku-panduan/buat', [GuidebookController::class, 'create'])->name('guidebooks.create');
+        Route::post('/buku-panduan', [GuidebookController::class, 'store'])->name('guidebooks.store');
+        Route::get('/buku-panduan/{guidebook}/edit', [GuidebookController::class, 'edit'])->name('guidebooks.edit');
+        Route::put('/buku-panduan/{guidebook}', [GuidebookController::class, 'update'])->name('guidebooks.update');
+        Route::delete('/buku-panduan/{guidebook}', [GuidebookController::class, 'destroy'])->name('guidebooks.destroy');
+        Route::get('/buku-panduan/{guidebook}/cetak', [GuidebookController::class, 'print'])->name('guidebooks.print');
+        Route::get('/buku-panduan/{guidebook}/docx', [GuidebookController::class, 'docx'])->name('guidebooks.docx');
+        Route::get('/trips/create', [TripController::class, 'create'])->name('trips.create');
+        Route::post('/trips', [TripController::class, 'store'])->name('trips.store');
+        Route::get('/trips/{trip}', [TripController::class, 'show'])->name('trips.show');
+        Route::get('/trips/{trip}/edit', [TripController::class, 'edit'])->name('trips.edit');
+        Route::put('/trips/{trip}', [TripController::class, 'update'])->name('trips.update');
+        Route::delete('/trips/{trip}', [TripController::class, 'destroy'])->name('trips.destroy');
 
-    Route::post('/trips/{trip}/participants', [ParticipantController::class, 'store'])->name('participants.store');
-    Route::put('/participants/{participant}', [ParticipantController::class, 'update'])->name('participants.update');
-    Route::delete('/participants/{participant}', [ParticipantController::class, 'destroy'])->name('participants.destroy');
+        Route::post('/trips/{trip}/participants', [ParticipantController::class, 'store'])->name('participants.store');
+        Route::put('/participants/{participant}', [ParticipantController::class, 'update'])->name('participants.update');
+        Route::delete('/participants/{participant}', [ParticipantController::class, 'destroy'])->name('participants.destroy');
 
-    Route::post('/participants/{participant}/payments', [PaymentController::class, 'store'])->name('payments.store');
-    Route::post('/participants/{participant}/pay-off', [PaymentController::class, 'payOff'])->name('payments.payOff');
-    Route::delete('/payments/{payment}', [PaymentController::class, 'destroy'])->name('payments.destroy');
+        Route::post('/participants/{participant}/payments', [PaymentController::class, 'store'])->name('payments.store');
+        Route::post('/participants/{participant}/pay-off', [PaymentController::class, 'payOff'])->name('payments.payOff');
+        Route::delete('/payments/{payment}', [PaymentController::class, 'destroy'])->name('payments.destroy');
 
-    Route::get('/invoice-dashboard', [InvoiceDashboardController::class, 'index'])->name('invoices.dashboard');
-    Route::get('/participants/{participant}/invoice', [InvoiceController::class, 'show'])->name('participants.invoice');
-    Route::post('/participants/{participant}/invoice/terbitkan', [InvoiceController::class, 'issue'])->name('participants.invoice.issue');
-    Route::put('/participants/{participant}/invoice', [InvoiceController::class, 'update'])->name('participants.invoice.update');
-    // Invoice Advance: buat invoice sendiri satu per satu, bebas apa saja
-    // (open trip, sewa bus, gathering, study tour, event, jasa lain).
-    // Modul ala InvoiceTemple: Estimates, Purchase Orders, Inventory, Receipts.
-    Route::get('/invoice-advance/estimates', [TempleController::class, 'estimates'])->name('invoices.advance.estimates.index');
-    Route::get('/invoice-advance/estimates/buat', [TempleController::class, 'estimateCreate'])->name('invoices.advance.estimates.create');
-    Route::post('/invoice-advance/estimates', [TempleController::class, 'estimateStore'])->name('invoices.advance.estimates.store');
-    Route::get('/invoice-advance/estimates/{estimate}', [TempleController::class, 'estimateShow'])->name('invoices.advance.estimates.show');
-    Route::get('/invoice-advance/estimates/{estimate}/edit', [TempleController::class, 'estimateEdit'])->name('invoices.advance.estimates.edit');
-    Route::put('/invoice-advance/estimates/{estimate}', [TempleController::class, 'estimateUpdate'])->name('invoices.advance.estimates.update');
-    Route::delete('/invoice-advance/estimates/{estimate}', [TempleController::class, 'estimateDestroy'])->name('invoices.advance.estimates.destroy');
-    Route::post('/invoice-advance/estimates/{estimate}/convert', [TempleController::class, 'estimateConvert'])->name('invoices.advance.estimates.convert');
-    Route::get('/invoice-advance/purchase-orders', [TempleController::class, 'purchaseOrders'])->name('invoices.advance.purchase-orders.index');
-    Route::get('/invoice-advance/purchase-orders/buat', [TempleController::class, 'purchaseOrderCreate'])->name('invoices.advance.purchase-orders.create');
-    Route::post('/invoice-advance/purchase-orders', [TempleController::class, 'purchaseOrderStore'])->name('invoices.advance.purchase-orders.store');
-    Route::get('/invoice-advance/purchase-orders/{purchaseOrder}', [TempleController::class, 'purchaseOrderShow'])->name('invoices.advance.purchase-orders.show');
-    Route::get('/invoice-advance/purchase-orders/{purchaseOrder}/edit', [TempleController::class, 'purchaseOrderEdit'])->name('invoices.advance.purchase-orders.edit');
-    Route::put('/invoice-advance/purchase-orders/{purchaseOrder}', [TempleController::class, 'purchaseOrderUpdate'])->name('invoices.advance.purchase-orders.update');
-    Route::delete('/invoice-advance/purchase-orders/{purchaseOrder}', [TempleController::class, 'purchaseOrderDestroy'])->name('invoices.advance.purchase-orders.destroy');
-    Route::post('/invoice-advance/purchase-orders/{purchaseOrder}/convert', [TempleController::class, 'purchaseOrderConvert'])->name('invoices.advance.purchase-orders.convert');
-    Route::get('/invoice-advance/inventory', [TempleController::class, 'inventory'])->name('invoices.advance.inventory.index');
-    Route::post('/invoice-advance/inventory', [TempleController::class, 'inventoryStore'])->name('invoices.advance.inventory.store');
-    Route::put('/invoice-advance/inventory/{inventoryItem}', [TempleController::class, 'inventoryUpdate'])->name('invoices.advance.inventory.update');
-    Route::delete('/invoice-advance/inventory/{inventoryItem}', [TempleController::class, 'inventoryDestroy'])->name('invoices.advance.inventory.destroy');
-    Route::post('/invoice-advance/inventory/{inventoryItem}/movements', [TempleController::class, 'inventoryMovement'])->name('invoices.advance.inventory.movement');
-    Route::get('/invoice-advance/receipts', [TempleController::class, 'receipts'])->name('invoices.advance.receipts.index');
-    Route::post('/invoice-advance/receipts', [TempleController::class, 'receiptStore'])->name('invoices.advance.receipts.store');
-    Route::get('/invoice-advance/receipts/{receipt}', [TempleController::class, 'receiptShow'])->name('invoices.advance.receipts.show');
-    Route::delete('/invoice-advance/receipts/{receipt}', [TempleController::class, 'receiptDestroy'])->name('invoices.advance.receipts.destroy');
-    Route::get('/invoice-advance', [ManualInvoiceController::class, 'index'])->name('invoices.advance.index');
-    Route::get('/invoice-advance/buat', [ManualInvoiceController::class, 'create'])->name('invoices.advance.create');
-    Route::post('/invoice-advance', [ManualInvoiceController::class, 'store'])->name('invoices.advance.store');
-    Route::get('/invoice-advance/{manualInvoice}', [ManualInvoiceController::class, 'show'])->name('invoices.advance.show');
-    Route::get('/invoice-advance/{manualInvoice}/edit', [ManualInvoiceController::class, 'edit'])->name('invoices.advance.edit');
-    Route::put('/invoice-advance/{manualInvoice}', [ManualInvoiceController::class, 'update'])->name('invoices.advance.update');
-    Route::delete('/invoice-advance/{manualInvoice}', [ManualInvoiceController::class, 'destroy'])->name('invoices.advance.destroy');
-    Route::get('/pengaturan-invoice', [InvoiceSettingController::class, 'edit'])->name('invoice-settings.edit');
-    Route::put('/pengaturan-invoice', [InvoiceSettingController::class, 'update'])->name('invoice-settings.update');
-    Route::post('/pengaturan-invoice/penanda-tangan', [InvoiceSignerController::class, 'store'])->name('invoice-signers.store');
-    Route::put('/pengaturan-invoice/penanda-tangan/{signer}', [InvoiceSignerController::class, 'update'])->name('invoice-signers.update');
-    Route::post('/pengaturan-invoice/penanda-tangan/{signer}/default', [InvoiceSignerController::class, 'makeDefault'])->name('invoice-signers.default');
-    Route::delete('/pengaturan-invoice/penanda-tangan/{signer}', [InvoiceSignerController::class, 'destroy'])->name('invoice-signers.destroy');
-    Route::get('/reminders', [ReminderController::class, 'index'])->name('reminders.index');
-    // Catatan peserta + notifikasi admin (lonceng, peserta baru/pembayaran/reminder H-5).
-    Route::post('/participants/{participant}/notes', [ParticipantNoteController::class, 'store'])->name('participants.notes.store');
-    Route::put('/notes/{note}', [ParticipantNoteController::class, 'update'])->name('notes.update');
-    Route::delete('/notes/{note}', [ParticipantNoteController::class, 'destroy'])->name('notes.destroy');
-    Route::get('/backups', [BackupController::class, 'index'])->name('backups.index');
-    Route::post('/backups', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('backups.store');
-    Route::get('/backups/{name}/download', [BackupController::class, 'download'])->middleware('throttle:backup-download')->name('backups.download');
-    Route::get('/trips/{trip}/import/template', [ParticipantImportController::class, 'template'])->name('participants.import.template');
-    Route::post('/trips/{trip}/import/preview', [ParticipantImportController::class, 'preview'])->middleware('throttle:sensitive-web')->name('participants.import.preview');
-    Route::post('/trips/{trip}/import', [ParticipantImportController::class, 'store'])->middleware('throttle:sensitive-web')->name('participants.import.store');
-    Route::post('/participants/{participant}/refund', [ParticipantController::class, 'refund'])->name('participants.refund');
-    Route::post('/participants/{participant}/reschedule', [ParticipantController::class, 'reschedule'])->name('participants.reschedule');
-    Route::get('/participants/{participant}/pilih-kursi', [SeatMapController::class, 'pick'])->name('participants.seats.pick');
-    Route::post('/participants/{participant}/pilih-kursi', [SeatMapController::class, 'storePick'])->name('participants.seats.store');
-    Route::get('/trips/{trip}/denah-duduk', [SeatMapController::class, 'show'])->name('seat-maps.show');
-    Route::put('/trips/{trip}/denah-duduk', [SeatMapController::class, 'update'])->name('seat-maps.update');
-    Route::put('/trips/{trip}/denah-duduk/kursi/{seat}', [SeatMapController::class, 'assign'])->whereNumber('seat')->name('seat-maps.assign');
-    Route::delete('/trips/{trip}/denah-duduk/kursi/{seat}', [SeatMapController::class, 'clear'])->whereNumber('seat')->name('seat-maps.clear');
-    Route::post('/trips/{trip}/denah-duduk/tukar', [SeatMapController::class, 'swap'])->name('seat-maps.swap');
-    Route::post('/trips/{trip}/denah-duduk/isi-otomatis', [SeatMapController::class, 'autoFill'])->name('seat-maps.autoFill');
-    Route::post('/trips/{trip}/denah-duduk/kosongkan-semua', [SeatMapController::class, 'clearAll'])->name('seat-maps.clearAll');
-    Route::post('/trips/{trip}/denah-duduk/link-baru', [SeatMapController::class, 'resetShare'])->name('seat-maps.resetShare');
+        Route::get('/invoice-dashboard', [InvoiceDashboardController::class, 'index'])->name('invoices.dashboard');
+        Route::get('/participants/{participant}/invoice', [InvoiceController::class, 'show'])->name('participants.invoice');
+        Route::post('/participants/{participant}/invoice/terbitkan', [InvoiceController::class, 'issue'])->name('participants.invoice.issue');
+        Route::put('/participants/{participant}/invoice', [InvoiceController::class, 'update'])->name('participants.invoice.update');
+        // Invoice Advance: buat invoice sendiri satu per satu, bebas apa saja
+        // (open trip, sewa bus, gathering, study tour, event, jasa lain).
+        // Modul ala InvoiceTemple: Estimates, Purchase Orders, Inventory, Receipts.
+        Route::get('/invoice-advance/estimates', [TempleController::class, 'estimates'])->name('invoices.advance.estimates.index');
+        Route::get('/invoice-advance/estimates/buat', [TempleController::class, 'estimateCreate'])->name('invoices.advance.estimates.create');
+        Route::post('/invoice-advance/estimates', [TempleController::class, 'estimateStore'])->name('invoices.advance.estimates.store');
+        Route::get('/invoice-advance/estimates/{estimate}', [TempleController::class, 'estimateShow'])->name('invoices.advance.estimates.show');
+        Route::get('/invoice-advance/estimates/{estimate}/edit', [TempleController::class, 'estimateEdit'])->name('invoices.advance.estimates.edit');
+        Route::put('/invoice-advance/estimates/{estimate}', [TempleController::class, 'estimateUpdate'])->name('invoices.advance.estimates.update');
+        Route::delete('/invoice-advance/estimates/{estimate}', [TempleController::class, 'estimateDestroy'])->name('invoices.advance.estimates.destroy');
+        Route::post('/invoice-advance/estimates/{estimate}/convert', [TempleController::class, 'estimateConvert'])->name('invoices.advance.estimates.convert');
+        Route::get('/invoice-advance/purchase-orders', [TempleController::class, 'purchaseOrders'])->name('invoices.advance.purchase-orders.index');
+        Route::get('/invoice-advance/purchase-orders/buat', [TempleController::class, 'purchaseOrderCreate'])->name('invoices.advance.purchase-orders.create');
+        Route::post('/invoice-advance/purchase-orders', [TempleController::class, 'purchaseOrderStore'])->name('invoices.advance.purchase-orders.store');
+        Route::get('/invoice-advance/purchase-orders/{purchaseOrder}', [TempleController::class, 'purchaseOrderShow'])->name('invoices.advance.purchase-orders.show');
+        Route::get('/invoice-advance/purchase-orders/{purchaseOrder}/edit', [TempleController::class, 'purchaseOrderEdit'])->name('invoices.advance.purchase-orders.edit');
+        Route::put('/invoice-advance/purchase-orders/{purchaseOrder}', [TempleController::class, 'purchaseOrderUpdate'])->name('invoices.advance.purchase-orders.update');
+        Route::delete('/invoice-advance/purchase-orders/{purchaseOrder}', [TempleController::class, 'purchaseOrderDestroy'])->name('invoices.advance.purchase-orders.destroy');
+        Route::post('/invoice-advance/purchase-orders/{purchaseOrder}/convert', [TempleController::class, 'purchaseOrderConvert'])->name('invoices.advance.purchase-orders.convert');
+        Route::get('/invoice-advance/inventory', [TempleController::class, 'inventory'])->name('invoices.advance.inventory.index');
+        Route::post('/invoice-advance/inventory', [TempleController::class, 'inventoryStore'])->name('invoices.advance.inventory.store');
+        Route::put('/invoice-advance/inventory/{inventoryItem}', [TempleController::class, 'inventoryUpdate'])->name('invoices.advance.inventory.update');
+        Route::delete('/invoice-advance/inventory/{inventoryItem}', [TempleController::class, 'inventoryDestroy'])->name('invoices.advance.inventory.destroy');
+        Route::post('/invoice-advance/inventory/{inventoryItem}/movements', [TempleController::class, 'inventoryMovement'])->name('invoices.advance.inventory.movement');
+        Route::get('/invoice-advance/receipts', [TempleController::class, 'receipts'])->name('invoices.advance.receipts.index');
+        Route::post('/invoice-advance/receipts', [TempleController::class, 'receiptStore'])->name('invoices.advance.receipts.store');
+        Route::get('/invoice-advance/receipts/{receipt}', [TempleController::class, 'receiptShow'])->name('invoices.advance.receipts.show');
+        Route::delete('/invoice-advance/receipts/{receipt}', [TempleController::class, 'receiptDestroy'])->name('invoices.advance.receipts.destroy');
+        Route::get('/invoice-advance', [ManualInvoiceController::class, 'index'])->name('invoices.advance.index');
+        Route::get('/invoice-advance/buat', [ManualInvoiceController::class, 'create'])->name('invoices.advance.create');
+        Route::post('/invoice-advance', [ManualInvoiceController::class, 'store'])->name('invoices.advance.store');
+        Route::get('/invoice-advance/{manualInvoice}', [ManualInvoiceController::class, 'show'])->name('invoices.advance.show');
+        Route::get('/invoice-advance/{manualInvoice}/edit', [ManualInvoiceController::class, 'edit'])->name('invoices.advance.edit');
+        Route::put('/invoice-advance/{manualInvoice}', [ManualInvoiceController::class, 'update'])->name('invoices.advance.update');
+        Route::delete('/invoice-advance/{manualInvoice}', [ManualInvoiceController::class, 'destroy'])->name('invoices.advance.destroy');
+        Route::get('/pengaturan-invoice', [InvoiceSettingController::class, 'edit'])->name('invoice-settings.edit');
+        Route::put('/pengaturan-invoice', [InvoiceSettingController::class, 'update'])->name('invoice-settings.update');
+        Route::post('/pengaturan-invoice/penanda-tangan', [InvoiceSignerController::class, 'store'])->name('invoice-signers.store');
+        Route::put('/pengaturan-invoice/penanda-tangan/{signer}', [InvoiceSignerController::class, 'update'])->name('invoice-signers.update');
+        Route::post('/pengaturan-invoice/penanda-tangan/{signer}/default', [InvoiceSignerController::class, 'makeDefault'])->name('invoice-signers.default');
+        Route::delete('/pengaturan-invoice/penanda-tangan/{signer}', [InvoiceSignerController::class, 'destroy'])->name('invoice-signers.destroy');
+        Route::get('/reminders', [ReminderController::class, 'index'])->name('reminders.index');
+        // Catatan peserta + notifikasi admin (lonceng, peserta baru/pembayaran/reminder H-5).
+        Route::post('/participants/{participant}/notes', [ParticipantNoteController::class, 'store'])->name('participants.notes.store');
+        Route::put('/notes/{note}', [ParticipantNoteController::class, 'update'])->name('notes.update');
+        Route::delete('/notes/{note}', [ParticipantNoteController::class, 'destroy'])->name('notes.destroy');
+        Route::get('/backups', [BackupController::class, 'index'])->name('backups.index');
+        Route::post('/backups', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('backups.store');
+        Route::get('/backups/{name}/download', [BackupController::class, 'download'])->middleware('throttle:backup-download')->name('backups.download');
+        Route::get('/trips/{trip}/import/template', [ParticipantImportController::class, 'template'])->name('participants.import.template');
+        Route::post('/trips/{trip}/import/preview', [ParticipantImportController::class, 'preview'])->middleware('throttle:sensitive-web')->name('participants.import.preview');
+        Route::post('/trips/{trip}/import', [ParticipantImportController::class, 'store'])->middleware('throttle:sensitive-web')->name('participants.import.store');
+        Route::post('/participants/{participant}/refund', [ParticipantController::class, 'refund'])->name('participants.refund');
+        Route::post('/participants/{participant}/reschedule', [ParticipantController::class, 'reschedule'])->name('participants.reschedule');
+        Route::get('/participants/{participant}/pilih-kursi', [SeatMapController::class, 'pick'])->name('participants.seats.pick');
+        Route::post('/participants/{participant}/pilih-kursi', [SeatMapController::class, 'storePick'])->name('participants.seats.store');
+        Route::get('/trips/{trip}/denah-duduk', [SeatMapController::class, 'show'])->name('seat-maps.show');
+        Route::put('/trips/{trip}/denah-duduk', [SeatMapController::class, 'update'])->name('seat-maps.update');
+        Route::put('/trips/{trip}/denah-duduk/kursi/{seat}', [SeatMapController::class, 'assign'])->whereNumber('seat')->name('seat-maps.assign');
+        Route::delete('/trips/{trip}/denah-duduk/kursi/{seat}', [SeatMapController::class, 'clear'])->whereNumber('seat')->name('seat-maps.clear');
+        Route::post('/trips/{trip}/denah-duduk/tukar', [SeatMapController::class, 'swap'])->name('seat-maps.swap');
+        Route::post('/trips/{trip}/denah-duduk/isi-otomatis', [SeatMapController::class, 'autoFill'])->name('seat-maps.autoFill');
+        Route::post('/trips/{trip}/denah-duduk/kosongkan-semua', [SeatMapController::class, 'clearAll'])->name('seat-maps.clearAll');
+        Route::post('/trips/{trip}/denah-duduk/link-baru', [SeatMapController::class, 'resetShare'])->name('seat-maps.resetShare');
     }); // akhir role operasional
 
     // Role marketing (adminzahran): HANYA Digital Marketing —
     // pusat konten, pengingat posting, bank ide, laporan bulanan.
     Route::middleware('role:marketing')->group(function () {
-    Route::get('/marketing', [MarketingController::class, 'index'])->name('marketing.index');
-    Route::get('/marketing/konten/baru', [MarketingController::class, 'create'])->name('marketing.contents.create');
-    Route::post('/marketing/konten', [MarketingController::class, 'store'])->name('marketing.contents.store');
-    Route::get('/marketing/konten/{content}/edit', [MarketingController::class, 'edit'])->name('marketing.contents.edit');
-    Route::put('/marketing/konten/{content}', [MarketingController::class, 'update'])->name('marketing.contents.update');
-    Route::delete('/marketing/konten/{content}', [MarketingController::class, 'destroy'])->name('marketing.contents.destroy');
-    Route::post('/marketing/konten/{content}/terposting', [MarketingController::class, 'markPosted'])->name('marketing.contents.markPosted');
-    Route::get('/marketing/bank-ide', [ContentIdeaController::class, 'index'])->name('marketing.ideas.index');
-    Route::post('/marketing/bank-ide', [ContentIdeaController::class, 'store'])->name('marketing.ideas.store');
-    Route::put('/marketing/bank-ide/{idea}', [ContentIdeaController::class, 'update'])->name('marketing.ideas.update');
-    Route::delete('/marketing/bank-ide/{idea}', [ContentIdeaController::class, 'destroy'])->name('marketing.ideas.destroy');
-    Route::post('/marketing/bank-ide/{idea}/jadikan-konten', [ContentIdeaController::class, 'convert'])->name('marketing.ideas.convert');
-    Route::get('/marketing/strategi', [MarketingController::class, 'strategy'])->name('marketing.strategy');
-    Route::get('/marketing/laporan', [MarketingReportController::class, 'show'])->name('marketing.report');
-    Route::put('/marketing/laporan/follower', [MarketingReportController::class, 'updateStat'])->name('marketing.report.stat');
-    Route::get('/marketing/laporan.csv', [MarketingReportController::class, 'csv'])->name('marketing.report.csv');
+        Route::get('/marketing', [MarketingController::class, 'index'])->name('marketing.index');
+        Route::get('/marketing/konten/baru', [MarketingController::class, 'create'])->name('marketing.contents.create');
+        Route::post('/marketing/konten', [MarketingController::class, 'store'])->name('marketing.contents.store');
+        Route::get('/marketing/konten/{content}/edit', [MarketingController::class, 'edit'])->name('marketing.contents.edit');
+        Route::put('/marketing/konten/{content}', [MarketingController::class, 'update'])->name('marketing.contents.update');
+        Route::delete('/marketing/konten/{content}', [MarketingController::class, 'destroy'])->name('marketing.contents.destroy');
+        Route::post('/marketing/konten/{content}/terposting', [MarketingController::class, 'markPosted'])->name('marketing.contents.markPosted');
+        Route::get('/marketing/bank-ide', [ContentIdeaController::class, 'index'])->name('marketing.ideas.index');
+        Route::post('/marketing/bank-ide', [ContentIdeaController::class, 'store'])->name('marketing.ideas.store');
+        Route::put('/marketing/bank-ide/{idea}', [ContentIdeaController::class, 'update'])->name('marketing.ideas.update');
+        Route::delete('/marketing/bank-ide/{idea}', [ContentIdeaController::class, 'destroy'])->name('marketing.ideas.destroy');
+        Route::post('/marketing/bank-ide/{idea}/jadikan-konten', [ContentIdeaController::class, 'convert'])->name('marketing.ideas.convert');
+        Route::get('/marketing/strategi', [MarketingController::class, 'strategy'])->name('marketing.strategy');
+        Route::get('/marketing/laporan', [MarketingReportController::class, 'show'])->name('marketing.report');
+        Route::put('/marketing/laporan/follower', [MarketingReportController::class, 'updateStat'])->name('marketing.report.stat');
+        Route::get('/marketing/laporan.csv', [MarketingReportController::class, 'csv'])->name('marketing.report.csv');
     }); // akhir role marketing
 
     Route::middleware('role:operasional')->group(function () {
-    // Sampah: pulihkan / hapus permanen trip & peserta soft-deleted.
-    Route::get('/sampah', [TrashController::class, 'index'])->name('trash.index');
-    Route::post('/sampah/trips/{trip}/pulihkan', [TrashController::class, 'restoreTrip'])->whereNumber('trip')->name('trash.trips.restore');
-    Route::delete('/sampah/trips/{trip}', [TrashController::class, 'forceDeleteTrip'])->whereNumber('trip')->name('trash.trips.forceDelete');
-    Route::post('/sampah/participants/{participant}/pulihkan', [TrashController::class, 'restoreParticipant'])->whereNumber('participant')->name('trash.participants.restore');
-    Route::delete('/sampah/participants/{participant}', [TrashController::class, 'forceDeleteParticipant'])->whereNumber('participant')->name('trash.participants.forceDelete');
-    Route::post('/sampah/manual-invoices/{manualInvoice}/pulihkan', [TrashController::class, 'restoreManualInvoice'])->whereNumber('manualInvoice')->name('trash.manual-invoices.restore');
-    Route::delete('/sampah/manual-invoices/{manualInvoice}', [TrashController::class, 'forceDeleteManualInvoice'])->whereNumber('manualInvoice')->name('trash.manual-invoices.forceDelete');
-    Route::post('/sampah/estimates/{estimate}/pulihkan', [TrashController::class, 'restoreEstimate'])->whereNumber('estimate')->name('trash.estimates.restore');
-    Route::delete('/sampah/estimates/{estimate}', [TrashController::class, 'forceDeleteEstimate'])->whereNumber('estimate')->name('trash.estimates.forceDelete');
-    Route::post('/sampah/purchase-orders/{purchaseOrder}/pulihkan', [TrashController::class, 'restorePurchaseOrder'])->whereNumber('purchaseOrder')->name('trash.purchase-orders.restore');
-    Route::delete('/sampah/purchase-orders/{purchaseOrder}', [TrashController::class, 'forceDeletePurchaseOrder'])->whereNumber('purchaseOrder')->name('trash.purchase-orders.forceDelete');
-    Route::post('/sampah/inventory-items/{inventoryItem}/pulihkan', [TrashController::class, 'restoreInventoryItem'])->whereNumber('inventoryItem')->name('trash.inventory-items.restore');
-    Route::delete('/sampah/inventory-items/{inventoryItem}', [TrashController::class, 'forceDeleteInventoryItem'])->whereNumber('inventoryItem')->name('trash.inventory-items.forceDelete');
-    Route::post('/sampah/receipts/{receipt}/pulihkan', [TrashController::class, 'restoreReceipt'])->whereNumber('receipt')->name('trash.receipts.restore');
-    Route::delete('/sampah/receipts/{receipt}', [TrashController::class, 'forceDeleteReceipt'])->whereNumber('receipt')->name('trash.receipts.forceDelete');
+        // Sampah: pulihkan / hapus permanen trip & peserta soft-deleted.
+        Route::get('/sampah', [TrashController::class, 'index'])->name('trash.index');
+        Route::post('/sampah/trips/{trip}/pulihkan', [TrashController::class, 'restoreTrip'])->whereNumber('trip')->name('trash.trips.restore');
+        Route::delete('/sampah/trips/{trip}', [TrashController::class, 'forceDeleteTrip'])->whereNumber('trip')->name('trash.trips.forceDelete');
+        Route::post('/sampah/participants/{participant}/pulihkan', [TrashController::class, 'restoreParticipant'])->whereNumber('participant')->name('trash.participants.restore');
+        Route::delete('/sampah/participants/{participant}', [TrashController::class, 'forceDeleteParticipant'])->whereNumber('participant')->name('trash.participants.forceDelete');
+        Route::post('/sampah/manual-invoices/{manualInvoice}/pulihkan', [TrashController::class, 'restoreManualInvoice'])->whereNumber('manualInvoice')->name('trash.manual-invoices.restore');
+        Route::delete('/sampah/manual-invoices/{manualInvoice}', [TrashController::class, 'forceDeleteManualInvoice'])->whereNumber('manualInvoice')->name('trash.manual-invoices.forceDelete');
+        Route::post('/sampah/estimates/{estimate}/pulihkan', [TrashController::class, 'restoreEstimate'])->whereNumber('estimate')->name('trash.estimates.restore');
+        Route::delete('/sampah/estimates/{estimate}', [TrashController::class, 'forceDeleteEstimate'])->whereNumber('estimate')->name('trash.estimates.forceDelete');
+        Route::post('/sampah/purchase-orders/{purchaseOrder}/pulihkan', [TrashController::class, 'restorePurchaseOrder'])->whereNumber('purchaseOrder')->name('trash.purchase-orders.restore');
+        Route::delete('/sampah/purchase-orders/{purchaseOrder}', [TrashController::class, 'forceDeletePurchaseOrder'])->whereNumber('purchaseOrder')->name('trash.purchase-orders.forceDelete');
+        Route::post('/sampah/inventory-items/{inventoryItem}/pulihkan', [TrashController::class, 'restoreInventoryItem'])->whereNumber('inventoryItem')->name('trash.inventory-items.restore');
+        Route::delete('/sampah/inventory-items/{inventoryItem}', [TrashController::class, 'forceDeleteInventoryItem'])->whereNumber('inventoryItem')->name('trash.inventory-items.forceDelete');
+        Route::post('/sampah/receipts/{receipt}/pulihkan', [TrashController::class, 'restoreReceipt'])->whereNumber('receipt')->name('trash.receipts.restore');
+        Route::delete('/sampah/receipts/{receipt}', [TrashController::class, 'forceDeleteReceipt'])->whereNumber('receipt')->name('trash.receipts.forceDelete');
     }); // akhir role operasional (sampah)
 
     // Token API milik akun yang login (kedua role): daftar + cabut.
@@ -258,8 +262,8 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     Route::post('/token-api/cabut-semua', [ApiTokenController::class, 'revokeAll'])->name('api-tokens.revokeAll');
 
     Route::middleware('role:operasional')->group(function () {
-    Route::get('/trips/{trip}/report', [ReportController::class, 'show'])->name('trips.report');
-    Route::get('/trips/{trip}/manifest.csv', [ReportController::class, 'csv'])->name('trips.csv');
+        Route::get('/trips/{trip}/report', [ReportController::class, 'show'])->name('trips.report');
+        Route::get('/trips/{trip}/manifest.csv', [ReportController::class, 'csv'])->name('trips.csv');
     }); // akhir role operasional (laporan)
 
     // Peta + status sharelock semua orang: SEMUA akun yang

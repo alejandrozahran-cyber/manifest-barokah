@@ -42,7 +42,7 @@ class AiMemoryTest extends TestCase
         foreach ([
             'WA peserta 081234567890 minta dihubungi',
             'Rekening pembayaran 1234567890123 atas nama pelanggan',
-            'API key gemini contoh-kunci-palsu
+            'API key gemini contoh-kunci-palsu',
             'Password admin jangan lupa',
         ] as $content) {
             $this->actingAs($user)->post('/memori-elena', [
@@ -64,7 +64,14 @@ class AiMemoryTest extends TestCase
             ->assertSee('Pangalengan')->assertDontSee('Preferensi pribadi Syifa');
         $pribadi = AiMemory::where('scope', 'user')->first();
         $this->actingAs($lain)->delete("/memori-elena/{$pribadi->id}")->assertForbidden();
-        $this->actingAs($this->user('zahran', 'marketing'))->get('/memori-elena')->assertForbidden();
+        $marketing = $this->user('zahran', 'marketing');
+        $this->actingAs($marketing)->get('/memori-elena')
+            ->assertRedirect(route($marketing->homeRouteName()))->assertSessionHas('error');
+        $this->actingAs($marketing)->getJson('/memori-elena')->assertForbidden();
+        $this->actingAs($marketing)->post('/memori-elena', [
+            'category' => 'preference', 'scope' => 'organization', 'content' => 'Percobaan akses marketing.',
+        ])->assertForbidden();
+        $this->assertSame(2, AiMemory::count());
     }
 
     public function test_paket_deal_jadi_memori_tanpa_data_pelanggan(): void

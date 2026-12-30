@@ -3,13 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
+use App\Models\User;
+use App\Support\LoginGuard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
-use App\Models\User;
 use Illuminate\View\View;
 
 class AuthController extends Controller
@@ -19,6 +20,7 @@ class AuthController extends Controller
         if (Auth::check()) {
             return redirect()->route(Auth::user()->homeRouteName());
         }
+
         return view('auth.login');
     }
 
@@ -34,7 +36,7 @@ class AuthController extends Controller
         ]);
 
         $login = trim($data['username'] ?? $data['email'] ?? '');
-        [$user, $locked] = \App\Support\LoginGuard::attempt($request, $login, $data['password'], 'web');
+        [$user, $locked] = LoginGuard::attempt($request, $login, $data['password'], 'web');
         if (! $user) {
             return back()
                 ->withErrors(['username' => $locked
@@ -52,6 +54,7 @@ class AuthController extends Controller
                 'Ini login pertamamu dengan password awal dari kantor. '
                 .'Ganti password dulu, setelah itu kamu bisa masuk seperti biasa.');
         }
+
         // Intended URL dari role lain akan ditolak middleware role
         // dan diarahkan ke beranda sendiri; fallback-nya beranda role.
         return redirect()->intended(route($user->homeRouteName()));
@@ -119,6 +122,7 @@ class AuthController extends Controller
                 // di server bila tautan tidak sampai.
             }
         }
+
         return back()->with('success',
             'Kalau email itu terdaftar, tautan reset sandi sudah dikirim. '
             .'Periksa kotak masuk (dan folder spam); tautan berlaku 60 menit.');
@@ -150,9 +154,9 @@ class AuthController extends Controller
         ]);
         $status = Password::reset(
             ['email' => strtolower(trim($data['email'])),
-             'password' => $data['password'],
-             'password_confirmation' => $data['password_confirmation'] ?? $data['password'],
-             'token' => $data['token']],
+                'password' => $data['password'],
+                'password_confirmation' => $data['password_confirmation'] ?? $data['password'],
+                'token' => $data['token']],
             function (User $user, string $password) {
                 $user->forceFill([
                     'password' => Hash::make($password),
@@ -170,6 +174,7 @@ class AuthController extends Controller
             return back()->withInput($request->only('email'))
                 ->withErrors(['email' => 'Tautan reset tidak valid atau sudah kedaluwarsa. Minta tautan baru lewat Lupa Sandi.']);
         }
+
         return redirect()->route('login')
             ->with('success', 'Password berhasil direset. Silakan login dengan password baru.');
     }
@@ -182,6 +187,7 @@ class AuthController extends Controller
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+
         return redirect()->route('login');
     }
 }

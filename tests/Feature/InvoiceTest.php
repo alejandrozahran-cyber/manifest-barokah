@@ -63,10 +63,10 @@ class InvoiceTest extends TestCase
             ->assertSee('PT BINA BAROKAH SEJAHTERA')->assertSee('BAROKAH TOUR INDONESIA')
             ->assertSee('Jl. Bhayangkara Gotong Royong, Gg. Kencana No. 30, Sukabumi')
             ->assertSee('085930005544')->assertDontSee('Bandung')
-            ->assertSee('Open Trip Dufan Ancol (3 pax) an Zahran')->assertSee('Bill To')
+            ->assertSee('Open Trip Dufan Ancol (3 pax) an Zahran')->assertSee('Ditagihkan kepada')
             ->assertSee('Keterangan')->assertSee('345.000,00')->assertSee('1.035.000,00')
-            ->assertSee('Payment Instructions')->assertSee('BANK MANDIRI 1820001197300')
-            ->assertSee('Subtotal')->assertSee('Balance Due')->assertSee('535.000,00')
+            ->assertSee('Petunjuk Pembayaran')->assertSee('BANK MANDIRI 1820001197300')
+            ->assertSee('Subtotal')->assertSee('Sisa Tagihan')->assertSee('535.000,00')
             ->assertSee('DP minimal 30')->assertSee('Syifa Indah')
             ->assertSee('Kirim Invoice via WA')->assertSee('Cetak / Simpan PDF')
             ->assertSee('Dibuat oleh: '.$admin->name);
@@ -126,6 +126,8 @@ class InvoiceTest extends TestCase
     {
         [$admin, , $p] = $this->scenario();
         $admin->update(['name' => 'Zahran Admin']);
+        $syntheticDefault = InvoiceSigner::storeSignature(UploadedFile::fake()->image('ttd-default-uji.png', 30, 30));
+        InvoiceSigner::defaultSigner()->update(['signature_path' => $syntheticDefault]);
         // Pertama diterbitkan (POST): pembuat = admin login, penanda tangan default Syifa Indah + TTD.
         $this->actingAs($admin)->post(route('participants.invoice.issue', $p))->assertRedirect();
         $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
@@ -133,6 +135,7 @@ class InvoiceTest extends TestCase
             // TTD default privat lewat signed URL, bukan file publik.
             ->assertSee('tanda-tangan/')->assertDontSee('images/tanda-tangan-syifa.jpg');
         $this->assertSame('Zahran Admin', $p->fresh()->invoice_issued_by);
+        @unlink(storage_path('app/'.$syntheticDefault));
 
         // Upload profil penanda tangan baru (PNG transparan) lalu pilih per invoice.
         $png = UploadedFile::fake()->image('ttd-admin.png', 300, 120);
@@ -190,6 +193,15 @@ class InvoiceTest extends TestCase
             ->assertJsonPath('data.0.is_default', true);
 
         $this->withHeaders($auth)->getJson('/api/participants/'.$p->id.'/invoice')->assertOk()
+            ->assertJsonPath('data.invoice_issued', false)
+            ->assertJsonPath('data.invoice_issued_by', null);
+        $this->assertNull($p->fresh()->invoice_no);
+        $this->assertNull($p->fresh()->invoice_issued_by);
+        $this->withHeaders($auth)->postJson('/api/participants/'.$p->id.'/invoice/issue')->assertOk()
+            ->assertJsonPath('data.invoice_issued', true)
+            ->assertJsonPath('data.invoice_issued_by', 'Admin API');
+        $this->withHeaders($auth)->getJson('/api/participants/'.$p->id.'/invoice')->assertOk()
+            ->assertJsonPath('data.invoice_issued', true)
             ->assertJsonPath('data.invoice_issued_by', 'Admin API')
             ->assertJsonPath('data.invoice_signer_name', 'Syifa Indah');
     }
@@ -238,10 +250,11 @@ class InvoiceTest extends TestCase
         $this->assertNull($manual['signature_path']);
         $this->assertNull(InvoiceSigner::resolveSelection(null, '  '));
 
+        $this->assertStringNotContainsString('Page 1 of 1', file_get_contents(resource_path('views/invoices/_sheet.blade.php')));
         // Lembar invoice: meta sejajar grid, tanpa hack spasi/nbsp lama.
         $this->actingAs($admin)->get(route('participants.invoice', $p))->assertOk()
             ->assertSee('class="meta-row"', false)
-            ->assertSee('Invoice No')
+            ->assertSee('Nomor Invoice')
             ->assertDontSee('nolabel', false)
             ->assertDontSee('&nbsp;&nbsp;', false)
             // Kelengkapan invoice profesional di lembar cetak.
@@ -250,7 +263,7 @@ class InvoiceTest extends TestCase
             ->assertSee('# Satu juta tiga puluh lima ribu Rupiah #')
             ->assertSee('pada berita transfer')
             ->assertSee('Terima kasih atas kepercayaan Anda.')
-            ->assertDontSee('Page 1 of 1')
+            ->assertSee('class="sheet-footer"', false)
             // Tampilan premium: pita hero navy + kartu logo asli.
             ->assertSee('class="hero"', false)
             ->assertSee('class="logo-card"', false)

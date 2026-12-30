@@ -1,11 +1,14 @@
 <?php
+
 namespace App\Http\Controllers;
+
 use App\Models\Guidebook;
 use App\Support\Idempotency;
 use App\Support\SecureImageUpload;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use ZipArchive;
 
 class GuidebookController extends Controller
@@ -14,18 +17,23 @@ class GuidebookController extends Controller
     {
         return view('guidebooks.index', ['guidebooks' => Guidebook::latest()->get()]);
     }
+
     public function create()
     {
         $g = new Guidebook(['title' => 'Buku Panduan Perjalanan', 'content' => Guidebook::defaultContent()]);
+
         return view('guidebooks.form', ['guidebook' => $g]);
     }
+
     public function store(Request $request)
     {
         return $this->guarded($request, 'guidebooks.store', function () use ($request) {
             $g = $this->persistGuidebook($request);
+
             return redirect()->route('guidebooks.edit', $g)->with('success', 'Buku panduan tersimpan.');
         });
     }
+
     /**
      * Inti simpan Buku Panduan web + API: validasi + upload foto
      * sama, foto yatim dibersihkan sesudah data tersimpan.
@@ -43,24 +51,31 @@ class GuidebookController extends Controller
             $guidebook->update($data);
         }
         $this->deleteOrphanPhotos($orphans, $guidebook->id);
+
         return $guidebook;
     }
+
     public function edit(Guidebook $guidebook)
     {
         return view('guidebooks.form', ['guidebook' => $guidebook]);
     }
+
     public function update(Request $request, Guidebook $guidebook)
     {
         return $this->guarded($request, 'guidebooks.update', function () use ($request, $guidebook) {
             $this->persistGuidebook($request, $guidebook);
+
             return redirect()->route('guidebooks.edit', $guidebook)->with('success', 'Buku panduan tersimpan.');
         });
     }
+
     public function destroy(Guidebook $guidebook)
     {
         $this->deleteGuidebook($guidebook);
+
         return redirect()->route('guidebooks.index')->with('success', 'Buku panduan dihapus.');
     }
+
     /** Inti hapus Buku Panduan web + API (foto yatim ikut dibersihkan). */
     protected function deleteGuidebook(Guidebook $guidebook): void
     {
@@ -69,6 +84,7 @@ class GuidebookController extends Controller
         $guidebook->delete();
         $this->deleteOrphanPhotos($photos, $id);
     }
+
     /**
      * Submit dobel form web (klik dua kali/refresh POST) diabaikan
      * lewat token _idem; token kosong tidak memblokir (form lama).
@@ -87,6 +103,7 @@ class GuidebookController extends Controller
             throw $e;
         }
     }
+
     /** Semua path foto upload satu buku panduan dari content-nya. */
     protected static function photoPaths(array $content): array
     {
@@ -97,10 +114,12 @@ class GuidebookController extends Controller
         foreach ((array) ($content['crew_photos'] ?? []) as $path) {
             $paths[] = $path;
         }
+
         return array_values(array_unique(array_filter($paths, fn ($p) => is_string($p)
             && str_starts_with($p, 'images/guidebooks/')
             && ! str_contains($p, '..') && ! str_contains($p, '\\'))));
     }
+
     /**
      * Hapus file foto yang sudah tidak dirujuk buku panduan ini,
      * kecuali masih dirujuk buku panduan lain. Hanya file di
@@ -109,20 +128,28 @@ class GuidebookController extends Controller
     protected function deleteOrphanPhotos(array $paths, ?int $excludeGuidebookId): void
     {
         foreach (array_unique($paths) as $path) {
-            if (! is_string($path) || ! str_starts_with($path, 'images/guidebooks/')) continue;
+            if (! is_string($path) || ! str_starts_with($path, 'images/guidebooks/')) {
+                continue;
+            }
             $stillUsed = Guidebook::query()
                 ->when($excludeGuidebookId, fn ($q) => $q->whereKeyNot($excludeGuidebookId))
                 ->get(['id', 'content'])
                 ->contains(fn (Guidebook $other) => in_array($path, self::photoPaths($other->content ?? []), true));
-            if ($stillUsed) continue;
+            if ($stillUsed) {
+                continue;
+            }
             $full = public_path('images/guidebooks/'.basename($path));
-            if (is_file($full)) @unlink($full);
+            if (is_file($full)) {
+                @unlink($full);
+            }
         }
     }
+
     public function print(Guidebook $guidebook)
     {
         return view('guidebooks.print', ['guidebook' => $guidebook]);
     }
+
     /** Dimensi asli gambar DOCX: rId => [lebarPx, tinggiPx]. */
     private array $docxMediaSizes = [];
 
@@ -132,17 +159,24 @@ class GuidebookController extends Controller
         $media = []; // rId => [path, ext]
         $this->docxMediaSizes = [];
         $addMedia = function (?string $publicPath) use (&$media): ?string {
-            if (! $publicPath) return null;
+            if (! $publicPath) {
+                return null;
+            }
             $full = public_path($publicPath);
-            if (! is_file($full)) return null;
+            if (! is_file($full)) {
+                return null;
+            }
             $ext = strtolower(pathinfo($full, PATHINFO_EXTENSION));
-            if (! in_array($ext, ['jpg','jpeg','png','webp'], true)) return null;
+            if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                return null;
+            }
             $id = 'rId'.(count($media) + 10);
             $media[$id] = [$full, $ext === 'jpeg' ? 'jpg' : $ext];
             $size = @getimagesize($full);
             if ($size && $size[0] > 0 && $size[1] > 0) {
                 $this->docxMediaSizes[$id] = [(int) $size[0], (int) $size[1]];
             }
+
             return $id;
         };
         $cover1 = $addMedia($guidebook->field('cover_photo_1') ?: null);
@@ -156,12 +190,12 @@ class GuidebookController extends Controller
         }
         // Halaman tetap persis PDF contoh ikut tertanam sebagai gambar.
         $fixed = [];
-        foreach (['about','doa1','doa2','tatib','back'] as $name) {
+        foreach (['about', 'doa1', 'doa2', 'tatib', 'back'] as $name) {
             $fixed[$name] = $addMedia('images/guidebook-fixed/'.$name.'.jpg');
         }
         $xml = $this->documentXml($guidebook, $cover1, $cover2, $crewIds, $fixed, $busPhoto, $logo, $hotelPhoto);
         $tmp = tempnam(sys_get_temp_dir(), 'panduan');
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         $zip->open($tmp, ZipArchive::CREATE | ZipArchive::OVERWRITE);
         $ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="png" ContentType="image/png"/><Default Extension="webp" ContentType="image/webp"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document+xml"/></Types>';
         $zip->addFromString('[Content_Types].xml', $ct);
@@ -176,8 +210,10 @@ class GuidebookController extends Controller
         $zip->addFromString('word/document.xml', $xml);
         $zip->close();
         $name = Str::slug($guidebook->title) ?: 'buku-panduan';
+
         return response()->download($tmp, $name.'.docx', ['Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'])->deleteFileAfterSend(true);
     }
+
     protected function validated(Request $request, ?Guidebook $existing): array
     {
         $rules = [
@@ -226,7 +262,7 @@ class GuidebookController extends Controller
             }
         }
         unset($content['about'], $content['service'], $content['prayer'],
-              $content['rules'], $content['contacts'], $content['closing'], $content['sections']);
+            $content['rules'], $content['contacts'], $content['closing'], $content['sections']);
         // Normalisasi selalu (bukan hanya saat seat_names dikirim):
         // kosong kembali ke bawaan, data lama di luar batas dijepit.
         // Nilai baru di luar 1–80 sudah ditolak validasi di atas.
@@ -237,7 +273,7 @@ class GuidebookController extends Controller
         $cfg = $probe->seatConfig();
         if ((int) ($content['seats_left'] ?? 2) + (int) ($content['seats_right'] ?? 2) < 1
             && array_key_exists('seats_left', $data['content'] ?? [])) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
+            throw ValidationException::withMessages([
                 'content.seats_left' => 'Kursi kiri + kanan lorong minimal 1.']);
         }
         $content['seat_start'] = (string) $cfg['start'];
@@ -257,7 +293,9 @@ class GuidebookController extends Controller
         // baris kosong dipertahankan agar nomor kursi tidak bergeser.
         if (array_key_exists('seat_names', $data) && is_array($data['seat_names'])) {
             $seatNames = array_map(fn ($v) => trim(str_replace(["\r", "\n"], ' ', (string) $v)), array_values($data['seat_names']));
-            while ($seatNames && end($seatNames) === '') array_pop($seatNames);
+            while ($seatNames && end($seatNames) === '') {
+                array_pop($seatNames);
+            }
             $content['participants'] = implode("\n", $seatNames);
         }
         if ($request->hasFile('hotel_photo')) {
@@ -299,7 +337,9 @@ class GuidebookController extends Controller
             // Jalur lama: form tanpa crew_members, crew teks + foto per indeks.
             $crewPhotos = is_array($content['crew_photos'] ?? null) ? $content['crew_photos'] : [];
             foreach ((array) ($data['crew_photo_remove'] ?? []) as $i => $remove) {
-                if ($remove && (int) $i < 6) $crewPhotos[(int) $i] = '';
+                if ($remove && (int) $i < 6) {
+                    $crewPhotos[(int) $i] = '';
+                }
             }
             foreach ((array) $request->file('crew_photos', []) as $i => $file) {
                 if ($file && (int) $i < 6) {
@@ -315,8 +355,10 @@ class GuidebookController extends Controller
         $orphans = array_values(array_diff(
             self::photoPaths($existing?->content ?? []),
             self::photoPaths($content)));
+
         return ['title' => $data['title'], 'content' => $content, '_orphan_photos' => $orphans];
     }
+
     /**
      * Gambar DOCX pas di dalam kotak maks $cx x $cy EMU dengan rasio
      * aspek asli terjaga (tidak gepeng): sisi yang lebih dulu penuh
@@ -324,13 +366,16 @@ class GuidebookController extends Controller
      */
     private function imageXml(?string $rId, int $cx, int $cy): string
     {
-        if (! $rId) return '';
+        if (! $rId) {
+            return '';
+        }
         if (isset($this->docxMediaSizes[$rId])) {
             [$w, $h] = $this->docxMediaSizes[$rId];
             $scale = min($cx / $w, $cy / $h);
             $cx = max(1, (int) round($w * $scale));
             $cy = max(1, (int) round($h * $scale));
         }
+
         return '<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">'
             .'<wp:extent cx="'.$cx.'" cy="'.$cy.'"/><wp:docPr id="1" name="Foto"/>'
             .'<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
@@ -339,6 +384,7 @@ class GuidebookController extends Controller
             .'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'.$cx.'" cy="'.$cy.'"/></a:xfrm><a:prstGeom prst="rect"/></pic:spPr></pic:pic>'
             .'</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
     }
+
     private function documentXml(Guidebook $g, ?string $cover1, ?string $cover2, array $crewIds, array $fixed, ?string $busPhoto = null, ?string $logo = null, ?string $hotelPhoto = null): string
     {
         $esc = fn ($t) => htmlspecialchars((string) $t, ENT_XML1, 'UTF-8');
@@ -349,6 +395,7 @@ class GuidebookController extends Controller
                     .'<w:r><w:rPr>'.($bold ? '<w:b/>' : '').'<w:sz w:val="'.$size.'"/><w:color w:val="'.$color.'"/></w:rPr>'
                     .'<w:t xml:space="preserve">'.$esc($line).'</w:t></w:r></w:p>';
             }
+
             return $out;
         };
         $table = function (array $head, array $rows) use ($esc): string {
@@ -356,9 +403,17 @@ class GuidebookController extends Controller
                 .'<w:tcBorders><w:top w:val="single" w:sz="4" w:color="00ADED"/><w:left w:val="single" w:sz="4" w:color="00ADED"/><w:bottom w:val="single" w:sz="4" w:color="00ADED"/><w:right w:val="single" w:sz="4" w:color="00ADED"/></w:tcBorders></w:tcPr>'
                 .'<w:p><w:r><w:rPr>'.($bold ? '<w:b/>' : '').'<w:sz w:val="20"/><w:color w:val="'.$color.'"/></w:rPr><w:t xml:space="preserve">'.$esc($t).'</w:t></w:r></w:p></w:tc>';
             $out = '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tr>';
-            foreach ($head as $h) $out .= $cell($h, true, '00ADED', 'FFFFFF');
+            foreach ($head as $h) {
+                $out .= $cell($h, true, '00ADED', 'FFFFFF');
+            }
             $out .= '</w:tr>';
-            foreach ($rows as $r) { $out .= '<w:tr>'; foreach ($r as $c) $out .= $cell($c); $out .= '</w:tr>'; }
+            foreach ($rows as $r) {
+                $out .= '<w:tr>';
+                foreach ($r as $c) {
+                    $out .= $cell($c);
+                } $out .= '</w:tr>';
+            }
+
             return $out.'</w:tbl>';
         };
         $page = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
@@ -382,7 +437,9 @@ class GuidebookController extends Controller
         $crewCols = count($crewRows) > 4 ? 3 : 2;
         $crewImgW = $crewCols === 3 ? 2057400 : 3200400;
         $crewImgH = $crewCols === 3 ? 2743200 : 3657600;
-        if ($crewRows !== []) $body .= '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>';
+        if ($crewRows !== []) {
+            $body .= '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>';
+        }
         foreach (array_chunk(array_keys($crewRows), $crewCols) as $chunk) {
             $body .= '<w:tr>';
             foreach ($chunk as $i) {
@@ -401,7 +458,9 @@ class GuidebookController extends Controller
             }
             $body .= '</w:tr>';
         }
-        if ($crewRows !== []) $body .= '</w:tbl>';
+        if ($crewRows !== []) {
+            $body .= '</w:tbl>';
+        }
         $body .= $page.$p($g->field('destination'), true, 52, '00ADED')
             .$p($g->field('itinerary_title'), true, 26, 'E67E22')
             .$p('ITINERARY', true, 28, 'FFFFFF', '00ADED')
@@ -410,8 +469,14 @@ class GuidebookController extends Controller
             .$table(['WAKTU', 'AGENDA', 'KETERANGAN'], $g->itineraryRows())
             .$p($g->field('itinerary_note'), true, 20).$page
             .$p('DENAH DUDUK', true, 52, '00ADED');
-        $names = $g->participantNames(); $total = $g->totalSeats(); $half = (int) ceil($total / 2); $rows = [];
-        for ($i = 1; $i <= $half; $i++) { $j = $i + $half; $rows[] = [$g->seatNumber($i), $names[$i - 1] ?? '', $j <= $total ? $g->seatNumber($j) : '', $names[$j - 1] ?? '']; }
+        $names = $g->participantNames();
+        $total = $g->totalSeats();
+        $half = (int) ceil($total / 2);
+        $rows = [];
+        for ($i = 1; $i <= $half; $i++) {
+            $j = $i + $half;
+            $rows[] = [$g->seatNumber($i), $names[$i - 1] ?? '', $j <= $total ? $g->seatNumber($j) : '', $names[$j - 1] ?? ''];
+        }
         $body .= $table(['NO', 'NAMA', 'NO', 'NAMA'], $rows)
             .$p('FASILITAS BUS :', true, 24).$p($g->field('bus_facilities'))
             .$this->imageXml($busPhoto, 4572000, 2286000)
@@ -427,6 +492,7 @@ class GuidebookController extends Controller
         }
         $body .= $page
             .$full($fixed['back'] ?? null);
+
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'.$body.'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="360" w:right="360" w:bottom="360" w:left="360"/></w:sectPr></w:body></w:document>';
     }
 }

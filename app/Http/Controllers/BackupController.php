@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Support\DatabaseBackup;
+use App\Support\Idempotency;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -19,13 +20,13 @@ class BackupController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        if (\App\Support\Idempotency::webDuplicate($request, 'backup.store')) {
+        if (Idempotency::webDuplicate($request, 'backup.store')) {
             return back()->with('success', 'Backup sudah dibuat (kiriman dobel diabaikan).');
         }
         try {
             $path = DatabaseBackup::create();
         } catch (\Throwable $e) {
-            \App\Support\Idempotency::webRelease($request, 'backup.store');
+            Idempotency::webRelease($request, 'backup.store');
             Log::error('Backup manual gagal: '.$e->getMessage());
 
             return back()->withErrors(['backup' => 'Backup GAGAL dibuat: '.$e->getMessage()]);

@@ -381,12 +381,24 @@ class AuditBackendRound2Test extends TestCase
             'expiry_date' => now()->subDays(5)->toDateString(),
             'items' => [['description' => 'Jasa', 'qty' => 1, 'rate' => 100000]],
         ])->assertCreated()->json('data.id');
+        $this->withHeaders($headers)
+            ->postJson('/api/estimates/'.$estimateId.'/convert')
+            ->assertUnprocessable()->assertJsonValidationErrors('estimate');
+        $this->assertDatabaseMissing('manual_invoices', ['source_estimate_id' => $estimateId]);
+
+        $expiry = now()->addDays(5)->toDateString();
+        $estimateId = $this->withHeaders($headers)->postJson('/api/estimates', [
+            'client_name' => 'Klien Aktif',
+            'estimate_date' => now()->toDateString(),
+            'expiry_date' => $expiry,
+            'items' => [['description' => 'Jasa', 'qty' => 1, 'rate' => 100000]],
+        ])->assertCreated()->json('data.id');
         $invoiceId = $this->withHeaders($headers)
             ->postJson('/api/estimates/'.$estimateId.'/convert')
             ->assertOk()->json('data.id');
         $invoice = ManualInvoice::findOrFail($invoiceId);
-        $this->assertTrue($invoice->due_date === null
-            || $invoice->due_date->toDateString() >= $invoice->invoice_date->toDateString());
+        $this->assertSame($expiry, $invoice->due_date->toDateString());
+        $this->assertTrue($invoice->due_date->toDateString() >= $invoice->invoice_date->toDateString());
     }
 
     public function test_marketing_partial_update_tidak_mengosongkan_metrik(): void

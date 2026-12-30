@@ -5,6 +5,9 @@
 
     RewriteEngine On
 
+    # Legacy bukti pengeluaran privat: jangan pernah layani sebagai file statis.
+    RewriteRule ^images/struk-biaya(?:/|$) - [F,L,NC]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

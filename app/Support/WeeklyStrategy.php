@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\ContentIdea;
 use App\Models\ContentItem;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * Strategi Mingguan digital marketing: rekomendasi konten minggu ini,
@@ -235,7 +236,7 @@ class WeeklyStrategy
             ->latest()->limit(2)->get()
             ->map(fn (ContentIdea $i) => [
                 'hook' => $i->title,
-                'angle' => \Illuminate\Support\Str::limit(
+                'angle' => Str::limit(
                     implode(' — ', array_filter([$i->category, $i->description])) ?: 'Dari Bank Ide kamu.', 200),
                 'format' => 'Reels/Carousel',
                 'source' => 'Bank Ide',

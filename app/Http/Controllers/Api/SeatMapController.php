@@ -11,6 +11,7 @@ use App\Support\Idempotency;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * API denah duduk untuk Flutter: ambil denah trip, simpan layout/preset,
@@ -93,7 +94,7 @@ class SeatMapController extends Controller
                 $effectiveLeft = (int) ($data['seats_left'] ?? $seatMap->seats_left);
                 $effectiveRight = (int) ($data['seats_right'] ?? $seatMap->seats_right);
                 if ($effectiveLeft + $effectiveRight < 1) {
-                    throw \Illuminate\Validation\ValidationException::withMessages([
+                    throw ValidationException::withMessages([
                         'seats_left' => 'Kursi kiri + kanan lorong minimal 1.',
                     ]);
                 }

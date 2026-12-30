@@ -49,10 +49,7 @@
         <label for="expense_date">Tanggal biaya</label>
         <input id="expense_date" name="expense_date" type="date"
                value="{{ old('expense_date', $report->report_date->format('Y-m-d')) }}">
-        <label for="receipt">Bukti foto struk</label>
-        <input id="receipt" name="receipt" type="file"
-               accept="image/jpeg,image/png,image/webp" capture="environment">
-        <p class="muted">Foto struk JPG/PNG/WebP maks 10 MB. Dianjurkan selalu dilampirkan.</p>
+        @include('tour-leader._receipt-camera')
         <button class="btn" type="submit" style="margin-top:12px;width:100%;padding:18px;font-size:18px">＋ Tambah Pengeluaran</button>
     </form>
 </div>

@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Support\SecureImageUpload;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
-use App\Support\SecureImageUpload;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 
 /**
@@ -21,7 +23,7 @@ class InvoiceSigner extends Model
     /** Profil default bawaan: Syifa Indah + TTD dari contoh invoice asli. */
     public static function ensureDefault(): static
     {
-        return \Illuminate\Support\Facades\DB::transaction(function () {
+        return DB::transaction(function () {
             $default = static::where('is_default', true)->lockForUpdate()->first();
             if ($default) {
                 return $default;
@@ -89,7 +91,7 @@ class InvoiceSigner extends Model
     {
         // Atomik: tidak ada jendela tanpa/dua default, dan nama di
         // pengaturan invoice berubah dalam transaksi yang sama.
-        \Illuminate\Support\Facades\DB::transaction(function () {
+        DB::transaction(function () {
             $locked = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
             static::where('id', '!=', $locked->id)->update(['is_default' => false]);
             $locked->update(['is_default' => true]);
@@ -116,6 +118,7 @@ class InvoiceSigner extends Model
                 'invoice-signers.signature', now()->addDays(30),
                 ['signer' => $signerId, 'snapshot' => $path]);
         }
+
         // Profil sudah dihapus: snapshot tetap disajikan lewat
         // route signed khusus (path tidak bisa diubah klien).
         return URL::temporarySignedRoute(
@@ -213,9 +216,9 @@ class InvoiceSigner extends Model
         foreach (['participants' => 'invoice_signature_path',
             'manual_invoices' => 'signer_signature_path',
             'estimates' => 'signer_signature_path'] as $table => $column) {
-            if (\Illuminate\Support\Facades\Schema::hasTable($table)
-                && \Illuminate\Support\Facades\Schema::hasColumn($table, $column)
-                && \Illuminate\Support\Facades\DB::table($table)->where($column, $path)->exists()) {
+            if (Schema::hasTable($table)
+                && Schema::hasColumn($table, $column)
+                && DB::table($table)->where($column, $path)->exists()) {
                 return true;
             }
         }

@@ -5,12 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\TourLeaderReport;
 use App\Models\Trip;
 use App\Models\TripExpense;
-use App\Models\User;
 use App\Support\Rupiah;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 /**
@@ -202,14 +201,17 @@ class TourLeaderReportController extends Controller
     {
         abort_unless($request->user()->isTourLeader(), 403,
             'Hanya tour leader yang membuat laporan trip mandiri.');
-        $report = TourLeaderReport::create(
-            $this->validatedReport($request)
-            + ['user_id' => $request->user()->id]
-        );
 
-        return response()->json([
-            'data' => $this->reportPayload($request, $report->load('user'), true),
-        ], 201);
+        return DB::transaction(function () use ($request) {
+            $report = TourLeaderReport::create(
+                $this->validatedReport($request)
+                + ['user_id' => $request->user()->id]
+            );
+
+            return response()->json([
+                'data' => $this->reportPayload($request, $report->load('user'), true),
+            ], 201);
+        });
     }
 
     public function apiShow(Request $request, TourLeaderReport $report): JsonResponse
@@ -225,12 +227,15 @@ class TourLeaderReportController extends Controller
     public function apiUpdate(Request $request, TourLeaderReport $report): JsonResponse
     {
         $this->assertCanEdit($request, $report);
-        $report->update($this->validatedReport($request));
 
-        return response()->json([
-            'data' => $this->reportPayload(
-                $request, $report->fresh()->load(['user', 'expenses.user']), true),
-        ]);
+        return DB::transaction(function () use ($request, $report) {
+            $report->update($this->validatedReport($request));
+
+            return response()->json([
+                'data' => $this->reportPayload(
+                    $request, $report->fresh()->load(['user', 'expenses.user']), true),
+            ]);
+        });
     }
 
     public function apiDestroy(Request $request, TourLeaderReport $report): JsonResponse
@@ -478,7 +483,7 @@ class TourLeaderReportController extends Controller
             'trip_name' => $report->trip_name,
             // Total server: withSum bila ada, selain itu hitung
             // dari item; angka dari klien tidak pernah dipakai.
-            'total' => (int) ($report->total ?? $report->total()),
+            'total' => (int) ($report->getAttributes()['total'] ?? $report->total()),
             'expenses_count' => (int) ($report->expenses_count
                 ?? $report->expenses()->count()),
             'can_edit' => $this->canEdit($request, $report),
@@ -507,7 +512,7 @@ class TourLeaderReportController extends Controller
             'description' => $expense->description,
             'amount' => (int) $expense->amount,
             'expense_date' => $expense->expense_date->format('Y-m-d'),
-            'receipt_url' => $expense->receiptUrl(),
+            'receipt_url' => $expense->receiptApiUrl(),
             'legacy' => $expense->report_id === null,
         ];
     }

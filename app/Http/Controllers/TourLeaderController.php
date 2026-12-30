@@ -6,8 +6,8 @@ use App\Models\AdminNotification;
 use App\Models\AuditLog;
 use App\Models\SosAlert;
 use App\Models\TourLeaderLocation;
-use App\Models\Trip;
 use App\Models\TourLeaderReport;
+use App\Models\Trip;
 use App\Models\TripExpense;
 use App\Models\User;
 use App\Services\FcmService;
@@ -17,6 +17,8 @@ use App\Support\SecureImageUpload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
@@ -274,8 +276,8 @@ class TourLeaderController extends Controller
         }
         $clientRecordedAt = null;
         if (! empty($data['client_timestamp'])) {
-            $clientAt = \Illuminate\Support\Carbon::createFromTimestampMs(
-                (int) $data['client_timestamp']);
+            $clientAt = Carbon::createFromTimestampMs(
+                (int) $data['client_timestamp'], config('app.timezone'));
             if ($clientAt->lte(now()->addMinutes(5))
                 && $clientAt->gte(now()->subDays(7))) {
                 $clientRecordedAt = $clientAt;
@@ -510,12 +512,12 @@ class TourLeaderController extends Controller
      * ATAU akurasi GPS >500 m sehingga tidak akurat), atau
      * mati. SOS aktif menandai barisnya.
      */
-    private function sharelockStatuses(): \Illuminate\Support\Collection
+    private function sharelockStatuses(): Collection
     {
         $people = User::whereRaw(
-                "LOWER(TRIM(role)) IN ('tour_leader', 'owner', 'operasional', 'marketing')")
+            "LOWER(TRIM(role)) IN ('tour_leader', 'owner', 'operasional', 'marketing')")
             ->orderByRaw("CASE role WHEN 'tour_leader' THEN 0 WHEN 'owner' THEN 1 "
-                ."WHEN 'operasional' THEN 2 ELSE 3 END")
+            ."WHEN 'operasional' THEN 2 ELSE 3 END")
             ->orderBy('name')->get();
         $locations = TourLeaderLocation::with(['trip', 'report'])
             ->whereIn('user_id', $people->pluck('id'))
@@ -776,7 +778,7 @@ class TourLeaderController extends Controller
     }
 
     /** SOS belum selesai, terbaru dulu, untuk banner + API. */
-    private function activeSosAlerts(): \Illuminate\Support\Collection
+    private function activeSosAlerts(): Collection
     {
         return SosAlert::with('user', 'trip')
             ->where('status', '!=', 'selesai')->latest()->get();
@@ -940,6 +942,7 @@ class TourLeaderController extends Controller
     public function stopMonitorSharing(Request $request): JsonResponse
     {
         abort_unless($request->user()->canMonitor(), 403);
+
         return $this->stopOwnSharing($request);
     }
 

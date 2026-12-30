@@ -187,6 +187,7 @@ class ParticipantImport
                 foreach ($validated as $row) {
                     if (! empty($row['errors'])) {
                         $errors[] = ['line' => $row['line'], 'name' => $row['name'], 'errors' => $row['errors']];
+
                         continue;
                     }
                     $locked->participants()->create([

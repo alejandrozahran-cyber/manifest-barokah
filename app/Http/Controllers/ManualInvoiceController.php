@@ -5,10 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\InvoiceSetting;
 use App\Models\InvoiceSigner;
 use App\Models\ManualInvoice;
+use App\Models\Participant;
 use App\Models\Receipt;
 use App\Support\Idempotency;
 use App\Support\ManualInvoices;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -117,7 +117,7 @@ class ManualInvoiceController extends Controller
                 'bill_to' => '',
                 'category' => null,
                 'invoice_no' => 'OTOMATIS',
-                'invoice_date' => \App\Models\Participant::tanggalSingkat(now()),
+                'invoice_date' => Participant::tanggalSingkat(now()),
                 'due_date' => null,
                 'items' => [['description' => '', 'qty' => 1, 'rate' => 0, 'amount' => 0]],
                 'subtotal' => 0,

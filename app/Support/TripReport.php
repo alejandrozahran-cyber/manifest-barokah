@@ -30,8 +30,10 @@ class TripReport
         ];
         foreach (Participant::LEAD_SOURCES as $source) {
             $group = $trip->participants->where('lead_source', $source);
-            if ($group->isEmpty()) continue;
-            $lines[] = '- '.$source.': '.$group->count().' nama ('.$group->where('booking_status','!=','refund')->sum('pax').' org), uang masuk '.Rupiah::format($group->sum(fn ($p) => $p->netPaid()));
+            if ($group->isEmpty()) {
+                continue;
+            }
+            $lines[] = '- '.$source.': '.$group->count().' nama ('.$group->where('booking_status', '!=', 'refund')->sum('pax').' org), uang masuk '.Rupiah::format($group->sum(fn ($p) => $p->netPaid()));
         }
         $lines = array_merge($lines, [
             '',

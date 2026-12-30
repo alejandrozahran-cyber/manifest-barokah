@@ -252,6 +252,8 @@ class TempleModulesTest extends TestCase
             'invoices.advance.inventory.index',
             'invoices.advance.receipts.index',
         ] as $route) {
+            auth()->forgetGuards();
+            $this->flushSession();
             $this->get(route($route))->assertRedirect(route('login'));
             $this->actingAs($this->admin)->get(route($route))->assertOk();
         }

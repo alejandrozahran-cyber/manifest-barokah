@@ -351,7 +351,7 @@ class AuditTempleFixesTest extends TestCase
         $this->assertSame(5, $item->fresh()->stockValue());
 
         $this->actingAs($this->admin)->get(route('trash.index'))->assertOk()
-            ->assertSee('Invoice Advance Terhapus')
+            ->assertSee('Invoice Lanjutan Terhapus')
             ->assertSee('Estimate Terhapus')
             ->assertSee('Purchase Order Terhapus')
             ->assertSee('Kwitansi Terhapus');

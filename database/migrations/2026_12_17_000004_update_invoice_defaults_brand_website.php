@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\InvoiceSetting;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -21,7 +22,7 @@ return new class extends Migration
         // halaman invoice (GET) tidak perlu menulis.
         if (DB::table('invoice_settings')->count() === 0) {
             DB::table('invoice_settings')->insert(array_merge(
-                \App\Models\InvoiceSetting::defaults(),
+                InvoiceSetting::defaults(),
                 ['created_at' => now(), 'updated_at' => now()]
             ));
         }

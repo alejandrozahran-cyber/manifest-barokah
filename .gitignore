@@ -68,3 +68,13 @@ key.properties
 *firebase-adminsdk*.json
 fcm-credentials*.json
 google-credentials*.json
+
+# Bukti pengeluaran berisi data privat; jangan commit file legacy.
+/public/images/struk-biaya/*
+!/public/images/struk-biaya/.htaccess
+/storage/app/private/receipts/
+# Foto profil upload staf bukan aset repository publik.
+/public/images/foto-tour-leader/*
+# Biner logo/maskot Flutter dipulihkan tool/restore_invoice_images.py.
+/flutter/assets/logo-barokah.png
+/flutter/assets/maskot-barokah.png

@@ -7,6 +7,7 @@ use App\Support\ParticipantImport;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -36,6 +37,7 @@ class ParticipantImportController extends Controller
         if (isset($rows['error'])) {
             // Preview gagal: sisa kunci lama tidak boleh bisa diimpor.
             Session::forget('import_rows_'.$trip->id);
+
             return view('trips.import-preview', [
                 'trip' => $trip, 'rows' => [], 'importErrors' => [$rows['error']],
             ]);
@@ -51,7 +53,7 @@ class ParticipantImportController extends Controller
         // saling menimpa. HANYA kunci ber-token yang disimpan;
         // kunci lama tanpa token dibersihkan supaya import tidak
         // bisa jalan ulang tanpa preview baru.
-        $previewToken = \Illuminate\Support\Str::random(32);
+        $previewToken = Str::random(32);
         $validRows = array_values(array_filter($rows, fn ($r) => empty($r['errors'])));
         Session::forget('import_rows_'.$trip->id);
         Session::put('import_rows_'.$trip->id.'_'.$previewToken, $validRows);

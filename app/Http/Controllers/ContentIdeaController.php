@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\ContentIdea;
+use App\Models\ContentItem;
 use App\Support\Idempotency;
+use App\Support\ManifestRules;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -80,8 +82,8 @@ class ContentIdeaController extends Controller
     private function convertOnce(Request $request, ContentIdea $idea): RedirectResponse
     {
         $data = $request->validate([
-            'platform' => ['nullable', Rule::in(\App\Models\ContentItem::PLATFORMS)],
-            'scheduled_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
+            'platform' => ['nullable', Rule::in(ContentItem::PLATFORMS)],
+            'scheduled_at' => ['nullable', 'date', ManifestRules::strictDate()],
         ]);
         $item = $idea->convertToContentItem(array_filter([
             'platform' => $data['platform'] ?? null,

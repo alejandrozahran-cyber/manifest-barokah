@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Participant;
 use App\Models\Payment;
 use App\Support\Idempotency;
+use App\Support\ManifestRules;
 use App\Support\ParticipantActions;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * Pelunasan sekaligus + hapus catatan pembayaran untuk aplikasi Flutter.
@@ -23,12 +25,12 @@ class PaymentController extends Controller
      * Lunasi sisa sekaligus (dukung Idempotency-Key). Peserta refund
      * ditolak; sudah lunas tidak membuat pembayaran baru.
      */
-    public function payOff(\Illuminate\Http\Request $request, Participant $participant): JsonResponse
+    public function payOff(Request $request, Participant $participant): JsonResponse
     {
         return Idempotency::api($request, 'payment.payOff.'.$participant->id, function () use ($request, $participant) {
             $data = $request->validate([
                 'method' => ['nullable', 'string', 'max:100'],
-                'paid_at' => ['nullable', 'date_format:Y-m-d', \App\Support\ManifestRules::strictDate(), 'before_or_equal:today'],
+                'paid_at' => ['nullable', 'date_format:Y-m-d', ManifestRules::strictDate(), 'before_or_equal:today'],
                 'note' => ['nullable', 'string', 'max:255'],
                 'idempotency_key' => ['nullable', 'string', 'max:128'],
             ], [

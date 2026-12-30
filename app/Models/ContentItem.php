@@ -24,11 +24,14 @@ class ContentItem extends Model
     ];
 
     public const PLATFORMS = ['Instagram', 'TikTok', 'Facebook', 'YouTube'];
+
     public const FORMATS = ['Reels', 'Carousel', 'Story', 'Foto', 'Video', 'Live'];
+
     public const STATUSES = ['draft' => 'Draft', 'scheduled' => 'Terjadwal', 'posted' => 'Terposting'];
 
     /** Target KPI konten per bulan (jobdesk digital marketing). */
     public const KPI_MIN = 20;
+
     public const KPI_MAX = 25;
 
     public function ideaSource(): BelongsTo

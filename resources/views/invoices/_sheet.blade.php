@@ -53,12 +53,12 @@
     </div>
   </div>
   <div class="billrow">
-    <div class="billto"><b>Bill To</b><br><span data-pv="bill_to">{{ $inv['bill_to'] }}</span>@if (array_key_exists('category', $inv))<span data-pv-line="category" @if (empty($inv['category'])) style="display:none" @endif><br><span data-pv="category">{{ $inv['category'] ?? '' }}</span></span>@endif</div>
+    <div class="billto"><b>Ditagihkan kepada</b><br><span data-pv="bill_to">{{ $inv['bill_to'] }}</span>@if (array_key_exists('category', $inv))<span data-pv-line="category" @if (empty($inv['category'])) style="display:none" @endif><br><span data-pv="category">{{ $inv['category'] ?? '' }}</span></span>@endif</div>
     <div class="invmeta">
-      <div class="meta-row"><span class="meta-label">Invoice No</span><span class="meta-value no" data-pv="invoice_no">{{ $inv['invoice_no'] }}</span></div>
-      <div class="meta-row"><span class="meta-label">Invoice Date</span><span class="meta-value" data-pv="invoice_date">{{ $inv['invoice_date'] }}</span></div>
+      <div class="meta-row"><span class="meta-label">Nomor Invoice</span><span class="meta-value no" data-pv="invoice_no">{{ $inv['invoice_no'] }}</span></div>
+      <div class="meta-row"><span class="meta-label">Tanggal Invoice</span><span class="meta-value" data-pv="invoice_date">{{ $inv['invoice_date'] }}</span></div>
       @if (array_key_exists('due_date', $inv))
-      <div class="meta-row" data-pv-line="due_date" @if (empty($inv['due_date'])) style="display:none" @endif><span class="meta-label">Due Date</span><span class="meta-value" data-pv="due_date">{{ $inv['due_date'] ?? '' }}</span></div>
+      <div class="meta-row" data-pv-line="due_date" @if (empty($inv['due_date'])) style="display:none" @endif><span class="meta-label">Jatuh Tempo</span><span class="meta-value" data-pv="due_date">{{ $inv['due_date'] ?? '' }}</span></div>
       @endif
       <div class="meta-row"><span class="meta-label">Status</span><span class="meta-value"><span class="status-pill {{ $statusKey }}" data-pv-status>{{ strtoupper($statusLabel) }}</span></span></div>
     </div>
@@ -87,8 +87,8 @@
   </table>
   <div class="mid">
     <div class="pay">
-      <b>Payment Instructions</b>
-      <div class="send">Send to bank</div>
+      <b>Petunjuk Pembayaran</b>
+      <div class="send">Transfer ke rekening</div>
       <span data-pv="bank_line">{{ trim(($inv['bank_name'] ?? '').' '.($inv['bank_account_number'] ?? '')) }}</span><br>
       <div class="pay-ref">Cantumkan No. Invoice <b>{{ $inv['invoice_no'] }}</b> pada berita transfer.</div>
       <span data-pv="bank_account_name" data-pv-prefix="a.n " @if (empty($inv['bank_account_name'])) style="display:none" @endif>a.n {{ $inv['bank_account_name'] ?? '' }}</span>
@@ -102,18 +102,18 @@
       <tr data-pv-line="tax" @if (empty($inv['tax_amount'])) style="display:none" @endif><td data-pv="tax_label">Pajak{{ isset($inv['tax_percent']) && $inv['tax_percent'] !== null ? ' ('.$fmtQty($inv['tax_percent']).'%)' : '' }}</td><td>Rp <span data-pv="tax">{{ $fmt($inv['tax_amount'] ?? 0) }}</span></td></tr>
       @endif
       <tr class="total-row"><td class="lbl">Total</td><td><b>Rp <span data-pv="total">{{ $fmt($inv['total']) }}</span></b></td></tr>
-      <tr><td data-pv="paid_label">Paid{{ !empty($inv['paid_date']) ? ' ('.$inv['paid_date'].')' : '' }}</td><td>Rp <span data-pv="paid">{{ $fmt($inv['paid']) }}</span></td></tr>
-      <tr class="balance-row"><td class="lbl balance">Balance Due</td><td class="balance">Rp <span data-pv="balance">{{ $fmt($inv['balance']) }}</span></td></tr>
+      <tr><td data-pv="paid_label">Sudah Dibayar{{ !empty($inv['paid_date']) ? ' ('.$inv['paid_date'].')' : '' }}</td><td>Rp <span data-pv="paid">{{ $fmt($inv['paid']) }}</span></td></tr>
+      <tr class="balance-row"><td class="lbl balance">Sisa Tagihan</td><td class="balance">Rp <span data-pv="balance">{{ $fmt($inv['balance']) }}</span></td></tr>
       @if (!empty($inv['reconciliation_note']))
       <tr><td colspan="2" class="reconciliation-note">{{ $inv['reconciliation_note'] }}</td></tr>
       @endif
     </table>
   </div>
-  <div class="terbilang"><span>Terbilang</span><em data-pv="terbilang"># {{ \App\Support\Rupiah::terbilang((int) $inv['total']) }} #</em></div>
+  <div class="terbilang"><span>Terbilang Total</span><em data-pv="terbilang"># {{ \App\Support\Rupiah::terbilang((int) $inv['total']) }} #</em></div>
   <div class="bottom">
     <div class="terms">
       @if (array_key_exists('notes', $inv))
-      <div data-pv-line="notes" style="margin-bottom:14px{{ empty($inv['notes']) ? ';display:none' : '' }}"><b>Notes</b><br><span data-pv="notes">{{ $inv['notes'] ?? '' }}</span></div>
+      <div data-pv-line="notes" style="margin-bottom:14px{{ empty($inv['notes']) ? ';display:none' : '' }}"><b>Catatan</b><br><span data-pv="notes">{{ $inv['notes'] ?? '' }}</span></div>
       @endif
       <b>Syarat dan ketentuan</b><br>
       <span data-pv="terms">@foreach ($inv['terms'] as $line)@if ($taxTermLine($line))<span data-pv-tax-term data-original-line="{{ $line }}">{{ !empty($inv['tax_amount']) ? str_ireplace('belum termasuk pajak', 'sudah termasuk pajak (lihat baris Pajak di atas)', $line) : $line }}</span>@else{{ $line }}@endif<br>@endforeach</span>
