@@ -124,7 +124,7 @@ void main() {
       (tester) async {
     await tester.pumpWidget(bungkus(PantauPage(
       api: apiPalsu(peran: 'marketing', jawabanGet: {
-        '/api/pantau': {
+        '/api/pantau/data': {
           'statuses': [
             {'name': 'Risman', 'role': 'Tour Leader', 'state': 'nyala'},
           ],
@@ -144,7 +144,7 @@ void main() {
   testWidgets('pantau owner bisa ack SOS + buat akun', (tester) async {
     await tester.pumpWidget(bungkus(PantauPage(
       api: apiPalsu(peran: 'owner', jawabanGet: {
-        '/api/pantau': {
+        '/api/pantau/data': {
           'statuses': [
             {'name': 'Risman', 'state': 'mati'},
           ],
