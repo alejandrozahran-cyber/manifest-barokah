@@ -1057,7 +1057,7 @@ class PaketFormPage extends StatefulWidget {
 }
 
 class _PaketFormPageState extends State<PaketFormPage> {
-  final _judul = TextEditingController();
+  final _judulCtrl = TextEditingController();
   final _tujuan = TextEditingController();
   final _kota = TextEditingController();
   final _pelanggan = TextEditingController();
@@ -1080,7 +1080,7 @@ class _PaketFormPageState extends State<PaketFormPage> {
   void initState() {
     super.initState();
     final p = widget.awal ?? {};
-    _judul.text = teksDari(p, ['title', 'name', 'judul']);
+    _judulCtrl.text = teksDari(p, ['title', 'name', 'judul']);
     _tujuan.text = teksDari(p, ['destination', 'tujuan']);
     _kota.text = teksDari(p, ['departure_city', 'kota_berangkat']);
     _pelanggan.text = teksDari(p, ['customer_name', 'pelanggan']);
@@ -1116,7 +1116,7 @@ class _PaketFormPageState extends State<PaketFormPage> {
   @override
   void dispose() {
     for (final c in [
-      _judul, _tujuan, _kota, _pelanggan, _durasi, _peserta, _hari,
+      _judulCtrl, _tujuan, _kota, _pelanggan, _durasi, _peserta, _hari,
       _malam, _termasuk, _tidakTermasuk, _itinerary, _catatan,
     ]) {
       c.dispose();
@@ -1128,14 +1128,14 @@ class _PaketFormPageState extends State<PaketFormPage> {
   }
 
   Future<void> _simpan() async {
-    if (_judul.text.trim().isEmpty) {
+    if (_judulCtrl.text.trim().isEmpty) {
       _snack(context, 'Judul paket wajib diisi.');
       return;
     }
     if (_sibuk) return;
     setState(() => _sibuk = true);
     final body = <String, dynamic>{
-      'title': _judul.text.trim(),
+      'title': _judulCtrl.text.trim(),
       'destination': _tujuan.text.trim(),
       'departure_city': _kota.text.trim(),
       'customer_name': _pelanggan.text.trim(),
@@ -1185,7 +1185,7 @@ class _PaketFormPageState extends State<PaketFormPage> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 120),
         children: [
-          _Kolom(_judul, 'Judul paket *',
+          _Kolom(_judulCtrl, 'Judul paket *',
               petunjuk: 'mis. Open Trip Dufan — 17 Jan 2027'),
           _Kolom(_tujuan, 'Tujuan', petunjuk: 'mis. Pangalengan, Bandung'),
           Row(children: [
@@ -2167,7 +2167,7 @@ class BukuPanduanFormPage extends StatefulWidget {
 }
 
 class _BukuPanduanFormPageState extends State<BukuPanduanFormPage> {
-  final _judul = TextEditingController();
+  final _judulCtrl = TextEditingController();
   final _sampulJudul = TextEditingController();
   final _sampulSub = TextEditingController();
   final _tujuan = TextEditingController();
@@ -2190,7 +2190,7 @@ class _BukuPanduanFormPageState extends State<BukuPanduanFormPage> {
     super.initState();
     final g = widget.awal ?? {};
     final c = _kontenPanduan(g);
-    _judul.text = teksDari(g, ['title', 'judul']);
+    _judulCtrl.text = teksDari(g, ['title', 'judul']);
     _sampulJudul.text = teksDari(c, ['cover_title']);
     _sampulSub.text = teksDari(c, ['cover_subtitle']);
     _tujuan.text = teksDari(c, ['destination']);
@@ -2208,7 +2208,7 @@ class _BukuPanduanFormPageState extends State<BukuPanduanFormPage> {
   @override
   void dispose() {
     for (final c in [
-      _judul, _sampulJudul, _sampulSub, _tujuan, _tanggal, _crew,
+      _judulCtrl, _sampulJudul, _sampulSub, _tujuan, _tanggal, _crew,
       _itinerary, _bus, _hotel, _totalKursi, _kursiAwal, _fasilitasBus,
       _kamar,
     ]) {
@@ -2218,7 +2218,7 @@ class _BukuPanduanFormPageState extends State<BukuPanduanFormPage> {
   }
 
   Map<String, dynamic> get _body => {
-        'title': _judul.text.trim(),
+        'title': _judulCtrl.text.trim(),
         'content': {
           'cover_title': _sampulJudul.text.trim(),
           'cover_subtitle': _sampulSub.text.trim(),
@@ -2236,7 +2236,7 @@ class _BukuPanduanFormPageState extends State<BukuPanduanFormPage> {
       };
 
   Future<void> _simpan() async {
-    if (_judul.text.trim().isEmpty) {
+    if (_judulCtrl.text.trim().isEmpty) {
       _snack(context, 'Judul buku panduan wajib diisi.');
       return;
     }
@@ -2292,7 +2292,7 @@ class _BukuPanduanFormPageState extends State<BukuPanduanFormPage> {
 
   Future<void> _hapus() async {
     final ok = await _konfirmasi(context, 'Hapus buku panduan ini?',
-        '"${_judul.text.trim()}" akan dihapus.', tombol: 'Hapus');
+        '"${_judulCtrl.text.trim()}" akan dihapus.', tombol: 'Hapus');
     if (!ok || !mounted || _sibuk) return;
     setState(() => _sibuk = true);
     try {
@@ -2333,7 +2333,7 @@ class _BukuPanduanFormPageState extends State<BukuPanduanFormPage> {
             ]),
             const SizedBox(height: 16),
           ],
-          _Kolom(_judul, 'Judul panduan *',
+          _Kolom(_judulCtrl, 'Judul panduan *',
               petunjuk: 'mis. Panduan SDN Suryakencana — Pangalengan'),
           _Kolom(_sampulSub, 'Nama rombongan (sampul)'),
           Row(children: [
