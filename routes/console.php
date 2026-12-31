@@ -17,7 +17,7 @@ Artisan::command('backup:database', function () {
     $this->info('Backup Barokah Manifest dibuat: '.$path);
 })->purpose('Backup database Barokah Manifest (JSON terenkripsi APP_KEY + foto/TTD)');
 
-Artisan::command('backup:restore {path? : Path file backup (kosong = backup terbaru)} {--force : Tanpa konfirmasi}',
+Artisan::command('backup:restore {path? : Path file backup (kosong = backup terbaru)} {--force : Tanpa konfirmasi} {--dry-run : Validasi backup tanpa mengubah data}',
     function (?string $path = null) {
         if (! $path) {
             $latest = DatabaseBackup::list()[0] ?? null;
@@ -30,6 +30,18 @@ Artisan::command('backup:restore {path? : Path file backup (kosong = backup terb
         }
         if (! is_file($path)) {
             $path = DatabaseBackup::directory().'/'.basename($path);
+        }
+        if ($this->option('dry-run')) {
+            $result = DatabaseBackup::inspect($path);
+            $this->info('Validasi backup: '.array_sum($result['tables']).' baris dan '
+                .$result['files'].' file; tidak ada data atau sesi yang diubah.');
+            if (! $result['complete']) {
+                $this->warn('Backup mencatat '.$result['missing_files'].' file hilang. Belum lengkap.');
+
+                return self::FAILURE;
+            }
+
+            return self::SUCCESS;
         }
         if (! $this->option('force')
             && ! $this->confirm('Restore '.$path.' akan menimpa data saat ini. Lanjut?')) {

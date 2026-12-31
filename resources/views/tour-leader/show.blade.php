@@ -81,6 +81,7 @@
     @endif
     <form method="POST" enctype="multipart/form-data" action="{{ route('tour-leader.expenses.store', $trip) }}">
         @csrf
+        <input type="hidden" name="_idem" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
         <label for="description">Keterangan</label>
         <input id="description" name="description" required maxlength="255" value="{{ old('description') }}" placeholder="cth. bayar tol Jagorawi">
         <label for="amount">Nominal (Rp)</label>
@@ -95,10 +96,12 @@
             <div>
                 <strong>{{ Rupiah::format($e->amount) }}</strong>
                 <div class="muted">{{ $e->description }} • {{ $e->expense_date->translatedFormat('d F Y') }} • oleh {{ $e->user->name }}</div>
-                @if ($e->receiptUrl())
+                @if ((int) $e->user_id === (int) auth()->id() && $e->receiptUrl())
                     <a href="{{ $e->receiptUrl() }}" target="_blank" rel="noopener">
                         <img src="{{ $e->receiptUrl() }}" alt="Foto bukti pengeluaran" style="max-width:160px;border-radius:10px;margin-top:6px">
                     </a>
+                @elseif ($e->receipt_path && (int) $e->user_id !== (int) auth()->id())
+                    <span class="muted">Bukti hanya dapat dilihat pemilik.</span>
                 @else
                     <span class="badge belum">Tanpa struk</span>
                 @endif

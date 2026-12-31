@@ -8,9 +8,11 @@ use App\Support\LoginGuard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class AuthController extends Controller
@@ -78,15 +80,23 @@ class AuthController extends Controller
             'password.different' => 'Password baru harus berbeda dari password saat ini.',
         ]);
 
-        $user = $request->user();
-        $user->update(['password' => Hash::make($data['password']),
-            'must_change_password' => false]);
-        // Semua token API + sesi web lain dicabut: login ulang.
-        $user->apiTokens()->delete();
-        $revoked = $user->revokeOtherWebSessions($request->session()->getId());
-        AuditLog::record('password.changed',
-            'Admin mengganti password sendiri; token API dan '.$revoked.' sesi web lain dicabut.',
-            $user, details: ['sessions_revoked' => $revoked], strict: true);
+        $user = DB::transaction(function () use ($request, $data) {
+            $user = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+            if (! Hash::check($data['current_password'], $user->password)) {
+                throw ValidationException::withMessages(['current_password' => 'Password saat ini salah.']);
+            }
+            $user->update(['password' => Hash::make($data['password']),
+                'must_change_password' => false]);
+            // Semua token API + sesi web lain dicabut: login ulang.
+            $user->apiTokens()->delete();
+            $revoked = $user->revokeOtherWebSessions($request->session()->getId());
+            AuditLog::record('password.changed',
+                'Admin mengganti password sendiri; token API dan '.$revoked.' sesi web lain dicabut.',
+                $user, details: ['sessions_revoked' => $revoked], strict: true);
+
+            return $user;
+        });
+        Auth::setUser($user);
         $request->session()->regenerate();
 
         return redirect()->route('password.edit')

@@ -95,6 +95,8 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
         ->name('api.tour-leader-reports.index');
     Route::post('/tour-leader-reports', [TourLeaderReportController::class, 'apiStore'])
         ->name('api.tour-leader-reports.store');
+    Route::get('/tour-leader-reports/submission-status', [TourLeaderReportController::class, 'apiSubmissionStatus'])
+        ->name('api.tour-leader-reports.submission-status');
     Route::get('/tour-leader-reports/{report}', [TourLeaderReportController::class, 'apiShow'])
         ->whereNumber('report')->name('api.tour-leader-reports.show');
     Route::put('/tour-leader-reports/{report}', [TourLeaderReportController::class, 'apiUpdate'])

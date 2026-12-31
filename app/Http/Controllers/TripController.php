@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AuditLog;
 use App\Models\Trip;
 use App\Support\Idempotency;
 use App\Support\ManifestRules;
@@ -76,8 +75,7 @@ class TripController extends Controller
         if ($request->hasFile('photo')) {
             $data['photo_path'] = Trip::storePhoto($request->file('photo'));
         }
-        $trip = Trip::create($data);
-        AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat.', $trip, strict: true);
+        $trip = ParticipantActions::createTrip($data);
 
         return redirect()->route('trips.show', $trip)
             ->with('success', 'Trip berhasil dibuat.');
@@ -157,10 +155,15 @@ class TripController extends Controller
             $data['photo_path'] = null;
         }
         $oldPhoto = $trip->photo_path;
-        $trip = ParticipantActions::updateTrip($trip, $data);
+        try {
+            $trip = ParticipantActions::updateTrip($trip, $data);
+        } catch (\Throwable $e) {
+            ParticipantActions::discardTripPhotoIfUnreferenced($data['photo_path'] ?? null);
+            throw $e;
+        }
         if ($oldPhoto && array_key_exists('photo_path', $data) && $data['photo_path'] !== $oldPhoto) {
             // File lama baru dihapus setelah update berhasil.
-            $trip->deletePhotoFile($oldPhoto);
+            ParticipantActions::discardTripPhotoIfUnreferenced($oldPhoto);
         }
 
         return redirect()->route('trips.show', $trip)
@@ -201,14 +204,6 @@ class TripController extends Controller
      */
     private function guarded(Request $request, string $scope, callable $action): RedirectResponse
     {
-        if (Idempotency::webDuplicate($request, $scope)) {
-            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
-        }
-        try {
-            return $action();
-        } catch (\Throwable $e) {
-            Idempotency::webRelease($request, $scope);
-            throw $e;
-        }
+        return Idempotency::webGuard($request, $scope, $action);
     }
 }

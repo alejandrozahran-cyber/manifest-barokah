@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\IdempotencyKey;
 use App\Models\TourLeaderReport;
 use App\Models\Trip;
 use App\Models\TripExpense;
@@ -226,6 +227,40 @@ class TourLeaderReportController extends Controller
                 'data' => $this->reportPayload($request, $report->load('user'), true),
             ], 201);
         });
+    }
+
+    public function apiSubmissionStatus(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->isTourLeader(), 403);
+        $data = $request->validate([
+            'key' => ['required', 'string', 'max:128'],
+            'operation' => ['required', 'in:report,expense'],
+            'report_id' => ['required_if:operation,expense', 'nullable', 'integer', 'min:1'],
+        ]);
+        if ($data['operation'] === 'expense') {
+            $report = TourLeaderReport::findOrFail($data['report_id']);
+            $this->assertCanEdit($request, $report);
+            $legacy = 'api:POST:api.tour-leader-reports.expenses.store';
+            $path = 'api/tour-leader-reports/'.$report->id.'/expenses';
+        } else {
+            $legacy = 'api:POST:api.tour-leader-reports.store';
+            $path = 'api/tour-leader-reports';
+        }
+        $scope = 'api:r:'.substr(hash('sha256', $legacy.'|'.$path), 0, 54);
+        $claim = IdempotencyKey::query()
+            ->where('user_id', $request->user()->id)->where('scope', $scope)
+            ->where('key', trim($data['key']))->first();
+        $status = ! $claim ? 'missing' : ($claim->response_status >= 200 && $claim->response_status < 300 ? 'completed' : 'pending');
+        $id = null;
+        if ($status === 'completed') {
+            $payload = json_decode((string) $claim->response_body, true);
+            $candidate = data_get($payload, 'data.id');
+            if (is_int($candidate) && $candidate > 0) {
+                $id = $candidate;
+            }
+        }
+
+        return response()->json(['data' => ['status' => $status, 'resource_id' => $id]]);
     }
 
     public function apiShow(Request $request, TourLeaderReport $report): JsonResponse

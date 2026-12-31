@@ -287,22 +287,31 @@ atau `android/key.properties` lokal (di-.gitignore bersama
 **Keystore/sandi tidak pernah di-commit.**
 
 Langkah mengaktifkan signing rilis di GitHub Actions
-(`.github/workflows/build-apk.yml`, salinan di
-`tool/build-apk-workflow.yml.txt`):
-1. Buat keystore sekali di komputer aman, simpan di luar repo:
-   `keytool -genkeypair -v -keystore barokah-release.jks -alias barokah -keyalg RSA -keysize 2048 -validity 10000`
-2. Encode: `base64 -w0 barokah-release.jks` (macOS: `base64 -i barokah-release.jks`).
-3. Di repo GitHub → Settings → Secrets and variables → Actions,
-   buat secret: `KEYSTORE_BASE64` (hasil encode), `KEYSTORE_PASSWORD`,
-   `KEY_ALIAS` (mis. `barokah`), `KEY_PASSWORD`.
-4. Jalankan workflow Build APK: langkah "Siapkan keystore rilis dari
-   secrets" men-decode keystore ke file sementara runner dan
-   mengekspor env di atas untuk Gradle.
+(`.github/workflows/build-apk.yml`, salinan di `tool/build-apk-workflow.yml.txt`):
 
-Bila secret belum lengkap, build release tetap jalan dengan debug
-key + peringatan `::warning::` di log Actions dan peringatan Gradle:
-cukup install manual, **belum layak Play Store** sampai keystore
-rilis diatur.
+1. Pastikan identitas package dan fingerprint SHA-256 APK yang benar-benar
+   terpasang di HP staf dengan `apksigner verify --print-certs old.apk`.
+   Jika memungkinkan, gunakan kembali keystore lama yang TEPAT. Dua APK
+   dengan sertifikat berbeda tidak dapat saling memperbarui. Jangan
+   menyuruh staf uninstall, sebelum semua kiriman tersinkron dan migrasi
+   di satu HP uji berhasil.
+2. Bila kunci lama tidak dapat dipulihkan, buat keystore permanen HANYA
+   setelah keputusan migrasi pemilik; simpan cadangan terenkripsi di
+   luar repo. Jangan kirim sandi atau kunci melalui chat.
+3. Di GitHub → Settings → Secrets and variables → Actions,
+   simpan secret `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
+   dan `KEY_PASSWORD`. Simpan SHA-256 sertifikat yang disetujui sebagai
+   repository variable `ANDROID_RELEASE_CERT_SHA256` (64 digit hex).
+   Fingerprint ini bukan kunci privat.
+4. CI PR tetap build untuk tes tanpa secret. CI main/manual boleh
+   memublikasikan artifact rilis hanya jika konfigurasi lengkap,
+   Gradle wajib signing rilis, dan apksigner memverifikasi signature
+   serta fingerprint tepat. Signing tidak lengkap atau fingerprint berbeda
+   memblokir rilis; jika semua konfigurasi belum ada, build uji tetap
+   berjalan tanpa upload APK staf. Tidak ada keystore yang di-commit.
+5. Gunakan versionCode yang lebih tinggi dari APK terpasang
+   (kandidat 1.8.2+13); uji install-in-place dengan sertifikat sama
+   dan server staging sebelum distribusi.
 
 ## Build & verifikasi
 Perbaikan audit 1.2.0 diverifikasi di salinan cek dengan Flutter
