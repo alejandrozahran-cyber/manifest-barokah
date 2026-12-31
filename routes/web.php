@@ -34,7 +34,22 @@ use App\Http\Controllers\TourPackageController;
 use App\Http\Controllers\TrashController;
 use App\Http\Controllers\TripController;
 use App\Http\Controllers\VendorPriceController;
+use App\Http\Controllers\PublicSiteController;
 use Illuminate\Support\Facades\Route;
+
+// Fixed public information only; no participant/admin records are exposed.
+Route::get('/', [\App\Http\Controllers\PublicSiteController::class, 'home'])->name('dashboard');
+foreach (array_keys(\App\Support\PublicSite::pages()) as $publicPath) {
+    if ($publicPath !== '/') {
+        Route::get($publicPath, [\App\Http\Controllers\PublicSiteController::class, 'page']);
+    }
+}
+Route::get('/sitemap.xml', [\App\Http\Controllers\PublicSiteController::class, 'sitemap']);
+Route::get('/llms.txt', [\App\Http\Controllers\PublicSiteController::class, 'llms']);
+Route::get('/.well-known/mcp/server-card.json', [\App\Http\Controllers\PublicSiteController::class, 'card']);
+Route::post('/mcp', [\App\Http\Controllers\PublicSiteController::class, 'mcp'])
+    ->middleware('throttle:60,1');
+
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 // Akun tour leader + owner bersifat permanen (username +

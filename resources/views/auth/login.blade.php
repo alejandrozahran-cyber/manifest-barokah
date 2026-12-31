@@ -481,6 +481,10 @@
   </section>
 </div>
 
+@if (isset($publicPage))
+@include('partials.public-site')
+@endif
+
 <div class="login-camera-flash" id="login-camera-flash" aria-hidden="true"></div>
 
 {{-- Overlay terkunci (login salah) saja; berhasil langsung masuk --}}

@@ -5,8 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" id="theme-color" content="#DDF2FF">
     <script>try{localStorage.removeItem("manifest-theme");if(localStorage.getItem("manifest-theme-v2")==="dark"){document.documentElement.dataset.theme="dark";document.getElementById("theme-color").content="#173A57"}}catch(e){}</script>
+    @if (isset($publicPage))
+    <meta name="robots" content="index, follow">
+    <meta name="description" content="{{ $publicPage['description'] }}">
+    <link rel="canonical" href="{{ \App\Support\PublicSite::URL.$publicPath }}">
+    <title>{{ $publicPage['title'] }} — Barokah Tour Indonesia</title>
+    <script type="application/ld+json">{!! json_encode(\App\Support\PublicSite::graph($publicPath), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) !!}</script>
+    @else
     <meta name="robots" content="noindex, nofollow">
     <title>@yield('title', 'Barokah Manifest') — Barokah Tour Indonesia</title>
+    @endif
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
