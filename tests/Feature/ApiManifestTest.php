@@ -208,15 +208,18 @@ class ApiManifestTest extends TestCase
 
         $csv = "nama,whatsapp,jumlah,titik_kumpul,sumber_lead\n"
             ."Peserta Satu,081200000001,2,Bundaran Sukaraja,Instagram\n"
-            ."Peserta Duplikat,6281200000001,1,Toserba Slamet,TikTok\n"
+            ."peserta  satu,6281200000001,1,Toserba Slamet,TikTok\n"
+            ."Peserta Keluarga,6281200000001,1,Toserba Slamet,TikTok\n"
             ."Peserta Rusak,123,1,,Lainnya\n";
         $file = UploadedFile::fake()->createWithContent('peserta.csv', $csv);
 
         $this->withHeaders($this->auth($token))
             ->post('/api/import', ['trip_id' => $trip->id, 'file' => $file], ['Accept' => 'application/json'])
             ->assertCreated()
-            ->assertJsonPath('data.imported', 1)
+            ->assertJsonPath('data.imported', 2)
             ->assertJsonPath('data.skipped', 2);
+        $this->assertSame(2, $trip->participants()->count());
+        $this->assertDatabaseHas('participants', ['trip_id' => $trip->id, 'name' => 'Peserta Keluarga']);
 
         $this->withHeaders($this->auth($token))->postJson('/api/import', [
             'trip_id' => $trip->id,
@@ -226,7 +229,7 @@ class ApiManifestTest extends TestCase
             ]],
         ])->assertCreated()->assertJsonPath('data.imported', 1);
 
-        $this->assertSame(2, $trip->participants()->count());
+        $this->assertSame(3, $trip->participants()->count());
     }
 
     public function test_backup_membuat_file_di_server(): void

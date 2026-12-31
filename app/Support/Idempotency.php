@@ -3,11 +3,17 @@
 namespace App\Support;
 
 use App\Models\IdempotencyKey;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
  * Guard mutasi dobel:
@@ -19,14 +25,15 @@ use Illuminate\Support\Facades\Schema;
  *   Idempotent-Replay: true); kunci sama isi beda ditolak 409;
  *   yang datang saat request pertama masih jalan ditolak 409
  *   "sedang diproses" supaya klien mencoba lagi dan menerima
- *   replay. Mutasi gagal (validasi/non-2xx) melepas klaim.
+ *   replay. Penolakan validasi/akses yang diketahui tidak memutasi
+ *   melepas klaim; kegagalan server ambigu mempertahankan klaim.
  * - Web: token tersembunyi per form (_idem); submit dobel (klik
  *   dua kali / refresh POST) tidak memproses mutasi kedua.
  */
 class Idempotency
 {
     /** Jalankan mutasi API dengan perlindungan idempotency-key. */
-    public static function api(Request $request, string $scope, callable $handler): \Symfony\Component\HttpFoundation\Response
+    public static function api(Request $request, string $scope, callable $handler, ?string $legacyScope = null): Response
     {
         // Header utama; field body idempotency_key diterima sebagai
         // cadangan (aplikasi Flutter mengirim keduanya).
@@ -46,7 +53,7 @@ class Idempotency
             if (Schema::hasTable('idempotency_keys')) {
                 IdempotencyKey::query()
                     ->where('user_id', $request->user()?->id)
-                    ->where('scope', $scope)
+                    ->whereIn('scope', array_filter([$scope, $legacyScope]))
                     ->delete();
             }
 
@@ -62,6 +69,17 @@ class Idempotency
         $hash = hash('sha256', json_encode(
             self::canonicalPayload($request), JSON_UNESCAPED_UNICODE) ?: '');
         $userId = $request->user()?->id;
+
+        // Previously the middleware used a route-only scope. A matching
+        // legacy key must remain a replay; an ambiguous old mismatch is
+        // rejected rather than re-executing a possibly committed operation.
+        if ($legacyScope !== null && $legacyScope !== $scope) {
+            $legacy = IdempotencyKey::query()->where('user_id', $userId)
+                ->where('scope', $legacyScope)->where('key', $key)->first();
+            if ($legacy !== null) {
+                return self::existingResponse($legacy, $hash);
+            }
+        }
 
         // Klaim atomik: INSERT reservasi; unique index menentukan
         // pemenang bila dua request bersamaan memakai kunci sama.
@@ -85,37 +103,22 @@ class Idempotency
             if (! $existing) {
                 throw $e;
             }
-            if (! hash_equals($existing->request_hash, $hash)) {
-                return response()->json([
-                    'message' => 'Idempotency-Key yang sama sudah dipakai untuk isi permintaan yang berbeda.',
-                ], 409);
-            }
-            if ((int) $existing->response_status === 0) {
-                // Klaim macet (proses mati sebelum selesai >10 menit):
-                // rebut atomik lalu jalankan ulang mutasinya, jangan
-                // mengunci kunci ini selamanya.
-                $stuck = $existing->created_at
-                    && $existing->created_at->lt(now()->subMinutes(10));
-                if ($stuck && IdempotencyKey::whereKey($existing->id)
-                    ->where('response_status', 0)->delete() === 1) {
-                    return self::api($request, $scope, $handler);
-                }
 
-                return response()->json([
-                    'message' => 'Permintaan dengan Idempotency-Key ini sedang diproses; coba lagi sebentar.',
-                ], 409)->header('Retry-After', '2');
-            }
-
-            return response()->json(
-                json_decode((string) $existing->response_body, true) ?: [],
-                (int) $existing->response_status
-            )->header('Idempotent-Replay', 'true');
+            return self::existingResponse($existing, $hash);
         }
 
         try {
             $response = $handler();
         } catch (\Throwable $e) {
-            $claim->delete(); // gagal validasi dll: klien boleh mencoba lagi
+            // Exception tak dikenal mungkin terjadi sesudah commit.
+            // Jangan menghapus klaim lalu menjalankan mutasi kedua.
+            if ($e instanceof ValidationException
+                || $e instanceof AuthenticationException
+                || $e instanceof AuthorizationException
+                || $e instanceof ModelNotFoundException
+                || ($e instanceof HttpExceptionInterface && self::safeRejection($e->getStatusCode()))) {
+                $claim->delete();
+            }
             throw $e;
         }
         if ($response->getStatusCode() >= 200 && $response->getStatusCode() < 300) {
@@ -123,11 +126,45 @@ class Idempotency
                 'response_status' => $response->getStatusCode(),
                 'response_body' => $response->getContent(),
             ]);
-        } else {
+        } elseif (self::safeRejection($response->getStatusCode())) {
             $claim->delete();
         }
+        // 5xx, redirects, dan status tak dikenal: status 0 tetap ada.
+        // Operator harus memeriksa hasil mutasi, bukan retry otomatis.
 
         return $response;
+    }
+
+    private static function safeRejection(int $status): bool
+    {
+        // Status eksplisit validasi, akses, resource/method tidak ada,
+        // dan throttle. Jangan menganggap setiap non-2xx aman.
+        return in_array($status, [401, 403, 404, 405, 422, 429], true);
+    }
+
+    private static function existingResponse(IdempotencyKey $existing, string $hash): Response
+    {
+        if (! hash_equals($existing->request_hash, $hash)) {
+            return response()->json([
+                'message' => 'Idempotency-Key yang sama sudah dipakai untuk isi permintaan yang berbeda.',
+            ], 409);
+        }
+        if ((int) $existing->response_status === 0) {
+            // A stale reservation is ambiguous (the database change may
+            // already have committed). Never grant a second execution.
+            $stuck = $existing->created_at && $existing->created_at->lt(now()->subMinutes(10));
+
+            return response()->json([
+                'message' => $stuck
+                    ? 'Status permintaan sebelumnya belum dapat dipastikan. Periksa data sebelum mencoba ulang.'
+                    : 'Permintaan dengan Idempotency-Key ini sedang diproses; coba lagi sebentar.',
+            ], 409)->header('Retry-After', '2');
+        }
+
+        return response()->json(
+            json_decode((string) $existing->response_body, true) ?: [],
+            (int) $existing->response_status
+        )->header('Idempotent-Replay', 'true');
     }
 
     /**
@@ -183,7 +220,7 @@ class Idempotency
             $key = $prefix === '' ? (string) $field : $prefix.'.'.$field;
             if (is_array($file)) {
                 $hashes += self::fileHashes($file, $key);
-            } elseif ($file instanceof \Illuminate\Http\UploadedFile) {
+            } elseif ($file instanceof UploadedFile) {
                 $realPath = $file->getRealPath();
                 $hashes[$key] = [
                     $file->getClientOriginalName(),

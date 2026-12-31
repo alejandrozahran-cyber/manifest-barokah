@@ -7,6 +7,8 @@ use App\Models\AuditLog;
 use App\Models\InvoiceSetting;
 use App\Models\InvoiceSigner;
 use App\Models\Participant;
+use App\Support\ManifestRules;
+use App\Support\SecureImageUpload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -85,7 +87,7 @@ class InvoiceSettingController extends Controller
     {
         $data = $request->validate([
             'description' => ['nullable', 'string', 'max:1000'],
-            'due_date' => ['nullable', 'date_format:Y-m-d', \App\Support\ManifestRules::strictDate()],
+            'due_date' => ['nullable', 'date_format:Y-m-d', ManifestRules::strictDate()],
             'terms' => ['nullable', 'string', 'max:2000'],
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
@@ -138,7 +140,7 @@ class InvoiceSettingController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'signature' => \App\Support\SecureImageUpload::rules(2048),
+            'signature' => SecureImageUpload::rules(2048),
             'is_default' => ['nullable', 'boolean'],
         ]);
         $signer = InvoiceSigner::create([
@@ -152,6 +154,7 @@ class InvoiceSettingController extends Controller
         }
         AuditLog::record('invoice_signer.created',
             'Profil penanda tangan "'.$signer->name.'" ditambahkan lewat API.', $signer, strict: true);
+
         return response()->json(['data' => $this->signerArray($signer->fresh())], 201);
     }
 
@@ -165,7 +168,7 @@ class InvoiceSettingController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'signature' => \App\Support\SecureImageUpload::rules(2048),
+            'signature' => SecureImageUpload::rules(2048),
             'remove_signature' => ['nullable', 'boolean'],
         ]);
 
@@ -177,7 +180,7 @@ class InvoiceSettingController extends Controller
         }
         $signer->name = $data['name'];
         $signer->save();
-        if ($oldPath !== $signer->signature_path) {
+        if ($oldPath && $oldPath !== $signer->signature_path) {
             // Setelah tersimpan; snapshot invoice lama tetap aman.
             $signer->deleteSignatureFile($oldPath);
         }

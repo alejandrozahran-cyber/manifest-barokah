@@ -87,9 +87,7 @@
         <input id="amount" name="amount" type="number" min="1" step="1" required value="{{ old('amount') }}" placeholder="cth. 150000">
         <label for="expense_date">Tanggal</label>
         <input id="expense_date" name="expense_date" type="date" required value="{{ old('expense_date', now()->format('Y-m-d')) }}">
-        <label for="receipt">Bukti foto struk</label>
-        <input id="receipt" name="receipt" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">
-        <p class="muted">Foto struk JPG/PNG/WebP maks 10 MB. Dianjurkan selalu dilampirkan.</p>
+        @include('tour-leader._receipt-camera')
         <button class="btn" type="submit" style="margin-top:10px">Catat Biaya</button>
     </form>
     @forelse ($expenses as $e)

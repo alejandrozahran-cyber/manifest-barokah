@@ -3,6 +3,8 @@
 namespace Database\Seeders;
 
 use App\Models\User;
+use App\Support\DocumentNumbers;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -119,6 +121,7 @@ class DatabaseSeeder extends Seeder
                         $update['username'] = $admin['username'];
                     }
                     $user->update($update);
+
                     continue;
                 }
                 $baru = [
@@ -135,12 +138,12 @@ class DatabaseSeeder extends Seeder
                     $baru['role'] = $admin['role'];
                 }
                 User::create($baru);
-            } catch (\Illuminate\Database\QueryException $e) {
+            } catch (QueryException $e) {
                 // Bentrok unik (username/email) karena balapan atau
                 // data lama: lewati akun ini, akun berikutnya tetap
                 // dicoba. Error database lain tetap dilempar.
-                if (! \App\Support\DocumentNumbers::isUniqueViolation($e, 'username')
-                    && ! \App\Support\DocumentNumbers::isUniqueViolation($e, 'email')
+                if (! DocumentNumbers::isUniqueViolation($e, 'username')
+                    && ! DocumentNumbers::isUniqueViolation($e, 'email')
                     && ! str_contains(strtolower($e->getMessage()), 'unique')
                     && ! str_contains(strtolower($e->getMessage()), 'duplicate')) {
                     throw $e;
@@ -193,9 +196,9 @@ class DatabaseSeeder extends Seeder
                     $baru['must_change_password'] = true;
                 }
                 User::create($baru);
-            } catch (\Illuminate\Database\QueryException $e) {
-                if (! \App\Support\DocumentNumbers::isUniqueViolation($e, 'username')
-                    && ! \App\Support\DocumentNumbers::isUniqueViolation($e, 'email')
+            } catch (QueryException $e) {
+                if (! DocumentNumbers::isUniqueViolation($e, 'username')
+                    && ! DocumentNumbers::isUniqueViolation($e, 'email')
                     && ! str_contains(strtolower($e->getMessage()), 'unique')
                     && ! str_contains(strtolower($e->getMessage()), 'duplicate')) {
                     throw $e;

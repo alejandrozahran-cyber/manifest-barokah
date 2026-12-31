@@ -66,7 +66,7 @@ class LaporanMandiriSharelockTest extends TestCase
         $denganBukti = TripExpense::where('description', 'tol')
             ->firstOrFail();
         $this->assertNotNull($denganBukti->receiptUrl());
-        @unlink(public_path($denganBukti->receipt_path));
+        $denganBukti->deleteReceiptFile();
 
         // Detail: total otomatis, badge halus tanpa bukti,
         // tidak ada kategori di UI.
@@ -75,7 +75,7 @@ class LaporanMandiriSharelockTest extends TestCase
             ->assertOk()
             ->assertSee('Tambah Pengeluaran')
             ->assertSee('parkir bus')
-            ->assertSee('tanpa bukti')
+            ->assertSee('Tanpa struk')
             ->assertSee('Kalkulator')
             ->assertDontSee('Kategori');
     }
@@ -141,7 +141,7 @@ class LaporanMandiriSharelockTest extends TestCase
             $this->actingAs($monitor)->get(route(
                 'tour-leader-reports.index', ['q' => 'Asep']))
                 ->assertOk()->assertSee('Lembang')
-                ->assertDontSee('Pangalengan');
+                ->assertViewHas('reports', fn ($reports) => $reports->count() === 1 && $reports->first()->trip_name === 'Lembang');
             $this->actingAs($monitor)
                 ->get(route('tour-leader-reports.show', $laporanRisman))
                 ->assertOk()->assertSee('parkir bus');
@@ -329,7 +329,7 @@ class LaporanMandiriSharelockTest extends TestCase
         // selama SOS aktif.
         $this->withHeaders($auth)->postJson('/api/sos', [
             'message' => 'bus mogok',
-        ])->assertOk();
+        ])->assertCreated();
         $this->travel(3)->hours();
         $this->withHeaders($auth)->postJson('/api/sharelock/location', [
             'latitude' => -7.2, 'longitude' => 107.7,

@@ -9,6 +9,9 @@ use App\Models\Trip;
 use App\Support\Idempotency;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -42,7 +45,7 @@ class SeatMapController extends Controller
     }
 
     /** Lembar denah publik read-only dari link bagikan (tanpa login). */
-    public function publicShow(string $token): \Illuminate\Http\Response
+    public function publicShow(string $token): Response
     {
         $seatMap = SeatMap::where('share_token', $token)->firstOrFail();
         abort_if($seatMap->shareExpired(), 410, 'Link denah ini sudah kedaluwarsa. Minta link baru ke admin Barokah Tour Indonesia.');
@@ -301,7 +304,7 @@ class SeatMapController extends Controller
     private function clearAllOnce(Trip $trip): RedirectResponse
     {
         $seatMap = SeatMap::forTrip($trip);
-        \Illuminate\Support\Facades\DB::transaction(function () use ($seatMap, $trip) {
+        DB::transaction(function () use ($seatMap, $trip) {
             $seatMap->clearAllAssignments();
             AuditLog::record('seat_map.clear_all',
                 'Semua penempatan kursi denah trip "'.$trip->name.'" dikosongkan.',
@@ -322,7 +325,7 @@ class SeatMapController extends Controller
     {
         $seatMap = SeatMap::forTrip($trip);
         $seatMap->update([
-            'share_token' => \Illuminate\Support\Str::random(40),
+            'share_token' => Str::random(40),
             'share_expires_at' => now()->addDays(SeatMap::SHARE_DAYS),
         ]);
         AuditLog::record('seat_map.share_reset',

@@ -122,7 +122,7 @@ class InvoiceDashboardTest extends TestCase
             ->assertSee('Invoice')->assertSee('Satu orang satu invoice')
             ->assertSee('Lunas')->assertSee('Belum Lunas')->assertSee('Overdue')
             ->assertSee('Sudah bayar')
-            ->assertSee('Uang Masuk')
+            ->assertSee('Uang masuk')
             ->assertSee('Peserta Lunas')->assertSee('Peserta DP')
             ->assertSee('Peserta Belum')->assertSee('Peserta Overdue')
             ->assertDontSee('Peserta Refund')
@@ -159,10 +159,10 @@ class InvoiceDashboardTest extends TestCase
             ->assertJsonPath('data.invoices.0.balance', 600000)
             // Rumus InvoiceTemple: subtotal = qty x rate, balance_due = total - paid.
             ->assertJsonPath('data.invoices.0.qty', 2)
-            ->assertJsonPath('data.invoices.0.rate', 345000)
-            ->assertJsonPath('data.invoices.0.subtotal', 690000)
-            ->assertJsonPath('data.invoices.0.total', 690000)
-            ->assertJsonPath('data.invoices.0.paid', 90000)
+            ->assertJsonPath('data.invoices.0.rate', 500000)
+            ->assertJsonPath('data.invoices.0.subtotal', 1000000)
+            ->assertJsonPath('data.invoices.0.total', 1000000)
+            ->assertJsonPath('data.invoices.0.paid', 400000)
             ->assertJsonPath('data.invoices.0.balance_due', 600000);
 
         $this->withHeader('Authorization', 'Bearer '.$token)

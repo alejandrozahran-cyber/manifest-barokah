@@ -10,7 +10,6 @@ use App\Support\ParticipantActions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 class ParticipantController extends Controller
 {

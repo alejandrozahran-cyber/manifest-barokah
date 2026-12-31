@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
+use App\Support\SecureImageUpload;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Http\UploadedFile;
-use App\Support\SecureImageUpload;
 
 /**
  * Item biaya tour leader: biaya keluar apa saja, per
@@ -45,31 +45,77 @@ class TripExpense extends Model
         return $this->belongsTo(User::class);
     }
 
-    /** Foto struk disimpan aman (EXIF/GPS dibersihkan, nama acak). */
+    /**
+     * Simpan di luar public docroot. Prefix pada database tetap dipakai
+     * sebagai identitas logis supaya laporan/backup lama dapat dimigrasikan.
+     */
     public static function storeReceipt(UploadedFile $file): string
     {
         return 'images/struk-biaya/'.SecureImageUpload::store(
-            $file, public_path('images/struk-biaya'), 'receipt');
+            $file, storage_path('app/private/receipts'), 'receipt');
+    }
+
+    public static function receiptFilename(?string $logicalPath): ?string
+    {
+        if (! is_string($logicalPath)
+            || str_contains($logicalPath, '..')
+            || ! preg_match('~\Aimages/struk-biaya/([a-zA-Z0-9][a-zA-Z0-9._-]{0,150}\.(?:jpg|jpeg|png|webp))\z~D', $logicalPath, $matches)) {
+            return null;
+        }
+
+        return $matches[1];
+    }
+
+    /**
+     * Baca file privat terlebih dahulu. Fallback lama hanya untuk
+     * pembacaan terotorisasi sambil operator memindahkan file fisiknya.
+     */
+    public static function receiptFileFor(?string $logicalPath): ?string
+    {
+        $filename = self::receiptFilename($logicalPath);
+        if ($filename === null) {
+            return null;
+        }
+        foreach ([storage_path('app/private/receipts'), public_path('images/struk-biaya')] as $directory) {
+            $path = $directory.DIRECTORY_SEPARATOR.$filename;
+            $base = realpath($directory);
+            $real = realpath($path);
+            if ($base !== false && $real !== false && ! is_link($path)
+                && str_starts_with($real, $base.DIRECTORY_SEPARATOR)
+                && is_file($real)) {
+                return $real;
+            }
+        }
+
+        return null;
     }
 
     public function receiptUrl(): ?string
     {
-        if (! $this->receipt_path || str_contains($this->receipt_path, '..')) {
-            return null;
-        }
+        return $this->exists && self::receiptFileFor($this->receipt_path) !== null
+            ? route('expenses.receipt', $this) : null;
+    }
 
-        return is_file(public_path($this->receipt_path))
-            ? asset($this->receipt_path) : null;
+    public function receiptApiUrl(): ?string
+    {
+        return $this->exists && self::receiptFileFor($this->receipt_path) !== null
+            ? route('api.expenses.receipt', $this) : null;
     }
 
     public function deleteReceiptFile(): void
     {
-        if ($this->receipt_path
-            && str_starts_with($this->receipt_path, 'images/struk-biaya/')
-            && ! str_contains($this->receipt_path, '..')) {
-            $full = public_path($this->receipt_path);
-            if (is_file($full)) {
-                @unlink($full);
+        $filename = self::receiptFilename($this->receipt_path);
+        if ($filename === null) {
+            return;
+        }
+        foreach ([storage_path('app/private/receipts'), public_path('images/struk-biaya')] as $directory) {
+            $path = $directory.DIRECTORY_SEPARATOR.$filename;
+            $base = realpath($directory);
+            $real = realpath($path);
+            if ($base !== false && $real !== false && ! is_link($path)
+                && str_starts_with($real, $base.DIRECTORY_SEPARATOR)
+                && is_file($real)) {
+                @unlink($real);
             }
         }
     }

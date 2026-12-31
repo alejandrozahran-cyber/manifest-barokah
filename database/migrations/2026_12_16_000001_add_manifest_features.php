@@ -1,9 +1,13 @@
 <?php
+
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
-return new class extends Migration {
-    public function up(): void {
+
+return new class extends Migration
+{
+    public function up(): void
+    {
         Schema::table('participants', function (Blueprint $table) {
             $table->string('lead_source')->default('Lainnya');
             $table->dateTime('checked_in_at')->nullable();
@@ -23,10 +27,12 @@ return new class extends Migration {
             $table->timestamps();
         });
     }
-    public function down(): void {
+
+    public function down(): void
+    {
         Schema::dropIfExists('participant_histories');
         Schema::table('participants', function (Blueprint $table) {
-            $table->dropColumn(['lead_source','checked_in_at','booking_status','refund_amount','refunded_at','refund_note']);
+            $table->dropColumn(['lead_source', 'checked_in_at', 'booking_status', 'refund_amount', 'refunded_at', 'refund_note']);
         });
     }
 };

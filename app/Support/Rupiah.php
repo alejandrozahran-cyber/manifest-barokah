@@ -10,6 +10,25 @@ class Rupiah
     }
 
     /**
+     * Kanoniskan hanya format rupiah yang tidak ambigu, tanpa float.
+     * Input lain tetap utuh agar validator integer/min/max menolaknya.
+     */
+    public static function canonicalInput(mixed $value): mixed
+    {
+        if (! is_string($value)) {
+            return $value;
+        }
+        $text = preg_replace('/^Rp\.?\s*/i', '', trim($value));
+        if (! preg_match('/\A(\d{1,3}(?:\.\d{3})+|\d+)(?:,0+)?\z/D', $text, $match)) {
+            return $value;
+        }
+
+        $digits = ltrim(str_replace('.', '', $match[1]), '0');
+
+        return $digits === '' ? '0' : $digits;
+    }
+
+    /**
      * Qty/desimal tampil koma Indonesia tanpa nol ekor:
      * 10 -> "10", 100 -> "100", 10.50 -> "10,5", 0.25 -> "0,25".
      * Format 2 desimal dulu baru rtrim: rtrim langsung pada "10"

@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
@@ -6,10 +7,15 @@ use Illuminate\Database\Eloquent\Model;
 class VendorPrice extends Model
 {
     public const CATEGORIES = ['tiket', 'hotel', 'kendaraan', 'kapal', 'makan', 'guide', 'dokumentasi', 'asuransi', 'lainnya'];
+
     public const UNITS = ['per_pax', 'per_group', 'per_room_night', 'per_vehicle_day', 'per_unit'];
+
     public const STALE_DAYS = 30;
 
     protected $fillable = ['category', 'name', 'destination', 'vendor_name', 'unit', 'price', 'currency', 'source_note', 'verified_at', 'updated_by', 'is_active'];
+
+    protected $attributes = ['currency' => 'IDR', 'is_active' => true];
+
     protected $casts = ['verified_at' => 'date', 'is_active' => 'boolean', 'price' => 'int'];
 
     public function updater()

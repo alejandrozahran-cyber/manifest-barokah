@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -45,7 +47,7 @@ class ApiToken extends Model
     {
         $plain = 'bm_'.Str::random(64);
 
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($user, $name, $plain) {
+        return DB::transaction(function () use ($user, $name, $plain) {
             // Kunci baris user: dua login bersamaan tidak sama-sama
             // melewati batas jumlah token.
             User::whereKey($user->id)->lockForUpdate()->first();
@@ -65,7 +67,7 @@ class ApiToken extends Model
                 'token_hash' => hash('sha256', $plain),
                 'expires_at' => now()->addDays(self::LIFETIME_DAYS),
             ];
-            if (\Illuminate\Support\Facades\Schema::hasColumn('api_tokens', 'abilities')) {
+            if (Schema::hasColumn('api_tokens', 'abilities')) {
                 $attributes['abilities'] = self::ABILITIES;
             }
             $token = static::create($attributes);

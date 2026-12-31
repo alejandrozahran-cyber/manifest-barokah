@@ -83,3 +83,17 @@ sekali — folder, database, dan cron-nya terpisah dari aplikasi ini.
 - 2FA dan reset password via email belum ada.
 - APK masih ditandatangani debug key sampai keystore rilis dibuat;
   install manual saja, belum untuk Play Store.
+
+## Bukti foto struk privat (perubahan server + APK)
+Sebelum deploy perubahan ini, backup database **dan** seluruh file struk lama.
+Path DB `images/struk-biaya/<nama>` tetap logis; file baru disimpan di
+`storage/app/private/receipts/<nama>`. Jangan symlink folder privat ke public.
+Pindahkan **salinan** lama ke lokasi privat dengan nama sama dan verifikasi
+ukuran/checksum; bila ada konflik atau file hilang, hentikan migrasi dan
+periksa backup. Setelah aplikasi versi baru dan APK yang memakai API
+terotorisasi diuji, cabut akses statis folder lama. Apache/LiteSpeed
+menggunakan aturan penolakan di `public/.htaccess` dan folder legacy;
+server Nginx harus menolak `/images/struk-biaya/` eksplisit. Jangan
+hapus file lama sebelum backup dapat dipulihkan dan pemilik menyetujui.
+Uji tanpa login URL file statis lama wajib 403/404, akses struk melalui
+halaman login/API token milik TL atau pemantau wajib berhasil, TL lain 403.

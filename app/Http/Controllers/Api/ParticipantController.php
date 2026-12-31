@@ -3,11 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Models\AuditLog;
 use App\Models\Participant;
 use App\Support\Idempotency;
 use App\Support\ManifestRules;
 use App\Support\ParticipantActions;
+use App\Support\Rupiah;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -20,6 +20,9 @@ class ParticipantController extends Controller
     public function storePayment(Request $request, Participant $participant): JsonResponse
     {
         return Idempotency::api($request, 'payment.store.'.$participant->id, function () use ($request, $participant) {
+            if ($request->has('amount')) {
+                $request->merge(['amount' => Rupiah::canonicalInput($request->input('amount'))]);
+            }
             $data = $request->validate([
                 'amount' => ['required', 'integer', 'min:1', 'max:999999999999'],
                 'paid_at' => ['nullable', 'date_format:Y-m-d', ManifestRules::strictDate(), 'before_or_equal:today'],

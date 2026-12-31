@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use App\Support\ManifestRules;
+use App\Support\SecureImageUpload;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\UploadedFile;
-use App\Support\SecureImageUpload;
+use Illuminate\Support\Facades\DB;
 
 class Trip extends Model
 {
@@ -26,6 +30,7 @@ class Trip extends Model
         if (! $this->photo_path || str_contains($this->photo_path, '..')) {
             return null;
         }
+
         return is_file(public_path($this->photo_path)) ? asset($this->photo_path) : null;
     }
 
@@ -60,7 +65,7 @@ class Trip extends Model
     }
 
     /** Tour leader yang ditugaskan ke trip ini. */
-    public function tourLeaders(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    public function tourLeaders(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'trip_tour_leaders')
             ->withPivot('assigned_by')->withTimestamps();
@@ -81,7 +86,7 @@ class Trip extends Model
         return (int) $this->expenses()->sum('amount');
     }
 
-    public function seatMap(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function seatMap(): HasOne
     {
         return $this->hasOne(SeatMap::class);
     }
@@ -92,9 +97,10 @@ class Trip extends Model
             return (int) $this->attributes['seats_taken'];
         }
         if ($this->relationLoaded('participants')) {
-            return (int) $this->participants->where('booking_status','!=','refund')->sum('pax');
+            return (int) $this->participants->where('booking_status', '!=', 'refund')->sum('pax');
         }
-        return \App\Support\ManifestRules::seatsTaken($this->id);
+
+        return ManifestRules::seatsTaken($this->id);
     }
 
     public function seatsLeft(): int
@@ -112,12 +118,13 @@ class Trip extends Model
         if ($this->relationLoaded('participants')) {
             return (int) $this->participants->sum(fn (Participant $p) => $p->netPaid());
         }
-        $paid = (int) \Illuminate\Support\Facades\DB::table('payments')
+        $paid = (int) DB::table('payments')
             ->join('participants', 'participants.id', '=', 'payments.participant_id')
             ->where('participants.trip_id', $this->id)
             ->whereNull('participants.deleted_at')
             ->sum('payments.amount');
         $refunded = (int) $this->participants()->sum('refund_amount');
+
         return $paid - $refunded;
     }
 
@@ -129,6 +136,7 @@ class Trip extends Model
         if ($this->relationLoaded('participants')) {
             return (int) $this->participants->sum(fn (Participant $p) => $p->balance());
         }
+
         return (int) $this->participants()
             ->where(fn ($q) => $q->whereNull('booking_status')->orWhere('booking_status', '!=', 'refund'))
             ->withSum('payments', 'amount')
@@ -144,7 +152,8 @@ class Trip extends Model
         $participants = $this->relationLoaded('participants')
             ? $this->participants
             : $this->participants()->get();
-        return (int) $participants->where('booking_status','!=','refund')
+
+        return (int) $participants->where('booking_status', '!=', 'refund')
             ->sum(fn (Participant $p) => $p->setRelation('trip', $this)->totalDue());
     }
 }

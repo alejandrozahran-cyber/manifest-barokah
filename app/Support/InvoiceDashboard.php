@@ -242,8 +242,8 @@ class InvoiceDashboard
                 return str_contains(mb_strtolower($p->name), $needle)
                     || str_contains((string) $p->invoice_no, $needle)
                     || str_contains(
-                        \App\Support\ManifestRules::normalizeWhatsapp($p->whatsapp),
-                        \App\Support\ManifestRules::normalizeWhatsapp($needle) ?: "\0")
+                        ManifestRules::normalizeWhatsapp($p->whatsapp),
+                        ManifestRules::normalizeWhatsapp($needle) ?: "\0")
                     || str_contains(mb_strtolower($p->trip->name), $needle);
             });
         }

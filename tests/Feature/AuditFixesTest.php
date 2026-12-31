@@ -129,10 +129,10 @@ class AuditFixesTest extends TestCase
         $this->assertSame($target->id, $fresh->trip_id);
         $this->assertFalse($fresh->isRefunded());
         // Refund historis dipertahankan: bayar 100rb sudah direfund
-        // penuh, uang bersih 0, tagihan trip baru 120rb belum terbayar.
+        // penuh, uang bersih 0, 2 pax x Rp120rb belum terbayar.
         $this->assertSame(100000, (int) $fresh->refund_amount);
         $this->assertSame(0, $fresh->netPaid());
-        $this->assertSame(120000, $fresh->balance());
+        $this->assertSame(240000, $fresh->balance());
         $this->assertSame('Belum DP', $fresh->status());
         $this->assertSame('', $fresh->seatNumbers());
         $this->assertStringNotContainsString('Nomor kursi', $fresh->invoiceText());
@@ -374,6 +374,9 @@ class AuditFixesTest extends TestCase
 
     public function test_ttd_default_privat_signed_url(): void
     {
+        $default = \App\Models\InvoiceSigner::defaultSigner();
+        $syntheticPath = \App\Models\InvoiceSigner::storeSignature(\Illuminate\Http\UploadedFile::fake()->image('ttd-uji.png', 30, 30));
+        $default->update(['signature_path' => $syntheticPath]);
         $p = $this->participant();
         $p->issueInvoice('Admin Uji');
         $url = $p->fresh()->invoiceSignatureUrl();
@@ -385,6 +388,7 @@ class AuditFixesTest extends TestCase
         $this->get('/tanda-tangan/'.$p->fresh()->invoice_signer_id)->assertForbidden();
         $this->get($url)->assertOk();
         $this->assertFileDoesNotExist(public_path('images/tanda-tangan-syifa.jpg'));
+        @unlink(storage_path('app/'.$syntheticPath));
     }
 
     public function test_backup_terenkripsi_termasuk_file_dan_restore(): void
@@ -394,7 +398,8 @@ class AuditFixesTest extends TestCase
         // Foto trip dummy di lokasi publik upload.
         File::ensureDirectoryExists(public_path('images/trips'));
         $photo = public_path('images/trips/uji-backup.jpg');
-        File::put($photo, 'isi-foto-uji');
+        $synthetic = \Illuminate\Http\UploadedFile::fake()->image('uji-backup.jpg', 20, 20);
+        File::put($photo, File::get($synthetic->getPathname()));
         $this->trip->update(['photo_path' => 'images/trips/uji-backup.jpg']);
 
         $path = DatabaseBackup::create();

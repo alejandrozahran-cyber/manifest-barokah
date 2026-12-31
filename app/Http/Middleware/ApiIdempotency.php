@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Support\Idempotency;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -31,10 +32,18 @@ class ApiIdempotency
         if ($ditolak !== null) {
             return $ditolak;
         }
-        $scope = 'api:'.$request->method().':'
+        $legacyScope = 'api:'.$request->method().':'
             .($request->route()?->getName() ?? $request->path());
+        // Scope per resource; hash keeps the 60-character DB column safe.
+        // Binding runs later, so original path is stable even after delete.
+        $scope = 'api:r:'.substr(hash('sha256', $legacyScope.'|'.$request->path()), 0, 54);
+        $run = fn () => Idempotency::api($request, $scope, fn () => $next($request), $legacyScope);
 
-        return Idempotency::api($request, $scope, fn () => $next($request));
+        // Report creation is purely database work. Persist both the row
+        // and response claim together to make loss of response retry-safe.
+        return $request->routeIs('api.tour-leader-reports.store')
+            ? DB::transaction($run)
+            : $run();
     }
 
     /**
@@ -46,6 +55,10 @@ class ApiIdempotency
     private function tolakBilaRoleTidakSesuai(Request $request): ?Response
     {
         $user = $request->user();
+        // Report mutations belong to the tour leader only, including replay.
+        if ($request->routeIs('api.tour-leader-reports.*') && ! $user?->isTourLeader()) {
+            return response()->json(['message' => 'Hanya tour leader yang boleh mengubah laporan.'], 403);
+        }
         foreach ($request->route()?->gatherMiddleware() ?? [] as $middleware) {
             // Alias 'role:...' maupun nama kelas ter-resolusi
             // 'App\Http\Middleware\EnsureRole:...' sama-sama dikenali.
@@ -55,8 +68,11 @@ class ApiIdempotency
                 continue;
             }
             $roleWajib = strtolower(trim(substr($middleware, strrpos($middleware, ':') + 1)));
+            if ($roleWajib === 'monitor' && $user?->canManageField()) {
+                continue;
+            }
             if ($user !== null && $user->normalizedRole() === $roleWajib) {
-                return null;
+                continue;
             }
             // Owner read-only: mutasi API tidak pernah lolos replay.
             if ($user !== null && $user->isOwner()) {

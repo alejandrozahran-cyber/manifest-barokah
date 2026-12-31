@@ -2,17 +2,20 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Http\Controllers\Controller;
 use App\Http\Controllers\ContentIdeaController;
+use App\Http\Controllers\Controller;
 use App\Http\Controllers\MarketingController as WebMarketingController;
 use App\Models\AuditLog;
 use App\Models\ContentIdea;
 use App\Models\ContentItem;
 use App\Models\MarketingFollowerSnapshot;
 use App\Models\MarketingMonthlyStat;
+use App\Support\ManifestRules;
 use App\Support\MarketingReport;
+use App\Support\WeeklyStrategy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 
 /**
@@ -35,7 +38,7 @@ class MarketingController extends Controller
     /** GET /api/marketing/strategy — panel Strategi Mingguan. */
     public function strategy(): JsonResponse
     {
-        return response()->json(\App\Support\WeeklyStrategy::build());
+        return response()->json(WeeklyStrategy::build());
     }
 
     /**
@@ -51,7 +54,7 @@ class MarketingController extends Controller
     {
         $month = WebMarketingController::validMonth($request->query('month'));
         [$year, $mon] = array_map('intval', explode('-', $month));
-        $start = \Illuminate\Support\Carbon::create($year, $mon, 1)->startOfMonth();
+        $start = Carbon::create($year, $mon, 1)->startOfMonth();
         $end = $start->copy()->endOfMonth();
         $plusWeek = $end->copy()->addDays(7);
         $items = ContentItem::query()
@@ -185,7 +188,7 @@ class MarketingController extends Controller
     {
         $data = $request->validate([
             'platform' => ['nullable', Rule::in(ContentItem::PLATFORMS)],
-            'scheduled_at' => ['nullable', 'date', \App\Support\ManifestRules::strictDate()],
+            'scheduled_at' => ['nullable', 'date', ManifestRules::strictDate()],
         ]);
         $item = $idea->convertToContentItem(array_filter([
             'platform' => $data['platform'] ?? null,
@@ -218,7 +221,7 @@ class MarketingController extends Controller
             'new_followers' => $r['new_followers'],
             'total_followers' => $r['total_followers'],
             'followers_by_platform' => MarketingFollowerSnapshot::latestPerPlatform(
-                \Illuminate\Support\Carbon::createFromFormat('!Y-m', $month)->endOfMonth()->toDateString()),
+                Carbon::createFromFormat('!Y-m', $month)->endOfMonth()->toDateString()),
             'best_content' => $r['best_content']?->toApiArray(),
             'digital_participants' => $r['digital_participants'],
             'digital_pax' => $r['digital_pax'],
@@ -241,17 +244,23 @@ class MarketingController extends Controller
         $data = $request->validate([
             'platform' => ['required', Rule::in(ContentItem::PLATFORMS)],
             'followers' => ['required', 'integer', 'min:0', 'max:1000000000'],
-            'recorded_at' => ['nullable', 'date_format:Y-m-d', \App\Support\ManifestRules::strictDate(), 'before_or_equal:today'],
+            'recorded_at' => ['nullable', 'date_format:Y-m-d', ManifestRules::strictDate(), 'before_or_equal:today'],
         ], [
             'recorded_at.before_or_equal' => 'Tanggal pencatatan follower tidak boleh di masa depan.',
         ]);
-        $snapshot = MarketingFollowerSnapshot::updateOrCreate(
-            [
-                'platform' => $data['platform'],
-                'recorded_at' => $data['recorded_at'] ?? now()->toDateString(),
-            ],
-            ['followers' => $data['followers']]
-        );
+        $day = $data['recorded_at'] ?? now()->toDateString();
+        // Existing SQLite snapshots may store midnight timestamps. Find
+        // by calendar date first; new snapshots use a canonical DATE.
+        $snapshot = MarketingFollowerSnapshot::where('platform', $data['platform'])
+            ->whereDate('recorded_at', $day)->orderByDesc('id')->first();
+        if ($snapshot !== null) {
+            $snapshot->update(['followers' => $data['followers']]);
+        } else {
+            $snapshot = MarketingFollowerSnapshot::updateOrCreate(
+                ['platform' => $data['platform'], 'recorded_at' => $day],
+                ['followers' => $data['followers']]
+            );
+        }
         AuditLog::record('marketing.followers_recorded',
             'Total follower '.$snapshot->platform.' dicatat '.number_format($snapshot->followers, 0, ',', '.')
             .' per '.$snapshot->recorded_at->toDateString().' lewat API.', $snapshot, strict: true);

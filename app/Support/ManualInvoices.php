@@ -41,6 +41,23 @@ class ManualInvoices
             $request->merge(['paid' => $request->input('paid_amount')]);
         }
 
+        $money = [];
+        foreach (['paid', 'expected_paid', 'discount_amount', 'tax_amount'] as $name) {
+            if ($request->has($name)) {
+                $money[$name] = Rupiah::canonicalInput($request->input($name));
+            }
+        }
+        $items = $request->input('items');
+        if (is_array($items)) {
+            foreach ($items as $index => $item) {
+                if (is_array($item) && array_key_exists('rate', $item)) {
+                    $items[$index]['rate'] = Rupiah::canonicalInput($item['rate']);
+                }
+            }
+            $money['items'] = $items;
+        }
+        $request->merge($money);
+
         $required = $creating ? ['required'] : ['sometimes', 'required'];
 
         return $request->validate([

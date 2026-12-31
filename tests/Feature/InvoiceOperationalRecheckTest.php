@@ -35,7 +35,7 @@ class InvoiceOperationalRecheckTest extends TestCase
         $this->assertStringContainsString('Sisa pelunasan: Rp490.000', $text);
 
         $this->actingAs($admin)->get(route('participants.invoice', $p))
-            ->assertOk()->assertSee('Due Date')->assertSee('JATUH TEMPO')
+            ->assertOk()->assertSee('Jatuh Tempo')->assertSee('JATUH TEMPO')
             ->assertSee('490.000,00');
     }
 
@@ -89,7 +89,7 @@ class InvoiceOperationalRecheckTest extends TestCase
         $this->assertStringContainsString('[data-pv="notes"]', $style);
         $this->assertStringContainsString('white-space:pre-line', $style);
         // Footer cetak tidak yatim sendirian di halaman terakhir.
-        $this->assertStringContainsString('.sheet .sheet-footer{margin-top:24px', $style);
+        $this->assertStringContainsString('.sheet .sheet-footer{margin-top:14px;padding-top:12px;break-inside:avoid;page-break-inside:avoid', $style);
 
         $form = file_get_contents(resource_path('views/invoices/advance/form.blade.php'));
         // Tanggal bayar preview hanya bila sudah ada pembayaran.

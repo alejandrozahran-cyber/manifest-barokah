@@ -149,6 +149,7 @@
             nav.mainnav{top:8px}
             nav.mainnav a,nav.mainnav .nav-toggle{padding:9px 13px;font-size:13px}
             .stat .value{overflow-wrap:anywhere}
+            .stat .money-value{font-size:clamp(16px,4.7vw,22px);white-space:nowrap;overflow-wrap:normal;letter-spacing:-.035em}
         }
         @media (max-width:400px){
             header{width:calc(100% - 16px);padding:11px 12px;gap:8px}

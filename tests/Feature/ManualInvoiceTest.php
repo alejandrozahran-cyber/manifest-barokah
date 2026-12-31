@@ -110,10 +110,10 @@ class ManualInvoiceTest extends TestCase
         $this->assertSame('belum', $hariIni->status());
 
         // Filter status di query.
-        $this->assertSame([$lunas->id], ManualInvoice::status('lunas')->pluck('id')->all());
-        $this->assertSame([$overdue->id], ManualInvoice::status('overdue')->pluck('id')->all());
+        $this->assertSame([$lunas->id], ManualInvoice::query()->status('lunas')->pluck('id')->all());
+        $this->assertSame([$overdue->id], ManualInvoice::query()->status('overdue')->pluck('id')->all());
         $this->assertEqualsCanonicalizing(
-            [$hariIni->id], ManualInvoice::status('belum')->pluck('id')->all());
+            [$hariIni->id], ManualInvoice::query()->status('belum')->pluck('id')->all());
     }
 
     public function test_nomor_acak_11_digit_unik_dan_tidak_tabrakan_peserta(): void
@@ -165,8 +165,8 @@ class ManualInvoiceTest extends TestCase
 
         // Tombol Advance menonjol di halaman Invoice peserta.
         $this->actingAs($admin)->get(route('invoices.dashboard'))->assertOk()
-            ->assertSee('Advance — Buat Invoice Sendiri')
-            ->assertSee('Invoice Advance')
+            ->assertSee('Buat Invoice Lanjutan')
+            ->assertSee('Invoice Lanjutan')
             ->assertSee(route('invoices.advance.create'), false);
 
         // Form buat: item dinamis, kategori bebas + saran, preview live.
@@ -199,14 +199,14 @@ class ManualInvoiceTest extends TestCase
             ->assertSee($invoice->invoice_no)
             ->assertSee('Sewa bus pariwisata 2 hari')->assertSee('BBM dan tol')
             ->assertSee('3.000.000,00')->assertSee('3.500.000,00')->assertSee('2.500.000,00')
-            ->assertSee('Due Date')->assertSee('Notes')->assertSee('Harga sudah termasuk parkir.')
+            ->assertSee('Jatuh Tempo')->assertSee('Catatan')->assertSee('Harga sudah termasuk parkir.')
             ->assertSee('Syifa Indah')->assertSee('Dibuat oleh: Zahran Admin')
             ->assertSee('Kirim Invoice via WA')->assertSee('Cetak / Simpan PDF')
             ->assertSee('https://wa.me/6281234567890?text=', false);
 
         // Edit: ganti item + lunasi.
         $this->actingAs($admin)->get(route('invoices.advance.edit', $invoice))->assertOk()
-            ->assertSee('Edit Invoice Advance')->assertSee('PT Maju Bersama');
+            ->assertSee('Edit Invoice Lanjutan')->assertSee('PT Maju Bersama');
         $this->actingAs($admin)->put(route('invoices.advance.update', $invoice), $this->payload([
             'category' => 'Event',
             'items' => [['description' => 'Paket event kantor', 'qty' => 1, 'rate' => 2000000]],
@@ -223,7 +223,7 @@ class ManualInvoiceTest extends TestCase
             ->assertRedirect(route('invoices.advance.index'));
         $this->assertSoftDeleted('manual_invoices', ['id' => $invoice->id]);
         $this->actingAs($admin)->get(route('invoices.advance.index'))->assertOk()
-            ->assertDontSee('PT Maju Bersama');
+            ->assertViewHas('invoices', fn ($invoices) => ! $invoices->getCollection()->contains('id', $invoice->id));
 
         // Audit log create/update/delete tercatat.
         foreach (['manual_invoice.created', 'manual_invoice.updated', 'manual_invoice.deleted'] as $action) {
@@ -426,8 +426,8 @@ class ManualInvoiceTest extends TestCase
 
         // Lembar invoice: baris Discount/Tax tampil.
         $this->actingAs($admin)->get(route('invoices.advance.show', $invoice))->assertOk()
-            ->assertSee('Discount (10%)')->assertSee('130.000,00')
-            ->assertSee('Tax (11%)')->assertSee('128.700,00')
+            ->assertSee('Diskon (10%)')->assertSee('130.000,00')
+            ->assertSee('Pajak (11%)')->assertSee('128.700,00')
             ->assertSee('1.298.700,00')->assertSee('798.700,00');
 
         // Mode nominal: persen kosong, nominal dipakai apa adanya.
@@ -479,12 +479,12 @@ class ManualInvoiceTest extends TestCase
         ]);
         $participant->issueInvoice($admin->name);
 
-        // Lembar peserta: satu baris item, tanpa kategori/due/notes Advance.
+        // Lembar peserta: satu baris item, jatuh tempo H-5, catatan kosong tersembunyi, tanpa diskon/pajak Advance.
         $this->actingAs($admin)->get(route('participants.invoice', $participant))->assertOk()
             ->assertSee('Open Trip Dufan Ancol (2 pax) an Zahran')
             ->assertSee('690.000,00')
-            ->assertDontSee('Due Date')
-            ->assertDontSee('data-pv-line="notes"', false)
+            ->assertSee('Jatuh Tempo')
+            ->assertSee('data-pv-line="notes" style="margin-bottom:14px;display:none"', false)
             ->assertDontSee('data-pv-line="discount"', false)
             ->assertDontSee('data-pv-line="tax"', false);
     }

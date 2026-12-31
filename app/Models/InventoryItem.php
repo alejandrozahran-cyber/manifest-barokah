@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
+use App\Support\LikePattern;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use App\Support\LikePattern;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 /** Inventory/stok ala InvoiceTemple: item, stok, stok menipis. */

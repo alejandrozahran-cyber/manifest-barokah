@@ -183,6 +183,7 @@ class FcmService
 
                     if ($response->successful()) {
                         $sent++;
+
                         continue;
                     }
 

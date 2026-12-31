@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
@@ -12,8 +13,9 @@ use App\Support\Rupiah;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class TourPackageController extends Controller
 {
@@ -33,9 +35,9 @@ class TourPackageController extends Controller
         // Peserta TIDAK diisi default karangan: user wajib mengisi
         // jumlah peserta bayar sendiri (validasi required).
         return view('packages.form', ['templates' => PackageAdvisor::templates(), 'package' => new TourPackage($template + [
-                'days' => 3, 'nights' => 1, 'margin_type' => 'percent_price',
+            'days' => 3, 'nights' => 1, 'margin_type' => 'percent_price',
             'margin_value' => 10, 'fee_type' => 'none', 'dp_type' => 'percent', 'dp_value' => 30,
-                'child_percent' => 75, 'rounding' => 5000,
+            'child_percent' => 75, 'rounding' => 5000,
         ]), 'vendors' => $this->vendors(), 'aiConfigured' => AiPackageAssistant::configured()]);
     }
 
@@ -171,6 +173,7 @@ class TourPackageController extends Controller
                 ->withErrors(['export' => 'Export WhatsApp diblokir: '.implode('; ', $package->exportProblems())
                     .'. Cek ke vendor dan update Harga Vendor dulu.']);
         }
+
         return response($this->whatsappText($package))
             ->header('Content-Type', 'text/plain; charset=utf-8');
     }
@@ -464,7 +467,7 @@ class TourPackageController extends Controller
         // PRIVAT dengan nama acak (bukan public + timestamp yang
         // bisa ditebak); akses hanya lewat route promoImage.
         $ext = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'][$img['mime']] ?? 'png';
-        $path = 'package-media/package-'.$package->id.'-'.\Illuminate\Support\Str::random(32).'.'.$ext;
+        $path = 'package-media/package-'.$package->id.'-'.Str::random(32).'.'.$ext;
         $oldPath = $package->promo_image_path;
         if (! Storage::disk('local')->put($path, $img['bytes'])) {
             throw new \RuntimeException('Gambar promosi gagal disimpan di server.');
@@ -575,25 +578,25 @@ class TourPackageController extends Controller
             'departure_city' => 'nullable|string|max:191',
             'customer_name' => 'nullable|string|max:191',
             'duration_text' => 'nullable|string|max:50',
-                'participants' => 'required|integer|min:1|max:1000',
+            'participants' => 'required|integer|min:1|max:1000',
             'foc' => 'nullable|integer|min:0|max:100',
             'crew' => 'nullable|integer|min:0|max:100',
-                'days' => 'required|integer|min:1|max:60',
-                'nights' => 'nullable|integer|min:0|max:60',
+            'days' => 'required|integer|min:1|max:60',
+            'nights' => 'nullable|integer|min:0|max:60',
             'itinerary' => 'nullable|string|max:20000',
             'includes' => 'nullable|string|max:10000',
             'excludes' => 'nullable|string|max:10000',
             'notes' => 'nullable|string|max:10000',
-                'margin_type' => ['required', Rule::in(['percent_price', 'percent_cost', 'per_pax', 'total', 'none'])],
+            'margin_type' => ['required', Rule::in(['percent_price', 'percent_cost', 'per_pax', 'total', 'none'])],
             'margin_value' => 'nullable|numeric|min:0|max:1000000000000',
-                'fee_type' => ['required', Rule::in(['percent_price', 'percent_cost', 'per_pax', 'total', 'none'])],
+            'fee_type' => ['required', Rule::in(['percent_price', 'percent_cost', 'per_pax', 'total', 'none'])],
             'fee_value' => 'nullable|numeric|min:0|max:1000000000000',
-                'dp_type' => ['required', Rule::in(['percent', 'fixed'])],
+            'dp_type' => ['required', Rule::in(['percent', 'fixed'])],
             'dp_value' => 'nullable|numeric|min:0|max:1000000000',
-                'child_percent' => 'nullable|numeric|min:0|max:100',
+            'child_percent' => 'nullable|numeric|min:0|max:100',
             'single_supplement' => 'nullable|integer|min:0|max:1000000000000',
             'rounding' => 'nullable|integer|min:1|max:1000000',
-                'status' => ['nullable', Rule::in(['draft', 'sent', 'deal'])],
+            'status' => ['nullable', Rule::in(['draft', 'sent', 'deal'])],
             'items' => 'nullable|array|max:100',
             'items.*.name' => 'nullable|string|max:191',
             'items.*.category' => ['nullable', Rule::in(VendorPrice::CATEGORIES)],

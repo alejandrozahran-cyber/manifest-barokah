@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -25,7 +26,7 @@ return new class extends Migration
             DB::table('seat_maps')->whereNotNull('share_token')->whereNull('share_expires_at')
                 ->orderBy('id')->each(function ($row) use ($grace) {
                     $fromUpdated = $row->updated_at
-                        ? \Illuminate\Support\Carbon::parse($row->updated_at)->addDays(30)
+                        ? Carbon::parse($row->updated_at)->addDays(30)
                         : $grace;
                     DB::table('seat_maps')->where('id', $row->id)->update([
                         'share_expires_at' => $fromUpdated->greaterThan($grace) ? $fromUpdated : $grace,

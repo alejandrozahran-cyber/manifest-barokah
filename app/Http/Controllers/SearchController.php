@@ -147,32 +147,32 @@ class SearchController extends Controller
         // MySQL & SQLite), grup OR terkurung aman.
         if ($user->isOperasional() || $user->isOwner()) {
             $hasil['trips'] = LikePattern::search(Trip::query(),
-                    ['name', 'meeting_points'], $q)
+                ['name', 'meeting_points'], $q)
                 ->orderByDesc('departure_date')
                 ->limit($limit)
                 ->get();
             // Peserta yang trip-nya di Sampah (soft-deleted)
             // tidak ditampilkan: link trip-nya 404. whereHas
-            // menghormati scope SoftDeletes relasi trip.
+            // perlu filter eksplisit karena Participant::trip() memakai withTrashed().
             $hasil['participants'] = LikePattern::search(
-                    Participant::query()->with('trip')->whereHas('trip'),
-                    ['name', 'whatsapp', 'invoice_no'], $q)
+                Participant::query()->with('trip')->whereHas('trip', fn ($trip) => $trip->whereNull('trips.deleted_at')),
+                ['name', 'whatsapp', 'invoice_no'], $q)
                 ->latest()
                 ->limit($limit)
                 ->get();
             $hasil['invoices'] = LikePattern::search(ManualInvoice::query(),
-                    ['invoice_no', 'client_name', 'category'], $q)
+                ['invoice_no', 'client_name', 'category'], $q)
                 ->latest()
                 ->limit($limit)
                 ->get();
         } else {
             $hasil['contents'] = LikePattern::search(ContentItem::query(),
-                    ['title', 'platform', 'format', 'caption'], $q)
+                ['title', 'platform', 'format', 'caption'], $q)
                 ->latest()
                 ->limit($limit)
                 ->get();
             $hasil['ideas'] = LikePattern::search(ContentIdea::query(),
-                    ['title', 'category', 'description'], $q)
+                ['title', 'category', 'description'], $q)
                 ->latest()
                 ->limit($limit)
                 ->get();

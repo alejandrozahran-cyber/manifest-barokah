@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
@@ -12,9 +13,11 @@ use Illuminate\Database\Eloquent\Model;
 class AiMemory extends Model
 {
     public const CATEGORIES = ['preference', 'destination', 'style', 'correction', 'deal_history'];
+
     public const SCOPES = ['user', 'organization'];
 
     protected $fillable = ['scope', 'user_id', 'category', 'content', 'source', 'tour_package_id', 'is_active'];
+
     protected $casts = ['is_active' => 'boolean'];
 
     public function user()

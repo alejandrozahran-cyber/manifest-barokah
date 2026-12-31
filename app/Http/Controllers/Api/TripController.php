@@ -9,6 +9,7 @@ use App\Models\Trip;
 use App\Support\Idempotency;
 use App\Support\ManifestRules;
 use App\Support\ParticipantActions;
+use App\Support\SecureImageUpload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -43,7 +44,7 @@ class TripController extends Controller
                 'money_outstanding'
             )
             ->selectSub(
-                "select coalesce(sum(coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax),0)"
+                'select coalesce(sum(coalesce(p.invoice_price_per_person, trips.price_per_person) * p.pax),0)'
                 ." from participants p where p.trip_id = trips.id and p.deleted_at is null and coalesce(p.booking_status,'') <> 'refund'",
                 'total_bill'
             )
@@ -74,7 +75,7 @@ class TripController extends Controller
                     'seat_quota' => ['nullable', 'integer', 'min:0', 'max:1000'],
                     'meeting_points' => ['nullable', 'string'],
                     'notes' => ['nullable', 'string'],
-                    'photo' => \App\Support\SecureImageUpload::rules(5120),
+                    'photo' => SecureImageUpload::rules(5120),
                 ]);
                 $data['seat_quota'] = $data['seat_quota'] ?? 0;
                 if ($request->hasFile('photo')) {
@@ -103,7 +104,7 @@ class TripController extends Controller
                     'seat_quota' => ['sometimes', 'integer', 'min:0', 'max:1000'],
                     'meeting_points' => ['nullable', 'string'],
                     'notes' => ['nullable', 'string'],
-                    'photo' => \App\Support\SecureImageUpload::rules(5120),
+                    'photo' => SecureImageUpload::rules(5120),
                     'remove_photo' => ['nullable', 'boolean'],
                 ]);
                 if ($request->hasFile('photo')) {
@@ -114,9 +115,8 @@ class TripController extends Controller
                 unset($data['photo'], $data['remove_photo']);
                 $oldPhoto = $trip->photo_path;
                 $trip = ParticipantActions::updateTrip($trip, $data, ' lewat API');
-                if (($data['photo_path'] ?? $oldPhoto) !== $oldPhoto && $oldPhoto
-                    && str_starts_with($oldPhoto, 'images/trips/')) {
-                    @unlink(public_path($oldPhoto));
+                if ($oldPhoto && array_key_exists('photo_path', $data) && $data['photo_path'] !== $oldPhoto) {
+                    $trip->deletePhotoFile($oldPhoto);
                 }
 
                 return response()->json(['data' => $this->tripArray($trip->fresh())]);
@@ -130,11 +130,13 @@ class TripController extends Controller
             function () use ($request, $trip) {
                 $trip = Trip::findOrFail($trip);
                 $request->validate([
-                    'photo' => ['required', ...array_values(array_diff(\App\Support\SecureImageUpload::rules(5120), ['nullable']))],
+                    'photo' => ['required', ...array_values(array_diff(SecureImageUpload::rules(5120), ['nullable']))],
                 ]);
                 $oldPhoto = $trip->photo_path;
                 $trip->update(['photo_path' => Trip::storePhoto($request->file('photo'))]);
-                $trip->deletePhotoFile($oldPhoto);
+                if ($oldPhoto) {
+                    $trip->deletePhotoFile($oldPhoto);
+                }
                 AuditLog::record('trip.photo_updated', 'Foto trip "'.$trip->name.'" diperbarui lewat API.', $trip, strict: true);
 
                 return response()->json(['data' => $this->tripArray($trip->fresh())]);

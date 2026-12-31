@@ -7,6 +7,7 @@ use App\Models\ApiToken;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Support\Idempotency;
+use App\Support\LoginGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -26,7 +27,7 @@ class AuthController extends Controller
         ]);
 
         $login = trim($data['username'] ?? $data['email'] ?? '');
-        [$user, $locked] = \App\Support\LoginGuard::attempt($request, $login, $data['password'], 'API');
+        [$user, $locked] = LoginGuard::attempt($request, $login, $data['password'], 'API');
         if (! $user) {
             return response()->json([
                 'message' => $locked
@@ -36,8 +37,8 @@ class AuthController extends Controller
         }
 
         [$token, $plain] = ApiToken::issue($user, $data['device_name'] ?? null);
-        auth()->setUser($user);
-        AuditLog::record('auth.login', 'Admin login ke API (token diterbitkan).', $user);
+        // Penerbitan bearer token tidak mengautentikasi sesi web.
+        AuditLog::record('auth.login', 'Admin login ke API (token diterbitkan).', $user, actor: $user);
 
         return response()->json([
             'token' => $plain,

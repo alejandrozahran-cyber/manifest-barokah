@@ -11,7 +11,6 @@ use App\Models\Receipt;
 use App\Support\Idempotency;
 use App\Support\LikePattern;
 use App\Support\TempleModules;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;

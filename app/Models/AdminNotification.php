@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
-use App\Support\Rupiah;
+use App\Support\DocumentNumbers;
 use App\Support\LikePattern;
+use App\Support\Rupiah;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 
@@ -173,10 +175,10 @@ class AdminNotification extends Model
             if (! empty($row['dedupe_key'])) {
                 try {
                     static::firstOrCreate(['dedupe_key' => $row['dedupe_key']], $row);
-                } catch (\Illuminate\Database\QueryException $e) {
+                } catch (QueryException $e) {
                     // Balapan sync reminder bersamaan: unique
                     // dedupe_key yang menang, bukan 500.
-                    if (! \App\Support\DocumentNumbers::isUniqueViolation($e, 'dedupe_key')
+                    if (! DocumentNumbers::isUniqueViolation($e, 'dedupe_key')
                         && ! str_contains($e->getMessage(), 'dedupe_key')) {
                         throw $e;
                     }
@@ -376,11 +378,11 @@ class AdminNotification extends Model
         static::where('type', 'reminder_h5')
             ->where(function ($q) use ($today) {
                 $q->whereNotExists(fn ($sub) => $sub->selectRaw('1')
-                        ->from('participants')
-                        ->whereColumn('participants.id', 'admin_notifications.participant_id')
-                        ->whereNull('participants.deleted_at')
-                        ->where(fn ($w) => $w->whereNull('participants.booking_status')
-                            ->orWhere('participants.booking_status', '!=', 'refund')))
+                    ->from('participants')
+                    ->whereColumn('participants.id', 'admin_notifications.participant_id')
+                    ->whereNull('participants.deleted_at')
+                    ->where(fn ($w) => $w->whereNull('participants.booking_status')
+                        ->orWhere('participants.booking_status', '!=', 'refund')))
                     ->orWhereNotExists(fn ($sub) => $sub->selectRaw('1')
                         ->from('trips')
                         ->whereColumn('trips.id', 'admin_notifications.trip_id')
@@ -406,6 +408,7 @@ class AdminNotification extends Model
             foreach ($trip->participants as $participant) {
                 if ($participant->isRefunded() || $participant->balance() <= 0) {
                     static::clearRemindersForParticipant($participant->id);
+
                     continue;
                 }
                 $dedupePrefix = LikePattern::escape(

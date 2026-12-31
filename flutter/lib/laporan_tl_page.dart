@@ -22,6 +22,16 @@ typedef LaporanPost = Future<dynamic> Function(
 typedef LaporanPut = Future<dynamic> Function(
     String path, Map<String, dynamic> body);
 typedef LaporanDelete = Future<dynamic> Function(String path);
+typedef LaporanAmbilFoto = Future<XFile?> Function(ImageSource sumber);
+typedef LaporanUnduhFoto = Future<Uint8List> Function(String path);
+
+Future<XFile?> _kameraStruk(ImageSource sumber) => ImagePicker().pickImage(
+      source: sumber,
+      preferredCameraDevice: CameraDevice.rear,
+      imageQuality: 82,
+      maxWidth: 1800,
+      maxHeight: 1800,
+    );
 typedef LaporanUpload = Future<dynamic> Function(
   String path, {
   required Map<String, String> fields,
@@ -68,6 +78,8 @@ class LaporanTlPage extends StatefulWidget {
   final LaporanPut put;
   final LaporanDelete delete;
   final LaporanUpload upload;
+  final LaporanAmbilFoto ambilFoto;
+  final LaporanUnduhFoto unduhFoto;
   final bool dariTab;
 
   const LaporanTlPage({
@@ -77,6 +89,8 @@ class LaporanTlPage extends StatefulWidget {
     required this.put,
     required this.delete,
     required this.upload,
+    this.ambilFoto = _kameraStruk,
+    required this.unduhFoto,
     this.dariTab = false,
   });
 
@@ -185,6 +199,8 @@ class _LaporanTlPageState extends State<LaporanTlPage> {
           put: widget.put,
           delete: widget.delete,
           upload: widget.upload,
+          ambilFoto: widget.ambilFoto,
+          unduhFoto: widget.unduhFoto,
           saranTrip: _saranTrip,
         ),
       ),
@@ -637,6 +653,8 @@ class _DetailLaporanPage extends StatefulWidget {
   final LaporanPut put;
   final LaporanDelete delete;
   final LaporanUpload upload;
+  final LaporanAmbilFoto ambilFoto;
+  final LaporanUnduhFoto unduhFoto;
   final List<Map<String, dynamic>> saranTrip;
 
   const _DetailLaporanPage({
@@ -646,6 +664,8 @@ class _DetailLaporanPage extends StatefulWidget {
     required this.put,
     required this.delete,
     required this.upload,
+    required this.ambilFoto,
+    required this.unduhFoto,
     required this.saranTrip,
   });
 
@@ -657,6 +677,7 @@ class _DetailLaporanPageState extends State<_DetailLaporanPage> {
   bool _memuat = true;
   String? _error;
   Map<String, dynamic>? _laporan;
+  int _versiFoto = 0;
 
   @override
   void initState() {
@@ -672,6 +693,7 @@ class _DetailLaporanPageState extends State<_DetailLaporanPage> {
       setState(() {
         _laporan =
             data is Map ? Map<String, dynamic>.from(data) : null;
+        _versiFoto++;
         _memuat = false;
         _error = _laporan == null ? 'Laporan tidak terbaca.' : null;
       });
@@ -696,6 +718,7 @@ class _DetailLaporanPageState extends State<_DetailLaporanPage> {
         tanggalAwal: '${_laporan?['report_date'] ?? ''}',
         post: widget.post,
         upload: widget.upload,
+        ambilFoto: widget.ambilFoto,
       ),
     );
     if (hasil == true) _muat();
@@ -907,19 +930,13 @@ class _DetailLaporanPageState extends State<_DetailLaporanPage> {
                                     style: const TextStyle(
                                         fontSize: 13, color: _inkSoft)),
                                 const SizedBox(height: 8),
-                                if ('${e['receipt_url'] ?? ''}'
-                                    .startsWith('http'))
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(13),
-                                    child: Image.network(
-                                      '${e['receipt_url']}',
-                                      height: 170,
-                                      width: double.infinity,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => const Text(
-                                          'Foto struk gagal dimuat',
-                                          style: TextStyle(color: _inkSoft)),
-                                    ),
+                                if ('${e['receipt_url'] ?? ''}'.isNotEmpty &&
+                                    (int.tryParse('${e['id']}') ?? 0) > 0)
+                                  _FotoStrukPrivat(
+                                    key: ValueKey(
+                                        'struk-${e['id']}-$_versiFoto'),
+                                    expenseId: int.parse('${e['id']}'),
+                                    unduhFoto: widget.unduhFoto,
                                   )
                                 else
                                   const Text('tanpa bukti',
@@ -936,17 +953,110 @@ class _DetailLaporanPageState extends State<_DetailLaporanPage> {
   }
 }
 
+/// Foto privat: hanya pakai ID pengeluaran dan endpoint API terkunci.
+/// URL dari respons tidak dipakai sebagai tujuan request bearer.
+/// Future disimpan per widget, bukan per build; cache gambar hanya di
+/// memori dan dibuang ketika detail ditutup/dimuat ulang.
+class _FotoStrukPrivat extends StatefulWidget {
+  final int expenseId;
+  final LaporanUnduhFoto unduhFoto;
+
+  const _FotoStrukPrivat({
+    super.key,
+    required this.expenseId,
+    required this.unduhFoto,
+  });
+
+  @override
+  State<_FotoStrukPrivat> createState() => _FotoStrukPrivatState();
+}
+
+class _FotoStrukPrivatState extends State<_FotoStrukPrivat> {
+  late Future<ImageProvider> _future;
+  ImageProvider? _gambar;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _muatFoto();
+  }
+
+  Future<ImageProvider> _muatFoto() async {
+    final bytes = await widget.unduhFoto(
+      '/api/expenses/${widget.expenseId}/receipt',
+    );
+    if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
+      throw const FormatException('Ukuran foto tidak valid.');
+    }
+    if (!mounted) throw StateError('Detail sudah ditutup.');
+    return _gambar = ResizeImage.resizeIfNeeded(1200, null, MemoryImage(bytes));
+  }
+
+  void _ulang() {
+    _gambar?.evict();
+    _gambar = null;
+    setState(() => _future = _muatFoto());
+  }
+
+  @override
+  void dispose() {
+    _gambar?.evict();
+    _gambar = null;
+    super.dispose();
+  }
+
+  Widget _gagal() => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Foto struk gagal dimuat.',
+              style: TextStyle(color: _inkSoft)),
+          CupertinoButton(
+            padding: EdgeInsets.zero,
+            onPressed: _ulang,
+            child: const Text('Coba lagi'),
+          ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<ImageProvider>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const SizedBox(
+              height: 90,
+              child: Center(child: CupertinoActivityIndicator()),
+            );
+          }
+          if (!snapshot.hasData) return _gagal();
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(13),
+            child: Image(
+              image: snapshot.requireData,
+              semanticLabel: 'Foto bukti pengeluaran',
+              height: 170,
+              width: double.infinity,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => _gagal(),
+            ),
+          );
+        },
+      );
+}
+
 class _FormPengeluaranSheet extends StatefulWidget {
   final int reportId;
   final String tanggalAwal;
   final LaporanPost post;
   final LaporanUpload upload;
+  final LaporanAmbilFoto ambilFoto;
 
   const _FormPengeluaranSheet({
     required this.reportId,
     required this.tanggalAwal,
     required this.post,
     required this.upload,
+    required this.ambilFoto,
   });
 
   @override
@@ -958,8 +1068,11 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
   final _nominal = TextEditingController();
   late DateTime _tanggal;
   XFile? _struk;
+  Uint8List? _strukBytes;
   bool _sibuk = false;
+  bool _kameraSibuk = false;
   String? _error;
+  String? _errorKamera;
 
   @override
   void initState() {
@@ -974,16 +1087,49 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
     super.dispose();
   }
 
-  Future<void> _pilihStruk(ImageSource sumber) async {
-    final hasil = await ImagePicker().pickImage(
-      source: sumber,
-      imageQuality: 82,
-      maxWidth: 1800,
-    );
-    if (hasil != null && mounted) setState(() => _struk = hasil);
+  Future<void> _ambilStruk() async {
+    if (_kameraSibuk || _sibuk) return;
+    setState(() {
+      _kameraSibuk = true;
+      _errorKamera = null;
+    });
+    try {
+      // Bukti struk hanya lewat kamera, bukan galeri. Jika pengguna
+      // membatalkan kamera, foto sebelumnya tetap dipertahankan.
+      final hasil = await widget.ambilFoto(ImageSource.camera);
+      if (hasil == null || !mounted) return;
+      const batasBytes = 10 * 1024 * 1024;
+      if (await hasil.length() > batasBytes) {
+        if (mounted) {
+          setState(() => _errorKamera =
+              'Foto terlalu besar (maks. 10 MB). Coba ambil ulang.');
+        }
+        return;
+      }
+      final bytes = await hasil.readAsBytes();
+      if (!mounted) return;
+      if (bytes.isEmpty || bytes.length > batasBytes) {
+        setState(() => _errorKamera =
+            'Foto tidak terbaca atau terlalu besar. Coba ambil ulang.');
+        return;
+      }
+      setState(() {
+        _struk = hasil;
+        _strukBytes = bytes;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorKamera =
+            'Kamera tidak bisa dibuka. Periksa izin kamera di pengaturan HP, '
+            'coba lagi, atau simpan tanpa foto.');
+      }
+    } finally {
+      if (mounted) setState(() => _kameraSibuk = false);
+    }
   }
 
   Future<void> _simpan() async {
+    if (_kameraSibuk || _sibuk) return;
     final nominal =
         int.tryParse(_nominal.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
     if (_keterangan.text.trim().isEmpty || nominal <= 0) {
@@ -998,7 +1144,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
     });
     try {
       final path = '/api/tour-leader-reports/${widget.reportId}/expenses';
-      if (_struk != null) {
+      if (_struk != null && _strukBytes != null) {
         await widget.upload(
           path,
           fields: {
@@ -1007,7 +1153,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
             'expense_date': _isoTanggal(_tanggal),
           },
           fileField: 'receipt',
-          fileBytes: await _struk!.readAsBytes(),
+          fileBytes: _strukBytes!,
           filename: _struk!.name,
         );
       } else {
@@ -1143,33 +1289,55 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
             const Text('Foto bukti (opsional)',
                 style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
             const SizedBox(height: 7),
-            Row(children: [
-              Expanded(
-                child: CupertinoButton(
-                  color: const Color(0xFFEAF7FF),
-                  borderRadius: BorderRadius.circular(15),
-                  onPressed: () => _pilihStruk(ImageSource.camera),
-                  child: const Text('📷 Kamera',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w800, color: _ink)),
-                ),
+            CupertinoButton(
+              color: const Color(0xFFEAF7FF),
+              borderRadius: BorderRadius.circular(15),
+              onPressed: _kameraSibuk || _sibuk ? null : _ambilStruk,
+              child: Text(
+                _kameraSibuk
+                    ? 'Membuka kamera…'
+                    : _struk == null
+                        ? '📷 Ambil Foto Struk'
+                        : '📷 Foto Ulang',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w800, color: _ink),
               ),
-              const SizedBox(width: 9),
-              Expanded(
-                child: CupertinoButton(
-                  color: const Color(0xFFEAF7FF),
-                  borderRadius: BorderRadius.circular(15),
-                  onPressed: () => _pilihStruk(ImageSource.gallery),
-                  child: const Text('🖼 Galeri',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w800, color: _ink)),
-                ),
-              ),
-            ]),
-            if (_struk != null) ...[
+            ),
+            if (_strukBytes != null) ...[
               const SizedBox(height: 9),
-              Text('Bukti dipilih: ${_struk!.name}',
-                  style: const TextStyle(fontSize: 13, color: _inkSoft)),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(13),
+                child: Image.memory(
+                  _strukBytes!,
+                  semanticLabel: 'Foto struk yang baru diambil',
+                  height: 150,
+                  width: double.infinity,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Text(
+                    'Pratinjau tidak tersedia.',
+                    style: TextStyle(color: _inkSoft),
+                  ),
+                ),
+              ),
+              CupertinoButton(
+                padding: EdgeInsets.zero,
+                onPressed: _kameraSibuk || _sibuk
+                    ? null
+                    : () => setState(() {
+                          _struk = null;
+                          _strukBytes = null;
+                          _errorKamera = null;
+                        }),
+                child: const Text('Hapus foto'),
+              ),
+            ] else ...[
+              const SizedBox(height: 9),
+              const Text('Foto opsional. Bisa simpan tanpa foto.',
+                  style: TextStyle(fontSize: 13, color: _inkSoft)),
+            ],
+            if (_errorKamera != null) ...[
+              const SizedBox(height: 12),
+              Text(_errorKamera!, style: const TextStyle(color: _merah)),
             ],
             if (_error != null) ...[
               const SizedBox(height: 12),
@@ -1181,7 +1349,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
               child: CupertinoButton(
                 color: _azure,
                 borderRadius: BorderRadius.circular(16),
-                onPressed: _sibuk ? null : _simpan,
+                onPressed: _sibuk || _kameraSibuk ? null : _simpan,
                 child: Text(_sibuk ? 'Menyimpan…' : '＋ Tambah Pengeluaran',
                     style: const TextStyle(
                         fontSize: 17,

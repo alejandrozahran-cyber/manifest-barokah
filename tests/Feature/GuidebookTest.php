@@ -264,7 +264,7 @@ class GuidebookTest extends TestCase
             Guidebook::defaultContent(),
             ['total_seats' => '80', 'participants' => $names, 'itinerary' => $itinerary])]);
         $this->actingAs($user)->get("/buku-panduan/{$g->id}/cetak")->assertOk()
-            ->assertSee('min-height:141.4cqw', false)
+            ->assertSee('min-height:141.42cqw', false)
             ->assertSee('overflow:visible', false)
             ->assertSee('Peserta Nomor 80')
             ->assertSee('Agenda Panjang 30');

@@ -123,7 +123,7 @@ class TourLeaderRoleTest extends TestCase
         $this->assertSame(650000, (int) TripExpense::sum('amount'));
         $withReceipt = TripExpense::whereNotNull('receipt_path')->firstOrFail();
         $this->assertNotNull($withReceipt->receiptUrl());
-        @unlink(public_path($withReceipt->receipt_path));
+        $withReceipt->deleteReceiptFile();
 
         // Endpoint lama per trip tetap assignment-bound;
         // alur utama sekarang laporan mandiri (tes terpisah).
@@ -193,7 +193,7 @@ class TourLeaderRoleTest extends TestCase
 
     public function test_profil_tour_leader_foto_nama_wa_pengalaman_tanpa_email_di_pantau(): void
     {
-        $leader = User::factory()->tourLeader()->create(['name' => 'Kang Profil']);
+        $leader = User::factory()->tourLeader()->create(['name' => 'Kang Profil', 'email' => 'kang-profil@barokah.local']);
         $owner = User::factory()->owner()->create();
 
         // Tour leader mengisi profilnya sendiri.
@@ -255,14 +255,15 @@ class TourLeaderRoleTest extends TestCase
         // Peta Pantau 2D ringan mirip Google Maps: bilah cari,
         // chip filter, kontrol kanan, bottom-sheet daftar.
         $this->actingAs($owner)->get(route('pantau.index'))->assertOk()
-            ->assertSee('Peta Sharelock Tour Leader')
+            ->assertSee('Pantau Tour Leader')
             ->assertSee('pantau-map', false)
             ->assertSee('maplibre-gl', false)
             ->assertSee('Cari orang')
             ->assertSee('Satelit')
             ->assertDontSee('Satelit 3D')
             ->assertDontSee('terrain', false)
-            ->assertSee('Buka Peta')
+            ->assertSee('id="pantau-map-zoom-in"', false)
+            ->assertSee('aria-label="Peta 2D sharelock semua orang"', false)
             ->assertDontSee('google.com/maps?saddr', false)
             ->assertDontSee('<iframe', false);
 
@@ -273,7 +274,7 @@ class TourLeaderRoleTest extends TestCase
         // Tour leader tidak bisa sharelock sebagai pemantau.
         $this->actingAs($leader)->postJson(route('pantau.location'), [
             'latitude' => -7, 'longitude' => 107,
-        ])->assertRedirect(route('tour-leader.index'));
+        ])->assertForbidden();
     }
 
     public function test_owner_dan_operasional_sama_sama_lihat_lokasi_tour_leader(): void
@@ -303,11 +304,11 @@ class TourLeaderRoleTest extends TestCase
 
         foreach ([$owner, $ops] as $monitor) {
             $this->actingAs($monitor)->get(route('pantau.index'))->assertOk()
-                ->assertSee('Peta Sharelock Tour Leader')
+                ->assertSee('Pantau Tour Leader')
                 ->assertSee('Asep')
-                ->assertSee('Pak Rizal (Owner)')
-                ->assertSee('Teh Syifa (Admin)')
-                ->assertDontSee('Teh Syifa (Operasional)')
+                ->assertSee('Pak Rizal')
+                ->assertSee('Teh Syifa')
+                ->assertSee('role', false)
                 ->assertSee('World_Imagery', false);
             // Data live polling: TL + kedua pemantau terbedakan.
             $this->actingAs($monitor)->getJson(route('pantau.data'))->assertOk()
@@ -316,11 +317,11 @@ class TourLeaderRoleTest extends TestCase
                     'is_monitor' => false,
                 ])
                 ->assertJsonFragment([
-                    'name' => 'Pak Rizal', 'is_monitor' => true,
+                    'name' => 'Pak Rizal', 'role' => 'Owner', 'is_monitor' => true,
                     'is_tour_leader' => false,
                 ])
                 ->assertJsonFragment([
-                    'name' => 'Teh Syifa', 'is_monitor' => true,
+                    'name' => 'Teh Syifa', 'role' => 'Admin', 'is_monitor' => true,
                     'is_tour_leader' => false,
                 ]);
         }
@@ -523,24 +524,24 @@ class TourLeaderRoleTest extends TestCase
                 ->assertSee('tile.openstreetmap.org', false)
                 ->assertSee('Cari orang')
                 ->assertDontSee('Satelit 3D')
-                ->assertSee('GPS tidak akurat ±800 m')
-                ->assertSee('Risman')->assertSee('Sharelock nyala')
+                ->assertSee('GPS tidak akurat')
+                ->assertSee('Risman')->assertSee('Berbagi lokasi langsung')
                 ->assertSee('Asep')->assertSee('Basi')
-                ->assertSee('Sahrul')->assertSee('Sharelock mati')
+                ->assertSee('Sahrul')->assertSee('Tidak berbagi')
                 ->assertSee('SOS');
             $this->actingAs($viewer)->getJson(route('sharelock.data'))->assertOk()
                 // Yang nyala dan basi: koordinat ikut untuk pin peta.
                 ->assertJsonFragment([
                     'name' => 'Risman', 'state' => 'nyala',
                     'lat' => -7.1234567, 'lng' => 107.654321,
-                    'accuracy' => 12.0, 'heading' => 90.0,
+                    'accuracy' => 12, 'heading' => 90,
                     'speed' => 8.5, 'inaccurate' => false,
                 ])
                 // Basi + akurasi >500 m: ditandai tidak akurat.
                 ->assertJsonFragment([
                     'name' => 'Asep', 'state' => 'basi',
                     'lat' => -6.9876543, 'lng' => 106.876543,
-                    'accuracy' => 800.0, 'inaccurate' => true,
+                    'accuracy' => 800, 'inaccurate' => true,
                 ])
                 // Yang mati: koordinat + akurasi + foto null.
                 ->assertJsonFragment([
@@ -707,7 +708,7 @@ class TourLeaderRoleTest extends TestCase
         ], $auth($leader))->assertCreated()
             ->assertJsonPath('created', true)
             ->assertJsonPath('sos.status', 'aktif')
-            ->assertJsonPath('sos.accuracy', 14.0);
+            ->assertJsonPath('sos.accuracy', fn ($value) => is_numeric($value) && (float) $value === 14.0);
         $sos = SosAlert::firstOrFail();
         $this->postJson('/api/sos', [
             'latitude' => -7.11, 'longitude' => 107.61, 'accuracy' => 9,
@@ -724,7 +725,7 @@ class TourLeaderRoleTest extends TestCase
                 ->assertJsonFragment([
                     'id' => $sos->id, 'name' => 'Asep SOS',
                     'role' => 'Tour Leader', 'status' => 'aktif',
-                    'accuracy' => 9.0,
+                    'accuracy' => 9,
                 ]);
             $this->actingAs($viewer)->getJson(route('sharelock.data'))
                 ->assertOk()->assertJsonFragment([
@@ -740,9 +741,9 @@ class TourLeaderRoleTest extends TestCase
         }
         // Tombol Tangani hanya owner/Admin di banner web.
         $this->actingAs($owner)->get(route('sharelock.index'))
-            ->assertSee('pantau/sos/__ID__/tangani', false);
+            ->assertSee('var ackTemplate = '.json_encode(route('pantau.sos.ack', '__ID__')).';', false);
         $this->actingAs($marketing)->get(route('sharelock.index'))
-            ->assertDontSee('pantau/sos/__ID__/tangani', false);
+            ->assertSee('var ackTemplate = null;', false);
 
         // Ack hanya owner + Admin; marketing/TL (termasuk
         // pengirim) 403.

@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
-
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Pengaturan invoice Barokah Manifest — bisa di-custom admin lewat
@@ -64,7 +64,7 @@ class InvoiceSetting extends Model
      */
     public function updateWithAudit(array $data, string $via = ''): static
     {
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($data, $via) {
+        return DB::transaction(function () use ($data, $via) {
             $locked = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
             $before = [
                 'bank_name' => $locked->bank_name,

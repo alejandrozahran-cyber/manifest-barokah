@@ -1,9 +1,11 @@
 <?php
+
 namespace App\Support;
 
 use App\Models\VendorPrice;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /**
  * AI chat pembuat paket: Gemini -> Groq -> OpenRouter (fallback berurutan).
@@ -21,6 +23,7 @@ class AiPackageAssistant
 
     /** Batas byte gambar promosi dari provider sebelum disimpan. */
     private const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
     private const MAX_IMAGE_WIDTH = 1920;
 
     /** Stacking: banyak key per provider dari *_API_KEYS (koma) + *_API_KEY tunggal. */
@@ -162,6 +165,7 @@ class AiPackageAssistant
             foreach ($keys as $i => $key) {
                 if (self::keyIsDead($provider, $key)) {
                     $errors[] = $provider.' key '.($i + 1).': circuit-break (key ditolak provider)';
+
                     continue;
                 }
                 $remaining = (int) floor($deadline - microtime(true));
@@ -188,7 +192,7 @@ class AiPackageAssistant
 
         // Detail error provider (status/body mentah) hanya ke log
         // server, tidak pernah ditampilkan ke pengguna.
-        \Illuminate\Support\Facades\Log::warning('Elena AI gagal semua provider', ['errors' => $errors]);
+        Log::warning('Elena AI gagal semua provider', ['errors' => $errors]);
         throw new \RuntimeException(self::configured()
             ? 'Elena lagi tidak bisa dihubungi. Coba lagi sebentar ya, paketmu tetap aman dan bisa diedit manual.'
             : (self::hasKeys()
@@ -256,7 +260,6 @@ class AiPackageAssistant
         return (string) $res->json('choices.0.message.content', '');
     }
 
-
     /** Prompt gambar promosi: hanya dari data paket, tanpa harga/fasilitas karangan. */
     public static function imagePrompt(array $package): string
     {
@@ -272,7 +275,7 @@ class AiPackageAssistant
     {
         $clean = fn ($v) => mb_substr(trim(str_replace(['"', "\n", "\r"], ' ', self::stripPriceClaims((string) ($v ?? '')))), 0, 120);
 
-        return "Video promosi vertikal 9:16, 15-20 detik, untuk paket \"".$clean($package['title'] ?? 'Wisata')."\" tujuan "
+        return 'Video promosi vertikal 9:16, 15-20 detik, untuk paket "'.$clean($package['title'] ?? 'Wisata').'" tujuan '
             .$clean($package['destination'] ?? '').' durasi '.$clean($package['duration_text'] ?? '').".\n"
             ."Adegan 1 (0-4 dtk): rombongan berangkat pagi, semangat.\n"
             ."Adegan 2 (4-12 dtk): destinasi utama, aktivitas sesuai itinerary paket, wajah bahagia, gerakan kamera sinematik.\n"
@@ -282,6 +285,7 @@ class AiPackageAssistant
 
     /**
      * Generate gambar via Gemini image model, rotasi stacking key Gemini.
+     *
      * @return array{bytes:string,mime:string}
      */
     public static function generateImage(array $package): array
@@ -296,6 +300,7 @@ class AiPackageAssistant
         foreach ($keys as $i => $key) {
             if (self::keyIsDead('gemini', $key)) {
                 $errors[] = 'gemini key '.($i + 1).': circuit-break (key ditolak provider)';
+
                 continue;
             }
             $remaining = (int) floor($deadline - microtime(true));
@@ -325,10 +330,9 @@ class AiPackageAssistant
                 $errors[] = 'gemini key '.($i + 1).': '.$e->getMessage();
             }
         }
-        \Illuminate\Support\Facades\Log::warning('Elena generate gambar gagal', ['errors' => $errors]);
+        Log::warning('Elena generate gambar gagal', ['errors' => $errors]);
         throw new \RuntimeException('Gambar promosi lagi tidak bisa dibuat. Coba lagi nanti ya.');
     }
-
 
     /**
      * Validasi byte gambar promosi dari provider: ukuran maks,

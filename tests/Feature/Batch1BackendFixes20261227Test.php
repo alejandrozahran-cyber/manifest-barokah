@@ -211,9 +211,11 @@ class Batch1BackendFixes20261227Test extends TestCase
         $vendor = $this->vendor();
         $promoRel = 'package-media/uji-batch1-promo.png';
         $promoFull = storage_path('app/public/'.$promoRel);
+        $promoPrivate = storage_path('app/private/'.$promoRel);
         File::ensureDirectoryExists(dirname($promoFull));
         File::put($promoFull, base64_decode(
             'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII='));
+        $originalPromoHash = hash_file('sha256', $promoFull);
         $package = $this->packageWithTicket($vendor, ['promo_image_path' => $promoRel]);
         AiMemoryService::remember($user, 'style', 'Gaya penawaran hangat.', 'organization');
 
@@ -244,7 +246,9 @@ class Batch1BackendFixes20261227Test extends TestCase
             $this->assertSame('Pahawang', TourPackage::sole()->title);
             $this->assertSame(1, VendorPrice::count());
             $this->assertSame(1, AiMemory::count());
-            $this->assertFileExists($promoFull);
+            $this->assertFileExists($promoPrivate);
+            $this->assertSame($originalPromoHash, hash_file('sha256', $promoPrivate));
+            $this->assertFileDoesNotExist($promoFull);
             $this->assertFileDoesNotExist($orphan);
         } finally {
             foreach (array_filter([$path, $preRestore]) as $file) {
@@ -253,6 +257,7 @@ class Batch1BackendFixes20261227Test extends TestCase
                 @unlink($file.'.meta.json');
             }
             @unlink($promoFull);
+            @unlink($promoPrivate);
             @unlink(storage_path('app/public/package-media/uji-batch1-yatim.png'));
         }
     }

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class ContentIdea extends Model
 {
@@ -12,7 +13,9 @@ class ContentIdea extends Model
     ];
 
     public const TYPES = ['ide' => 'Ide Konten', 'hook' => 'Hook', 'audio' => 'Audio Trending'];
+
     public const STATUSES = ['baru' => 'Baru', 'dipakai' => 'Sudah Dipakai', 'arsip' => 'Arsip'];
+
     public const CATEGORIES = [
         'Open Trip', 'Dokumentasi Trip', 'Relatable / Lucu', 'Edukasi Wisata',
         'Promo', 'Company Outing / Gathering', 'Study Tour', 'Sewa Bus', 'Lainnya',
@@ -42,22 +45,22 @@ class ContentIdea extends Model
         // Anti-duplikat: ide yang sudah dipakai mengembalikan item
         // hasil convert pertama (klik dobel/retry tidak membuat
         // konten kembar). Baris ide dikunci selama convert.
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($overrides) {
+        return DB::transaction(function () use ($overrides) {
             $locked = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
             $existing = $locked->contentItems()->oldest('id')->first();
             if ($locked->status === 'dipakai' && $existing) {
                 return $existing;
             }
             $item = ContentItem::create(array_merge([
-            'title' => $this->title,
-            'platform' => 'Instagram',
-            'idea' => $this->type === 'ide' ? $this->description : null,
-            'script' => $this->type === 'hook' ? $this->description : null,
-            'notes' => $this->type === 'audio'
-                ? 'Audio trending: '.trim(($this->audio_name ?: $this->title).' '.($this->source_url ?? ''))
-                : null,
-            'status' => 'draft',
-            'content_idea_id' => $this->id,
+                'title' => $this->title,
+                'platform' => 'Instagram',
+                'idea' => $this->type === 'ide' ? $this->description : null,
+                'script' => $this->type === 'hook' ? $this->description : null,
+                'notes' => $this->type === 'audio'
+                    ? 'Audio trending: '.trim(($this->audio_name ?: $this->title).' '.($this->source_url ?? ''))
+                    : null,
+                'status' => 'draft',
+                'content_idea_id' => $this->id,
             ], $overrides, ['content_idea_id' => $locked->id]));
 
             $locked->update(['status' => 'dipakai']);

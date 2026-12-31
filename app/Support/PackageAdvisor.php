@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Support;
 
 use App\Models\TourPackage;
@@ -138,12 +139,12 @@ class PackageAdvisor
                 'excludes' => "Makan & minum di luar paket\nObat-obatan pribadi\nTipping guide"],
             'pangalengan' => ['label' => 'Pangalengan 1 Hari', 'title' => 'Pangalengan', 'destination' => 'Bandung Selatan',
                 'duration_text' => '1 Hari', 'days' => 1, 'nights' => 0,
-                'itinerary' => "DAY 1: 03.00 Check in peserta | 03.30 Perjalanan | 08.30 Wayang Windu | 11.00 Ishoma lunch box | 12.30 Rafting | 16.00 Oleh-oleh | 22.30 Perkiraan tiba",
+                'itinerary' => 'DAY 1: 03.00 Check in peserta | 03.30 Perjalanan | 08.30 Wayang Windu | 11.00 Ishoma lunch box | 12.30 Rafting | 16.00 Oleh-oleh | 22.30 Perkiraan tiba',
                 'includes' => "Bus pariwisata\nTiket objek wisata\nLunch box\nTour guide\nDokumentasi\nAsuransi perjalanan",
                 'excludes' => "Makan di luar paket\nPengeluaran pribadi"],
             'dufan' => ['label' => 'Dufan Ancol 1 Hari', 'title' => 'Dufan Ancol', 'destination' => 'Jakarta',
                 'duration_text' => '1 Hari', 'days' => 1, 'nights' => 0,
-                'itinerary' => "DAY 1: 05.00 Check in peserta | 05.30 Perjalanan menuju Ancol | 09.00 Wisata Dufan | 12.00 Ishoma | 17.00 Perjalanan pulang | 21.00 Perkiraan tiba",
+                'itinerary' => 'DAY 1: 05.00 Check in peserta | 05.30 Perjalanan menuju Ancol | 09.00 Wisata Dufan | 12.00 Ishoma | 17.00 Perjalanan pulang | 21.00 Perkiraan tiba',
                 'includes' => "Bus pariwisata\nTiket Dufan\nTour leader\nAir mineral\nDokumentasi\nAsuransi perjalanan",
                 'excludes' => "Makan di luar paket\nWahana berbayar tambahan"],
             'bromo-yogya' => ['label' => 'Bromo–Yogyakarta 3H1M', 'title' => 'Bromo Yogyakarta', 'destination' => 'Jawa Timur–DIY',
