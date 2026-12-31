@@ -55,6 +55,8 @@ Thumbs.db
 # Keystore/signing Android: hanya di GitHub Actions secrets / lokal
 *.jks
 *.keystore
+*.p12
+*.pfx
 key.properties
 
 # FCM SOS: config Firebase Android + kunci service account server

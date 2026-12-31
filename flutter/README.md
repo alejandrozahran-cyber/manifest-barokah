@@ -283,7 +283,7 @@ tidak bisa dipaksa dari aplikasi.
 `android/app/build.gradle.kts` membaca keystore dari env CI
 (`KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`)
 atau `android/key.properties` lokal (di-.gitignore bersama
-`*.jks`/`*.keystore`; contoh di `android/key.properties.example`).
+`*.jks`/`*.keystore`/`*.p12`/`*.pfx`; contoh di `android/key.properties.example`).
 **Keystore/sandi tidak pernah di-commit.**
 
 Langkah mengaktifkan signing rilis di GitHub Actions
@@ -298,17 +298,24 @@ Langkah mengaktifkan signing rilis di GitHub Actions
 2. Bila kunci lama tidak dapat dipulihkan, buat keystore permanen HANYA
    setelah keputusan migrasi pemilik; simpan cadangan terenkripsi di
    luar repo. Jangan kirim sandi atau kunci melalui chat.
-3. Di GitHub → Settings → Secrets and variables → Actions,
-   simpan secret `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
-   dan `KEY_PASSWORD`. Simpan SHA-256 sertifikat yang disetujui sebagai
-   repository variable `ANDROID_RELEASE_CERT_SHA256` (64 digit hex).
-   Fingerprint ini bukan kunci privat.
-4. CI PR tetap build untuk tes tanpa secret. CI main/manual boleh
-   memublikasikan artifact rilis hanya jika konfigurasi lengkap,
-   Gradle wajib signing rilis, dan apksigner memverifikasi signature
-   serta fingerprint tepat. Signing tidak lengkap atau fingerprint berbeda
-   memblokir rilis; jika semua konfigurasi belum ada, build uji tetap
-   berjalan tanpa upload APK staf. Tidak ada keystore yang di-commit.
+3. Di GitHub → Settings → Environments, buat `android-release`, batasi
+   deployment branch ke `main`, dan aktifkan reviewer wajib bila didukung.
+   Simpan **environment secrets** `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
+   `KEY_ALIAS`, dan `KEY_PASSWORD` (bukan repository secrets). Simpan
+   SHA-256 sertifikat yang disetujui di environment variable
+   `ANDROID_RELEASE_CERT_SHA256` (64 digit hex). Fingerprint bukan kunci
+   privat. Untuk APK staf wajib tersedia `GOOGLE_SERVICES_JSON_B64`
+   (konfigurasi FCM server/APK juga perlu diuji di perangkat asli).
+4. PR/push main dan dispatch default hanya menguji build tanpa kunci
+   produksi dan tanpa upload APK staf. Untuk membuat kandidat rilis,
+   buka workflow Build APK → Run workflow dari `main`, centang input
+   `release`, lalu setujui environment bila ada reviewer. Job rilis baru
+   berjalan sesudah job tes/build lulus. Konfigurasi tidak lengkap atau
+   fingerprint berbeda memblokir rilis: Gradle wajib memakai signing
+   produksi, dan apksigner harus memverifikasi satu signer yang tepat.
+   Artifact kandidat rilis disimpan 3 hari. Repo publik: artifact dapat
+   diakses pengguna GitHub; jangan masukkan data pribadi/secret di APK.
+   Ini bukan instruksi distribusi; hanya uji satu perangkat dahulu.
 5. Gunakan versionCode yang lebih tinggi dari APK terpasang
    (kandidat 1.8.2+13); uji install-in-place dengan sertifikat sama
    dan server staging sebelum distribusi.
