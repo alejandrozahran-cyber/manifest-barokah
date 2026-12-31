@@ -7,7 +7,11 @@
 <form method="POST" class="card" style="margin:12px 0"
       action="{{ $report ? route('tour-leader-reports.update', $report) : route('tour-leader-reports.store') }}">
     @csrf
-    @if ($report) @method('PUT') @endif
+    @if ($report)
+        @method('PUT')
+    @else
+        <input type="hidden" name="_idem" value="{{ old('_idem', \Illuminate\Support\Str::random(32)) }}">
+    @endif
     <label for="report_date">Tanggal trip</label>
     <input id="report_date" name="report_date" type="date" required
            value="{{ old('report_date', $report?->report_date->format('Y-m-d') ?? $prefill['report_date'] ?? now()->format('Y-m-d')) }}">
