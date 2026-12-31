@@ -1,2 +1,18 @@
+# Public information is crawlable; all other application paths remain private.
 User-agent: *
+Content-Signal: search=yes, ai-train=no
 Disallow: /
+Allow: /$
+Allow: /tentang$
+Allow: /kontak$
+Allow: /ketentuan$
+Allow: /privasi$
+Allow: /llms.txt$
+Allow: /sitemap.xml$
+Allow: /.well-known/mcp/server-card.json$
+Allow: /css/
+Allow: /js/public-webmcp.js$
+Allow: /images/logo-barokah.png$
+Allow: /images/eagle-login.svg$
+
+Sitemap: https://manifest.barokahevent.com/sitemap.xml

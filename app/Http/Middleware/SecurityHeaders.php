@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\PublicSite;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -23,7 +24,7 @@ use Symfony\Component\HttpFoundation\Response;
  * untuk origin sendiri saja. Worker MapLibre dari blob:.
  * X-Frame-Options SAMEORIGIN (bukan DENY)
  * karena pratinjau invoice memakai iframe satu origin yang sama.
- * Seluruh aplikasi privat: X-Robots-Tag noindex (termasuk login).
+ * Aplikasi admin tetap noindex (termasuk login); hanya halaman informasi publik boleh diindeks.
  */
 class SecurityHeaders
 {
@@ -57,7 +58,11 @@ class SecurityHeaders
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
             'Permissions-Policy' => 'camera=(self), microphone=(), geolocation=(self), payment=()',
             'Content-Security-Policy' => implode('; ', $csp),
-            'X-Robots-Tag' => 'noindex, nofollow',
+            'X-Robots-Tag' => $response->isSuccessful()
+                && (array_key_exists('/'.$request->path(), PublicSite::pages())
+                    || ($request->path() === '/' && (! $request->user()
+                        || str_starts_with((string) $headers->get('Content-Type'), 'text/markdown'))))
+                ? 'index, follow' : 'noindex, nofollow',
             'Cross-Origin-Opener-Policy' => 'same-origin',
             'Cross-Origin-Resource-Policy' => 'same-origin',
         ];
