@@ -25,12 +25,14 @@ class PublicSiteController extends Controller
         $response->headers->set('Link', $links);
         $response->setVary(['Accept', 'Cookie']);
         $response->headers->set('Cache-Control', 'private, no-store');
+
         return $response;
     }
 
     public function page(Request $request): Response
     {
         $path = '/'.$request->path();
+
         return response()->view('public.page', [
             'publicPage' => PublicSite::pages()[$path], 'publicPath' => $path,
         ], 200, ['Cache-Control' => 'private, no-store']);
@@ -46,6 +48,7 @@ class PublicSiteController extends Controller
         foreach (PublicSite::pages() as $path => $page) {
             $xml .= '<url><loc>'.PublicSite::URL.$path.'</loc><lastmod>'.$lastmod.'</lastmod></url>';
         }
+
         return response($xml.'</urlset>', 200, ['Content-Type' => 'application/xml; charset=UTF-8']);
     }
 
@@ -105,6 +108,7 @@ class PublicSiteController extends Controller
             return $this->rpcError($id, $rpc['method'] === 'tools/call' ? -32602 : -32601,
                 $rpc['method'] === 'tools/call' ? 'Unknown tool or invalid arguments' : 'Method not found');
         }
+
         return response()->json(['jsonrpc' => '2.0', 'id' => $id, 'result' => $result]);
     }
 

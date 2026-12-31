@@ -6,6 +6,7 @@ namespace App\Support;
 final class PublicSite
 {
     public const URL = 'https://manifest.barokahevent.com';
+
     public const SUMMARY = 'Barokah Manifest adalah aplikasi admin Barokah Tour Indonesia untuk mengelola manifest peserta, kursi, dan invoice.';
 
     public static function pages(): array
@@ -34,6 +35,7 @@ final class PublicSite
     public static function graph(string $path = '/'): array
     {
         $info = self::info();
+
         return ['@context' => 'https://schema.org', '@graph' => [
             ['@type' => 'Organization', '@id' => self::URL.'/#organization',
                 'name' => $info['name'], 'url' => $info['url'],
@@ -58,6 +60,7 @@ final class PublicSite
         foreach (self::info()['pages'] as $page) {
             $text .= '- ['.$page['title'].']('.$page['url'].') — '.$page['description']."\n";
         }
+
         return $text."\n## Kontak\n\n"
             ."- [0859-3000-5544](tel:+6285930005544)\n"
             ."- [admbarokahtour@gmail.com](mailto:admbarokahtour@gmail.com)\n"

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\PublicSite;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -58,7 +59,7 @@ class SecurityHeaders
             'Permissions-Policy' => 'camera=(self), microphone=(), geolocation=(self), payment=()',
             'Content-Security-Policy' => implode('; ', $csp),
             'X-Robots-Tag' => $response->isSuccessful()
-                && (array_key_exists('/'.$request->path(), \App\Support\PublicSite::pages())
+                && (array_key_exists('/'.$request->path(), PublicSite::pages())
                     || ($request->path() === '/' && (! $request->user()
                         || str_starts_with((string) $headers->get('Content-Type'), 'text/markdown'))))
                 ? 'index, follow' : 'noindex, nofollow',
