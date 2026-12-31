@@ -48,6 +48,8 @@ app.*.map.json
 android/key.properties
 *.jks
 *.keystore
+*.p12
+*.pfx
 
 # FCM SOS: google-services.json asli + kunci service account
 # tidak pernah di-commit (repo publik); pasang lokal saja,
