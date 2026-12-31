@@ -12,6 +12,7 @@ use App\Support\ParticipantActions;
 use App\Support\SecureImageUpload;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class TripController extends Controller
 {
@@ -83,8 +84,7 @@ class TripController extends Controller
                 }
                 unset($data['photo']);
 
-                $trip = Trip::create($data);
-                AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat lewat API.', $trip, strict: true);
+                $trip = ParticipantActions::createTrip($data, ' lewat API');
 
                 return response()->json(['data' => $this->tripArray($trip)], 201);
             });
@@ -114,9 +114,14 @@ class TripController extends Controller
                 }
                 unset($data['photo'], $data['remove_photo']);
                 $oldPhoto = $trip->photo_path;
-                $trip = ParticipantActions::updateTrip($trip, $data, ' lewat API');
+                try {
+                    $trip = ParticipantActions::updateTrip($trip, $data, ' lewat API');
+                } catch (\Throwable $e) {
+                    ParticipantActions::discardTripPhotoIfUnreferenced($data['photo_path'] ?? null);
+                    throw $e;
+                }
                 if ($oldPhoto && array_key_exists('photo_path', $data) && $data['photo_path'] !== $oldPhoto) {
-                    $trip->deletePhotoFile($oldPhoto);
+                    ParticipantActions::discardTripPhotoIfUnreferenced($oldPhoto);
                 }
 
                 return response()->json(['data' => $this->tripArray($trip->fresh())]);
@@ -132,12 +137,21 @@ class TripController extends Controller
                 $request->validate([
                     'photo' => ['required', ...array_values(array_diff(SecureImageUpload::rules(5120), ['nullable']))],
                 ]);
-                $oldPhoto = $trip->photo_path;
-                $trip->update(['photo_path' => Trip::storePhoto($request->file('photo'))]);
-                if ($oldPhoto) {
-                    $trip->deletePhotoFile($oldPhoto);
+                $replacement = Trip::storePhoto($request->file('photo'));
+                try {
+                    $trip = DB::transaction(function () use ($trip, $replacement) {
+                        $locked = Trip::whereKey($trip->id)->lockForUpdate()->firstOrFail();
+                        $old = $locked->photo_path;
+                        $locked->update(['photo_path' => $replacement]);
+                        AuditLog::record('trip.photo_updated', 'Foto trip "'.$locked->name.'" diperbarui lewat API.', $locked, strict: true);
+                        DB::afterCommit(fn () => ParticipantActions::discardTripPhotoIfUnreferenced($old));
+
+                        return $locked;
+                    });
+                } catch (\Throwable $e) {
+                    ParticipantActions::discardTripPhotoIfUnreferenced($replacement);
+                    throw $e;
                 }
-                AuditLog::record('trip.photo_updated', 'Foto trip "'.$trip->name.'" diperbarui lewat API.', $trip, strict: true);
 
                 return response()->json(['data' => $this->tripArray($trip->fresh())]);
             });
@@ -149,9 +163,15 @@ class TripController extends Controller
         return Idempotency::api($request, 'trip.photo.destroy.'.$trip,
             function () use ($trip) {
                 $trip = Trip::findOrFail($trip);
-                $trip->deletePhotoFile();
-                $trip->update(['photo_path' => null]);
-                AuditLog::record('trip.photo_deleted', 'Foto trip "'.$trip->name.'" dihapus lewat API.', $trip, strict: true);
+                $trip = DB::transaction(function () use ($trip) {
+                    $locked = Trip::whereKey($trip->id)->lockForUpdate()->firstOrFail();
+                    $old = $locked->photo_path;
+                    $locked->update(['photo_path' => null]);
+                    AuditLog::record('trip.photo_deleted', 'Foto trip "'.$locked->name.'" dihapus lewat API.', $locked, strict: true);
+                    DB::afterCommit(fn () => ParticipantActions::discardTripPhotoIfUnreferenced($old));
+
+                    return $locked;
+                });
 
                 return response()->json(['data' => $this->tripArray($trip->fresh())]);
             });

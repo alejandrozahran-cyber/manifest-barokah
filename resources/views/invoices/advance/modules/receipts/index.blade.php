@@ -60,8 +60,9 @@
         return opt && opt.dataset.amount ? parseInt(opt.dataset.amount, 10) : null;
     }
     function validate() {
-        var raw = amount.value.replace(/\./g, '').replace(/,0+$/, '').trim();
-        var value = /^\d+$/.test(raw) ? parseInt(raw, 10) : 0;
+        var raw = amount.value.trim().replace(/^rp\.?\s*/i, '');
+        var m = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,0{1,2})?$/.exec(raw);
+        var value = m ? parseInt(m[1].replace(/\./g, ''), 10) : 0;
         var sisa = balance();
         var client = form.querySelector('[name="client_name"]').value.trim();
         var date = form.querySelector('[name="receipt_date"]').value;

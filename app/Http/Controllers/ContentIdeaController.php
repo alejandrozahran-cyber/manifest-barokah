@@ -9,6 +9,7 @@ use App\Support\Idempotency;
 use App\Support\ManifestRules;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -49,27 +50,33 @@ class ContentIdeaController extends Controller
 
     private function storeOnce(Request $request): RedirectResponse
     {
-        $idea = ContentIdea::create($this->validated($request));
-        AuditLog::record('marketing.idea_created', 'Ide marketing "'.$idea->title.'" ditambahkan.', $idea, strict: true);
+        return DB::transaction(function () use ($request) {
+            $idea = ContentIdea::create($this->validated($request));
+            AuditLog::record('marketing.idea_created', 'Ide marketing "'.$idea->title.'" ditambahkan.', $idea, strict: true);
 
-        return redirect()->route('marketing.ideas.index', ['type' => $idea->type])
-            ->with('success', $idea->typeLabel().' "'.$idea->title.'" masuk bank ide.');
+            return redirect()->route('marketing.ideas.index', ['type' => $idea->type])
+                ->with('success', $idea->typeLabel().' "'.$idea->title.'" masuk bank ide.');
+        });
     }
 
     public function update(Request $request, ContentIdea $idea): RedirectResponse
     {
-        $idea->update($this->validated($request, updating: true));
-        AuditLog::record('marketing.idea_updated', 'Ide marketing "'.$idea->title.'" diperbarui.', $idea, strict: true);
+        return DB::transaction(function () use ($request, $idea) {
+            $idea->update($this->validated($request, updating: true));
+            AuditLog::record('marketing.idea_updated', 'Ide marketing "'.$idea->title.'" diperbarui.', $idea, strict: true);
 
-        return back()->with('success', 'Bank ide diperbarui.');
+            return back()->with('success', 'Bank ide diperbarui.');
+        });
     }
 
     public function destroy(ContentIdea $idea): RedirectResponse
     {
-        AuditLog::record('marketing.idea_deleted', 'Ide marketing "'.$idea->title.'" dihapus.', $idea, strict: true);
-        $idea->delete();
+        return DB::transaction(function () use ($idea) {
+            AuditLog::record('marketing.idea_deleted', 'Ide marketing "'.$idea->title.'" dihapus.', $idea, strict: true);
+            $idea->delete();
 
-        return back()->with('success', 'Dihapus dari bank ide.');
+            return back()->with('success', 'Dihapus dari bank ide.');
+        });
     }
 
     /** Jadikan item kalender konten (draft), lalu buka form editnya. */
@@ -81,19 +88,21 @@ class ContentIdeaController extends Controller
 
     private function convertOnce(Request $request, ContentIdea $idea): RedirectResponse
     {
-        $data = $request->validate([
-            'platform' => ['nullable', Rule::in(ContentItem::PLATFORMS)],
-            'scheduled_at' => ['nullable', 'date', ManifestRules::strictDate()],
-        ]);
-        $item = $idea->convertToContentItem(array_filter([
-            'platform' => $data['platform'] ?? null,
-            'scheduled_at' => $data['scheduled_at'] ?? null,
-            'status' => ! empty($data['scheduled_at']) ? 'scheduled' : 'draft',
-        ]));
-        AuditLog::record('marketing.idea_converted', 'Ide marketing "'.$idea->title.'" dijadikan konten.', $item, strict: true);
+        return DB::transaction(function () use ($request, $idea) {
+            $data = $request->validate([
+                'platform' => ['nullable', Rule::in(ContentItem::PLATFORMS)],
+                'scheduled_at' => ['nullable', 'date', ManifestRules::strictDate()],
+            ]);
+            $item = $idea->convertToContentItem(array_filter([
+                'platform' => $data['platform'] ?? null,
+                'scheduled_at' => $data['scheduled_at'] ?? null,
+                'status' => ! empty($data['scheduled_at']) ? 'scheduled' : 'draft',
+            ]));
+            AuditLog::record('marketing.idea_converted', 'Ide marketing "'.$idea->title.'" dijadikan konten.', $item, strict: true);
 
-        return redirect()->route('marketing.contents.edit', $item)
-            ->with('success', '"'.$idea->title.'" jadi konten draft di kalender. Lengkapi script & caption-nya di sini.');
+            return redirect()->route('marketing.contents.edit', $item)
+                ->with('success', '"'.$idea->title.'" jadi konten draft di kalender. Lengkapi script & caption-nya di sini.');
+        });
     }
 
     public static function ideaRules(bool $updating = false): array
@@ -125,14 +134,6 @@ class ContentIdeaController extends Controller
      */
     private function guarded(Request $request, string $scope, callable $action): RedirectResponse
     {
-        if (Idempotency::webDuplicate($request, $scope)) {
-            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
-        }
-        try {
-            return $action();
-        } catch (\Throwable $e) {
-            Idempotency::webRelease($request, $scope);
-            throw $e;
-        }
+        return Idempotency::webGuard($request, $scope, $action);
     }
 }

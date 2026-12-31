@@ -11,6 +11,7 @@ use App\Models\Trip;
 use App\Models\TripExpense;
 use App\Models\User;
 use App\Services\FcmService;
+use App\Support\Idempotency;
 use App\Support\ManifestRules;
 use App\Support\Rupiah;
 use App\Support\SecureImageUpload;
@@ -19,6 +20,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
@@ -809,6 +811,13 @@ class TourLeaderController extends Controller
     public function storeExpense(Request $request, Trip $trip): RedirectResponse
     {
         $this->assertAssigned($request, $trip);
+
+        return Idempotency::webGuard($request, 'tl.legacy-expense.store.'.$trip->id,
+            fn () => $this->storeLegacyExpense($request, $trip));
+    }
+
+    private function storeLegacyExpense(Request $request, Trip $trip): RedirectResponse
+    {
         $data = $request->validate([
             // Tanpa kategori (keputusan Zahran): keterangan
             // bebas saja. Kolom lama diisi nilai internal
@@ -831,7 +840,16 @@ class TourLeaderController extends Controller
         if ($request->hasFile('receipt')) {
             $expense->receipt_path = TripExpense::storeReceipt($request->file('receipt'));
         }
-        $expense->save();
+        try {
+            DB::transaction(function () use ($expense, $request, $trip) {
+                $locked = Trip::whereKey($trip->id)->lockForUpdate()->firstOrFail();
+                $this->assertAssigned($request, $locked);
+                $expense->save();
+            });
+        } catch (\Throwable $e) {
+            $this->discardLegacyReceipt($expense->receipt_path);
+            throw $e;
+        }
 
         return back()->with('success',
             'Pengeluaran '.Rupiah::format((int) $data['amount']).' tercatat.');
@@ -839,15 +857,30 @@ class TourLeaderController extends Controller
 
     public function destroyExpense(Request $request, TripExpense $expense): RedirectResponse
     {
-        $user = $request->user();
-        abort_unless(
-            $expense->user_id === $user->id || $user->isOperasional(),
-            403
-        );
-        $expense->deleteReceiptFile();
-        $expense->delete();
+        DB::transaction(function () use ($request, $expense) {
+            $locked = TripExpense::whereKey($expense->id)->lockForUpdate()->firstOrFail();
+            abort_unless($locked->report_id === null && $locked->trip_id !== null, 404);
+            abort_unless((int) $locked->user_id === (int) $request->user()->id, 403);
+            $path = $locked->receipt_path;
+            $locked->delete();
+            DB::afterCommit(fn () => $this->discardLegacyReceipt($path));
+        });
 
         return back()->with('success', 'Catatan biaya dihapus.');
+    }
+
+    private function discardLegacyReceipt(?string $path): void
+    {
+        if (! $path) {
+            return;
+        }
+        try {
+            if (! TripExpense::where('receipt_path', $path)->exists()) {
+                (new TripExpense(['receipt_path' => $path]))->deleteReceiptFile();
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     /** Profil tour leader sendiri: foto, nama, WA, pengalaman. Tanpa email. */

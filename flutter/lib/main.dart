@@ -355,6 +355,7 @@ String? peranPengguna;
 /// menyala terus). Kosong pada login cache offline; manager SOS
 /// meresolusinya sekali dari /api/me.
 String? usernamePengguna;
+int? _idAkunLaporanTl;
 bool get hanyaMarketing => peranPengguna == 'marketing';
 bool get hanyaOperasional => peranPengguna == 'operasional';
 bool get hanyaOwner => peranPengguna == 'owner';
@@ -404,6 +405,9 @@ Widget halamanSharelock(
 Widget halamanLaporanTl({bool dariTab = false}) => LaporanTlPage(
       get: ApiClient.get,
       unduhFoto: ApiClient.downloadBytes,
+      jurnal: JurnalKirimTl(_idAkunLaporanTl),
+      penolakanPasti: (e) => e is ApiException &&
+          const [401, 403, 404, 405, 422, 429].contains(e.statusCode),
       post: (path, body) => ApiClient.post(path, body),
       put: (path, body) => ApiClient.put(path, body),
       delete: (path) => ApiClient.delete(path),
@@ -441,6 +445,7 @@ bool terapkanPeran(dynamic user) {
   peranPengguna = user is Map ? parsePeran(user['role']) : null;
   final u = user is Map ? '${user['username'] ?? ''}'.trim() : '';
   usernamePengguna = u.isEmpty ? null : u;
+  _idAkunLaporanTl = user is Map ? int.tryParse("${user['id']}") : null;
   return peranValid;
 }
 
@@ -568,6 +573,7 @@ bool _sedangKeLogin = false;
 void bersihkanStateSesi() {
   peranPengguna = null;
   usernamePengguna = null;
+  _idAkunLaporanTl = null;
   // Polling SOS berhenti + alarm/layar SOS lokal dibersihkan
   // (SOS di server tidak ikut dibatalkan).
   SosDaruratManager.berhenti();
@@ -16236,7 +16242,7 @@ int angkaDari(String teks) {
     final v = int.tryParse(t.replaceAll('.', '')) ?? 0;
     return negatif ? -v : v;
   }
-  final desimalNol = RegExp(r'^(\d+)[.,]0+$').firstMatch(t);
+  final desimalNol = RegExp(r'^(\d+)[.,]0{1,2}$').firstMatch(t);
   if (desimalNol != null) {
     final v = int.tryParse(desimalNol.group(1)!) ?? 0;
     return negatif ? -v : v;
@@ -16251,7 +16257,7 @@ String? pesanAngkaTidakValid(String label, String teks,
   final t = teks.trim();
   if (t.isEmpty) return null;
   final bersih = t.replaceAll(' ', '').replaceAll('Rp', '');
-  final pola = RegExp(r'^[+-]?(\d+|\d{1,3}(\.\d{3})+|\d+[.,]0+)$');
+  final pola = RegExp(r'^[+-]?(\d+|\d{1,3}(\.\d{3})+|\d+[.,]0{1,2})$');
   if (!pola.hasMatch(bersih)) {
     return '$label "$t" tidak valid. Isi angka utuh saja, mis. 150000 '
         'atau 150.000 (tanpa desimal seperti 1,5).';

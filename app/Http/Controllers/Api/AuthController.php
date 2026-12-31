@@ -10,7 +10,9 @@ use App\Support\Idempotency;
 use App\Support\LoginGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
@@ -81,15 +83,22 @@ class AuthController extends Controller
             'password.different' => 'Password baru harus berbeda dari password saat ini.',
         ]);
 
-        $user = $request->user();
-        $user->update(['password' => Hash::make($data['password']),
-            'must_change_password' => false]);
-        $user->apiTokens()->delete();
-        $revoked = $user->revokeOtherWebSessions();
-        AuditLog::record('password.changed',
-            'Admin mengganti password sendiri lewat API; token API dan '
-            .$revoked.' sesi web dicabut.', $user,
-            details: ['sessions_revoked' => $revoked], strict: true);
+        $user = DB::transaction(function () use ($request, $data) {
+            $user = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+            if (! Hash::check($data['current_password'], $user->password)) {
+                throw ValidationException::withMessages(['current_password' => 'Password saat ini salah.']);
+            }
+            $user->update(['password' => Hash::make($data['password']),
+                'must_change_password' => false]);
+            $user->apiTokens()->delete();
+            $revoked = $user->revokeOtherWebSessions();
+            AuditLog::record('password.changed',
+                'Admin mengganti password sendiri lewat API; token API dan '
+                .$revoked.' sesi web dicabut.', $user,
+                details: ['sessions_revoked' => $revoked], strict: true);
+
+            return $user;
+        });
 
         return response()->json([
             'data' => $this->userArray($user),

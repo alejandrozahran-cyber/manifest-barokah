@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'kalkulator_glass.dart';
 
@@ -51,6 +52,135 @@ String _kunciKirimLaporan() {
   return 'tl-$value';
 }
 
+/// Only whole, unambiguous Indonesian rupiah amounts; matches Rupiah.php.
+int? parseNominalTl(String value) {
+  final text = value.trim().replaceFirst(
+      RegExp(r'^Rp\.?\s*', caseSensitive: false), '');
+  final match = RegExp(r'^(\d{1,3}(?:\.\d{3})+|\d+)(?:,0{1,2})?$')
+      .firstMatch(text);
+  if (match == null || match.end != text.length) return null;
+  final nominal = int.tryParse(match.group(1)!.replaceAll('.', ''));
+  return nominal != null && nominal > 0 && nominal <= 1000000000
+      ? nominal
+      : null;
+}
+
+typedef LaporanPenolakanPasti = bool Function(Object error);
+
+/// Durable opaque request keys only; no receipt, description, or token.
+class JurnalKirimTl {
+  final int? akunId;
+  final bool _lokal;
+  final _memori = <String, String>{};
+  late final _prefs = SharedPreferencesAsync();
+
+  JurnalKirimTl(this.akunId) : _lokal = false;
+  JurnalKirimTl.memori() : akunId = null, _lokal = true;
+
+  String _nama(String scope) {
+    if (akunId == null || akunId! <= 0) {
+      throw StateError('Akun belum terverifikasi.');
+    }
+    return 'tl_pending_v1.$akunId.$scope';
+  }
+
+  Future<String?> _bacaMentah(String scope) async =>
+      _lokal ? _memori[scope] : _prefs.getString(_nama(scope));
+
+  Future<String?> baca(String scope) async =>
+      (await _bacaMentah(scope))?.split('|').first;
+
+  Future<bool> cukupLama(String scope) async {
+    final bagian = (await _bacaMentah(scope))?.split('|');
+    final timestamp = bagian?.length == 2
+        ? int.tryParse(bagian![1]) : null;
+    return timestamp != null &&
+        DateTime.now().millisecondsSinceEpoch - timestamp >= 600000;
+  }
+
+  Future<void> simpan(String scope, String key) async {
+    final previous = await baca(scope);
+    if (previous != null && previous != key) {
+      throw StateError('Kiriman lain belum diperiksa.');
+    }
+    final record = '$key|${DateTime.now().millisecondsSinceEpoch}';
+    if (_lokal) {
+      _memori[scope] = record;
+    } else {
+      await _prefs.setString(_nama(scope), record);
+    }
+  }
+
+  Future<void> hapus(String scope) async {
+    if (_lokal) {
+      _memori.remove(scope);
+    } else {
+      await _prefs.remove(_nama(scope));
+    }
+  }
+}
+
+String _scopePengeluaran(int id) => 'expense.$id';
+
+/// Check the exact previous request, never infer duplicates from equal values.
+/// A missing server record is NOT proof that a mutation never happened.
+Future<bool> _bolehBukaForm(BuildContext context, JurnalKirimTl jurnal,
+    LaporanGet get, String scope, {int? reportId, required Future<void> Function() refresh}) async {
+  try {
+    final key = await jurnal.baca(scope);
+    if (key == null) return true;
+    final query = Uri(queryParameters: {
+      'key': key,
+      'operation': reportId == null ? 'report' : 'expense',
+      if (reportId != null) 'report_id': '$reportId',
+    }).query;
+    final response = await get('/api/tour-leader-reports/submission-status?$query');
+    final data = response is Map ? response['data'] : null;
+    final status = data is Map ? data['status'] : null;
+    if (!context.mounted) return false;
+    if (status == 'completed') {
+      await jurnal.hapus(scope);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Kiriman sebelumnya sudah tercatat. Daftar diperbarui.')));
+      }
+      return false;
+    }
+    final missing = status == 'missing' && await jurnal.cukupLama(scope);
+    await refresh();
+    if (!context.mounted) return false;
+    final lanjut = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('Periksa kiriman sebelumnya'),
+        content: Text(missing
+            ? 'Server tidak menemukan status kiriman lama. Ini bukan jaminan data belum tersimpan. Kembali dan periksa daftar terlebih dahulu. Mulai kiriman baru hanya jika Anda yakin transaksi sebelumnya belum tercatat.'
+            : 'Status kiriman sebelumnya belum pasti. Jangan kirim ulang dengan kunci baru. Periksa kembali beberapa menit lagi atau hubungi Admin.'),
+        actions: [
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Kembali dan periksa')),
+          if (missing)
+            CupertinoDialogAction(
+                isDestructiveAction: true,
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Saya sudah periksa, mulai baru')),
+        ],
+      ),
+    );
+    if (missing && lanjut == true) {
+      await jurnal.hapus(scope);
+      return context.mounted;
+    }
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Status kiriman belum bisa diperiksa. Coba lagi saat online.')));
+    }
+  }
+  return false;
+}
+
 const _azure = Color(0xFF00AAFF);
 const _ink = Color(0xFF12242E);
 const _inkSoft = Color(0xFF5B7180);
@@ -92,6 +222,8 @@ class LaporanTlPage extends StatefulWidget {
   final LaporanAmbilFoto ambilFoto;
   final LaporanUnduhFoto unduhFoto;
   final bool dariTab;
+  final JurnalKirimTl? jurnal;
+  final LaporanPenolakanPasti? penolakanPasti;
 
   const LaporanTlPage({
     super.key,
@@ -103,6 +235,8 @@ class LaporanTlPage extends StatefulWidget {
     this.ambilFoto = _kameraStruk,
     required this.unduhFoto,
     this.dariTab = false,
+    this.jurnal,
+    this.penolakanPasti,
   });
 
   @override
@@ -110,6 +244,8 @@ class LaporanTlPage extends StatefulWidget {
 }
 
 class _LaporanTlPageState extends State<LaporanTlPage> {
+  late final _jurnal = widget.jurnal ?? JurnalKirimTl.memori();
+  bool _membukaForm = false;
   bool _memuat = true;
   String? _error;
   List<Map<String, dynamic>> _laporan = const [];
@@ -186,17 +322,30 @@ class _LaporanTlPageState extends State<LaporanTlPage> {
   }
 
   Future<void> _buatLaporan() async {
-    final dibuat = await Navigator.push<bool>(
+    if (_membukaForm) return;
+    _membukaForm = true;
+    try {
+      if (!await _bolehBukaForm(context, _jurnal, widget.get, 'report', refresh: _muat)) {
+        if (mounted) await _muat();
+        return;
+      }
+      if (!mounted) return;
+      await Navigator.push<bool>(
       context,
       CupertinoPageRoute(
         builder: (_) => _FormLaporanPage(
           post: widget.post,
           put: widget.put,
           saranTrip: _saranTrip,
+          jurnal: _jurnal,
+          penolakanPasti: widget.penolakanPasti,
         ),
       ),
     );
-    if (dibuat == true) _muat();
+    if (mounted) await _muat();
+    } finally {
+      _membukaForm = false;
+    }
   }
 
   Future<void> _bukaDetail(Map<String, dynamic> laporan) async {
@@ -213,6 +362,8 @@ class _LaporanTlPageState extends State<LaporanTlPage> {
           ambilFoto: widget.ambilFoto,
           unduhFoto: widget.unduhFoto,
           saranTrip: _saranTrip,
+          jurnal: _jurnal,
+          penolakanPasti: widget.penolakanPasti,
         ),
       ),
     );
@@ -472,12 +623,16 @@ class _FormLaporanPage extends StatefulWidget {
   final LaporanPut put;
   final List<Map<String, dynamic>> saranTrip;
   final Map<String, dynamic>? laporan;
+  final JurnalKirimTl? jurnal;
+  final LaporanPenolakanPasti? penolakanPasti;
 
   const _FormLaporanPage({
     required this.post,
     required this.put,
     required this.saranTrip,
     this.laporan,
+    this.jurnal,
+    this.penolakanPasti,
   });
 
   @override
@@ -487,7 +642,9 @@ class _FormLaporanPage extends StatefulWidget {
 class _FormLaporanPageState extends State<_FormLaporanPage> {
   late DateTime _tanggal;
   final _trip = TextEditingController();
-  final _kunciKirim = _kunciKirimLaporan();
+  String _kunciKirim = _kunciKirimLaporan();
+  bool _terkunci = false;
+  final _dibuatPada = Stopwatch()..start();
   bool _sibuk = false;
   String? _error;
 
@@ -507,6 +664,11 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
 
   Future<void> _simpan() async {
     if (_sibuk) return;
+    if (_terkunci && _dibuatPada.elapsed > const Duration(minutes: 10)) {
+      setState(() => _error = 'Kembali dan periksa status kiriman lama sebelum mencoba lagi.');
+      return;
+    }
+    final sudahAmbigu = _terkunci;
     if (_trip.text.trim().isEmpty) {
       setState(() => _error = 'Nama trip wajib diisi.');
       return;
@@ -530,17 +692,32 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
         if (tripId != null) 'trip_id': tripId,
       };
       if (widget.laporan == null) {
+        await widget.jurnal!.simpan('report', _kunciKirim);
+        if (!mounted) return;
         await widget.post('/api/tour-leader-reports', body);
+        await widget.jurnal!.hapus('report');
       } else {
         await widget.put(
             '/api/tour-leader-reports/${widget.laporan!['id']}', body);
       }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
+      var pasti = !sudahAmbigu && widget.penolakanPasti?.call(e) == true;
+      if (pasti && widget.laporan == null) {
+        try {
+          await widget.jurnal!.hapus('report');
+          _kunciKirim = _kunciKirimLaporan();
+        } catch (_) {
+          pasti = false;
+        }
+      }
       if (mounted) {
         setState(() {
           _sibuk = false;
-          _error = 'Gagal menyimpan: $e';
+          _terkunci = !pasti && widget.laporan == null;
+          _error = pasti || widget.laporan != null
+              ? 'Gagal menyimpan: $e'
+              : 'Gagal menyimpan: status belum pasti. Coba kirim ulang data yang sama atau kembali untuk periksa status.';
         });
       }
     }
@@ -548,7 +725,7 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(canPop: !_sibuk, child: Scaffold(
       backgroundColor: const Color(0xFFF4F7FA),
       appBar: AppBar(
         backgroundColor: Colors.white,
@@ -568,7 +745,7 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
               style: TextStyle(fontWeight: FontWeight.w800, color: _ink)),
           const SizedBox(height: 7),
           GestureDetector(
-            onTap: () async {
+            onTap: _sibuk || _terkunci ? null : () async {
               final hasil = await showDatePicker(
                 context: context,
                 initialDate: _tanggal,
@@ -599,6 +776,7 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
           const SizedBox(height: 7),
           CupertinoTextField(
             controller: _trip,
+            readOnly: _sibuk || _terkunci,
             placeholder: 'cth. Pangalengan — SDN Suryakencana',
             padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
@@ -615,7 +793,7 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
               children: [
                 for (final saran in widget.saranTrip.take(8))
                   GestureDetector(
-                    onTap: () => setState(() => _trip.text = '${saran['name']}'),
+                    onTap: _sibuk || _terkunci ? null : () => setState(() => _trip.text = '${saran['name']}'),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 7),
@@ -636,6 +814,11 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
             Text(_error!, style: const TextStyle(color: _merah)),
           ],
           const SizedBox(height: 22),
+          if (_terkunci)
+            CupertinoButton(
+              onPressed: _sibuk ? null : () => Navigator.pop(context),
+              child: const Text('Kembali dan periksa status'),
+            ),
           SizedBox(
             height: 56,
             child: CupertinoButton(
@@ -656,7 +839,7 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 }
 
@@ -670,6 +853,8 @@ class _DetailLaporanPage extends StatefulWidget {
   final LaporanAmbilFoto ambilFoto;
   final LaporanUnduhFoto unduhFoto;
   final List<Map<String, dynamic>> saranTrip;
+  final JurnalKirimTl jurnal;
+  final LaporanPenolakanPasti? penolakanPasti;
 
   const _DetailLaporanPage({
     required this.id,
@@ -681,6 +866,8 @@ class _DetailLaporanPage extends StatefulWidget {
     required this.ambilFoto,
     required this.unduhFoto,
     required this.saranTrip,
+    required this.jurnal,
+    this.penolakanPasti,
   });
 
   @override
@@ -688,6 +875,7 @@ class _DetailLaporanPage extends StatefulWidget {
 }
 
 class _DetailLaporanPageState extends State<_DetailLaporanPage> {
+  bool _membukaForm = false;
   bool _memuat = true;
   String? _error;
   Map<String, dynamic>? _laporan;
@@ -723,9 +911,20 @@ class _DetailLaporanPageState extends State<_DetailLaporanPage> {
   bool get _bisaEdit => _laporan?['can_edit'] == true;
 
   Future<void> _tambahPengeluaran() async {
-    final hasil = await showModalBottomSheet<bool>(
+    if (_membukaForm) return;
+    _membukaForm = true;
+    try {
+      if (!await _bolehBukaForm(context, widget.jurnal, widget.get,
+          _scopePengeluaran(widget.id), reportId: widget.id, refresh: _muat)) {
+        if (mounted) await _muat();
+        return;
+      }
+      if (!mounted) return;
+    await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (_) => _FormPengeluaranSheet(
         reportId: widget.id,
@@ -733,9 +932,14 @@ class _DetailLaporanPageState extends State<_DetailLaporanPage> {
         post: widget.post,
         upload: widget.upload,
         ambilFoto: widget.ambilFoto,
+        jurnal: widget.jurnal,
+        penolakanPasti: widget.penolakanPasti,
       ),
     );
-    if (hasil == true) _muat();
+    if (mounted) await _muat();
+    } finally {
+      _membukaForm = false;
+    }
   }
 
   Future<void> _hapusPengeluaran(Map<String, dynamic> e) async {
@@ -1064,6 +1268,8 @@ class _FormPengeluaranSheet extends StatefulWidget {
   final LaporanPost post;
   final LaporanUpload upload;
   final LaporanAmbilFoto ambilFoto;
+  final JurnalKirimTl jurnal;
+  final LaporanPenolakanPasti? penolakanPasti;
 
   const _FormPengeluaranSheet({
     required this.reportId,
@@ -1071,6 +1277,8 @@ class _FormPengeluaranSheet extends StatefulWidget {
     required this.post,
     required this.upload,
     required this.ambilFoto,
+    required this.jurnal,
+    this.penolakanPasti,
   });
 
   @override
@@ -1080,7 +1288,9 @@ class _FormPengeluaranSheet extends StatefulWidget {
 class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
   final _keterangan = TextEditingController();
   final _nominal = TextEditingController();
-  final _kunciKirim = _kunciKirimLaporan();
+  String _kunciKirim = _kunciKirimLaporan();
+  bool _terkunci = false;
+  final _dibuatPada = Stopwatch()..start();
   late DateTime _tanggal;
   XFile? _struk;
   Uint8List? _strukBytes;
@@ -1103,7 +1313,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
   }
 
   Future<void> _ambilStruk() async {
-    if (_kameraSibuk || _sibuk) return;
+    if (_kameraSibuk || _sibuk || _terkunci) return;
     setState(() {
       _kameraSibuk = true;
       _errorKamera = null;
@@ -1145,11 +1355,15 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
 
   Future<void> _simpan() async {
     if (_kameraSibuk || _sibuk) return;
-    final nominal =
-        int.tryParse(_nominal.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-    if (_keterangan.text.trim().isEmpty || nominal <= 0) {
+    if (_terkunci && _dibuatPada.elapsed > const Duration(minutes: 10)) {
+      setState(() => _error = 'Kembali dan periksa status kiriman lama sebelum mencoba lagi.');
+      return;
+    }
+    final sudahAmbigu = _terkunci;
+    final nominal = parseNominalTl(_nominal.text);
+    if (_keterangan.text.trim().isEmpty || nominal == null) {
       setState(() => _error =
-          'Keterangan dan nominal lebih dari 0 wajib diisi. '
+          'Isi keterangan dan nominal Rp1–Rp1.000.000.000 (contoh 50.000). '
           'Foto bukti opsional.');
       return;
     }
@@ -1159,6 +1373,8 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
     });
     try {
       final path = '/api/tour-leader-reports/${widget.reportId}/expenses';
+      await widget.jurnal.simpan(_scopePengeluaran(widget.reportId), _kunciKirim);
+      if (!mounted) return;
       if (_struk != null && _strukBytes != null) {
         await widget.upload(
           path,
@@ -1180,12 +1396,24 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
           'idempotency_key': _kunciKirim,
         });
       }
+      await widget.jurnal.hapus(_scopePengeluaran(widget.reportId));
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
+      var pasti = !sudahAmbigu && widget.penolakanPasti?.call(e) == true;
+      if (pasti) {
+        try {
+          await widget.jurnal.hapus(_scopePengeluaran(widget.reportId));
+          _kunciKirim = _kunciKirimLaporan();
+        } catch (_) {
+          pasti = false;
+        }
+      }
       if (mounted) {
         setState(() {
           _sibuk = false;
-          _error = 'Gagal menyimpan pengeluaran: $e';
+          _terkunci = !pasti;
+          _error = pasti ? 'Gagal menyimpan pengeluaran: $e'
+              : 'Gagal menyimpan pengeluaran: status belum pasti. Coba kirim ulang data yang sama atau kembali untuk periksa status.';
         });
       }
     }
@@ -1194,7 +1422,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
   @override
   Widget build(BuildContext context) {
     final bawah = MediaQuery.of(context).viewInsets.bottom;
-    return Container(
+    return PopScope(canPop: !_sibuk && !_kameraSibuk, child: Container(
       margin: const EdgeInsets.only(top: 60),
       padding: EdgeInsets.fromLTRB(18, 12, 18, 20 + bawah),
       decoration: const BoxDecoration(
@@ -1228,6 +1456,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
               Expanded(
                 child: CupertinoTextField(
                   controller: _nominal,
+                  readOnly: _sibuk || _terkunci,
                   keyboardType: TextInputType.number,
                   placeholder: 'cth. 50000',
                   padding: const EdgeInsets.all(15),
@@ -1244,10 +1473,9 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
                 borderRadius: BorderRadius.circular(999),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                onPressed: () async {
+                onPressed: _sibuk || _terkunci ? null : () async {
                   final hasil = await bukaKalkulatorGlass(context,
-                      nilaiAwal: int.tryParse(_nominal.text
-                          .replaceAll(RegExp(r'[^0-9]'), '')));
+                      nilaiAwal: parseNominalTl(_nominal.text));
                   if (hasil != null && hasil > 0 && mounted) {
                     setState(() => _nominal.text = '$hasil');
                   }
@@ -1263,6 +1491,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
             const SizedBox(height: 7),
             CupertinoTextField(
               controller: _keterangan,
+              readOnly: _sibuk || _terkunci,
               placeholder: 'cth. parkir bus / tol / BBM',
               padding: const EdgeInsets.all(15),
               decoration: BoxDecoration(
@@ -1275,7 +1504,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
             Row(children: [
               Expanded(
                 child: GestureDetector(
-                  onTap: () async {
+                  onTap: _sibuk || _terkunci ? null : () async {
                     final hasil = await showDatePicker(
                       context: context,
                       initialDate: _tanggal,
@@ -1309,7 +1538,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
             CupertinoButton(
               color: const Color(0xFFEAF7FF),
               borderRadius: BorderRadius.circular(15),
-              onPressed: _kameraSibuk || _sibuk ? null : _ambilStruk,
+              onPressed: _kameraSibuk || _sibuk || _terkunci ? null : _ambilStruk,
               child: Text(
                 _kameraSibuk
                     ? 'Membuka kamera…'
@@ -1338,7 +1567,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
               ),
               CupertinoButton(
                 padding: EdgeInsets.zero,
-                onPressed: _kameraSibuk || _sibuk
+                onPressed: _kameraSibuk || _sibuk || _terkunci
                     ? null
                     : () => setState(() {
                           _struk = null;
@@ -1361,6 +1590,10 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
               Text(_error!, style: const TextStyle(color: _merah)),
             ],
             const SizedBox(height: 20),
+            CupertinoButton(
+              onPressed: _sibuk || _kameraSibuk ? null : () => Navigator.pop(context),
+              child: const Text('Kembali'),
+            ),
             SizedBox(
               height: 58,
               child: CupertinoButton(
@@ -1377,6 +1610,6 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
           ],
         ),
       ),
-    );
+    ));
   }
 }

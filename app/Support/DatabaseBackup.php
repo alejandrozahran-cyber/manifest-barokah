@@ -603,19 +603,17 @@ class DatabaseBackup
         }
     }
 
-    private static function restoreLocked(string $path): array
+    private static function prepareRestore(string $path): array
     {
         $payload = self::read($path);
         $data = $payload['data'];
         self::assertRestoreDataValid($data);
-        // A legacy archive without field expenses cannot restore over
-        // a database that already contains them. IDs may differ across
-        // installations; preserving only orphaned rows is unsafe.
+        // Require field-table coverage even on an empty destination:
+        // an omitted table is not evidence that it originally had no rows.
         foreach (['trip_tour_leaders', 'tour_leader_reports', 'trip_expenses'] as $table) {
-            if (! array_key_exists($table, $data) && Schema::hasTable($table)
-                && DB::table($table)->exists()) {
+            if (! array_key_exists($table, $data) && Schema::hasTable($table)) {
                 throw new \RuntimeException('Backup lama tidak berisi '.$table
-                    .'; restore ditolak agar data lapangan saat ini tidak hilang.');
+                    .'; restore ditolak karena kelengkapan data lapangan tidak dapat dipastikan.');
             }
         }
         // File divalidasi + distaging SEBELUM database disentuh:
@@ -626,27 +624,103 @@ class DatabaseBackup
         // artinya file itu memang sudah hilang sebelum restore).
         $stagedPaths = array_column($stagedFiles, 'path');
         $knownMissing = is_array($payload['missing_files'] ?? null) ? $payload['missing_files'] : [];
-        foreach ($data['tour_packages'] ?? [] as $package) {
-            $promo = $package['promo_image_path'] ?? null;
-            if (is_string($promo) && trim($promo) !== ''
-                && ! in_array($promo, $stagedPaths, true)
-                && ! in_array($promo, $knownMissing, true)) {
-                self::discardStagedFiles($stagedFiles);
-                throw new \RuntimeException(
-                    'Backup tidak lengkap: gambar promo '.$promo
-                    .' dirujuk paket tetapi tidak ada di file backup. Restore ditolak sebelum data disentuh.');
+        // Check every application-managed file reference, not merely
+        // field receipts. External trip photos and built-in signatures
+        // are deliberately outside these archives.
+        try {
+            $required = [];
+            foreach ($data['trips'] ?? [] as $trip) {
+                $path = $trip['photo_path'] ?? null;
+                if (is_string($path) && preg_match('~^https?://~i', $path)) {
+                    continue;
+                }
+                $required[] = [$path, ['images/trips/']];
             }
-        }
-        foreach ($data['trip_expenses'] ?? [] as $expense) {
-            $receipt = $expense['receipt_path'] ?? null;
-            if ($receipt !== null && $receipt !== ''
-                && (! is_string($receipt) || TripExpense::receiptFilename($receipt) === null
-                    || (! in_array($receipt, $stagedPaths, true)
-                        && ! in_array($receipt, $knownMissing, true)))) {
-                self::discardStagedFiles($stagedFiles);
-                throw new \RuntimeException('Backup tidak lengkap: foto struk biaya tidak tersedia atau path tidak aman. Restore ditolak.');
+            foreach ($data['guidebooks'] ?? [] as $guidebook) {
+                foreach (self::guidebookPhotoPaths($guidebook['content'] ?? null) as $path) {
+                    $required[] = [$path, ['images/guidebooks/']];
+                }
             }
+            foreach ($data['tour_packages'] ?? [] as $package) {
+                $required[] = [$package['promo_image_path'] ?? null, ['package-media/']];
+            }
+            foreach ($data['trip_expenses'] ?? [] as $expense) {
+                $required[] = [$expense['receipt_path'] ?? null, ['images/struk-biaya/']];
+            }
+            foreach (['invoice_signers' => 'signature_path',
+                'participants' => 'invoice_signature_path',
+                'manual_invoices' => 'signer_signature_path',
+                'estimates' => 'signer_signature_path'] as $table => $column) {
+                foreach ($data[$table] ?? [] as $row) {
+                    $path = $row[$column] ?? null;
+                    if (is_string($path) && (str_starts_with($path, 'private-default/')
+                        || $path === 'images/tanda-tangan-syifa.jpg')) {
+                        continue;
+                    }
+                    $required[] = [$path, ['private/signatures/', 'images/signatures/']];
+                }
+            }
+            foreach ($required as [$path, $prefixes]) {
+                if ($path === null || $path === '') {
+                    continue;
+                }
+                $valid = false;
+                foreach ($prefixes as $prefix) {
+                    $valid = $valid || (is_string($path) && self::relativeAfterPrefix($path, $prefix) !== null);
+                }
+                if ($prefixes === ['images/struk-biaya/']) {
+                    $valid = is_string($path) && TripExpense::receiptFilename($path) !== null;
+                }
+                if (! $valid || (! in_array($path, $stagedPaths, true) && ! in_array($path, $knownMissing, true))) {
+                    $label = match ($prefixes[0]) {
+                        'package-media/' => 'gambar promo',
+                        'images/struk-biaya/' => 'foto struk biaya',
+                        default => 'foto/TTD',
+                    };
+                    throw new \RuntimeException('Backup tidak lengkap: '.$label.' yang dirujuk tidak tersedia atau path tidak aman. Restore ditolak sebelum data disentuh.');
+                }
+            }
+        } catch (\Throwable $e) {
+            self::discardStagedFiles($stagedFiles);
+            throw $e;
         }
+        try {
+            self::validateRestoreTargets($stagedFiles);
+        } catch (\Throwable $e) {
+            self::discardStagedFiles($stagedFiles);
+            throw $e;
+        }
+
+        return [$data, $stagedFiles, $knownMissing];
+    }
+
+    /**
+     * Validasi tanpa restore, tanpa perubahan DB/sesi/media aktif.
+     * File hanya disiapkan sementara untuk cek checksum dan format.
+     */
+    public static function inspect(string $path): array
+    {
+        $lock = self::acquireLock();
+        try {
+            [$data, $files, $missing] = self::prepareRestore($path);
+            try {
+                return [
+                    'tables' => array_map('count', $data),
+                    'files' => count($files),
+                    'missing_files' => count($missing),
+                    'complete' => $missing === [],
+                ];
+            } finally {
+                self::discardStagedFiles($files);
+            }
+        } finally {
+            self::releaseLock($lock);
+        }
+    }
+
+    private static function restoreLocked(string $path): array
+    {
+        [$data, $stagedFiles] = self::prepareRestore($path);
         // Restore itu destruktif (semua tabel dikosongkan): buat
         // backup keadaan saat ini DULU. Gagal membuat pra-backup =
         // restore dibatalkan sebelum apa pun dihapus. File yang
@@ -682,9 +756,13 @@ class DatabaseBackup
         }
 
         $counts = [];
+        $filesWritten = 0;
+        $journal = [];
+        $filePhaseSucceeded = false;
+        $rollbackFailed = false;
         Schema::disableForeignKeyConstraints();
         try {
-            DB::transaction(function () use ($data, $existingUsers, &$counts) {
+            DB::transaction(function () use ($data, $existingUsers, &$counts, $stagedFiles, &$filesWritten, &$journal, &$filePhaseSucceeded, &$rollbackFailed) {
                 // Invoice/estimate refer to each other. Insert invoices
                 // first with the nullable back-reference deferred until
                 // both sides exist, even when SQLite can't disable FK
@@ -800,25 +878,44 @@ class DatabaseBackup
                     DB::table('manual_invoices')->where('id', $invoiceId)
                         ->update(['source_estimate_id' => $estimateId]);
                 }
+                if (Schema::hasTable('users') && Schema::hasColumn('users', 'remember_token')) {
+                    DB::table('users')->update(['remember_token' => null]);
+                }
+                // Mutasi DB dan pemasangan media harus berhasil bersama.
+                // File lama dicadangkan sebelum ditimpa; bila pemasangan
+                // atau update referensi gagal, pulihkan semuanya sebelum
+                // transaksi DB dibatalkan.
+                try {
+                    $filesWritten = self::commitStagedFiles($stagedFiles, $journal);
+                    $filePhaseSucceeded = true;
+                } catch (\Throwable $e) {
+                    try {
+                        self::rollbackInstalledFiles($journal);
+                    } catch (\Throwable $rollback) {
+                        $rollbackFailed = true;
+                        throw new \RuntimeException('Restore dibatalkan tetapi pemulihan file gagal. '
+                            .'Cadangan pra-restore dan jurnal file dipertahankan; periksa sebelum mencoba lagi.', 0, $rollback);
+                    }
+                    throw $e;
+                }
             });
         } catch (\Throwable $e) {
+            // Koneksi DB dapat terputus saat COMMIT: jangan tebak
+            // apakah commit telah terjadi dan jangan membuang jurnal.
+            if ($filePhaseSucceeded || $rollbackFailed) {
+                throw new \RuntimeException('Status restore tidak dapat dipastikan. Cadangan pra-restore '
+                    .basename($preRestoreBackup).' dan jurnal file '
+                    .($stagedFiles === [] ? '(tanpa media)' : basename(dirname($stagedFiles[0]['staged'])))
+                    .' dipertahankan. '
+                    .'Jangan ulangi restore sebelum operator memeriksa data dan file.', 0, $e);
+            }
             self::discardStagedFiles($stagedFiles);
             throw $e;
         } finally {
             Schema::enableForeignKeyConstraints();
         }
 
-        if (Schema::hasTable('users') && Schema::hasColumn('users', 'remember_token')) {
-            DB::table('users')->update(['remember_token' => null]);
-        }
-        try {
-            $filesWritten = self::commitStagedFiles($stagedFiles);
-        } catch (\Throwable $e) {
-            self::discardStagedFiles($stagedFiles);
-            throw new \RuntimeException(
-                'Database sudah dipulihkan tetapi file foto/TTD gagal ditulis: '
-                .$e->getMessage().' Periksa izin folder lalu restore ulang.', 0, $e);
-        }
+        self::discardStagedFiles($stagedFiles);
         // Titik ini database+file SUDAH ter-commit. Kegagalan
         // langkah pasca-commit (orphan sweep, cache, audit) tidak
         // boleh dilaporkan sebagai restore gagal — pengguna akan
@@ -1201,7 +1298,7 @@ class DatabaseBackup
                 if ($info === false || ($info['mime'] ?? null) !== $allowedExt[$ext]) {
                     throw new \RuntimeException('File backup bukan gambar valid sesuai ekstensinya: '.$path);
                 }
-                File::ensureDirectoryExists($stageDir);
+                File::ensureDirectoryExists($stageDir, 0700);
                 $stagedPath = $stageDir.'/'.count($staged).'-'.$base;
                 if (file_put_contents($stagedPath, $bytes) === false) {
                     throw new \RuntimeException('Gagal menyiapkan file restore: '.$path);
@@ -1224,21 +1321,91 @@ class DatabaseBackup
         return $staged;
     }
 
-    /** Pindahkan file staging ke tujuan (rename atomik per file). */
-    private static function commitStagedFiles(array $staged): int
+    /** Cek konflik target (termasuk direktori/symlink) sebelum DB diubah. */
+    private static function validateRestoreTargets(array $staged): void
     {
+        foreach ($staged as $file) {
+            $target = $file['target'];
+            if (is_link($target) || (file_exists($target) && ! is_file($target))) {
+                throw new \RuntimeException('Tujuan file restore bukan file biasa: '.basename($target).'.');
+            }
+            $directory = dirname($target);
+            while (! is_dir($directory)) {
+                if (file_exists($directory) || is_link($directory)) {
+                    throw new \RuntimeException('Folder restore tidak valid: '.basename($directory).'.');
+                }
+                $parent = dirname($directory);
+                if ($parent === $directory) {
+                    throw new \RuntimeException('Folder tujuan restore tidak tersedia.');
+                }
+                $directory = $parent;
+            }
+            // Tolak symlink pada semua direktori tujuan sampai root.
+            for ($parent = dirname($target); $parent !== dirname($parent); $parent = dirname($parent)) {
+                if (is_link($parent)) {
+                    throw new \RuntimeException('Folder restore tidak boleh berupa symlink.');
+                }
+            }
+            if (! is_writable($directory)) {
+                throw new \RuntimeException('Folder tujuan restore tidak dapat ditulis.');
+            }
+        }
+    }
+
+    /** Copy to a temporary sibling and rename atomically on the target filesystem. */
+    private static function installRestoreFile(string $source, string $target): void
+    {
+        File::ensureDirectoryExists(dirname($target));
+        $tmp = tempnam(dirname($target), '.restore-');
+        if ($tmp === false) {
+            throw new \RuntimeException('Gagal menyiapkan file di folder tujuan restore.');
+        }
+        try {
+            if (dirname($tmp) !== dirname($target)
+                || ! copy($source, $tmp)
+                || ! chmod($tmp, str_starts_with($target, public_path().DIRECTORY_SEPARATOR) ? 0644 : 0600)
+                || ! hash_equals(hash_file('sha256', $source), hash_file('sha256', $tmp))
+                || ! rename($tmp, $target)) {
+                throw new \RuntimeException('Gagal menulis file restore: '.basename($target).'.');
+            }
+        } finally {
+            if (is_file($tmp)) {
+                @unlink($tmp);
+            }
+        }
+    }
+
+    /** Pemasangan file dan update referensi hanya di dalam transaksi DB. */
+    private static function commitStagedFiles(array $staged, array &$journal): int
+    {
+        self::validateRestoreTargets($staged);
         $written = 0;
         foreach ($staged as $file) {
-            File::ensureDirectoryExists(dirname($file['target']));
-            if (! rename($file['staged'], $file['target'])) {
-                throw new \RuntimeException('Gagal menulis '.basename($file['target']).'.');
+            $target = $file['target'];
+            $previous = null;
+            if (is_file($target)) {
+                // Simpan file sebelum ditimpa dalam staging privat.
+                $previous = $file['staged'].'.previous';
+                if (! copy($target, $previous)
+                    || ! chmod($previous, 0600)
+                    || ! hash_equals(hash_file('sha256', $target), hash_file('sha256', $previous))) {
+                    throw new \RuntimeException('Gagal mencadangkan file sebelum restore.');
+                }
             }
+            // Jurnal di memori hanya untuk proses hidup; pre-backup
+            // dan salinan .previous tetap ada bila proses putus.
+            $entry = ['target' => $target, 'previous' => $previous];
+            $journal[] = $entry;
+            // Write recovery mapping before publishing a file. The
+            // directory is private and remains on uncertain commit.
+            $journalPath = dirname($file['staged']).'/journal.json';
+            if (file_put_contents($journalPath, json_encode($journal, JSON_THROW_ON_ERROR), LOCK_EX) === false
+                || ! chmod($journalPath, 0600)) {
+                throw new \RuntimeException('Gagal menyimpan jurnal pemulihan file.');
+            }
+            self::installRestoreFile($file['staged'], $target);
             $written++;
             if ($file['signature_from']) {
-                // Semua referensi path lama ikut pindah, termasuk
-                // snapshot TTD di invoice peserta/Advance/estimate:
-                // kalau tidak, snapshot itu menunjuk file public/
-                // yang sudah tidak ditulis lagi saat restore.
                 foreach (['invoice_signers' => 'signature_path',
                     'participants' => 'invoice_signature_path',
                     'manual_invoices' => 'signer_signature_path',
@@ -1251,11 +1418,29 @@ class DatabaseBackup
                 }
             }
         }
-        if ($staged !== []) {
-            File::deleteDirectory(dirname($staged[0]['staged']));
-        }
 
         return $written;
+    }
+
+    private static function rollbackInstalledFiles(array $journal): void
+    {
+        // Pulihkan sebanyak mungkin; satu file yang gagal tidak
+        // boleh menghalangi pengembalian file lainnya.
+        $errors = [];
+        foreach (array_reverse($journal) as $entry) {
+            try {
+                if ($entry['previous'] !== null) {
+                    self::installRestoreFile($entry['previous'], $entry['target']);
+                } elseif (is_file($entry['target']) && ! unlink($entry['target'])) {
+                    throw new \RuntimeException('Gagal menghapus file restore baru.');
+                }
+            } catch (\Throwable $e) {
+                $errors[] = basename($entry['target']);
+            }
+        }
+        if ($errors !== []) {
+            throw new \RuntimeException('Gagal mengembalikan '.count($errors).' file; jurnal dipertahankan.');
+        }
     }
 
     private static function discardStagedFiles(array $staged): void

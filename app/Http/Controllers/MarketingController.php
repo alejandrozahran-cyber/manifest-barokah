@@ -11,6 +11,7 @@ use App\Support\WeeklyStrategy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -90,11 +91,13 @@ class MarketingController extends Controller
 
     private function storeOnce(Request $request): RedirectResponse
     {
-        $item = ContentItem::create($this->validated($request));
-        AuditLog::record('marketing.content_created', 'Konten marketing "'.$item->title.'" ditambahkan.', $item, strict: true);
+        return DB::transaction(function () use ($request) {
+            $item = ContentItem::create($this->validated($request));
+            AuditLog::record('marketing.content_created', 'Konten marketing "'.$item->title.'" ditambahkan.', $item, strict: true);
 
-        return redirect()->route('marketing.index', ['month' => $this->monthOf($item)])
-            ->with('success', 'Konten "'.$item->title.'" ditambahkan ke kalender.');
+            return redirect()->route('marketing.index', ['month' => $this->monthOf($item)])
+                ->with('success', 'Konten "'.$item->title.'" ditambahkan ke kalender.');
+        });
     }
 
     public function edit(ContentItem $content): View
@@ -104,35 +107,41 @@ class MarketingController extends Controller
 
     public function update(Request $request, ContentItem $content): RedirectResponse
     {
-        $content->update($this->validated($request, updating: true));
-        AuditLog::record('marketing.content_updated', 'Konten marketing "'.$content->title.'" diperbarui.', $content, strict: true);
+        return DB::transaction(function () use ($request, $content) {
+            $content->update($this->validated($request, updating: true));
+            AuditLog::record('marketing.content_updated', 'Konten marketing "'.$content->title.'" diperbarui.', $content, strict: true);
 
-        return redirect()->route('marketing.index', ['month' => $this->monthOf($content)])
-            ->with('success', 'Konten diperbarui.');
+            return redirect()->route('marketing.index', ['month' => $this->monthOf($content)])
+                ->with('success', 'Konten diperbarui.');
+        });
     }
 
     public function destroy(ContentItem $content): RedirectResponse
     {
-        $month = $this->monthOf($content);
-        AuditLog::record('marketing.content_deleted', 'Konten marketing "'.$content->title.'" dihapus.', $content, strict: true);
-        $content->delete();
+        return DB::transaction(function () use ($content) {
+            $month = $this->monthOf($content);
+            AuditLog::record('marketing.content_deleted', 'Konten marketing "'.$content->title.'" dihapus.', $content, strict: true);
+            $content->delete();
 
-        return redirect()->route('marketing.index', ['month' => $month])
-            ->with('success', 'Konten dihapus dari kalender.');
+            return redirect()->route('marketing.index', ['month' => $month])
+                ->with('success', 'Konten dihapus dari kalender.');
+        });
     }
 
     /** Tandai terposting sekarang (dari pengingat / daftar konten). */
     public function markPosted(Request $request, ContentItem $content): RedirectResponse
     {
-        $data = $request->validate(['post_url' => ['nullable', 'url', 'max:500']]);
-        $content->update([
-            'status' => 'posted',
-            'posted_at' => $content->posted_at ?? now(),
-            'post_url' => $data['post_url'] ?? $content->post_url,
-        ]);
-        AuditLog::record('marketing.content_posted', 'Konten marketing "'.$content->title.'" ditandai terposting.', $content, strict: true);
+        return DB::transaction(function () use ($request, $content) {
+            $data = $request->validate(['post_url' => ['nullable', 'url', 'max:500']]);
+            $content->update([
+                'status' => 'posted',
+                'posted_at' => $content->posted_at ?? now(),
+                'post_url' => $data['post_url'] ?? $content->post_url,
+            ]);
+            AuditLog::record('marketing.content_posted', 'Konten marketing "'.$content->title.'" ditandai terposting.', $content, strict: true);
 
-        return back()->with('success', '"'.$content->title.'" ditandai terposting. Isi views/engagement-nya di Edit Konten setelah insight keluar.');
+            return back()->with('success', '"'.$content->title.'" ditandai terposting. Isi views/engagement-nya di Edit Konten setelah insight keluar.');
+        });
     }
 
     public static function validMonth(mixed $month): string
@@ -204,14 +213,6 @@ class MarketingController extends Controller
      */
     private function guarded(Request $request, string $scope, callable $action): RedirectResponse
     {
-        if (Idempotency::webDuplicate($request, $scope)) {
-            return back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.');
-        }
-        try {
-            return $action();
-        } catch (\Throwable $e) {
-            Idempotency::webRelease($request, $scope);
-            throw $e;
-        }
+        return Idempotency::webGuard($request, $scope, $action);
     }
 }

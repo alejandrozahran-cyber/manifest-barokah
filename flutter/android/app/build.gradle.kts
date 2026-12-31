@@ -36,9 +36,8 @@ if (file("google-services.json").exists()) {
 // key (cukup install manual, BELUM layak Play Store) + peringatan.
 // Bila REQUIRE_RELEASE_SIGNING=true (diset workflow template setelah
 // secret keystore dipasang), signing rilis tidak lengkap membuat build
-// GAGAL JELAS (audit 6). Selama secret belum dipasang Zahran, CI aktif
-// tetap membangun APK debug-signed dengan peringatan keras di log agar
-// distribusi internal tidak putus. Konfigurasi SEBAGIAN selalu gagal.
+// GAGAL JELAS. CI tanpa signing hanya membangun APK uji dan tidak
+// memublikasikan APK staf. Konfigurasi SEBAGIAN selalu gagal.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {

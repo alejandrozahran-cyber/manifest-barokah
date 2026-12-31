@@ -454,6 +454,36 @@ class ParticipantActions
      * harga ditolak bila membuat peserta tanpa snapshot invoice
      * kelebihan bayar. Audit harga lama/baru strict.
      */
+    public static function createTrip(array $data, string $via = ''): Trip
+    {
+        try {
+            return DB::transaction(function () use ($data, $via) {
+                $trip = Trip::create($data);
+                AuditLog::record('trip.created', 'Trip "'.$trip->name.'" dibuat'.$via.'.', $trip, strict: true);
+
+                return $trip;
+            });
+        } catch (\Throwable $e) {
+            self::discardTripPhotoIfUnreferenced($data['photo_path'] ?? null);
+            throw $e;
+        }
+    }
+
+    public static function discardTripPhotoIfUnreferenced(?string $path): void
+    {
+        if (! $path) {
+            return;
+        }
+        try {
+            if (! Trip::withTrashed()->where('photo_path', $path)->exists()) {
+                (new Trip)->deletePhotoFile($path);
+            }
+        } catch (\Throwable $e) {
+            // Jangan hapus bila keadaan database belum bisa dipastikan.
+            report($e);
+        }
+    }
+
     public static function updateTrip(Trip $trip, array $data, string $via = ''): Trip
     {
         return DB::transaction(function () use ($trip, $data, $via) {

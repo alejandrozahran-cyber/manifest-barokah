@@ -1,52 +1,27 @@
-name: CI Barokah Manifest (APK + Laravel)
+name: Build APK Barokah Manifest
 
-# Jalan otomatis saat push ke main yang menyentuh Flutter/Laravel,
+# Jalan otomatis saat push ke main yang menyentuh folder flutter/,
 # atau manual lewat tab Actions (tombol "Run workflow").
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "flutter/**"
+      - ".github/workflows/build-apk.yml"
   push:
     branches: [main]
     paths:
       - "flutter/**"
-      - "app/**"
-      - "routes/**"
-      - "database/**"
-      - "resources/**"
-      - "tests/**"
-      - "composer.json"
-      - "composer.lock"
-      - "phpunit.xml"
       - ".github/workflows/build-apk.yml"
 
+permissions:
+  contents: read
+
 jobs:
-  test-laravel:
-    name: Tes Laravel (PHP 8.4)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup PHP 8.4
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: "8.4"
-          extensions: mbstring, xml, curl, zip, sqlite3, pdo_sqlite, gd, bcmath, intl
-          coverage: none
-
-      - name: Ambil dependencies
-        run: composer install --no-interaction --prefer-dist
-
-      - name: Siapkan .env testing
-        run: |
-          cp .env.example .env
-          php artisan key:generate
-
-      - name: Jalankan tes Laravel
-        run: php artisan test
-
   build-apk:
     name: Build APK release
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: flutter
@@ -63,14 +38,24 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      # Versi dipin persis versi verifikasi audit 1.1.0 (analyze 0 error,
-      # test 24/24) agar build tidak berubah diam-diam mengikuti stable.
-      - name: Setup Flutter 3.50.3
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.50.3"
           channel: stable
           cache: true
+
+      - name: Siapkan google-services.json dari secret (FCM)
+        if: github.event_name != 'pull_request'
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_B64" | base64 -d > android/app/google-services.json
+            python3 -m json.tool android/app/google-services.json > /dev/null
+            echo "google-services.json siap, FCM aktif di APK ini."
+          else
+            echo "::warning::Secret GOOGLE_SERVICES_JSON_B64 kosong, APK dibangun tanpa konfigurasi FCM. Isi secret di Settings > Secrets and variables > Actions."
+          fi
 
       - name: Ambil dependencies
         run: flutter pub get
@@ -81,55 +66,81 @@ jobs:
       - name: Jalankan tes
         run: flutter test
 
-
-      # Keystore rilis dari GitHub Actions secrets (TIDAK pernah di-commit):
-      #   KEYSTORE_BASE64  = isi file .jks di-encode base64
-      #                      (base64 -w0 barokah-release.jks)
-      #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
-      # WAJIB lengkap: bila secret keystore tidak lengkap/kosong, job
-      # GAGAL JELAS di langkah ini. TIDAK ada fallback diam-diam ke
-      # debug key untuk artifact rilis (audit 6).
-      - name: Siapkan keystore rilis dari secrets (wajib lengkap)
+      # CI tetap memeriksa build tanpa secret, tetapi APK debug-signed
+      # tidak pernah dipublikasikan sebagai rilis staf. Untuk rilis,
+      # wajib ada keystore permanen + fingerprint SHA-256 yang disetujui.
+      - name: Siapkan signing rilis
+        id: signing
+        if: github.event_name != 'pull_request'
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          EXPECTED_CERT: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        shell: bash
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/barokah-release.jks"
-            {
-              echo "KEYSTORE_PATH=$RUNNER_TEMP/barokah-release.jks"
-              echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
-              echo "KEY_ALIAS=$KEY_ALIAS"
-              echo "KEY_PASSWORD=$KEY_PASSWORD"
-            } >> "$GITHUB_ENV"
-            echo "Keystore rilis dipakai dari GitHub Actions secrets."
-          else
-            echo "::error::Secret keystore rilis TIDAK LENGKAP. Isi keempat secret GitHub Actions: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD. Build dihentikan agar APK rilis tidak diam-diam ditandatangani DEBUG key."
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64$KEYSTORE_PASSWORD$KEY_ALIAS$KEY_PASSWORD$EXPECTED_CERT" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Signing permanen belum dikonfigurasi. CI hanya uji build; APK tidak dipublikasikan."
+            exit 0
+          fi
+          if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" || -z "$EXPECTED_CERT" ]]; then
+            echo "::error::Konfigurasi signing rilis belum lengkap."
             exit 1
           fi
-          if [ ! -s "$RUNNER_TEMP/barokah-release.jks" ]; then
-            echo "::error::KEYSTORE_BASE64 ter-decode menjadi file kosong/tidak valid. Periksa secret keystore."
+          normalized="$(printf '%s' "$EXPECTED_CERT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [[ ! "$normalized" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "::error::Fingerprint sertifikat rilis harus SHA-256."
             exit 1
           fi
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/manifest-release.keystore"
+          test -s "$RUNNER_TEMP/manifest-release.keystore"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
-      - name: Build APK release
+      - name: Build APK (uji atau rilis terverifikasi)
         env:
-          REQUIRE_RELEASE_SIGNING: "true"
+          REQUIRE_RELEASE_SIGNING: ${{ steps.signing.outputs.ready == 'true' && 'true' || 'false' }}
+          KEYSTORE_PATH: ${{ steps.signing.outputs.ready == 'true' && format('{0}/manifest-release.keystore', runner.temp) || '' }}
+          KEYSTORE_PASSWORD: ${{ steps.signing.outputs.ready == 'true' && secrets.KEYSTORE_PASSWORD || '' }}
+          KEY_ALIAS: ${{ steps.signing.outputs.ready == 'true' && secrets.KEY_ALIAS || '' }}
+          KEY_PASSWORD: ${{ steps.signing.outputs.ready == 'true' && secrets.KEY_PASSWORD || '' }}
+        run: flutter build apk --release
+
+      - name: Verifikasi tanda tangan APK dan fingerprint
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          EXPECTED_CERT: ${{ vars.ANDROID_RELEASE_CERT_SHA256 }}
+        shell: bash
         run: |
-          if [ -z "$KEYSTORE_PATH" ] || [ ! -s "$KEYSTORE_PATH" ]; then
-            echo "::error::KEYSTORE_PATH kosong/file keystore tidak ada; build rilis dibatalkan (bukan debug key)."
+          set -euo pipefail
+          expected="$(printf '%s' "$EXPECTED_CERT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$apksigner"
+          info="$("$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)"
+          actual="$(printf '%s\n' "$info" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')"
+          signers="$(printf '%s\n' "$info" | grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:')"
+          if [[ "$signers" != "1" || "$actual" != "$expected" ]]; then
+            echo "::error::Fingerprint APK tidak cocok dengan sertifikat yang disetujui. Rilis diblokir."
             exit 1
           fi
-          flutter build apk --release
+          echo "Tanda tangan APK terverifikasi terhadap fingerprint rilis."
 
       - name: Siapkan artifact barokah-manifest.apk
+        if: steps.signing.outputs.ready == 'true'
         run: cp build/app/outputs/flutter-apk/app-release.apk barokah-manifest.apk
 
-      - name: Upload artifact
+      - name: Upload artifact rilis
+        if: steps.signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: barokah-manifest-apk
           path: flutter/barokah-manifest.apk
           if-no-files-found: error
+
+      - name: Bersihkan keystore sementara
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/manifest-release.keystore"

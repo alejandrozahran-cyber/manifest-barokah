@@ -2012,6 +2012,8 @@ void main() {
     expect(angkaDari('1,5'), 0);
     expect(angkaDari('1.500.000'), 1500000);
     expect(angkaDari('5000,00'), 5000);
+    expect(angkaDari('50,000'), 0);
+    expect(pesanAngkaTidakValid('Nominal', '50,000'), isNotNull);
     expect(angkaDari('Rp 345.000'), 345000);
     expect(pesanAngkaTidakValid('Nominal', '1,5'), isNotNull);
     expect(pesanAngkaTidakValid('Nominal', '-5000'), isNotNull);

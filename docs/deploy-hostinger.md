@@ -70,9 +70,12 @@ sekali — folder, database, dan cron-nya terpisah dari aplikasi ini.
    `migrate:rollback` di produksi tanpa backup terverifikasi —
    rollback migrasi soft-delete/custom invoice menghapus kolomnya.
 4. Bila data rusak: restore backup sebelum deploy —
-   `php8.4 artisan backup:restore <file-backup> --force`
-   (checksum + dekripsi `APP_KEY` diverifikasi; password user yang
-   sudah ada dipertahankan).
+   Jalankan dahulu `php8.4 artisan backup:restore <file-backup> --dry-run`
+   (validasi checksum, dekripsi, tabel dan media, tanpa menimpa data/sesi).
+   Uji restore pada DB dan storage terisolasi dengan versi engine yang sama.
+   Pada maintenance window dan setelah izin pemilik, gunakan
+   `php8.4 artisan backup:restore <file-backup>` (konfirmasi eksplisit;
+   password user yang sudah ada dipertahankan).
 5. Verifikasi ulang seperti langkah 10.
 
 ## Catatan jujur
@@ -81,8 +84,10 @@ sekali — folder, database, dan cron-nya terpisah dari aplikasi ini.
   pemilik; runbook ini tidak mengubahnya. Ganti lewat menu Ganti
   Password / `.env` sebelum seed di server baru.
 - 2FA dan reset password via email belum ada.
-- APK masih ditandatangani debug key sampai keystore rilis dibuat;
-  install manual saja, belum untuk Play Store.
+- CI tanpa signing permanen hanya membuat build uji, tidak mengunggah
+  APK staf. Rilis memerlukan keystore dan SHA-256 sertifikat terverifikasi.
+  APK lama dengan sertifikat berbeda tidak bisa di-update in-place;
+  jangan uninstall sebelum pengujian migrasi di HP uji. Lihat flutter/README.md.
 
 ## Bukti foto struk privat (perubahan server + APK)
 Sebelum deploy perubahan ini, backup database **dan** seluruh file struk lama.
@@ -97,3 +102,27 @@ server Nginx harus menolak `/images/struk-biaya/` eksplisit. Jangan
 hapus file lama sebelum backup dapat dipulihkan dan pemilik menyetujui.
 Uji tanpa login URL file statis lama wajib 403/404, akses struk melalui
 halaman login/API token milik TL atau pemantau wajib berhasil, TL lain 403.
+
+## Gerbang pemulihan sebelum produksi
+- Ambil backup Manifest-only dari titik waktu yang konsisten: database,
+  media privat (struk, tanda tangan, promo), media publik yang dirujuk
+  manifest, dan APP_KEY aman di luar repo. Periksa hasil backup terjadwal
+  dan batas total media archive aplikasi 128 MiB. Jika melebihi batas,
+  gunakan snapshot database + berkas privat yang konsisten, jangan
+  menghapus bukti operasional agar muat archive.
+- Dry-run harus menolak backup lama tanpa ketiga tabel lapangan meski
+  tujuan masih kosong, memeriksa kelengkapan referensi file dan hash;
+  ini bukan simulasi full DB restore. Archive pra-restore yang telah
+  mencatat missing_files tidak dianggap lengkap.
+- Restore penuh hanya saat aplikasi berhenti menerima penulisan
+  (maintenance), backup pra-restore tersedia, dan setelah latihan pada
+  DB/staging storage terisolasi. Catat counts trip, penugasan, laporan,
+  pengeluaran dan hashes foto. Uji login ulang (sesi/token dicabut) serta
+  akses foto oleh role yang berwenang.
+- File lama disalin ke staging privat dan media dipasang sebelum transaksi
+  DB selesai. Jika pemasangan gagal, file yang sudah dipasang dipulihkan.
+  DB dan filesystem bukan satu transaksi ACID: ketika proses mati/koneksi
+  terputus saat COMMIT, jangan otomatis mencoba restore lagi. Simpan
+  cadangan pra-restore serta jurnal file di folder backup privat,
+  rekonsiliasi DB/berkas terlebih dahulu. Bersihkan salinan recovery
+  hanya setelah hasil terverifikasi.

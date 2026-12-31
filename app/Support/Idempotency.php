@@ -7,6 +7,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -318,6 +319,31 @@ class Idempotency
         }
 
         return ! Cache::add($cacheKey, now()->toIso8601String(), now()->addMinutes(30));
+    }
+
+    /** Reject ambiguous retries rather than claiming an unverified success. */
+    public static function webGuard(Request $request, string $scope, callable $action): RedirectResponse
+    {
+        $key = self::webCacheKey($request, $scope);
+        if ($key === null) {
+            return $action();
+        }
+        if (! Cache::add($key, 'pending', now()->addMinutes(30))) {
+            return Cache::get($key) === 'completed'
+                ? back()->with('success', 'Kiriman dobel diabaikan; data sudah tercatat.')
+                : back()->with('error', 'Kiriman sebelumnya belum bisa dipastikan. Periksa data sebelum mengirim lagi.');
+        }
+        try {
+            $response = $action();
+            Cache::put($key, 'completed', now()->addMinutes(30));
+
+            return $response;
+        } catch (ValidationException $e) {
+            // Call sites validate before mutation or inside a transaction.
+            Cache::forget($key);
+            throw $e;
+        }
+        // Exception tidak dikenal: klaim pending dipertahankan.
     }
 
     public static function webRelease(Request $request, string $scope): void
