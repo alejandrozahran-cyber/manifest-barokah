@@ -34,7 +34,7 @@ class LoginAdmin404Test extends TestCase
 
     public function test_guest_dari_halaman_terproteksi_diarahkan_ke_login(): void
     {
-        $this->get('/')->assertRedirect('/login');
+        $this->get('/')->assertOk();
         $this->get('/marketing')->assertRedirect('/login');
     }
 

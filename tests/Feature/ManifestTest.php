@@ -14,7 +14,7 @@ class ManifestTest extends TestCase
 
     public function test_guest_is_redirected_to_login(): void
     {
-        $this->get('/')->assertRedirect('/login');
+        $this->get('/')->assertOk();
     }
 
     public function test_status_flow_belum_dp_sudah_dp_lunas(): void

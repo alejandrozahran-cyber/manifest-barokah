@@ -6,7 +6,6 @@ use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\ContentIdeaController;
-use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExpenseReceiptController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\GuidebookController;
@@ -22,6 +21,7 @@ use App\Http\Controllers\ParticipantController;
 use App\Http\Controllers\ParticipantImportController;
 use App\Http\Controllers\ParticipantNoteController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PublicSiteController;
 use App\Http\Controllers\ReminderController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SearchController;
@@ -34,7 +34,21 @@ use App\Http\Controllers\TourPackageController;
 use App\Http\Controllers\TrashController;
 use App\Http\Controllers\TripController;
 use App\Http\Controllers\VendorPriceController;
+use App\Support\PublicSite;
 use Illuminate\Support\Facades\Route;
+
+// Fixed public information only; no participant/admin records are exposed.
+Route::get('/', [PublicSiteController::class, 'home'])->middleware('password.changed')->name('dashboard');
+foreach (array_keys(PublicSite::pages()) as $publicPath) {
+    if ($publicPath !== '/') {
+        Route::get($publicPath, [PublicSiteController::class, 'page']);
+    }
+}
+Route::get('/sitemap.xml', [PublicSiteController::class, 'sitemap']);
+Route::get('/llms.txt', [PublicSiteController::class, 'llms']);
+Route::get('/.well-known/mcp/server-card.json', [PublicSiteController::class, 'card']);
+Route::post('/mcp', [PublicSiteController::class, 'mcp'])
+    ->middleware('throttle:60,1');
 
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 // Akun tour leader + owner bersifat permanen (username +
@@ -88,7 +102,6 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log.index');
         // Beranda operasional = Dashboard ringkasan; Daftar Trip
         // halaman sendiri supaya login tidak langsung masuk daftar.
-        Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
         Route::get('/daftar-trip', [TripController::class, 'index'])->name('trips.index');
         // Buat Paket: AI wisata + kalkulator harga + database Harga Vendor.
         Route::get('/buat-paket', [TourPackageController::class, 'index'])->name('packages.index');
@@ -146,7 +159,6 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::post('/participants/{participant}/pay-off', [PaymentController::class, 'payOff'])->name('payments.payOff');
         Route::delete('/payments/{payment}', [PaymentController::class, 'destroy'])->name('payments.destroy');
 
-        Route::get('/invoice-dashboard', [InvoiceDashboardController::class, 'index'])->name('invoices.dashboard');
         Route::get('/participants/{participant}/invoice', [InvoiceController::class, 'show'])->name('participants.invoice');
         Route::post('/participants/{participant}/invoice/terbitkan', [InvoiceController::class, 'issue'])->name('participants.invoice.issue');
         Route::put('/participants/{participant}/invoice', [InvoiceController::class, 'update'])->name('participants.invoice.update');
@@ -178,6 +190,7 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::post('/invoice-advance/receipts', [TempleController::class, 'receiptStore'])->name('invoices.advance.receipts.store');
         Route::get('/invoice-advance/receipts/{receipt}', [TempleController::class, 'receiptShow'])->name('invoices.advance.receipts.show');
         Route::delete('/invoice-advance/receipts/{receipt}', [TempleController::class, 'receiptDestroy'])->name('invoices.advance.receipts.destroy');
+        Route::get('/invoice-dashboard', [InvoiceDashboardController::class, 'index'])->name('invoices.dashboard');
         Route::get('/invoice-advance', [ManualInvoiceController::class, 'index'])->name('invoices.advance.index');
         Route::get('/invoice-advance/buat', [ManualInvoiceController::class, 'create'])->name('invoices.advance.create');
         Route::post('/invoice-advance', [ManualInvoiceController::class, 'store'])->name('invoices.advance.store');

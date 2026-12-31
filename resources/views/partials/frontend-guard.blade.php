@@ -543,7 +543,7 @@
   function normalizeMoney(value) {
     var text = String(value == null ? '' : value).trim().replace(/^rp\.?\s*/i, '');
     if (text === '') return '';
-    var m = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,0+)?$/.exec(text);
+    var m = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,0{1,2})?$/.exec(text);
     if (!m) return text;
     return m[1].replace(/\./g, '').replace(/^0+(?=\d)/, '');
   }

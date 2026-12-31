@@ -56,7 +56,7 @@ String _kunciKirimLaporan() {
 int? parseNominalTl(String value) {
   final text = value.trim().replaceFirst(
       RegExp(r'^Rp\.?\s*', caseSensitive: false), '');
-  final match = RegExp(r'^(\d{1,3}(?:\.\d{3})+|\d+)(?:,0+)?$')
+  final match = RegExp(r'^(\d{1,3}(?:\.\d{3})+|\d+)(?:,0{1,2})?$')
       .firstMatch(text);
   if (match == null || match.end != text.length) return null;
   final nominal = int.tryParse(match.group(1)!.replaceAll('.', ''));

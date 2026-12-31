@@ -266,7 +266,7 @@
     var text = String(value == null ? '' : value).trim()
       .replace(/^rp\.?\s*/i, '');
     if (text === '') return 0n;
-    var m = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(0+))?$/.exec(text);
+    var m = /^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(0{1,2}))?$/.exec(text);
     return m ? BigInt(m[1].replace(/\./g, '')) : null;
   }
   function percentOf(base, percentRaw) {

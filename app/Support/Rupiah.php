@@ -11,6 +11,7 @@ class Rupiah
 
     /**
      * Kanoniskan hanya format rupiah yang tidak ambigu, tanpa float.
+     * Sufiks desimal nol maksimal dua digit; 50,000 ambigu dan ditolak.
      * Input lain tetap utuh agar validator integer/min/max menolaknya.
      */
     public static function canonicalInput(mixed $value): mixed
@@ -19,7 +20,7 @@ class Rupiah
             return $value;
         }
         $text = preg_replace('/^Rp\.?\s*/i', '', trim($value));
-        if (! preg_match('/\A(\d{1,3}(?:\.\d{3})+|\d+)(?:,0+)?\z/D', $text, $match)) {
+        if (! preg_match('/\A(\d{1,3}(?:\.\d{3})+|\d+)(?:,0{1,2})?\z/D', $text, $match)) {
             return $value;
         }
 

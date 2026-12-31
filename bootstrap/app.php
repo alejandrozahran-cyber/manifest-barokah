@@ -21,6 +21,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Only the stateless public read-only JSON-RPC endpoint is CSRF-exempt.
+        $middleware->preventRequestForgery(except: ['mcp']);
         $middleware->append(SecurityHeaders::class);
         $middleware->append(SanitizeScalarQuery::class);
         // Proxy HANYA dipercaya bila IP-nya didaftarkan eksplisit di

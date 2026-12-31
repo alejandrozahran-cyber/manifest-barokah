@@ -16242,7 +16242,7 @@ int angkaDari(String teks) {
     final v = int.tryParse(t.replaceAll('.', '')) ?? 0;
     return negatif ? -v : v;
   }
-  final desimalNol = RegExp(r'^(\d+)[.,]0+$').firstMatch(t);
+  final desimalNol = RegExp(r'^(\d+)[.,]0{1,2}$').firstMatch(t);
   if (desimalNol != null) {
     final v = int.tryParse(desimalNol.group(1)!) ?? 0;
     return negatif ? -v : v;
@@ -16257,7 +16257,7 @@ String? pesanAngkaTidakValid(String label, String teks,
   final t = teks.trim();
   if (t.isEmpty) return null;
   final bersih = t.replaceAll(' ', '').replaceAll('Rp', '');
-  final pola = RegExp(r'^[+-]?(\d+|\d{1,3}(\.\d{3})+|\d+[.,]0+)$');
+  final pola = RegExp(r'^[+-]?(\d+|\d{1,3}(\.\d{3})+|\d+[.,]0{1,2})$');
   if (!pola.hasMatch(bersih)) {
     return '$label "$t" tidak valid. Isi angka utuh saja, mis. 150000 '
         'atau 150.000 (tanpa desimal seperti 1,5).';
