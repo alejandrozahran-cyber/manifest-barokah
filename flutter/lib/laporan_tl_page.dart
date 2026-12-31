@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
@@ -39,6 +40,16 @@ typedef LaporanUpload = Future<dynamic> Function(
   required Uint8List fileBytes,
   required String filename,
 });
+
+// One key per form instance, including retries after timeouts. The
+// server compares the full payload, including receipt bytes, and never
+// executes an ambiguous retry twice with this key.
+String _kunciKirimLaporan() {
+  final random = Random.secure();
+  final value = List.generate(
+      16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  return 'tl-$value';
+}
 
 const _azure = Color(0xFF00AAFF);
 const _ink = Color(0xFF12242E);
@@ -476,6 +487,7 @@ class _FormLaporanPage extends StatefulWidget {
 class _FormLaporanPageState extends State<_FormLaporanPage> {
   late DateTime _tanggal;
   final _trip = TextEditingController();
+  final _kunciKirim = _kunciKirimLaporan();
   bool _sibuk = false;
   String? _error;
 
@@ -494,6 +506,7 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
   }
 
   Future<void> _simpan() async {
+    if (_sibuk) return;
     if (_trip.text.trim().isEmpty) {
       setState(() => _error = 'Nama trip wajib diisi.');
       return;
@@ -513,6 +526,7 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
       final body = {
         'report_date': _isoTanggal(_tanggal),
         'trip_name': _trip.text.trim(),
+        'idempotency_key': _kunciKirim,
         if (tripId != null) 'trip_id': tripId,
       };
       if (widget.laporan == null) {
@@ -1066,6 +1080,7 @@ class _FormPengeluaranSheet extends StatefulWidget {
 class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
   final _keterangan = TextEditingController();
   final _nominal = TextEditingController();
+  final _kunciKirim = _kunciKirimLaporan();
   late DateTime _tanggal;
   XFile? _struk;
   Uint8List? _strukBytes;
@@ -1151,6 +1166,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
             'description': _keterangan.text.trim(),
             'amount': '$nominal',
             'expense_date': _isoTanggal(_tanggal),
+            'idempotency_key': _kunciKirim,
           },
           fileField: 'receipt',
           fileBytes: _strukBytes!,
@@ -1161,6 +1177,7 @@ class _FormPengeluaranSheetState extends State<_FormPengeluaranSheet> {
           'description': _keterangan.text.trim(),
           'amount': nominal,
           'expense_date': _isoTanggal(_tanggal),
+          'idempotency_key': _kunciKirim,
         });
       }
       if (mounted) Navigator.pop(context, true);

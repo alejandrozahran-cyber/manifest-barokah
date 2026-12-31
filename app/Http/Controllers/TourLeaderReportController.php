@@ -5,11 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\TourLeaderReport;
 use App\Models\Trip;
 use App\Models\TripExpense;
+use App\Support\Idempotency;
 use App\Support\Rupiah;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 /**
@@ -92,10 +95,12 @@ class TourLeaderReportController extends Controller
     {
         abort_unless($request->user()->isTourLeader(), 403,
             'Hanya tour leader yang membuat laporan trip mandiri.');
-        $report = TourLeaderReport::create(
-            $this->validatedReport($request)
-            + ['user_id' => $request->user()->id]
-        );
+        $data = $this->validatedReport($request);
+        if (Idempotency::webDuplicate($request, 'tl.report.store')) {
+            return redirect()->route('tour-leader-reports.index')
+                ->with('error', 'Kiriman laporan yang sama sedang diproses atau sudah diterima. Periksa daftar laporan sebelum mengirim ulang.');
+        }
+        $report = TourLeaderReport::create($data + ['user_id' => $request->user()->id]);
 
         return redirect()->route('tour-leader-reports.show', $report)
             ->with('success', 'Kepala laporan dibuat. Sekarang tambahkan pengeluaran + foto struknya.');
@@ -139,10 +144,7 @@ class TourLeaderReportController extends Controller
     public function destroy(Request $request, TourLeaderReport $report): RedirectResponse
     {
         $this->assertCanEdit($request, $report);
-        foreach ($report->expenses as $expense) {
-            $expense->deleteReceiptFile();
-        }
-        $report->delete(); // item biaya ikut cascade
+        $this->deleteReportWithReceipts($report);
 
         return redirect()->route('tour-leader-reports.index')
             ->with('success', 'Laporan dihapus.');
@@ -151,7 +153,20 @@ class TourLeaderReportController extends Controller
     public function storeExpense(Request $request, TourLeaderReport $report): RedirectResponse
     {
         $this->assertCanEdit($request, $report);
-        $expense = $this->createExpense($request, $report);
+        $scope = 'tl.report.expense.store.'.$report->id;
+        if (Idempotency::webDuplicate($request, $scope)) {
+            return redirect()->route('tour-leader-reports.show', $report)
+                ->with('error', 'Kiriman pengeluaran yang sama sedang diproses atau sudah diterima. Periksa daftar pengeluaran sebelum mengirim ulang.');
+        }
+        try {
+            $expense = $this->createExpense($request, $report);
+        } catch (ValidationException $e) {
+            // Explicit validation failure cannot have inserted an expense.
+            Idempotency::webRelease($request, $scope);
+            throw $e;
+        }
+        // Retain the claim on unexpected errors: the insert may already have
+        // committed even if the response was not delivered.
 
         return back()->with('success',
             'Biaya '.$expense->category.' '.Rupiah::format($expense->amount).' tercatat.');
@@ -162,8 +177,7 @@ class TourLeaderReportController extends Controller
     ): RedirectResponse {
         $this->assertCanEdit($request, $report);
         abort_unless($expense->report_id === $report->id, 404);
-        $expense->deleteReceiptFile();
-        $expense->delete();
+        $this->deleteExpenseWithReceipt($report, $expense);
 
         return back()->with('success', 'Item biaya dihapus.');
     }
@@ -241,10 +255,7 @@ class TourLeaderReportController extends Controller
     public function apiDestroy(Request $request, TourLeaderReport $report): JsonResponse
     {
         $this->assertCanEdit($request, $report);
-        foreach ($report->expenses as $expense) {
-            $expense->deleteReceiptFile();
-        }
-        $report->delete();
+        $this->deleteReportWithReceipts($report);
 
         return response()->json(['ok' => true]);
     }
@@ -266,12 +277,33 @@ class TourLeaderReportController extends Controller
         $this->assertCanEdit($request, $report);
         abort_unless($expense->report_id === $report->id, 404);
         $data = $this->validatedExpense($request, $report);
-        if ($request->hasFile('receipt')) {
-            $expense->deleteReceiptFile();
-            $data['receipt_path'] = TripExpense::storeReceipt($request->file('receipt'));
-        }
         unset($data['receipt']);
-        $expense->update($data);
+        $replacement = $request->hasFile('receipt')
+            ? TripExpense::storeReceipt($request->file('receipt'))
+            : null;
+        try {
+            $expense = DB::transaction(function () use ($report, $expense, $data, $replacement) {
+                TourLeaderReport::whereKey($report->id)->lockForUpdate()->firstOrFail();
+                $locked = TripExpense::whereKey($expense->id)
+                    ->where('report_id', $report->id)->lockForUpdate()->firstOrFail();
+                $oldPath = $locked->receipt_path;
+                if ($replacement !== null) {
+                    $data['receipt_path'] = $replacement;
+                }
+                if (! $locked->update($data)) {
+                    throw new \RuntimeException('Pengeluaran tidak tersimpan.');
+                }
+                if ($replacement !== null) {
+                    DB::afterCommit(fn () => $this->discardReceiptIfUnreferenced($oldPath));
+                }
+
+                return $locked;
+            });
+        } catch (\Throwable $e) {
+            // Never delete a replacement already referenced by a committed row.
+            $this->discardReceiptIfUnreferenced($replacement);
+            throw $e;
+        }
 
         return response()->json([
             'data' => $this->expensePayload($expense->fresh()->load('user')),
@@ -284,8 +316,7 @@ class TourLeaderReportController extends Controller
     ): JsonResponse {
         $this->assertCanEdit($request, $report);
         abort_unless($expense->report_id === $report->id, 404);
-        $expense->deleteReceiptFile();
-        $expense->delete();
+        $this->deleteExpenseWithReceipt($report, $expense);
 
         return response()->json([
             'ok' => true, 'report_total' => $report->total(),
@@ -447,9 +478,64 @@ class TourLeaderReportController extends Controller
         if ($request->hasFile('receipt')) {
             $expense->receipt_path = TripExpense::storeReceipt($request->file('receipt'));
         }
-        $expense->save();
+        try {
+            DB::transaction(function () use ($report, $expense) {
+                TourLeaderReport::whereKey($report->id)->lockForUpdate()->firstOrFail();
+                if (! $expense->save()) {
+                    throw new \RuntimeException('Pengeluaran tidak tersimpan.');
+                }
+            });
+        } catch (\Throwable $e) {
+            $this->discardReceiptIfUnreferenced($expense->receipt_path);
+            throw $e;
+        }
 
         return $expense;
+    }
+
+    private function deleteReportWithReceipts(TourLeaderReport $report): void
+    {
+        DB::transaction(function () use ($report) {
+            $locked = TourLeaderReport::whereKey($report->id)->lockForUpdate()->firstOrFail();
+            $paths = $locked->expenses()->lockForUpdate()->pluck('receipt_path')->all();
+            if (! $locked->delete()) {
+                throw new \RuntimeException('Laporan tidak terhapus.');
+            }
+            DB::afterCommit(function () use ($paths) {
+                foreach ($paths as $path) {
+                    $this->discardReceiptIfUnreferenced($path);
+                }
+            });
+        });
+    }
+
+    private function deleteExpenseWithReceipt(TourLeaderReport $report, TripExpense $expense): void
+    {
+        DB::transaction(function () use ($report, $expense) {
+            TourLeaderReport::whereKey($report->id)->lockForUpdate()->firstOrFail();
+            $locked = TripExpense::whereKey($expense->id)
+                ->where('report_id', $report->id)->lockForUpdate()->firstOrFail();
+            $path = $locked->receipt_path;
+            if (! $locked->delete()) {
+                throw new \RuntimeException('Pengeluaran tidak terhapus.');
+            }
+            DB::afterCommit(fn () => $this->discardReceiptIfUnreferenced($path));
+        });
+    }
+
+    /** Keep proof if commit status cannot be checked; an orphan is safer than data loss. */
+    private function discardReceiptIfUnreferenced(?string $path): void
+    {
+        if ($path === null) {
+            return;
+        }
+        try {
+            if (! TripExpense::where('receipt_path', $path)->exists()) {
+                (new TripExpense(['receipt_path' => $path]))->deleteReceiptFile();
+            }
+        } catch (\Throwable) {
+            Log::warning('Pembersihan foto struk ditunda karena status file belum dapat dipastikan.');
+        }
     }
 
     /**

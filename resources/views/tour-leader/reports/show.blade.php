@@ -37,6 +37,7 @@
     <form method="POST" enctype="multipart/form-data"
           action="{{ route('tour-leader-reports.expenses.store', $report) }}">
         @csrf
+        <input type="hidden" name="_idem" value="{{ old('_idem', \Illuminate\Support\Str::random(32)) }}">
         <label for="description">Keterangan pengeluaran</label>
         <input id="description" name="description" required maxlength="255"
                value="{{ old('description') }}" placeholder="cth. parkir bus / tol / BBM">

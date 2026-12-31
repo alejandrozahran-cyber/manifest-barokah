@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:barokah_manifest/laporan_tl_page.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
@@ -14,6 +15,7 @@ void main() {
     );
     final sumber = <ImageSource>[];
     final jalurUnduh = <String>[];
+    final kirimanPengeluaran = <Map<String, dynamic>>[];
     final laporan = <String, dynamic>{
       'id': 7,
       'trip_name': 'AUDIT-TEST',
@@ -41,7 +43,13 @@ void main() {
                 'data': [laporan],
                 'can_create': true,
               },
-        post: (path, body) async => <String, dynamic>{},
+        post: (path, body) async {
+          kirimanPengeluaran.add(Map<String, dynamic>.from(body));
+          if (kirimanPengeluaran.length == 1) {
+            throw StateError('koneksi putus setelah server menerima');
+          }
+          return <String, dynamic>{};
+        },
         put: (path, body) async => <String, dynamic>{},
         delete: (path) async => <String, dynamic>{},
         upload: (path,
@@ -98,5 +106,28 @@ void main() {
     expect(find.text('📷 Ambil Foto Struk'), findsOneWidget);
     // Rebuild form tidak memicu ulang unduhan foto privat di halaman detail.
     expect(jalurUnduh, ['/api/expenses/11/receipt']);
+
+    final nominal = find.byWidgetPredicate((w) =>
+        w is CupertinoTextField && w.placeholder == 'cth. 50000');
+    final keterangan = find.byWidgetPredicate((w) =>
+        w is CupertinoTextField &&
+        w.placeholder == 'cth. parkir bus / tol / BBM');
+    await tester.ensureVisible(nominal);
+    await tester.enterText(nominal, '10000');
+    await tester.ensureVisible(keterangan);
+    await tester.enterText(keterangan, 'AUDIT-TEST parkir');
+    final simpan = find.text('＋ Tambah Pengeluaran').last;
+    await tester.ensureVisible(simpan);
+    await tester.tap(simpan);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Gagal menyimpan pengeluaran'), findsOneWidget);
+    await tester.ensureVisible(simpan);
+    await tester.tap(simpan);
+    await tester.pumpAndSettle();
+    expect(kirimanPengeluaran, hasLength(2));
+    final pertama = kirimanPengeluaran.first['idempotency_key'];
+    expect(pertama, isA<String>());
+    expect((pertama as String).isNotEmpty, isTrue);
+    expect(kirimanPengeluaran.last, kirimanPengeluaran.first);
   });
 }
