@@ -11,6 +11,7 @@ use App\Support\PackageCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Buat Paket + Elena Travel ✈️ untuk aplikasi Flutter.
@@ -128,10 +129,56 @@ class TourPackageController extends WebTourPackageController
             return $this->exportBlocked($package, 'Export PDF diblokir');
         }
 
+        $native = request()->boolean('native');
+
         return response(view('packages.print', [
             'package' => $package,
             'calc' => PackageCalculator::forPackage($package),
-        ]))->header('Content-Type', 'text/html; charset=utf-8');
+            'nativePrint' => $native,
+            // Android PrintManager receives only local, self-contained
+            // authenticated HTML; no browser cookies or Bearer token
+            // are placed inside the document.
+            'nativePromoUri' => $native ? $this->nativePromoUri($package) : null,
+        ]))->header('Content-Type', 'text/html; charset=utf-8')
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    /**
+     * Embed the same package-specific promo image as the web print view.
+     * Never embed remote URLs or look up any other package's image.
+     * Missing/invalid legacy images are disclosed in the printable view.
+     */
+    private function nativePromoUri(TourPackage $package): ?string
+    {
+        $path = (string) $package->promo_image_path;
+        if ($path === '' || str_contains($path, '..') || str_contains($path, "\0")) {
+            return null;
+        }
+        foreach (['local', 'public'] as $disk) {
+            $storage = Storage::disk($disk);
+            try {
+                if (! $storage->exists($path) || $storage->size($path) > 8 * 1024 * 1024) {
+                    continue;
+                }
+                $bytes = $storage->get($path);
+                if (! is_string($bytes) || strlen($bytes) > 8 * 1024 * 1024) {
+                    continue;
+                }
+                $info = @getimagesizefromstring($bytes);
+                $mime = $info['mime'] ?? null;
+                if (! $info || ! in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)
+                    || $info[0] < 1 || $info[1] < 1 || $info[0] > 8192 || $info[1] > 8192) {
+                    continue;
+                }
+
+                return 'data:'.$mime.';base64,'.base64_encode($bytes);
+            } catch (\Throwable) {
+                // A prior image may have been replaced concurrently.
+                // Preserve the proposal without silently hiding the error.
+            }
+        }
+
+        return null;
     }
 
     /** Teks WA sama ketatnya dengan web: harga basi/belum verif = 422. */
@@ -250,6 +297,7 @@ class TourPackageController extends WebTourPackageController
                 'notes' => $package->notes,
                 'ai_messages' => $package->ai_messages ?? [],
                 'ai_configured' => AiPackageAssistant::configured(),
+                'ai_image_configured' => AiPackageAssistant::providers()['gemini'] !== [],
                 'advisor' => PackageAdvisor::analyze($package, $calc),
             ];
         }

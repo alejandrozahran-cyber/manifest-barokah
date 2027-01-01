@@ -431,12 +431,44 @@ Widget halamanLaporanTl({bool dariTab = false}) => LaporanTlPage(
 /// untuk tampilan; server menegakkan akses di API.
 ParitasApi apiParitas() => ParitasApi(
       get: ApiClient.get,
-      post: (path, body) => ApiClient.post(path, body),
+      post: (path, body) => ApiClient.post(path, body,
+          timeout: RegExp(r'^/api/packages/\d+/ai-image$').hasMatch(path)
+              ? const Duration(seconds: 100) : null),
       put: (path, body) => ApiClient.put(path, body),
       delete: (path) => ApiClient.delete(path),
       bukaLink: bukaLinkEksternal,
+      simpanPanduan: ApiClient.simpanPanduan,
+      cetak: cetakDokumenParitas,
+      unduh: ApiClient.downloadParitas,
+      bagikanBerkas: bagikanBerkasParitas,
       peran: peranPengguna,
     );
+
+/// Native Android print preview: only a successfully authenticated, bounded
+/// HTML response is passed to Android. No token/browser URL is transferred.
+Future<void> cetakDokumenParitas(String path, String namaDokumen) async {
+  final bytes = await ApiClient.downloadParitas(path);
+  final html = utf8.decode(bytes);
+  final trimmed = html.trimLeft();
+  final awal = trimmed.substring(0, math.min(trimmed.length, 20)).toLowerCase();
+  if (!awal.startsWith('<!doctype html') && !awal.startsWith('<html')) {
+    throw const ApiException('Dokumen cetak dari server tidak valid.');
+  }
+  await const MethodChannel('id.barokahtour.barokah_manifest/print')
+      .invokeMethod<void>('html', {'html': html, 'name': namaDokumen});
+}
+
+/// Shares bytes selected by staff through the native system share dialog.
+Future<void> bagikanBerkasParitas(
+    Uint8List bytes, String namaFile, String mimeType) async {
+  if (bytes.isEmpty) throw const ApiException('Berkas dari server kosong.');
+  final result = await SharePlus.instance.share(ShareParams(files: [
+    XFile.fromData(bytes, name: namaFile, mimeType: mimeType),
+  ], fileNameOverrides: [namaFile]));
+  if (result.status == ShareResultStatus.unavailable) {
+    throw const ApiException('Menu berbagi tidak tersedia di perangkat ini.');
+  }
+}
 
 /// Terapkan role dari payload user server. Role hilang/tidak
 /// dikenal ME-RESET peran lama (bukan memakai sisa akun sebelumnya)
@@ -1107,8 +1139,8 @@ class ApiClient {
           {String? idempotencyKey}) =>
       _kirim('PUT', path, body, idempotencyKey);
   static Future<dynamic> post(String path, Map<String, dynamic> body,
-          {String? idempotencyKey}) =>
-      _kirim('POST', path, body, idempotencyKey);
+          {String? idempotencyKey, Duration? timeout}) =>
+      _kirim('POST', path, body, idempotencyKey, timeout);
   static Future<dynamic> delete(String path,
           {String? idempotencyKey, Map<String, dynamic>? body}) =>
       _kirim('DELETE', path, body, idempotencyKey);
@@ -1141,6 +1173,53 @@ class ApiClient {
       throw e;
     }
     return r.bodyBytes;
+  }
+
+  /// Native exports: reject redirects and cap streaming bytes. The Bearer
+  /// credential stays on the locked API host, never in document HTML/URL.
+  static Future<Uint8List> downloadParitas(String path) async {
+    if (!path.startsWith('/api/')) {
+      throw const ApiException('Alamat unduhan bukan API Manifest.');
+    }
+    const maks = 24 * 1024 * 1024;
+    final client = http.Client();
+    try {
+      final req = http.Request('GET', _uri(path))
+        ..followRedirects = false
+        ..headers.addAll(await _headers());
+      final response = await client.send(req).timeout(const Duration(seconds: 60));
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        throw const ApiException('Pengalihan unduhan tidak diizinkan.');
+      }
+      if ((response.contentLength ?? 0) > maks) {
+        throw const ApiException('Berkas terlalu besar (maksimal 24 MB).');
+      }
+      final buffer = BytesBuilder(copy: false);
+      await for (final chunk in response.stream.timeout(const Duration(seconds: 60))) {
+        if (buffer.length + chunk.length > maks) {
+          throw const ApiException('Berkas terlalu besar (maksimal 24 MB).');
+        }
+        buffer.add(chunk);
+      }
+      final data = buffer.takeBytes();
+      if (response.statusCode >= 400) {
+        final r = http.Response.bytes(data, response.statusCode, headers: response.headers);
+        final e = ApiException(_pesanError(r), statusCode: r.statusCode,
+            errors: _errorFields(r));
+        if (e.unauthorized) unawaited(paksaKeLogin());
+        throw e;
+      }
+      if (data.isEmpty) throw const ApiException('Berkas dari server kosong.');
+      return data;
+    } on TimeoutException {
+      throw const ApiException('Unduhan timeout. Coba lagi saat koneksi stabil.', jaringan: true);
+    } on SocketException {
+      throw const ApiException('Tidak bisa terhubung ke server.', jaringan: true);
+    } on http.ClientException {
+      throw const ApiException('Tidak bisa mengunduh dari server.', jaringan: true);
+    } finally {
+      client.close();
+    }
   }
 
   /// Unduh file besar (backup) secara STREAMING ke file lokal: isi
@@ -1197,6 +1276,98 @@ class ApiClient {
           jaringan: true);
     } finally {
       client.close();
+    }
+  }
+
+  /// Simpan Buku Panduan: nested JSON jika tanpa foto, atau multipart
+  /// POST + _method=PUT untuk PHP bila ada foto. Seluruh foto satu
+  /// kiriman; kunci idempotency stabil pada retry payload yang sama.
+  static Future<dynamic> simpanPanduan(
+    String path,
+    bool edit,
+    Map<String, dynamic> body,
+    List<GuidebookUpload> files,
+  ) async {
+    if (!RegExp(r'^/api/guidebooks(?:/[1-9][0-9]*)?$').hasMatch(path) ||
+        edit != (path != '/api/guidebooks')) {
+      throw const ApiException('Alamat buku panduan tidak valid.');
+    }
+    final validField = RegExp(r'^(?:cover_photo_[12]|bus_photo|hotel_photo|crew_photos\[[0-5]\])$');
+    if (files.length > 10 ||
+        files.map((f) => f.field).toSet().length != files.length ||
+        files.any((f) => !validField.hasMatch(f.field) || f.bytes.isEmpty ||
+            f.bytes.length > 5 * 1024 * 1024) ||
+        files.fold<int>(0, (n, f) => n + f.bytes.length) > 16 * 1024 * 1024) {
+      throw const ApiException('Foto buku panduan melampaui batas atau tidak valid.');
+    }
+    void pastikanTersimpan(dynamic hasil) {
+      final id = angkaDari(isiParitas(hasil), ['id']);
+      if (id <= 0 || (edit && path != '/api/guidebooks/$id')) {
+        throw const ApiException('Simpan belum terkonfirmasi. Periksa daftar panduan sebelum mencoba lagi.');
+      }
+    }
+    // Campurkan sidik foto, bukan byte foto, ke registry kunci retry.
+    final identitas = {
+      'path': path,
+      'edit': edit,
+      'body': body,
+      'files': [
+        for (final f in files)
+          [f.field, f.filename, sidikBytes(f.bytes)],
+      ],
+    };
+    final kunci = kunciIdempotencyStabil('guidebook', identitas);
+    if (files.isEmpty) {
+      final hasil = edit
+          ? await put(path, body, idempotencyKey: kunci)
+          : await post(path, body, idempotencyKey: kunci);
+      pastikanTersimpan(hasil);
+      lupakanKunciIdempotency('guidebook', identitas);
+      return hasil;
+    }
+    http.Response r;
+    try {
+      final token = await TokenStore.read();
+      final req = http.MultipartRequest('POST', _uri(path))
+        ..headers['Accept'] = 'application/json'
+        ..headers['Idempotency-Key'] = kunci
+        ..followRedirects = false
+        ..fields.addAll(guidebookMultipartFields(body, edit: edit));
+      if (token.isNotEmpty) {
+        req.headers['Authorization'] = 'Bearer $token';
+      }
+      for (final file in files) {
+        req.files.add(http.MultipartFile.fromBytes(
+          file.field, file.bytes, filename: file.filename,
+        ));
+      }
+      final streamed = await req.send().timeout(const Duration(seconds: 90));
+      r = await http.Response.fromStream(streamed)
+          .timeout(const Duration(seconds: 90));
+    } on TimeoutException {
+      throw const ApiException('Upload timeout. Periksa koneksi, lalu coba lagi.',
+          jaringan: true);
+    } on SocketException {
+      throw const ApiException('Tidak bisa terhubung ke server.', jaringan: true);
+    } on http.ClientException {
+      throw const ApiException('Tidak bisa terhubung ke server.', jaringan: true);
+    }
+    if (r.statusCode < 200 || r.statusCode >= 300) {
+      final e = ApiException(_pesanError(r),
+          statusCode: r.statusCode, errors: _errorFields(r));
+      if (e.unauthorized) unawaited(paksaKeLogin());
+      throw e;
+    }
+    try {
+      final hasil = jsonDecode(r.body);
+      pastikanTersimpan(hasil);
+      lupakanKunciIdempotency('guidebook', identitas);
+      return hasil;
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException('Jawaban simpan tidak terbaca. Periksa daftar panduan.',
+          statusCode: r.statusCode);
     }
   }
 
@@ -14059,6 +14230,24 @@ bool strategiAdaIsi(Map<String, dynamic> s) {
   return false;
 }
 
+/// CSV resmi dari backend: jangan membangun ulang dari kalender/cache HP.
+Future<void> exportCsvMarketing(
+  String month, {
+  required Future<Uint8List> Function(String path) unduh,
+  required Future<void> Function(Uint8List, String, String) bagikan,
+}) async {
+  if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(month)) {
+    throw const ApiException('Periode laporan tidak valid.');
+  }
+  final bytes = await unduh('/api/marketing/report.csv?month=$month');
+  final header = utf8.encode('\uFEFF"Laporan Digital Marketing Barokah Tour Indonesia",');
+  if (bytes.length < header.length ||
+      !Iterable<int>.generate(header.length).every((i) => bytes[i] == header[i])) {
+    throw const ApiException('CSV laporan dari server tidak valid.');
+  }
+  await bagikan(bytes, 'laporan-marketing-$month.csv', 'text/csv');
+}
+
 class MarketingPage extends StatefulWidget {
   const MarketingPage({super.key});
   @override
@@ -14066,6 +14255,84 @@ class MarketingPage extends StatefulWidget {
 }
 class _MarketingPageState extends State<MarketingPage> {
   String tab = 'Konten';
+  String get _bulanIni => tanggalIso(hariIniWib()).substring(0, 7);
+  String? _bulanPilihan;
+  String get _bulan => _bulanPilihan ?? _bulanIni;
+  Map<String, dynamic>? _laporanPilihan;
+  Map<String, dynamic> get _laporan => _laporanPilihan?['month'] == _bulan
+      ? _laporanPilihan!
+      : (liveMarketingReport['month'] == _bulan ? liveMarketingReport : {});
+  bool _memuatLaporan = false;
+  bool _exporting = false;
+  String? _gagalLaporan;
+  int _generasiLaporan = 0;
+  Future<void> _muatLaporan(String month) async {
+    final generasi = ++_generasiLaporan;
+    setState(() {
+      _bulanPilihan = month;
+      _laporanPilihan = null;
+      _memuatLaporan = true;
+      _gagalLaporan = null;
+    });
+    try {
+      final data = await ApiClient.get('/api/marketing/report?month=$month');
+      if (data is! Map || data['month'] != month) {
+        throw const ApiException('Periode laporan dari server tidak sesuai.');
+      }
+      if (!mounted || generasi != _generasiLaporan) return;
+      setState(() => _laporanPilihan = Map<String, dynamic>.from(data));
+    } catch (e) {
+      if (!mounted || generasi != _generasiLaporan) return;
+      setState(() => _gagalLaporan = 'Laporan belum dapat dimuat. Coba lagi.');
+    } finally {
+      if (mounted && generasi == _generasiLaporan) {
+        setState(() => _memuatLaporan = false);
+      }
+    }
+  }
+
+  void _geserBulan(int delta) {
+    final parts = _bulan.split('-').map(int.parse).toList();
+    final next = DateTime(parts[0], parts[1] + delta, 1);
+    _muatLaporan(tanggalIso(next).substring(0, 7));
+  }
+
+  Future<void> _exportLaporan({required bool csv}) async {
+    if (_exporting) return;
+    final month = _bulan;
+    setState(() => _exporting = true);
+    try {
+      final tokenAwal = await TokenStore.read();
+      Future<void> cekAkun() async {
+        if (!mounted || tokenAwal.isEmpty || await TokenStore.read() != tokenAwal ||
+            (!hanyaMarketing && !hanyaOwner)) {
+          throw const ApiException('Akun berubah. Unduhan dibatalkan.');
+        }
+      }
+      if (csv) {
+        await exportCsvMarketing(month,
+          unduh: ApiClient.downloadParitas,
+          bagikan: (data, filename, mime) async {
+            await cekAkun();
+            await bagikanBerkasParitas(data, filename, mime);
+          });
+      } else {
+        final data = await ApiClient.get('/api/marketing/report?month=$month');
+        if (data is! Map || data['month'] != month || data['text'] is! String) {
+          throw const ApiException('Laporan dari server tidak valid.');
+        }
+        await cekAkun();
+        await bagikanBerkasParitas(
+          buatPdfTeks('LAPORAN DIGITAL MARKETING', (data['text'] as String).split('\n')),
+          'laporan-marketing-$month.pdf', 'application/pdf');
+      }
+    } catch (e) {
+      if (mounted) _info(context, 'Gagal menyiapkan laporan: $e');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   bool _hariIni(DateTime? d) {
     if (d == null) return false;
     final kini = hariIniWib();
@@ -14434,12 +14701,10 @@ class _MarketingPageState extends State<MarketingPage> {
   }
 
   Widget _tabLaporan(int terposting) {
-    // Angka laporan dari report server bila ada (M1), bukan hitung
-    // ulang daftar lokal yang bisa tidak lengkap.
-    final kpi = _kpi;
-    final views = kpi.views;
-    final engagement = kpi.engagement;
-    final follower = kpi.followerBaru;
+    final r = _laporan;
+    final kpi = ringkasanKpiMarketing(r,
+      terpostingLokal: 0, viewsLokal: 0, engagementLokal: 0, followerLokal: 0);
+    String nilai(String key) => r[key] == null ? '—' : _teks(r[key]);
     Widget baris(String label, String nilai) => Padding(
           padding: const EdgeInsets.only(top: 10),
           // Label Expanded + jarak tetap: nilai besar tidak nempel label
@@ -14457,49 +14722,66 @@ class _MarketingPageState extends State<MarketingPage> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
       child: Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Laporan Bulan Ini', style: cardTitle),
-        baris('Konten terposting', '$terposting / $_targetKpi–${kpi.targetMaks}'),
-        baris('Total views', '$views'),
-        baris('Engagement', '$engagement'),
-        baris('Follower baru dari konten', '$follower'),
-        baris('Total follower tercatat',
-            _followerTotal > 0 ? '$_followerTotal' : 'belum dicatat'),
-        baris('Peserta dari digital', '${_angka(liveMarketingReport['digital_pax'])} orang'),
-        baris('Uang masuk dari digital', rp(_angka(liveMarketingReport['digital_money_in']))),
+        Text(_bulan == _bulanIni ? 'Laporan Bulan Ini' : 'Laporan Bulanan', style: cardTitle),
+        Row(children: [
+          IconButton(tooltip: 'Bulan sebelumnya', onPressed: _exporting ? null : () => _geserBulan(-1),
+            icon: const Icon(CupertinoIcons.chevron_left)),
+          Expanded(child: Text(_teks(r['month_label'] ?? _bulan), textAlign: TextAlign.center,
+            style: cardTitle)),
+          IconButton(tooltip: 'Bulan berikutnya', onPressed: _exporting ? null : () => _geserBulan(1),
+            icon: const Icon(CupertinoIcons.chevron_right)),
+        ]),
+        if (_memuatLaporan) const LinearProgressIndicator(),
+        if (_gagalLaporan != null || r.isEmpty)
+          Text(_gagalLaporan ?? 'Belum ada laporan server untuk periode ini.', style: sub),
+        if (!_memuatLaporan)
+          TextButton(onPressed: () => _muatLaporan(_bulan), child: const Text('Muat laporan terbaru')),
+        baris('Konten terposting', r.isEmpty ? '—' : '${kpi.terposting} / ${kpi.targetMin}–${kpi.targetMaks}'),
+        baris('Total views', nilai('views')),
+        baris('Engagement', nilai('engagement')),
+        baris('Like', nilai('likes')),
+        baris('Komentar', nilai('comments')),
+        baris('Share', nilai('shares')),
+        baris('Save', nilai('saves')),
+        baris('Follower baru', nilai('new_followers')),
+        baris('Total follower tercatat', nilai('total_followers')),
+        baris('Peserta dari digital', r['digital_pax'] == null ? '—' : '${r['digital_pax']} orang'),
+        baris('Uang masuk dari digital', r['digital_money_in'] == null ? '—' : rp(_angka(r['digital_money_in']))),
+        if (r['per_platform'] is List) ...[
+          const SizedBox(height: 12), Text('Per platform', style: cardTitle),
+          for (final row in r['per_platform'] as List)
+            if (row is Map) baris(_teks(row['platform']),
+              '${row['contents']} konten • ${row['views']} views • ${row['engagement']} engagement'),
+        ],
+        if (r['per_source'] is List) ...[
+          const SizedBox(height: 12), Text('Sumber digital', style: cardTitle),
+          for (final row in r['per_source'] as List)
+            if (row is Map) baris(_teks(row['source']), '${row['pax']} orang • ${rp(_angka(row['money_in']))}'),
+        ],
+        if (r['contents'] is List) ...[
+          const SizedBox(height: 12), Text('Konten terposting', style: cardTitle),
+          for (final row in r['contents'] as List)
+            if (row is Map) baris(_teks(row['title']), '${row['platform']} • ${row['views']} views'),
+        ],
+        if (_teks(r['monthly_notes']).isNotEmpty)
+          Padding(padding: const EdgeInsets.only(top: 12), child: Text('Catatan: ${r['monthly_notes']}', style: sub)),
         const SizedBox(height: 12),
-        Text('Angka peserta & uang masuk dihitung dari data manifest '
-            'Instagram/TikTok/Facebook. Insight per konten diisi dari tombol '
-            'Edit pada kartu konten; total follower dicatat manual di bawah '
-            '(tidak dikarang aplikasi).', style: sub),
+        Text('Ekspor selalu mengambil laporan resmi bulan terpilih dari server, bukan daftar kalender di HP.', style: sub),
+        if (_exporting) const Padding(padding: EdgeInsets.symmetric(vertical: 8),
+          child: LinearProgressIndicator()),
         const SizedBox(height: 14),
         Row(children: [
           _tombolKecilM('Catat Follower', _formFollower),
           const SizedBox(width: 8),
-          _tombolKecilM('Export CSV', () => bagikanCsv('laporan-marketing.csv', [
-                ['judul', 'platform', 'format', 'status', 'jadwal', 'views',
-                 'engagement', 'likes', 'komentar', 'share', 'save', 'follower_baru'],
-                for (final k in liveKonten)
-                  [k.judul, k.platform, k.format, k.status,
-                   (k.scheduledAt ?? k.jadwal)?.toIso8601String() ?? '',
-                   k.views, k.engagement, k.likes, k.comments, k.shares,
-                   k.saves, k.followerBaru],
-              ])),
+          _tombolKecilM('Export CSV', () => _exportLaporan(csv: true)),
           const SizedBox(width: 8),
-          _tombolKecilM('Export PDF', () => bagikanPdf(
-              'laporan-marketing.pdf', 'LAPORAN DIGITAL MARKETING', [
-                'Konten terposting: $terposting / $_targetKpi-${kpi.targetMaks}',
-                'Total views: $views',
-                'Engagement: $engagement',
-                'Follower baru dari konten: $follower',
-                'Total follower tercatat: ${_followerTotal > 0 ? _followerTotal : 'belum dicatat'}',
-                'Peserta dari digital: ${_angka(liveMarketingReport['digital_pax'])} orang',
-                'Uang masuk dari digital: ${rp(_angka(liveMarketingReport['digital_money_in']))}',
-                '',
-                for (final k in liveKonten)
-                  '- ${k.judul} (${k.platform}/${k.format}, ${k.status}) '
-                      'views ${k.views}, engagement ${k.engagement}',
-              ])),
+          _tombolKecilM('Export PDF', () => _exportLaporan(csv: false)),
         ]),
+        if (r['text'] is String)
+          TextButton(onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: r['text'] as String));
+            if (mounted) _info(context, 'Teks laporan disalin.');
+          }, child: const Text('Salin teks laporan')),
       ])),
     );
   }

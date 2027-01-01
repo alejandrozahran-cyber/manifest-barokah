@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\GuidebookController as WebGuidebookController;
 use App\Models\Guidebook;
+use App\Support\GuidebookNativePrint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -92,6 +93,18 @@ class GuidebookController extends WebGuidebookController
     /** HTML cetak sama persis halaman cetak web. */
     public function print(Guidebook $guidebook): Response
     {
+        if (request()->boolean('native')) {
+            $assets = new GuidebookNativePrint;
+
+            return response(view('guidebooks.print', [
+                'guidebook' => $guidebook,
+                'nativePrint' => true,
+                'nativeAssets' => $assets,
+            ]))->header('Content-Type', 'text/html; charset=utf-8')
+                ->header('Cache-Control', 'private, no-store')
+                ->header('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:");
+        }
+
         return response(view('guidebooks.print', ['guidebook' => $guidebook]))
             ->header('Content-Type', 'text/html; charset=utf-8');
     }

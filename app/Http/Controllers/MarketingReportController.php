@@ -99,6 +99,6 @@ class MarketingReportController extends Controller
                 ]);
             }
             fclose($out);
-        }, 'laporan-marketing-'.$month.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, 'laporan-marketing-'.$month.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
     }
 }

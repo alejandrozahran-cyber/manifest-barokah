@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -305,6 +307,82 @@ void main() {
     expect(item['preserve_item_id'], 9);
     expect(item['quantity'], '1.25');
     expect(item.containsKey('unit_price'), isFalse);
+  });
+
+  test('promo payload accepts PNG/JPEG/WebP signatures only', () {
+    expect(jenisMediaPromo(Uint8List.fromList([
+      0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0,
+    ]))?.mime, 'image/png');
+    expect(jenisMediaPromo(Uint8List.fromList([0xff,0xd8,0xff,0,0,0,0,0,0,0,0,0]))?.ext, 'jpg');
+    expect(jenisMediaPromo(Uint8List.fromList([
+      0x52,0x49,0x46,0x46,0,0,0,0,0x57,0x45,0x42,0x50,
+    ]))?.mime, 'image/webp');
+    expect(jenisMediaPromo(Uint8List.fromList(List.filled(15, 0x61))), isNull);
+    expect(jenisMediaPromo(Uint8List(8 * 1024 * 1024 + 1)), isNull);
+  });
+
+  testWidgets('Paket detail cetak native pakai URL API dan tetap jujur bila diblokir',
+      (tester) async {
+    String? path;
+    var calls = 0;
+    final api = ParitasApi(
+      get: (_) async => {
+        'data': {
+          'id': 8, 'title': 'Paket Uji', 'can_export': true,
+          'calc': {'price_per_pax': 345000, 'total_cost': 5000000, 'dp_per_pax': 50000},
+          'advisor': {'warnings': ['Peringatan server'], 'variants': {}},
+          'items': <dynamic>[],
+        },
+      },
+      post: (_, _) async => <String, dynamic>{},
+      put: (_, _) async => <String, dynamic>{},
+      delete: (_) async => <String, dynamic>{},
+      bukaLink: (_) async => throw StateError('Cetak tidak boleh membuka browser'),
+      cetak: (p, nama) async {
+        calls++;
+        path = p;
+        expect(nama, 'Penawaran Paket 8');
+        throw StateError('Export PDF diblokir: harga vendor berubah.');
+      },
+      peran: 'operasional',
+    );
+    await tester.pumpWidget(bungkus(PaketDetailPage(api: api, id: 8)));
+    await tester.pumpAndSettle();
+    expect(calls, 0);
+    await tester.scrollUntilVisible(find.text('Cetak / Simpan PDF'), 100,
+        scrollable: find.descendant(of: find.byType(ListView).first,
+            matching: find.byType(Scrollable)).first);
+    await tester.tap(find.text('Cetak / Simpan PDF'));
+    await tester.pumpAndSettle();
+    expect(path, '/api/packages/8/print?native=1');
+    expect(calls, 1);
+    expect(find.textContaining('Export PDF diblokir'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Peringatan & saran Elena'), 160,
+        scrollable: find.descendant(of: find.byType(ListView).first,
+            matching: find.byType(Scrollable)).first);
+    expect(find.textContaining('Peringatan server'), findsOneWidget);
+  });
+
+  testWidgets('Paket template server membuka form tanpa peserta atau harga tebakan',
+      (tester) async {
+    await tester.pumpWidget(bungkus(PaketPage(api: apiPalsu(jawabanGet: {
+      '/api/packages': {'data': {'packages': []}},
+      '/api/packages/meta': {'data': {'templates': {
+        'uji': {'label': 'Template Uji', 'title': 'Trip Uji', 'destination': 'Tujuan Uji',
+          'days': 2, 'nights': 1, 'participants': 99, 'price': 1000},
+      }}},
+    }))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pilih template destinasi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Template Uji'));
+    await tester.pumpAndSettle();
+    final judul = tester.widget<TextField>(find.byWidgetPredicate((w) =>
+        w is TextField && w.decoration?.labelText == 'Judul paket *'));
+    final peserta = tester.widget<TextField>(find.byWidgetPredicate((w) =>
+        w is TextField && w.decoration?.labelText == 'Peserta bayar *'));
+    expect(judul.controller?.text, 'Trip Uji');
+    expect(peserta.controller?.text, isEmpty);
   });
 
 }
