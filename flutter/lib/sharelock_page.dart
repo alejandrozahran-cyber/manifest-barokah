@@ -1234,11 +1234,7 @@ class _SharelockPageState extends State<SharelockPage>
     // beruntun tidak mengirim dobel bersamaan.
     _terakhirPercobaanKirim = sekarang;
     final start = _perluStart;
-    // client_timestamp: waktu fix GPS bila masih segar; fix lama
-    // yang dikirim ulang heartbeat memakai waktu kirim agar
-    // server tidak menganggapnya basi.
-    final fixSegar =
-        sekarang.difference(p.timestamp) < const Duration(seconds: 30);
+    // API menerima epoch milidetik; fix lama memakai waktu kirim heartbeat.
     try {
       final respons = await widget.post('/api/sharelock/location', {
         'latitude': bulatkanKoordinat(p.latitude),
@@ -1250,8 +1246,7 @@ class _SharelockPageState extends State<SharelockPage>
         'speed': kecepatan == null
             ? null
             : double.parse(kecepatan.toStringAsFixed(2)),
-        'client_timestamp':
-            (fixSegar ? p.timestamp : sekarang).toUtc().toIso8601String(),
+        'client_timestamp': sharelockClientTimestampMs(p.timestamp, sekarang),
         'start': start,
         'client_mode': _sosSendiriAktif
             ? ModeKirimSharelock.live.clientMode
@@ -1265,7 +1260,10 @@ class _SharelockPageState extends State<SharelockPage>
       _percobaanTerakhirGagal = false;
       _posisiTerkirimSukses = p;
       _terakhirKirimSukses = DateTime.now();
-      if (mounted) setState(() => _errorKirim = null);
+      if (mounted) {
+        setState(() => _errorKirim = null);
+        if (start) unawaited(_muatStatus());
+      }
     } catch (e) {
       // Gagal kirim: start berikutnya tetap start:true; coba
       // lagi dipercepat logika murni (SOS 5 dtk, live 10 dtk,
@@ -1937,6 +1935,9 @@ class _SharelockPageState extends State<SharelockPage>
 
   Widget _panelToggle() {
     final acc = _posisiTerakhir?.accuracy;
+    final telahDikonfirmasi = _terakhirKirimSukses != null && !_perluStart;
+    final terkirim = _posisiTerkirimSukses?.accuracy;
+    final statusAktif = telahDikonfirmasi && _errorKirim == null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 12, 0, 4),
       child: Container(
@@ -1978,14 +1979,19 @@ class _SharelockPageState extends State<SharelockPage>
                 Container(
                   width: 12,
                   height: 12,
-                  decoration: const BoxDecoration(
-                      shape: BoxShape.circle, color: _hijauNyala),
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: statusAktif ? _hijauNyala : _kuningBasi),
                 ),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text(
-                      'Berbagi lokasi langsung'
-                      '${_sisaWaktuTeks.isEmpty ? '' : ' • $_sisaWaktuTeks'}',
+                      statusAktif
+                          ? 'Berbagi lokasi langsung'
+                              '${_sisaWaktuTeks.isEmpty ? '' : ' • $_sisaWaktuTeks'}'
+                          : telahDikonfirmasi
+                              ? 'Pembaruan lokasi tertunda'
+                              : 'Menunggu konfirmasi server…',
                       style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
@@ -1996,7 +2002,9 @@ class _SharelockPageState extends State<SharelockPage>
               CupertinoButton(
                 color: const Color(0xFFEAF7FF),
                 borderRadius: BorderRadius.circular(15),
-                onPressed: () => unawaited(_bukaLembarDurasi(extend: true)),
+                onPressed: telahDikonfirmasi
+                    ? () => unawaited(_bukaLembarDurasi(extend: true))
+                    : null,
                 child: const Text('Perpanjang / Ubah Durasi',
                     style: TextStyle(
                         fontWeight: FontWeight.w800, color: _ink)),
@@ -2009,8 +2017,10 @@ class _SharelockPageState extends State<SharelockPage>
               Text(
                 acc == null
                     ? 'Menunggu sinyal GPS pertama…'
-                    : 'Posisi saya terkirim • akurasi ±${acc.round()} m'
-                        '${_teksTerakhirKirim()}',
+                    : !telahDikonfirmasi || terkirim == null
+                        ? 'GPS terdeteksi • akurasi ±${acc.round()} m, menunggu server'
+                        : 'Posisi terakhir diterima server • akurasi ±${terkirim.round()} m'
+                            '${_teksTerakhirKirim()}',
                 style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
