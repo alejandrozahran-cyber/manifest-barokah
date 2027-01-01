@@ -159,7 +159,7 @@ class _ManifestLoginViewState extends State<ManifestLoginView> {
       Semantics(
         header: true,
         child: Text(
-          'Barokah Manifest',
+          'My Team Barokah',
           style: TextStyle(
             color: _navy,
             fontSize: narrow ? 28 : 32,

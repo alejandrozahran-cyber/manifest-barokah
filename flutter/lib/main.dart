@@ -318,7 +318,7 @@ class BarokahManifestApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Barokah Manifest',
+      title: 'My Team Barokah',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -649,7 +649,7 @@ void bersihkanStateSesi() {
   required List<IdeLive> ide,
   required DateTime hariIni,
 }) {
-  const judul = 'Barokah Manifest';
+  const judul = 'My Team Barokah';
   if (peran == 'marketing') {
     final senin = DateTime(hariIni.year, hariIni.month, hariIni.day)
         .subtract(Duration(days: hariIni.weekday - 1));
@@ -2769,7 +2769,7 @@ class _LoginScreenState extends State<LoginScreen> {
       final r = await ApiClient.post('/api/login', {
         'username': namaPengguna,
         'password': kataSandi,
-        'device_name': 'Barokah Manifest Android',
+        'device_name': 'My Team Barokah Android',
       });
       final token = (r['token'] ?? '').toString();
       if (token.isEmpty) throw const ApiException('Server tidak memberi token login.');
@@ -3941,7 +3941,7 @@ void infoGlobal(String pesan) {
 void _info(BuildContext c, String pesan) => showCupertinoDialog(
       context: c,
       builder: (_) => CupertinoAlertDialog(
-        title: const Text('Barokah Manifest'), content: Text(pesan),
+        title: const Text('My Team Barokah'), content: Text(pesan),
         actions: [CupertinoDialogAction(child: const Text('Oke'), onPressed: () => Navigator.pop(c))]));
 
 /// Lembar invoice pratinjau: kop/bank/terms/TTD dari pengaturan server
@@ -16944,7 +16944,7 @@ class _LainnyaPageState extends State<LainnyaPage> {
           'Keluar dari akun di HP ini; token dicabut di server',
           onTap: () => _logout(context)),
       Padding(padding: const EdgeInsets.all(18),
-        child: Center(child: Text('Barokah Manifest • Barokah Tour Indonesia\nIngat Liburan, Ingat Barokah Tour Indonesia!',
+        child: Center(child: Text('My Team Barokah • Barokah Tour Indonesia\nIngat Liburan, Ingat Barokah Tour Indonesia!',
             textAlign: TextAlign.center, style: sub))),
     ]), () { if (mounted) setState(() {}); });
   }
@@ -21570,7 +21570,7 @@ class _BackupPageState extends State<BackupPage> {
           XFile(berkas.path,
               name: nama, mimeType: 'application/octet-stream')
         ],
-        text: 'Backup Barokah Manifest: $nama',
+        text: 'Backup My Team Barokah: $nama',
       ));
     } catch (e) {
       if (mounted) _info(context, 'Unduh backup gagal: $e');
@@ -22429,7 +22429,7 @@ class _LogErrorPageState extends State<LogErrorPage> {
                       onPressed: logs.isEmpty
                           ? null
                           : () => bagikanTeksAman(
-                              'Log error Barokah Manifest:\n${logs.join('\n')}',
+                              'Log error My Team Barokah:\n${logs.join('\n')}',
                               'log error'),
                       child: const Text('Bagikan Log',
                           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep the approved artwork inside the 108dp adaptive foreground safe area. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/my_team_icon_art"
+    android:inset="20dp" />

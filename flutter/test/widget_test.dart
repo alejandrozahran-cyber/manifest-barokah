@@ -167,9 +167,9 @@ void main() {
         peserta: peserta, konten: konten, ide: const []), isEmpty);
   });
 
-  testWidgets('Login Barokah Manifest tampil', (tester) async {
+  testWidgets('Login My Team Barokah tampil', (tester) async {
     await tester.pumpWidget(const BarokahManifestApp());
-    expect(find.text('Barokah Manifest'), findsOneWidget);
+    expect(find.text('My Team Barokah'), findsOneWidget);
     expect(find.text('Masuk ke akun'), findsOneWidget);
     expect(find.text('Masuk'), findsOneWidget);
     expect(find.text('Gunakan akun kerja Barokah Tour Indonesia Anda.'), findsOneWidget);
