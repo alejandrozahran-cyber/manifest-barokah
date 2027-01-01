@@ -651,6 +651,7 @@ class _PaketPageState extends State<PaketPage> {
   final _kunci = GlobalKey<_IsiApiState>();
 
   Future<void> _bukaForm([Map<String, dynamic>? awal]) async {
+    if (!widget.api.admin) return;
     final berubah = await Navigator.push<bool>(
       context,
       CupertinoPageRoute(
@@ -662,7 +663,7 @@ class _PaketPageState extends State<PaketPage> {
   bool _memuatTemplate = false;
 
   Future<void> _pilihTemplate() async {
-    if (_memuatTemplate) return;
+    if (_memuatTemplate || !widget.api.admin) return;
     setState(() => _memuatTemplate = true);
     try {
       final data = isiParitas(await widget.api.get('/api/packages/meta'));
@@ -707,11 +708,13 @@ class _PaketPageState extends State<PaketPage> {
   @override
   Widget build(BuildContext context) {
     final w = _warna(context);
+    if (!widget.api.admin && !widget.api.owner) return _Layar(
+      judul: 'Paket & Elena', child: _kosong(context, 'Akses ditolak', 'Hubungi Admin Manifest.'));
     return _Layar(
       judul: 'Paket & Elena',
-      keterangan: 'Buat paket dari harga vendor terverifikasi',
+      keterangan: widget.api.owner ? 'Owner • lihat saja' : 'Buat paket dari harga vendor terverifikasi',
       child: Column(children: [
-        Padding(
+        if (widget.api.admin) Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
           child: Row(children: [
             Expanded(
@@ -731,7 +734,7 @@ class _PaketPageState extends State<PaketPage> {
             ),
           ]),
         ),
-        Padding(
+        if (widget.api.admin) Padding(
           padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
           child: _Tombol('Pilih template destinasi',
             ikon: CupertinoIcons.doc_on_doc,
@@ -745,7 +748,7 @@ class _PaketPageState extends State<PaketPage> {
               final daftar = daftarParitas(data, ['packages', 'paket']);
               if (daftar.isEmpty) {
                 return _kosong(context, 'Belum ada paket',
-                    'Buat paket baru, atau minta Elena menyusun draft dari harga vendor yang sudah terverifikasi.');
+                    widget.api.owner ? 'Paket yang tersimpan akan muncul di sini.' : 'Buat paket baru, atau minta Elena menyusun draft dari harga vendor yang sudah terverifikasi.');
               }
               return ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -845,7 +848,7 @@ class _PaketDetailPageState extends State<PaketDetailPage> {
 
   Future<void> _aksi(Future<dynamic> Function() jalan, String sukses,
       {bool kembali = false}) async {
-    if (_sibuk) return;
+    if (_sibuk || !widget.api.admin) return;
     setState(() => _sibuk = true);
     try {
       await jalan();
@@ -1122,8 +1125,11 @@ class _PaketDetailPageState extends State<PaketDetailPage> {
   @override
   Widget build(BuildContext context) {
     final w = _warna(context);
+    if (!widget.api.admin && !widget.api.owner) return _Layar(
+      judul: 'Detail Paket', child: _kosong(context, 'Akses ditolak', 'Hubungi Admin Manifest.'));
     return _Layar(
       judul: 'Detail Paket',
+      keterangan: widget.api.owner ? 'Owner • lihat saja' : '',
       child: _IsiApi(
         key: _kunci,
         muat: () => widget.api.get('/api/packages/${widget.id}'),
@@ -1183,7 +1189,7 @@ class _PaketDetailPageState extends State<PaketDetailPage> {
                 ),
               const SizedBox(height: 14),
               Row(children: [
-                Expanded(
+                if (widget.api.admin) Expanded(
                   child: _Tombol('Edit',
                       ikon: CupertinoIcons.pencil,
                       utama: true,
@@ -1201,7 +1207,7 @@ class _PaketDetailPageState extends State<PaketDetailPage> {
                               }
                             }),
                 ),
-                const SizedBox(width: 10),
+                if (widget.api.admin) const SizedBox(width: 10),
                 Expanded(
                   child: _Tombol('Teks WA',
                       ikon: CupertinoIcons.chat_bubble_text_fill,
@@ -1209,7 +1215,7 @@ class _PaketDetailPageState extends State<PaketDetailPage> {
                 ),
               ]),
               const SizedBox(height: 10),
-              _Tombol('Tanya Elena soal paket ini',
+              if (widget.api.admin) _Tombol('Tanya Elena soal paket ini',
                   ikon: CupertinoIcons.sparkles,
                   onTap: () => Navigator.push(
                       context,
@@ -1334,7 +1340,7 @@ class _PaketDetailPageState extends State<PaketDetailPage> {
                 ],
               ])),
               const SizedBox(height: 14),
-              _Kartu(
+              if (widget.api.admin) _Kartu(
                 child: Material(type: MaterialType.transparency, child: ExpansionTile(
                   tilePadding: EdgeInsets.zero,
                   childrenPadding: const EdgeInsets.only(bottom: 8),
@@ -1567,6 +1573,7 @@ class _PaketFormPageState extends State<PaketFormPage> {
   }
 
   Future<void> _simpan() async {
+    if (!widget.api.admin) return;
     if (_judulCtrl.text.trim().isEmpty ||
         (int.tryParse(_peserta.text.trim()) ?? 0) < 1 ||
         (int.tryParse(_hari.text.trim()) ?? 0) < 1) {
@@ -2032,6 +2039,7 @@ class _MemoriElenaPageState extends State<MemoriElenaPage> {
   final _kunci = GlobalKey<_IsiApiState>();
 
   Future<void> _form([Map<String, dynamic>? awal]) async {
+    if (!widget.api.admin) return;
     final isi = TextEditingController(
         text: teksDari(awal ?? {}, ['content', 'isi', 'text']));
     final kategori =
@@ -2097,6 +2105,7 @@ class _MemoriElenaPageState extends State<MemoriElenaPage> {
   }
 
   Future<void> _aksi(Future<dynamic> Function() jalan, String sukses) async {
+    if (!widget.api.admin) return;
     try {
       await jalan();
       if (!mounted) return;
@@ -2110,11 +2119,13 @@ class _MemoriElenaPageState extends State<MemoriElenaPage> {
   @override
   Widget build(BuildContext context) {
     final w = _warna(context);
+    if (!widget.api.admin && !widget.api.owner) return _Layar(
+      judul: 'Memori Elena', child: _kosong(context,'Akses ditolak','Hubungi Admin Manifest.'));
     return _Layar(
       judul: 'Memori Elena',
       keterangan: 'Yang Elena ingat saat menyusun paket',
       child: Column(children: [
-        Padding(
+        if(widget.api.admin) Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
           child: Row(children: [
             Expanded(
@@ -2164,7 +2175,7 @@ class _MemoriElenaPageState extends State<MemoriElenaPage> {
                                         : _merah),
                               ]),
                               const SizedBox(height: 10),
-                              Row(children: [
+                              if(widget.api.admin) Row(children: [
                                 Expanded(
                                   child: Row(children: [
                                     Switch(
@@ -2237,6 +2248,7 @@ class _HargaVendorPageState extends State<HargaVendorPage> {
   final _kunci = GlobalKey<_IsiApiState>();
 
   Future<void> _bukaForm([Map<String, dynamic>? awal]) async {
+    if (!widget.api.admin) return;
     final berubah = await Navigator.push<bool>(
       context,
       CupertinoPageRoute(
@@ -2245,14 +2257,37 @@ class _HargaVendorPageState extends State<HargaVendorPage> {
     if (berubah == true) _kunci.currentState?.muatUlang();
   }
 
+  Future<void> _lihat(Map<String,dynamic> price) async {
+    if (widget.api.admin) { await _bukaForm(price); return; }
+    if (!widget.api.owner) return;
+    try {
+      final data = isiParitas(await widget.api.get('/api/vendor-prices/${angkaDari(price, ['id'])}'));
+      if (!mounted || angkaDari(data, ['id']) != angkaDari(price, ['id'])) return;
+      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+        title:Text(teksDari(data,['name'])),
+        content:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
+          Text('${rpParitas(angkaDari(data,['price']))}/${teksDari(data,['unit'])}'),
+          for(final e in {'category':'Kategori','destination':'Destinasi','vendor_name':'Vendor',
+            'source_note':'Sumber','verified_at':'Terverifikasi','updater_name':'Diperbarui oleh',
+            'problem':'Masalah harga'}.entries)
+            if(teksDari(data,[e.key]).isNotEmpty)
+              Text('${e.value}: ${teksDari(data,[e.key])}'),
+          Text(boolParitas(data['is_verified']) ? 'Harga terverifikasi' : 'Harga belum terverifikasi'),
+          if(!boolParitas(data['is_active'])) const Text('Nonaktif'),
+        ])), actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Tutup'))]));
+    } catch(e) { if(mounted) _snack(context,_pesanGalat(e)); }
+  }
+
   @override
   Widget build(BuildContext context) {
     final w = _warna(context);
+    if (!widget.api.admin && !widget.api.owner) return _Layar(
+      judul: 'Harga Vendor', child: _kosong(context, 'Akses ditolak', 'Hubungi Admin Manifest.'));
     return _Layar(
       judul: 'Harga Vendor',
-      keterangan: 'Sumber harga paket — cek tanggal verifikasinya',
+      keterangan: widget.api.owner ? 'Owner • lihat saja' : 'Sumber harga paket — cek tanggal verifikasinya',
       child: Column(children: [
-        Padding(
+        if (widget.api.admin) Padding(
           padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
           child: Row(children: [
             Expanded(
@@ -2282,7 +2317,7 @@ class _HargaVendorPageState extends State<HargaVendorPage> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: _Kartu(
-                        onTap: () => _bukaForm(h),
+                        onTap: () => _lihat(h),
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -2394,6 +2429,7 @@ class _HargaVendorFormPageState extends State<HargaVendorFormPage> {
   }
 
   Future<void> _simpan() async {
+    if (!widget.api.admin) return;
     if (_nama.text.trim().isEmpty || angkaParitas(_harga.text) <= 0) {
       _snack(context, 'Nama dan harga (lebih dari 0) wajib diisi.');
       return;

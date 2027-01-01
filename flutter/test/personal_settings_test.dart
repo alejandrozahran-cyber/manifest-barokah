@@ -15,7 +15,9 @@ void main() {
       ]),
       ['sharelock', '_more'],
     );
-    expect(nativeDockKeys('owner', ['invoice', 'pantau']), ['pantau', '_more']);
+    expect(nativeDockKeys('owner', ['invoice', 'pantau']), ['invoice', 'pantau', '_more']);
+    expect(nativeDockKeys('owner', ['packages', 'guidebooks', 'penawaran', 'trash']), ['packages','guidebooks','penawaran','trash','_more']);
+    expect(nativeDockKeys('marketing', ['packages','invoice','marketing']), ['marketing','_more']);
     expect(nativeDockKeys('owner', ['trips', 'invoice-advance', 'marketing', 'report']),
         ['trips', 'invoice-advance', 'marketing', 'report', '_more']);
     expect(nativeDockKeys('tour_leader', ['tour-leader', 'trips']), ['tour-leader', '_more']);

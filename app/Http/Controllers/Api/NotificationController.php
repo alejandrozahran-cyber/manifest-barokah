@@ -36,8 +36,11 @@ class NotificationController extends Controller
     /** POST /api/notifications/{notification}/read */
     public function markRead(Request $request, AdminNotification $notification): JsonResponse
     {
-        abort_unless($notification->user_id === null
-            || $notification->user_id === $request->user()?->id, 404);
+        // Mirror the web's single-notification rule: marketing is limited
+        // to its own SOS; owner/admin may see legacy unassigned notices.
+        abort_unless($request->user()?->isMarketing()
+            ? ($notification->user_id === $request->user()?->id && $notification->type === 'sos')
+            : ($notification->user_id === null || $notification->user_id === $request->user()?->id), 404);
         $notification->markRead();
 
         return response()->json([

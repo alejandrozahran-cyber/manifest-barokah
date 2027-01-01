@@ -16,9 +16,16 @@ use Illuminate\Http\Request;
 class InvoiceSettingController extends Controller
 {
     /** GET /api/invoice-settings */
-    public function show(): JsonResponse
+    public function show(Request $request): JsonResponse
     {
-        return response()->json(['data' => $this->settingArray(InvoiceSetting::current())]);
+        // Owner viewing first-use defaults must not insert the singleton row.
+        $existing = $request->user()->isOwner()
+            ? InvoiceSetting::find(1)
+            : InvoiceSetting::current();
+        $setting = $existing ?? new InvoiceSetting(InvoiceSetting::defaults());
+
+        return response()->json(['data' => $this->settingArray($setting),
+            'initialized' => $existing !== null], headers: ['Cache-Control' => 'private, no-store']);
     }
 
     /** PUT /api/invoice-settings — custom kop, bank, terms, penanda tangan. */

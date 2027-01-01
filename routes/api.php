@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\TourPackageController;
 use App\Http\Controllers\Api\TrashController;
 use App\Http\Controllers\Api\TripController;
 use App\Http\Controllers\Api\VendorPriceController;
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExpenseReceiptController;
 use App\Http\Controllers\MarketingReportController;
 use App\Http\Controllers\SearchController;
@@ -149,6 +150,7 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
     Route::middleware('role:operasional')->group(function () {
         Route::get('/audit-log', [AuditLogController::class, 'index'])->name('api.audit-log.index');
 
+        Route::get('/dashboard', [DashboardController::class, 'apiOverview'])->name('api.dashboard');
         Route::get('/keuangan', [FinanceController::class, 'index'])->name('api.keuangan.index');
 
         Route::get('/trips', [TripController::class, 'index'])->name('api.trips.index');
@@ -247,9 +249,6 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
         Route::post('/participants/{participant}/notes', [ParticipantNoteController::class, 'store'])->name('api.participants.notes.store');
         Route::put('/notes/{note}', [ParticipantNoteController::class, 'update'])->name('api.notes.update');
         Route::delete('/notes/{note}', [ParticipantNoteController::class, 'destroy'])->name('api.notes.destroy');
-        Route::get('/notifications', [NotificationController::class, 'index'])->name('api.notifications.index');
-        Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('api.notifications.readAll');
-        Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('api.notifications.read');
         Route::get('/reports/refund-reschedule', [ReportController::class, 'refundReschedule'])
             ->name('api.reports.refundReschedule');
         Route::get('/reports/lead-sources', [ReportController::class, 'leadSources'])
@@ -367,6 +366,11 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
     // + marketing); kelola hanya owner + Admin (controller
     // canManageField), marketing read-only, tour leader 403.
     Route::middleware('role:monitor')->group(function () {
+        // Same monitor roles and per-recipient ownership as web notifications.
+        Route::get('/notifications', [NotificationController::class, 'index'])->name('api.notifications.index');
+        Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('api.notifications.readAll');
+        Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead'])->name('api.notifications.read');
+
         Route::get('/pantau/data', [PantauController::class, 'data'])->name('api.pantau.data');
         Route::post('/pantau/sos/{sos}/ack', [PantauController::class, 'sosAck'])
             ->whereNumber('sos')->name('api.pantau.sos.ack');
