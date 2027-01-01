@@ -510,6 +510,9 @@ void main() {
 
   testWidgets('Backup, Penanda Tangan, Audit Log tampil (error jujur tanpa server)',
       (tester) async {
+    // Mutation buttons belong to an authenticated Admin, never an unknown role.
+    peranPengguna = 'operasional';
+    addTearDown(() => peranPengguna = null);
     await tester.pumpWidget(const MaterialApp(home: BackupPage()));
     await tester.pump();
     expect(find.text('Backup'), findsOneWidget);
@@ -2315,7 +2318,9 @@ void main() {
 
   testWidgets('Role owner: Lainnya ada Sharelock, tanpa menu Admin',
       (tester) async {
-    tester.view.physicalSize = const Size(1080, 2600);
+    // Entire expanded Owner read-only menu fits this test viewport, so
+    // positive and negative assertions examine all items, not offscreen ones.
+    tester.view.physicalSize = const Size(1080, 6500);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     peranPengguna = 'owner';
