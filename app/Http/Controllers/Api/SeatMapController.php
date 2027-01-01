@@ -24,14 +24,26 @@ class SeatMapController extends Controller
     use PresentsManifest;
 
     /** GET /api/trips/{trip}/seat-map */
-    public function show(Trip $trip): JsonResponse
+    public function show(Request $request, Trip $trip): JsonResponse
     {
-        $seatMap = SeatMap::forTrip($trip);
+        $owner = $request->user()->isOwner();
+        $seatMap = $owner ? SeatMap::where('trip_id', $trip->id)->first() : SeatMap::forTrip($trip);
+        if ($seatMap === null) {
+            // Viewing an unconfigured trip must never create a layout/token.
+            return response()->json(['data' => null, 'configured' => false],
+                headers: ['Cache-Control' => 'private, no-store']);
+        }
         // GET tidak merotasi/memperpanjang token; kedaluwarsa
         // dilaporkan lewat share_expired + share_url null.
         $seatMap->load('assignments.participant', 'trip');
 
-        return response()->json(['data' => $this->seatMapArray($seatMap)]);
+        $data = $this->seatMapArray($seatMap);
+        if ($owner) {
+            unset($data['share_url'], $data['share_text'], $data['share_wa_link']);
+        }
+
+        return response()->json(['data' => $data, 'configured' => true],
+            headers: ['Cache-Control' => 'private, no-store']);
     }
 
     /**
@@ -39,9 +51,15 @@ class SeatMapController extends Controller
      * Link publik denah (token acak, kedaluwarsa SeatMap::SHARE_DAYS hari;
      * diperpanjang bila sudah lewat, sama seperti membuka denah).
      */
-    public function shareLink(Trip $trip): JsonResponse
+    public function shareLink(Request $request, Trip $trip): JsonResponse
     {
-        $seatMap = SeatMap::forTrip($trip);
+        // Owner may inspect an existing link as on web, but must not
+        // initialise or extend the link while using a read-only account.
+        $seatMap = $request->user()->isOwner() ? SeatMap::where('trip_id', $trip->id)->first() : SeatMap::forTrip($trip);
+        if ($seatMap === null) {
+            return response()->json(['data' => ['share_expired' => true, 'url' => null,
+                'share_url' => null, 'share_expires_at' => null, 'share_text' => null, 'share_wa_link' => null]]);
+        }
 
         return response()->json(['data' => [
             'share_expired' => $seatMap->shareExpired(),

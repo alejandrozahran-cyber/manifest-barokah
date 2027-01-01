@@ -28,6 +28,16 @@ class ApiIdempotency
         if (! in_array($request->method(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
             return $next($request);
         }
+        // Mark-read is intrinsically idempotent (only unread rows change).
+        // Re-authorize every read action; never return cached notification
+        // payload to an account whose role/visibility changed in the meantime.
+        if ($request->routeIs('api.notifications.read', 'api.notifications.readAll')) {
+            if (! $request->user()?->canMonitor()) {
+                return response()->json(['message' => 'Akses notifikasi ditolak.'], 403);
+            }
+
+            return $next($request);
+        }
         $ditolak = $this->tolakBilaRoleTidakSesuai($request);
         if ($ditolak !== null) {
             return $ditolak;

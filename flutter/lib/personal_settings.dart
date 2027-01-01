@@ -39,7 +39,8 @@ const nativeMenuByRole = <String, List<String>>{
     'sharelock',
   ],
   'owner': ['trips', 'invoice-advance', 'marketing', 'ideas', 'report',
-    'keuangan', 'laporan-trip', 'pantau', 'sharelock'],
+    'keuangan', 'laporan-trip', 'pantau', 'sharelock', 'packages', 'guidebooks',
+    'invoice', 'penawaran', 'notifications', 'trash', 'dashboard', 'strategy'],
   'tour_leader': ['tour-leader', 'laporan-trip', 'sharelock'],
 };
 

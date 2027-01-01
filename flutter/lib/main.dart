@@ -2996,24 +2996,24 @@ class _ShellState extends State<Shell> {
     }
   }
   Widget _dockPage(String key) => switch (key) {
-    'dashboard' => const DashboardPage(),
+    'dashboard' => hanyaOwner ? const OwnerReadPage(module:'dashboard') : const DashboardPage(),
     'trips' => hanyaOwner ? const OwnerReadPage() : const TripPage(),
     '_participants' => const ManifestPage(),
     '_reminder' => const ReminderPage(),
     'guidebooks' => BukuPanduanPage(api: apiParitas()),
     'packages' => PaketPage(api: apiParitas()),
     'keuangan' => const KeuanganPage(),
-    'notifications' => const NotifikasiPage(),
-    'invoice' => const InvoiceDashboardPage(),
+    'notifications' => hanyaOwner ? const OwnerDocumentsPage(module:'notifications') : const NotifikasiPage(),
+    'invoice' => hanyaOwner ? const OwnerDocumentsPage(module:'invoice') : const InvoiceDashboardPage(),
     'invoice-advance' => hanyaOwner ? const OwnerReadPage(module: 'invoices') : const InvoiceTempleHubPage(),
-    'penawaran' => const InvoiceTempleHubPage(tabAwal: 1),
-    'trash' => const SampahPage(),
+    'penawaran' => hanyaOwner ? const OwnerDocumentsPage(module:'estimates') : const InvoiceTempleHubPage(tabAwal: 1),
+    'trash' => hanyaOwner ? const OwnerDocumentsPage(module:'trash') : const SampahPage(),
     'laporan-trip' => halamanLaporanTl(dariTab: true),
     'pantau' => PantauPage(api: apiParitas()),
     'sharelock' => halamanSharelock(dariTab: true),
     'marketing' => hanyaOwner ? const OwnerReadPage(module: 'contents') : const MarketingPage(dariTab: true),
     'ideas' => hanyaOwner ? const OwnerReadPage(module: 'ideas') : const MarketingPage(dariTab: true, tabAwal: 'Bank Ide'),
-    'strategy' => const MarketingPage(dariTab: true, tabAwal: 'Strategi'),
+    'strategy' => hanyaOwner ? const OwnerReadPage(module:'strategy') : const MarketingPage(dariTab: true, tabAwal: 'Strategi'),
     'report' => hanyaOwner ? const OwnerReadPage(module: 'report') : const MarketingPage(dariTab: true, tabAwal: 'Laporan'),
     'tour-leader' => hanyaTourLeader ? const TripSayaPage() : const PeranTidakValidPage(),
     '_more' => LainnyaPage(onMenuChanged: _applyMenu, customDock: _customMenuKeys.isNotEmpty),
@@ -15793,6 +15793,13 @@ class _DetailCariPageState extends State<_DetailCariPage> {
         _baris('Kursi', '${t.terisi}/${t.kuota} • sisa ${t.sisa}'),
         _baris('Tagihan', rp(t.totalTagihan)), _baris('Uang masuk', rp(t.uangMasuk)),
         _baris('Belum terbayar', rp(t.belumTerbayar)), _baris('Catatan', t.notes),
+        if (hanyaOwner) ...[
+          tombolUtama('Lihat denah duduk', () => Navigator.push(context,
+            CupertinoPageRoute(builder: (_) => OwnerSeatMapPage(tripId: t.id, title: t.nama)))),
+          const SizedBox(height: 8),
+          tombolUtama('Lihat laporan trip', () => Navigator.push(context,
+            CupertinoPageRoute(builder: (_) => OwnerOperationalReadPage(module:'trip-report',tripId:t.id)))),
+        ],
         if (hanyaOperasional) ...[
           tombolUtama('Edit Trip', () => _edit(TripFormPage(trip: t))),
           const SizedBox(height: 8),
@@ -16146,7 +16153,7 @@ class _OwnerReadPageState extends State<OwnerReadPage> {
   String get _title => switch (widget.module) {
     'participants' => 'Peserta Trip', 'invoices' => 'Invoice Lanjutan',
     'contents' => 'Digital Marketing', 'ideas' => 'Bank Ide',
-    'report' => 'Laporan Marketing', _ => 'Daftar Trip',
+    'report' => 'Laporan Marketing', 'strategy'=>'Strategi Marketing', 'dashboard'=>'Dashboard', _ => 'Daftar Trip',
   };
   Future<dynamic> _load() async {
     if (!hanyaOwner) throw const ApiException('Khusus Owner.');
@@ -16156,6 +16163,7 @@ class _OwnerReadPageState extends State<OwnerReadPage> {
       'contents' => '/api/marketing/contents?month=$_month',
       'ideas' => '/api/marketing/ideas',
       'report' => '/api/marketing/report?month=$_month',
+      'strategy'=>'/api/marketing/strategy', 'dashboard'=>'/api/dashboard',
       _ => '/api/trips?page=$_page&per_page=50',
     };
     return (widget.get ?? ApiClient.get)(path);
@@ -16213,7 +16221,39 @@ class _OwnerReadPageState extends State<OwnerReadPage> {
             Expanded(child:Text(_month,textAlign:TextAlign.center,style:cardTitle)),
             IconButton(tooltip:'Bulan berikutnya',onPressed:()=>_monthStep(1),icon:const Icon(CupertinoIcons.chevron_right)),
           ]),
-        if (widget.module == 'report') ...[
+        if(widget.module=='dashboard') ...[
+          Glass(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('Ringkasan operasional',style:cardTitle),
+            for(final e in {'tripCount':'Trip','packageCount':'Paket','guidebookCount':'Buku panduan','unreadNotifications':'Notifikasi belum dibaca (jumlah sistem)'}.entries)
+              Text('${e.value}: ${_peta(r['data'])[e.key] ?? '—'}',style:sub),
+            if(_peta(r['data'])['totalMoneyIn']!=null) Text('Uang masuk: ${rp(_angka(_peta(r['data'])['totalMoneyIn']))}',style:cardTitle),
+            if(_peta(r['data'])['totalOutstanding']!=null) Text('Belum lunas: ${rp(_angka(_peta(r['data'])['totalOutstanding']))}',style:sub),
+          ])),
+          const SizedBox(height:10),Text('3 trip berikutnya',style:cardTitle),
+          for(final trip in _daftar(_peta(r['data'])['upcomingTrips']).map(_peta))
+            Padding(padding:const EdgeInsets.only(top:8),child:Glass(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text(_teks(trip['name']),style:cardTitle),Text(_tanggalId(trip['departure_date']),style:sub),
+              TextButton(onPressed:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>_DetailCariPage(hit:(
+                kind:'trip',id:_angka(trip['id']),grup:'Trip',judul:_teks(trip['name']),ket:'')))),
+                child:const Text('Lihat detail')),
+            ]))),
+          TextButton(onPressed:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>const KeuanganPage())),
+            child:const Text('Grafik dan Laporan Keuangan')),
+        ] else if(widget.module=='strategy') ...[
+          Glass(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(_teks(r['week_label']),style:cardTitle),Text(_teks(r['data_basis']),style:sub),
+            Text('Terposting: ${_peta(r['this_week'])['posted'] ?? '—'} • Terlewat: ${_peta(r['this_week'])['overdue'] ?? '—'}',style:cardTitle),
+            const SizedBox(height:8),Text('Rekomendasi',style:cardTitle),
+            for(final e in _daftar(r['recommendations']).map(_peta)) Text('${e['title']}: ${e['detail']}',style:sub),
+            const SizedBox(height:8),Text('Jam posting (WIB)',style:cardTitle),
+            for(final e in _daftar(r['best_times']).map(_peta))
+              Text('${e['platform']}: ${_daftar(e['windows']).map(_teks).join(' & ')} • ${e['basis']}',style:sub),
+            const SizedBox(height:8),Text('Format konten',style:cardTitle),
+            for(final e in _daftar(r['formats']).map(_peta)) Text('${e['format']}: ${e['verdict']}',style:sub),
+            const SizedBox(height:8),Text('Ide hook',style:cardTitle),
+            for(final e in _daftar(r['hooks']).map(_peta)) Text('${e['hook']} • ${e['angle']} (${e['source']})',style:sub),
+          ])),
+        ] else if (widget.module == 'report') ...[
           Glass(child: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(_teks(r['month_label']),style:cardTitle),
             SelectableText(_teks(r['text']).isEmpty ? 'Laporan belum tersedia.' : _teks(r['text']),style:sub),
@@ -16235,9 +16275,14 @@ class _OwnerReadPageState extends State<OwnerReadPage> {
                 _ => '${_teks(d['category'])} • ${_teks(d['status_label'])}',
               },style:sub),
               TextButton(onPressed:()=>_open(d),child:const Text('Lihat detail')),
-              if(widget.module=='trips') TextButton(onPressed:()=>Navigator.push(context,
-                CupertinoPageRoute(builder:(_)=>OwnerReadPage(module:'participants',tripId:_angka(d['id'])))),
-                child:const Text('Lihat daftar peserta')),
+              if(widget.module=='trips') ...[
+                TextButton(onPressed:()=>Navigator.push(context,
+                  CupertinoPageRoute(builder:(_)=>OwnerReadPage(module:'participants',tripId:_angka(d['id'])))),
+                  child:const Text('Lihat daftar peserta')),
+                TextButton(onPressed:()=>Navigator.push(context,
+                  CupertinoPageRoute(builder:(_)=>OwnerSeatMapPage(tripId:_angka(d['id']),title:_teks(d['name'])))),
+                  child:const Text('Lihat denah')),
+              ],
             ]))),
           if (_angka(meta['last_page']) > 1)
             Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
@@ -16247,6 +16292,394 @@ class _OwnerReadPageState extends State<OwnerReadPage> {
             ]),
         ],
         TextButton(onPressed:_reload,child:const Text('Muat ulang')),
+      ]);
+    }));
+}
+
+/// Owner can see only a saved seat layout. Server supplies row geometry
+/// and occupant data, and the GET never constructs a map or rotates its link.
+class OwnerSeatMapPage extends StatefulWidget {
+  final int tripId;
+  final String title;
+  final Future<dynamic> Function(String path)? get;
+  const OwnerSeatMapPage({super.key, required this.tripId, required this.title, this.get});
+  @override
+  State<OwnerSeatMapPage> createState() => _OwnerSeatMapPageState();
+}
+class _OwnerSeatMapPageState extends State<OwnerSeatMapPage> {
+  Future<dynamic> _load() async {
+    if(!hanyaOwner) throw const ApiException('Khusus Owner.');
+    return (widget.get ?? ApiClient.get)('/api/trips/${widget.tripId}/seat-map');
+  }
+  late Future<dynamic> _data = _load();
+  @override
+  Widget build(BuildContext context)=>halamanTurunan(context,'Denah Duduk',widget.title,
+    FutureBuilder<dynamic>(future:_data,builder:(context,snap){
+      if(!hanyaOwner) return const Center(child:Text('Akses tidak tersedia.'));
+      if(snap.connectionState!=ConnectionState.done) return const Center(child:CupertinoActivityIndicator());
+      if(snap.hasError) return Center(child:TextButton(onPressed:()=>setState((){_data=_load();}),
+        child:const Text('Denah belum termuat. Coba lagi')));
+      final r=_peta(snap.data), d=_peta(r['data']);
+      if(r['configured']==false) return const Center(child: Padding(padding: EdgeInsets.all(20),
+        child:Text('Denah belum dibuat oleh Admin. Tidak ada kursi atau link baru yang dibuat.',
+          textAlign:TextAlign.center)));
+      if(_angka(d['trip_id'])!=widget.tripId || d['rows'] is! List) {
+        return const Center(child:Text('Denah dari server tidak sesuai.'));
+      }
+      final seats = {for(final e in _daftar(d['seats']).map(_peta)) _angka(e['seat_number']):e};
+      Widget seat(dynamic raw) {
+        final no=_angka(raw), e=seats[no]??{};
+        final name=_teks(e['occupant_name']), label=_teks(e['label']);
+        final colorRaw=_teks(e['color']).replaceFirst('#','');
+        final colorValue=RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(colorRaw)
+          ? int.tryParse(colorRaw,radix:16):null;
+        final color=name.isEmpty?Colors.white:colorValue==null?azure.withValues(alpha:.20):Color(0xff000000|colorValue).withValues(alpha:.32);
+        return GestureDetector(
+          onTap:()=>showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+            title:Text('Kursi ${label.isEmpty?no:label}'),
+            content:Text(name.isEmpty?'Kosong':name),actions:[
+              TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Tutup')),
+            ])),
+          child:Container(width:62,height:58,margin:const EdgeInsets.all(2),
+            decoration:BoxDecoration(color:color,borderRadius:BorderRadius.circular(8),border:Border.all(color:lineSoft)),
+            child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+              Text(label.isEmpty?'$no':label,style:const TextStyle(color:ink,fontWeight:FontWeight.w700)),
+              Text(name.isEmpty?'Kosong':name,maxLines:2,overflow:TextOverflow.ellipsis,
+                textAlign:TextAlign.center,style:const TextStyle(color:ink,fontSize:10)),
+            ])));
+      }
+      return ListView(padding:const EdgeInsets.all(18),children:[
+        Text(_teks(d['custom_title']).isEmpty?'DENAH DUDUK':_teks(d['custom_title']),style:cardTitle),
+        Text('${_angka(d['occupied_count'])}/${_angka(d['total_seats'])} kursi terisi • lihat saja',style:sub),
+        const SizedBox(height:10),
+        Glass(child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Column(
+          crossAxisAlignment:CrossAxisAlignment.center,children:[
+            Text(_teks(d['dashboard_label']),style:cardTitle),
+            Text('${_teks(d['co_driver_label'])}   ${_teks(d['tl_label'])}   ${_teks(d['driver_label'])}',style:sub),
+            const SizedBox(height:8),
+            for(final row in _daftar(d['rows']).map(_peta)) Row(mainAxisSize:MainAxisSize.min,children:[
+              for(final no in _daftar(row['left'])) seat(no),
+              if(row['back']!=true && _daftar(row['right']).isNotEmpty) const SizedBox(width:22),
+              for(final no in _daftar(row['right'])) seat(no),
+            ]),
+          ]))),
+        if(d['show_facilities']==true) ...[
+          const SizedBox(height:12),Text('Fasilitas bus',style:cardTitle),
+          for(final item in _daftar(d['facilities'])) Text('• ${_teks(item)}',style:sub),
+        ],
+        const SizedBox(height:10),TextButton(onPressed:()=>setState((){_data=_load();}),child:const Text('Muat ulang')),
+      ]);
+    }));
+}
+
+class OwnerOperationalReadPage extends StatefulWidget {
+  final String module;
+  final int? tripId;
+  final Future<dynamic> Function(String path)? get;
+  const OwnerOperationalReadPage({super.key,required this.module,this.tripId,this.get});
+  @override
+  State<OwnerOperationalReadPage> createState()=>_OwnerOperationalReadPageState();
+}
+class _OwnerOperationalReadPageState extends State<OwnerOperationalReadPage> {
+  String _search='';
+  int _limit=50;
+  String get _title=>switch(widget.module){
+    'reminder'=>'Reminder H-5', 'history'=>'Riwayat Refund & Reschedule',
+    'settings'=>'Pengaturan Invoice', 'signers'=>'Penanda Tangan Invoice',
+    'trip-report'=>'Laporan Trip','lead'=>'Sumber Lead',_=>'Akses',
+  };
+  String get _path=>switch(widget.module){
+    'reminder'=>'/api/reminders','history'=>'/api/reports/refund-reschedule?limit=$_limit',
+    'settings'=>'/api/invoice-settings','signers'=>'/api/invoice-signers',
+    'trip-report'=>'/api/trips/${widget.tripId}/report','lead'=>'/api/reports/lead-sources',
+    _=>'',
+  };
+  Future<dynamic> _load() async {
+    if(!hanyaOwner || _path.isEmpty) throw const ApiException('Akses tidak tersedia.');
+    return (widget.get ?? ApiClient.get)(_path);
+  }
+  late Future<dynamic> _data=_load();
+  void _reload()=>setState((){_data=_load();});
+  void _participant(int id,String title) {
+    if(id<=0) return;
+    Navigator.push(context,CupertinoPageRoute(builder:(_)=>_DetailCariPage(hit:(
+      kind:'participant',id:id,grup:'Peserta',judul:title,ket:''))));
+  }
+  Widget _card(List<Widget> children)=>Padding(padding:const EdgeInsets.only(bottom:10),
+    child:Glass(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:children)));
+  bool _match(String value)=>_search.isEmpty||value.toLowerCase().contains(_search.toLowerCase());
+  @override
+  Widget build(BuildContext context)=>halamanTurunan(context,_title,'Owner • lihat saja',
+    FutureBuilder<dynamic>(future:_data,builder:(context,snap){
+      if(!hanyaOwner) return const Center(child:Text('Akses tidak tersedia.'));
+      if(snap.connectionState!=ConnectionState.done) return const Center(child:CupertinoActivityIndicator());
+      if(snap.hasError) return Center(child:TextButton(onPressed:_reload,child:const Text('Data belum termuat. Coba lagi')));
+      final r=_peta(snap.data),d=_peta(r['data']),rows=_daftar(r['data']).map(_peta).toList();
+      return ListView(padding:const EdgeInsets.all(18),children:[
+        if(widget.module=='reminder'||widget.module=='history') CupertinoSearchTextField(
+          placeholder:'Cari nama peserta atau trip…',onChanged:(v)=>setState(()=>_search=v)),
+        if(widget.module=='reminder') ...[
+          if(rows.isEmpty) const Text('Tidak ada peserta belum lunas pada keberangkatan H-5.'),
+          for(final e in rows)
+            if(_match('${_peta(e['participant'])['name']} ${_peta(e['trip'])['name']}'))
+              _card([
+                Text('${_teks(e['bucket'])} • ${_teks(_peta(e['participant'])['name'])}',style:cardTitle),
+                Text('${_teks(_peta(e['trip'])['name'])} • ${_tanggalId(_peta(e['trip'])['departure_date'])}',style:sub),
+                Text('Sisa: ${rp(_angka(e['balance']))}',style:cardTitle),
+                TextButton(onPressed:()=>_participant(_angka(_peta(e['participant'])['id']),_teks(_peta(e['participant'])['name'])),
+                  child:const Text('Lihat detail peserta')),
+              ]),
+        ],
+        if(widget.module=='history') ...[
+          Text('Maks. $_limit catatan terbaru dari server',style:sub),
+          if(rows.isEmpty) const Text('Belum ada riwayat.'),
+          for(final e in rows)
+            if(_match('${e['participant_name']} ${e['from_trip']} ${e['to_trip']}'))
+              _card([
+                Text('${_teks(e['type'])} • ${_teks(e['participant_name'])}',style:cardTitle),
+                Text(_tanggalId(e['created_at']),style:sub),
+                if(_teks(e['type'])=='refund') Text(rp(_angka(e['amount'])),style:cardTitle),
+                Text('${_teks(e['from_trip'])} → ${_teks(e['to_trip'])}',style:sub),
+                if(_teks(e['note']).isNotEmpty) SelectableText(_teks(e['note']),style:sub),
+              ]),
+          if(rows.length>=_limit && _limit<200)
+            TextButton(onPressed:(){_limit=(_limit+50).clamp(50,200).toInt();_reload();},child:const Text('Muat lebih banyak')),
+        ],
+        if(widget.module=='settings') ...[
+          if(r['initialized']==false) const Text('Pengaturan belum disimpan. Menampilkan nilai bawaan server (tidak dibuat otomatis).'),
+          _card([
+            for(final e in {
+              'company_name':'Nama perusahaan','brand_name':'Merek','address':'Alamat','mobile':'HP',
+              'telephone':'Telepon','email':'Email','website':'Situs web','bank_name':'Bank',
+              'bank_account_number':'Nomor rekening','bank_account_name':'Nama rekening','terms':'Syarat & ketentuan',
+              'signer_name':'Penanda tangan bawaan',
+            }.entries) ...[
+              Text(e.value,style:sub),SelectableText(_teks(d[e.key]).isEmpty?'—':_teks(d[e.key]),style:cardTitle),
+              const SizedBox(height:12),
+            ],
+          ]),
+        ],
+        if(widget.module=='signers') ...[
+          if(rows.isEmpty) const Text('Belum ada profil penanda tangan.'),
+          for(final e in rows) _card([
+            Text(_teks(e['name']),style:cardTitle),
+            Text(e['is_default']==true?'Penanda tangan default':'Profil tambahan',style:sub),
+            if(_teks(e['signature_url']).isNotEmpty) gambarServer(_teks(e['signature_url']),height:90,width:150,
+              fit:BoxFit.contain,cadangan:const Text('Foto tanda tangan tidak tersedia.'))
+            else const Text('Belum ada foto tanda tangan.',style:sub),
+          ]),
+        ],
+        if(widget.module=='trip-report') _card([
+          Text('Laporan asli dari server',style:cardTitle),
+          SelectableText(_teks(d['report_text']).isEmpty?'Laporan belum tersedia.':_teks(d['report_text']),style:sub),
+          if(_teks(d['report_text']).isNotEmpty) TextButton(onPressed:()=>Clipboard.setData(ClipboardData(text:_teks(d['report_text']))),
+            child:const Text('Salin laporan')),
+        ]),
+        if(widget.module=='lead') ...[
+          if(rows.isEmpty) const Text('Belum ada data.'),
+          for(final e in rows) _card([Text(_teks(e['source']),style:cardTitle),
+            Text('${e['participants_count']} peserta • ${e['pax']} orang • ${rp(_angka(e['money_in']))}',style:sub)]),
+        ],
+        TextButton(onPressed:_reload,child:const Text('Muat ulang')),
+      ]);
+    }));
+}
+
+/// Explicit read-only financial/maintenance document browsing. Only
+/// allowlisted GET paths are used; only explicit mark-read actions for notifications.
+class OwnerDocumentsPage extends StatefulWidget {
+  final String module;
+  final Future<dynamic> Function(String path)? get;
+  final Future<dynamic> Function(String path, Map<String,dynamic> body)? post;
+  const OwnerDocumentsPage({super.key, required this.module, this.get, this.post});
+  @override
+  State<OwnerDocumentsPage> createState() => _OwnerDocumentsPageState();
+}
+class _OwnerDocumentsPageState extends State<OwnerDocumentsPage> {
+  int _page = 1;
+  String _q = '', _status = '', _trashKind = 'trips';
+  static const titles = <String,String>{
+    'invoice':'Invoice Peserta','estimates':'Penawaran','purchase_orders':'Purchase Orders',
+    'items':'Inventory','receipts':'Kwitansi','notifications':'Notifikasi','trash':'Sampah',
+  };
+  static const trashTitles = <String,String>{
+    'trips':'Trip','participants':'Peserta','manual_invoices':'Invoice Lanjutan',
+    'estimates':'Penawaran','purchase_orders':'Purchase Orders','inventory_items':'Inventory','receipts':'Kwitansi',
+  };
+  bool get _boleh => hanyaOwner || (widget.module == 'notifications' && hanyaMarketing);
+  bool _marking = false;
+  String get _title => titles[widget.module] ?? 'Akses';
+  Future<void> _markRead([int? id]) async {
+    if(!_boleh || _marking || widget.module!='notifications' || (id!=null && id<=0)) return;
+    if(id==null && !await konfirmasi(context,'Tandai semua sudah dibaca?',
+      'Hanya notifikasi yang dapat dilihat akun ini ditandai.',labelYa:'Tandai',merusak:false)) return;
+    if(!mounted) return;
+    setState(()=>_marking=true);
+    try {
+      await (widget.post ?? ApiClient.post)(id==null?'/api/notifications/read-all':'/api/notifications/$id/read',{});
+      if(mounted) _reload();
+    } catch(e) {
+      if(mounted) _info(context,'Notifikasi belum ditandai: $e');
+    } finally { if(mounted) setState(()=>_marking=false); }
+  }
+  Future<dynamic> _get(String path) async {
+    if (!_boleh) throw const ApiException('Akses tidak tersedia.');
+    return (widget.get ?? ApiClient.get)(path);
+  }
+  Future<dynamic> _load() {
+    final path = switch(widget.module) {
+      'invoice'=>'/api/invoices','estimates'=>'/api/estimates',
+      'purchase_orders'=>'/api/purchase-orders','items'=>'/api/inventory-items',
+      'receipts'=>'/api/receipts','notifications'=>'/api/notifications','trash'=>'/api/trash',
+      _=>'',
+    };
+    if(path.isEmpty) return Future.error(const ApiException('Modul tidak dikenal.'));
+    final query = Uri(queryParameters: {
+      'page':'$_page','per_page':'50',
+      if(_q.trim().isNotEmpty && !{'trash','notifications'}.contains(widget.module)) 'q':_q.trim(),
+      if(_status.isNotEmpty && widget.module=='invoice') 'status':_status,
+      if(_status=='low' && widget.module=='items') 'low':'1',
+    }).query;
+    return _get('$path?$query');
+  }
+  late Future<dynamic> _data = _load();
+  void _reload({bool initial=false}) => setState(() {
+    if(initial) _page=1;
+    _data=_load();
+  });
+  String _name(Map<String,dynamic> d) => _teks(d['name'] ?? d['estimate_no'] ?? d['po_no'] ??
+    d['receipt_no'] ?? d['invoice_no'] ?? d['title'] ?? d['client_name']);
+  String _subtitle(Map<String,dynamic> d) {
+    if(widget.module=='invoice') return '${_teks(d['trip_name'])} • ${_teks(d['status_label'])} • sisa ${rp(_angka(d['balance_due']))}';
+    if(widget.module=='items') return 'Stok ${_teks(d['stock'])} ${_teks(d['unit'])}${d['low_stock']==true?' • stok rendah':''}';
+    if(widget.module=='notifications') return '${_teks(d['body'])} • ${_teks(d['created_at'])}';
+    if(widget.module=='trash') return '${_teks(d['client_name'] ?? d['vendor_name'] ?? d['trip_name'])} • Dihapus ${_teks(d['deleted_at'])}';
+    return '${_teks(d['client_name'] ?? d['vendor_name'])} • ${rp(_angka(d['total'] ?? d['amount']))} • ${_teks(d['status_label'])}';
+  }
+
+  void _open(Map<String,dynamic> d) {
+    if(widget.module=='invoice') {
+      final id=_angka(d['participant_id']);
+      if(id>0) Navigator.push(context,CupertinoPageRoute(builder:(_)=>_DetailCariPage(hit:(
+        kind:d['invoice_issued']==true?'participant-invoice':'participant',id:id,
+        grup:'Invoice Peserta',judul:_name(d),ket:''))));
+      return;
+    }
+    final path = switch(widget.module) {
+      'estimates'=>'/api/estimates/${_angka(d['id'])}',
+      'purchase_orders'=>'/api/purchase-orders/${_angka(d['id'])}',
+      'receipts'=>'/api/receipts/${_angka(d['id'])}',
+      _=>null,
+    };
+    final initial = path==null?Future<dynamic>.value(d):_get(path).then((r){
+      final data=_peta(_peta(r)['data']);
+      if(_angka(data['id'])!=_angka(d['id'])) throw const ApiException('Detail tidak sesuai.');
+      return data;
+    });
+    Navigator.push(context,CupertinoPageRoute(builder:(ctx)=>halamanTurunan(ctx,_title,'Owner • lihat saja',
+      FutureBuilder<dynamic>(future:initial,builder:(context,snap){
+        if(!_boleh) return const Center(child:Text('Akses tidak tersedia.'));
+        if(snap.connectionState!=ConnectionState.done) return const Center(child:CupertinoActivityIndicator());
+        if(snap.hasError) return const Center(child:Text('Detail tidak dapat dimuat.'));
+        final data=_peta(snap.data);
+        final fields = switch(widget.module) {
+          'estimates'=>{'estimate_no':'Nomor penawaran','client_name':'Klien','client_whatsapp':'WhatsApp klien',
+            'category':'Kategori','estimate_date':'Tanggal','expiry_date':'Berlaku sampai','status_label':'Status','notes':'Catatan','issued_by':'Diterbitkan oleh','signer_name':'Penanda tangan'},
+          'purchase_orders'=>{'po_no':'Nomor PO','vendor_name':'Vendor','vendor_whatsapp':'WhatsApp vendor',
+            'category':'Kategori','order_date':'Tanggal PO','expected_date':'Tanggal harapan','paid_date':'Tanggal bayar','status_label':'Status','notes':'Catatan','issued_by':'Diterbitkan oleh'},
+          'receipts'=>{'receipt_no':'Nomor kwitansi','client_name':'Klien','client_whatsapp':'WhatsApp klien',
+            'invoice_no':'Invoice terkait','receipt_date':'Tanggal','method':'Metode','notes':'Catatan','issued_by':'Diterbitkan oleh'},
+          'items'=>{'name':'Nama','sku':'SKU','unit':'Satuan','stock':'Stok','min_stock':'Stok minimum','notes':'Catatan'},
+          'notifications'=>{'title':'Judul','body':'Isi','created_at':'Tanggal'},
+          _=> <String,String>{},
+        };
+        Widget line(String label,Object? value)=>Padding(padding:const EdgeInsets.only(bottom:12),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(label,style:sub),SelectableText(_teks(value).isEmpty?'—':_teks(value),style:cardTitle),
+          ]));
+        return ListView(padding:const EdgeInsets.all(18),children:[
+          Glass(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            for(final entry in fields.entries) line(entry.value,data[entry.key]),
+            for(final entry in {
+              'subtotal':'Subtotal','discount_amount':'Diskon','tax_amount':'Pajak',
+              'total':'Total','paid':'Dibayar','balance_due':'Sisa',
+              'purchase_price':'Harga beli','selling_price':'Harga jual','amount':'Nominal',
+            }.entries) if(data[entry.key]!=null) line(entry.value,rp(_angka(data[entry.key]))),
+            if(data['items'] is List) ...[
+              Text('Rincian item',style:cardTitle), const Divider(),
+              for(final item in _daftar(data['items']).map(_peta))
+                line(_teks(item['description']),'${item['qty']} × ${rp(_angka(item['rate']))} = ${rp(_angka(item['amount']))}'),
+            ],
+            if(widget.module=='items') ...[
+              line('Status stok',data['low_stock']==true?'Stok rendah':'Stok normal'),
+              const Text('Riwayat stok terbaru (maks. 50 dari server)',style:cardTitle),
+              for(final m in _daftar(data['movements']).map(_peta))
+                line('${m['type']} • ${_teks(m['created_at'])}',
+                  '${m['qty']} • stok setelah ${m['stock_after']} • ${_teks(m['note'])}'),
+            ],
+            for(final key in ['estimate_text','po_text','receipt_text'])
+              if(_teks(data[key]).isNotEmpty) ...[
+                line('Teks dokumen',data[key]),
+                TextButton(onPressed:()=>Clipboard.setData(ClipboardData(text:_teks(data[key]))),
+                  child:const Text('Salin teks dokumen')),
+              ],
+          ])),
+        ]);
+      }))));
+  }
+  @override
+  Widget build(BuildContext context)=>halamanTurunan(context,_title,widget.module=='notifications'?'Notifikasi akun • server':'Owner • lihat saja',
+    FutureBuilder<dynamic>(future:_data,builder:(context,snap){
+      if(!_boleh) return const Center(child:Text('Akses tidak tersedia.'));
+      if(snap.connectionState!=ConnectionState.done) return const Center(child:CupertinoActivityIndicator());
+      if(snap.hasError) return Center(child:TextButton(onPressed:()=>_reload(),child:const Text('Data gagal dimuat. Coba lagi')));
+      final r=_peta(snap.data), data=_peta(r['data']);
+      final rows=widget.module=='notifications'?_daftar(r['data']).map(_peta).toList():
+        _daftar(data[widget.module=='invoice'?'invoices':widget.module=='trash'?_trashKind:widget.module]).map(_peta).toList();
+      final rootMeta=_peta(r['meta']);
+      final meta=widget.module=='invoice'?data:widget.module=='trash'?_peta(_peta(rootMeta['pagination'])[_trashKind]):rootMeta;
+      final summary=_peta(data['summary']);
+      return ListView(padding:const EdgeInsets.all(18),children:[
+        if(!{'trash','notifications'}.contains(widget.module)) ...[
+          CupertinoSearchTextField(placeholder:'Cari data…',onChanged:(v)=>_q=v,
+            onSubmitted:(v){_q=v;_reload(initial:true);}),
+          TextButton(onPressed:()=>_reload(initial:true),child:const Text('Cari dari server')),
+        ],
+        if(widget.module=='invoice') ...[
+          Wrap(spacing:6,children:[
+            for(final e in {'':'Semua','lunas':'Lunas','dp':'DP','belum':'Belum','overdue':'Jatuh tempo'}.entries)
+              ChoiceChip(label:Text(e.value),selected:_status==e.key,onSelected:(_){_status=e.key;_reload(initial:true);}),
+          ]),
+          if(summary['total_bill']!=null) Text('Total tagihan: ${rp(_angka(summary['total_bill']))}',style:cardTitle),
+          if(summary['outstanding']!=null) Text('Sisa tagihan: ${rp(_angka(summary['outstanding']))}',style:sub),
+        ],
+        if(widget.module=='items') SwitchListTile(title:const Text('Hanya stok rendah'),value:_status=='low',
+          onChanged:(v){_status=v?'low':'';_reload(initial:true);}),
+        if(widget.module=='trash') Wrap(spacing:6,children:[
+          for(final e in trashTitles.entries) ChoiceChip(label:Text(e.value),selected:_trashKind==e.key,
+            onSelected:(_){_trashKind=e.key;_reload(initial:true);}),
+        ]),
+        if(widget.module=='notifications') ...[
+          Text('${_angka(r['unread_count'])} belum dibaca',style:cardTitle),
+          TextButton(onPressed:_marking||_angka(r['unread_count'])==0?null:()=>_markRead(),child:const Text('Tandai semua dibaca')),
+        ],
+        if(rows.isEmpty) const Text('Tidak ada data.'),
+        for(final d in rows) Padding(padding:const EdgeInsets.only(bottom:10),child:Glass(
+          child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(_name(d),style:cardTitle),Text(_subtitle(d),style:sub),
+            if(widget.module=='notifications') ...[
+              Text(d['is_unread']==true?'Belum dibaca':'Sudah dibaca',style:sub),
+              if(d['is_unread']==true && (hanyaOwner || d['type']=='sos'))
+                TextButton(onPressed:_marking?null:()=>_markRead(_angka(d['id'])),child:const Text('Tandai dibaca')),
+            ],
+            if(widget.module!='trash') TextButton(onPressed:()=>_open(d),child:const Text('Lihat detail')),
+          ]))),
+        if(_angka(meta['last_page'])>1) Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+          TextButton(onPressed:_page>1?(){_page--;_reload();}:null,child:const Text('Sebelumnya')),
+          Text('Halaman $_page/${meta['last_page']}'),
+          TextButton(onPressed:_page<_angka(meta['last_page'])?(){_page++;_reload();}:null,child:const Text('Berikutnya')),
+        ]),
+        TextButton(onPressed:()=>_reload(),child:const Text('Muat ulang')),
       ]);
     }));
 }
@@ -16351,14 +16784,14 @@ class _LainnyaPageState extends State<LainnyaPage> {
       // Buku Panduan, dan Pantau; Owner mengelola Pantau;
       // Digital Marketing Pantau lihat saja; Tour Leader tidak
       // melihat layar pengelolaan ini.
-      if (hanyaOperasional) _menu(context, CupertinoIcons.sparkles, 'Paket & Elena',
-          'Susun paket dari harga vendor, chat Elena, teks WhatsApp',
+      if (hanyaOperasional || hanyaOwner) _menu(context, CupertinoIcons.sparkles, 'Paket & Elena',
+          hanyaOwner ? 'Lihat paket dan harga terverifikasi' : 'Susun paket dari harga vendor, chat Elena, teks WhatsApp',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => PaketPage(api: apiParitas())))),
-      if (hanyaOperasional) _menu(context, CupertinoIcons.tag_fill, 'Harga Vendor',
+      if (hanyaOperasional || hanyaOwner) _menu(context, CupertinoIcons.tag_fill, 'Harga Vendor',
           'Harga asli vendor + sumber & tanggal verifikasi, badge basi',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => HargaVendorPage(api: apiParitas())))),
-      if (hanyaOperasional) _menu(context, CupertinoIcons.book_fill, 'Buku Panduan',
-          'Panduan trip peserta: edit, cetak/PDF, unduh DOCX',
+      if (hanyaOperasional || hanyaOwner) _menu(context, CupertinoIcons.book_fill, 'Buku Panduan',
+          hanyaOwner ? 'Lihat, cetak/PDF, unduh DOCX' : 'Panduan trip peserta: edit, cetak/PDF, unduh DOCX',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => BukuPanduanPage(api: apiParitas())))),
       if (hanyaOperasional || hanyaOwner || hanyaMarketing) _menu(context, CupertinoIcons.person_2_fill, 'Pantau Lapangan',
           hanyaMarketing
@@ -16368,7 +16801,31 @@ class _LainnyaPageState extends State<LainnyaPage> {
       if (hanyaOperasional || hanyaOwner || hanyaMarketing) _menu(context, CupertinoIcons.clock_fill, 'Riwayat Lapangan',
           'SOS dan laporan trip terbaru', onTap: () => Navigator.push(context,
             CupertinoPageRoute(builder: (_) => const PantauRiwayatPage()))),
+      if(hanyaMarketing) _menu(context, CupertinoIcons.bell_fill, 'Notifikasi Lapangan', 'Notifikasi SOS/lokasi untuk akun sendiri',
+        onTap:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>const OwnerDocumentsPage(module:'notifications')))),
       if (hanyaOwner) ...[
+        for(final e in const {
+          'reminder':'Reminder H-5','history':'Riwayat Refund & Reschedule',
+          'settings':'Pengaturan Invoice (lihat saja)','signers':'Profil Penanda Tangan (lihat saja)','lead':'Laporan Sumber Lead',
+        }.entries)
+          _menu(context,CupertinoIcons.doc_text_fill,e.value,'Data server • lihat saja',
+            onTap:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>OwnerOperationalReadPage(module:e.key)))),
+        _menu(context,CupertinoIcons.bus,'Denah Duduk','Pilih trip untuk melihat denah tersimpan',
+          onTap:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>const OwnerReadPage()))),
+        _menu(context, CupertinoIcons.square_grid_2x2_fill, 'Dashboard', 'Ringkasan operasional dari server',
+          onTap:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>const OwnerReadPage(module:'dashboard')))),
+        _menu(context, CupertinoIcons.list_bullet, 'Strategi Marketing', 'Lihat rekomendasi mingguan',
+          onTap:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>const OwnerReadPage(module:'strategy')))),
+        _menu(context, CupertinoIcons.sparkles, 'Memori Elena', 'Lihat memori yang diizinkan server',
+          onTap:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>MemoriElenaPage(api:apiParitas())))),
+        for(final e in const {
+          'invoice':'Invoice Peserta','estimates':'Penawaran','purchase_orders':'Purchase Orders',
+          'items':'Inventory','receipts':'Kwitansi','notifications':'Notifikasi','trash':'Sampah',
+        }.entries)
+          _menu(context, CupertinoIcons.doc_text_fill, e.value, 'Data server • lihat saja',
+            onTap:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>OwnerDocumentsPage(module:e.key)))),
+        _menu(context, CupertinoIcons.cloud_upload_fill, 'Backup', 'Lihat dan unduh backup dengan konfirmasi',
+          onTap:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>const BackupPage()))),
         _menu(context, CupertinoIcons.bus, 'Daftar Trip & Peserta', 'Lihat data trip dan peserta dari server',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => const OwnerReadPage()))),
         _menu(context, CupertinoIcons.doc_text_fill, 'Invoice Lanjutan', 'Lihat invoice klien',
@@ -21039,6 +21496,7 @@ class _BackupPageState extends State<BackupPage> {
   }
 
   Future<void> _buat() async {
+    if (!hanyaOperasional) return;
     final yakin = await konfirmasi(
       context,
       'Buat backup sekarang?',
@@ -21076,6 +21534,11 @@ class _BackupPageState extends State<BackupPage> {
   }
 
   Future<void> _unduh(Map<String, dynamic> b) async {
+    if (!hanyaOperasional && !hanyaOwner) return;
+    if (hanyaOwner && b['encrypted'] != true) {
+      _info(context, 'Backup lama tanpa enkripsi tidak dapat dibagikan dari aplikasi Owner.');
+      return;
+    }
     final nama = _teks(b['name'] ?? b['filename'] ?? b['file']);
     if (nama.isEmpty || mengunduh.contains(nama)) return;
     // File backup berisi SELURUH database (nama/WA peserta, pembayaran):
@@ -21130,7 +21593,7 @@ class _BackupPageState extends State<BackupPage> {
             return Padding(
               padding: const EdgeInsets.only(bottom: 14),
               child: Column(children: [
-                tombolUtama(
+                if (hanyaOperasional) tombolUtama(
                     membuat ? 'Membuat backup…' : 'Buat Backup Sekarang',
                     membuat ? null : _buat),
                 const SizedBox(height: 10),
@@ -21196,7 +21659,7 @@ class _BackupPageState extends State<BackupPage> {
                               style: sub),
                         ]),
                   ),
-                  CupertinoButton(
+                  if (hanyaOperasional || (hanyaOwner && b['encrypted'] == true)) CupertinoButton(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 13, vertical: 9),
                     color: azure,

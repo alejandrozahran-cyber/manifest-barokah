@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AdminNotification;
 use App\Models\ApiToken;
+use App\Models\ContentItem;
 use App\Models\Trip;
 use App\Models\User;
 use App\Support\DatabaseBackup;
@@ -156,8 +157,10 @@ class RoleAccessTest extends TestCase
             ->assertOk()->assertJsonPath('data.role', 'marketing');
         $this->withHeaders($hz)->getJson('/api/marketing/dashboard')->assertOk();
         $this->withHeaders($hz)->getJson('/api/marketing/contents')->assertOk();
+        // Web parity: marketing only sees its own SOS/sharelock notices.
+        $this->withHeaders($hz)->getJson('/api/notifications')->assertOk()->assertJsonCount(0, 'data');
         foreach (['/api/trips', '/api/invoices', '/api/manual-invoices',
-            '/api/reminders', '/api/notifications', '/api/backups',
+            '/api/reminders', '/api/backups',
             '/api/audit-log', '/api/trash', '/api/invoice-settings'] as $url) {
             $this->withHeaders($hz)->getJson($url)->assertForbidden();
         }
@@ -220,7 +223,7 @@ class RoleAccessTest extends TestCase
         $this->withHeaders($headers)->postJson('/api/marketing/contents', $konten)
             ->assertForbidden()->assertHeaderMissing('Idempotent-Replay');
         $this->assertSame(1,
-            \App\Models\ContentItem::where('title', 'Konten Replay Role')->count());
+            ContentItem::where('title', 'Konten Replay Role')->count());
     }
 
     public function test_role_tidak_valid_fail_safe_tanpa_loop_dan_me_jujur(): void
