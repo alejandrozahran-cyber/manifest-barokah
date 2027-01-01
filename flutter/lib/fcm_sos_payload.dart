@@ -23,6 +23,7 @@ enum JenisFcmSos { sos, sosResolved, sharelockStarted }
 class FcmSosPayload {
   final JenisFcmSos jenis;
   final int sosId;
+  final int? eventVersion;
   final String senderName;
   final String senderUsername;
   final double? lat;
@@ -35,6 +36,7 @@ class FcmSosPayload {
   const FcmSosPayload({
     required this.jenis,
     required this.sosId,
+    this.eventVersion,
     required this.senderName,
     this.senderUsername = '',
     this.lat,
@@ -47,8 +49,7 @@ class FcmSosPayload {
 
   bool get isSos => jenis == JenisFcmSos.sos;
   bool get isResolved => jenis == JenisFcmSos.sosResolved;
-  bool get isSharelockStarted =>
-      jenis == JenisFcmSos.sharelockStarted;
+  bool get isSharelockStarted => jenis == JenisFcmSos.sharelockStarted;
 
   /// SOS ini milik akun yang sedang login? Hanya bisa dipastikan
   /// bila server mengirim username pengirim; tanpa itu dianggap
@@ -56,8 +57,7 @@ class FcmSosPayload {
   /// darurat; server seharusnya tidak mengirim SOS ke pengirimnya).
   bool milikSendiri(String? usernameSaya) {
     final saya = (usernameSaya ?? '').trim().toLowerCase();
-    return saya.isNotEmpty &&
-        senderUsername.trim().toLowerCase() == saya;
+    return saya.isNotEmpty && senderUsername.trim().toLowerCase() == saya;
   }
 
   String get judulNotif => isSharelockStarted
@@ -87,7 +87,8 @@ double? _angkaFcm(dynamic v) {
 }
 
 int _intFcm(dynamic v) {
-  if (v is num) return v.toInt();
+  if (v is int) return v;
+  if (v is num) return 0;
   return int.tryParse('${v ?? ''}'.trim()) ?? 0;
 }
 
@@ -110,14 +111,18 @@ FcmSosPayload? parseFcmSosPayload(Map<String, dynamic> data) {
     sosId = _intFcm(data['user_id'] ?? data['sender_id']);
     if (sosId <= 0) sosId = 7000;
   }
-  if (sosId <= 0) return null;
+  if (sosId <= 0 || sosId > 2147483647) return null;
+  final version = data['event_version'] == null
+      ? null
+      : _intFcm(data['event_version']);
+  if (version != null && version <= 0) return null;
   final nama = _teksFcm(data['sender_name'] ?? data['name']);
   return FcmSosPayload(
     jenis: jenis,
     sosId: sosId,
+    eventVersion: version,
     senderName: nama.isEmpty ? 'Tanpa nama' : nama,
-    senderUsername:
-        _teksFcm(data['sender_username'] ?? data['username']),
+    senderUsername: _teksFcm(data['sender_username'] ?? data['username']),
     lat: _angkaFcm(data['lat'] ?? data['latitude']),
     lng: _angkaFcm(data['lng'] ?? data['longitude']),
     accuracy: _angkaFcm(data['accuracy']),

@@ -194,7 +194,12 @@ class AuthController extends Controller
     {
         if ($request->user()) {
             if ($request->boolean('stop_sharelock')) {
-                TourLeaderLocation::where('user_id', $request->user()->id)->update(['sharing' => false, 'sharing_until' => null, 'sharing_started_at' => null, 'sharing_duration_minutes' => null]);
+                $sessionId = $request->input('sharelock_session_id');
+                // Skip malformed IDs without preventing logout. Legacy
+                // forms omit the ID; new forms only stop their own session.
+                if ($sessionId === null || (is_string($sessionId) && Str::isUuid($sessionId))) {
+                    TourLeaderLocation::stopForUser($request->user()->id, $sessionId);
+                }
             }
             AuditLog::record('auth.logout', 'Admin logout dari web.', $request->user());
         }

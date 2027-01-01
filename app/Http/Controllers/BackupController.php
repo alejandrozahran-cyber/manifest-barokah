@@ -15,7 +15,12 @@ class BackupController extends Controller
 {
     public function index(): View
     {
-        return view('backups.index', ['backups' => DatabaseBackup::list()]);
+        $latest = DatabaseBackup::latestComplete();
+
+        return view('backups.index', [
+            'backups' => DatabaseBackup::list(),
+            'freshComplete' => $latest !== null && filemtime($latest) >= now()->subHours(36)->timestamp,
+        ]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -29,7 +34,7 @@ class BackupController extends Controller
             Idempotency::webRelease($request, 'backup.store');
             Log::error('Backup manual gagal: '.$e->getMessage());
 
-            return back()->withErrors(['backup' => 'Backup GAGAL dibuat: '.$e->getMessage()]);
+            return back()->withErrors(['backup' => 'Cadangan lengkap gagal dibuat. Hubungi pengelola untuk memeriksa media dan penyimpanan cadangan; data tidak dihapus.']);
         }
         AuditLog::record('backup.created', 'Backup database dibuat: '.basename($path), strict: true);
 

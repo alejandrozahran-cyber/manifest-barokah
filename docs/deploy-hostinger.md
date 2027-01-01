@@ -50,7 +50,7 @@ sekali — folder, database, dan cron-nya terpisah dari aplikasi ini.
 9. **Cron scheduler** (wajib agar reminder/backup/prune jalan):
    di hPanel → Cron Jobs, tiap menit:
    `* * * * * cd /path/ke/manifest-app && /usr/bin/php8.4 artisan schedule:run >> /dev/null 2>&1`
-   Tanpa cron ini reminder H-5 terjadwal, backup mingguan Senin 02.00,
+   Tanpa cron ini reminder H-5 terjadwal, backup harian 02.00,
    dan pruning Senin 03.00 **tidak berjalan** (reminder juga ter-sync
    saat halaman notifikasi dibuka, tapi jangan mengandalkan itu).
 10. Verifikasi: buka situs (login admin), cek daftar trip, buka satu
@@ -112,8 +112,7 @@ halaman login/API token milik TL atau pemantau wajib berhasil, TL lain 403.
   menghapus bukti operasional agar muat archive.
 - Dry-run harus menolak backup lama tanpa ketiga tabel lapangan meski
   tujuan masih kosong, memeriksa kelengkapan referensi file dan hash;
-  ini bukan simulasi full DB restore. Archive pra-restore yang telah
-  mencatat missing_files tidak dianggap lengkap.
+  ini bukan simulasi full DB restore. Archive pra-restore atau terjadwal yang mencatat missing_files tidak dianggap lengkap. Jadwal harian menyimpan snapshot pemulihan parsial terenkripsi jika media hilang, menandainya tidak lengkap, membuat notifikasi Admin/Owner dan keluar dengan status gagal. Cadangan parsial tidak boleh dipulihkan secara default; hanya gunakan nama archive eksplisit dan opsi --allow-incomplete setelah rekonsiliasi dan persetujuan pemilik. Gunakan backup:health untuk dry-run cadangan lengkap terbaru dalam 36 jam. Jangan hapus referensi media agar backup tampak lulus.
 - Restore penuh hanya saat aplikasi berhenti menerima penulisan
   (maintenance), backup pra-restore tersedia, dan setelah latihan pada
   DB/staging storage terisolasi. Catat counts trip, penugasan, laporan,
@@ -126,3 +125,26 @@ halaman login/API token milik TL atau pemantau wajib berhasil, TL lain 403.
   cadangan pra-restore serta jurnal file di folder backup privat,
   rekonsiliasi DB/berkas terlebih dahulu. Bersihkan salinan recovery
   hanya setelah hasil terverifikasi.
+
+## Gerbang rilis keselamatan lokasi/SOS dan FCM
+
+- Jangan merge batch keamanan hanya karena tes SQLite hijau. Wajib lulus
+  CI MariaDB, tes Flutter, unit test ledger SOS native, dan build APK
+  uji (bukan rilis staf) sebelum keputusan produksi.
+- Auto-deploy menyalin main ke fork. Sebelum merge yang membawa skema
+  sesi Sharelock/SOS dan sesi perangkat FCM, gunakan rencana deploy
+  Manifest-only yang disetujui pemilik: backup DB **dan** media terverifikasi,
+  staging dengan engine MariaDB yang sama, serta migrasi aditif yang
+  kompatibel dengan versi kode lama. Jangan ubah domain utama.
+- Token push lama tidak otomatis dipercaya setelah migrasi. Minta staf
+  membuka kembali/masuk ulang aplikasi, verifikasi registrasi tiap
+  perangkat dan uji push SOS generik sebelum mengandalkan alarm.
+- Uji dua insiden SOS aktif bersamaan pada satu HP penerima: tangani
+  yang pertama, alarm kedua harus tetap aktif; penanganan terakhir
+  baru menghentikan alarm. Uji event terlambat, koneksi terputus,
+  layar terkunci, izin notifikasi, GPS ditolak, dan update aplikasi
+  tanpa uninstall. Jangan memicu SOS asli untuk pengujian produksi;
+  gunakan lingkungan pilot dan akun uji terpisah.
+- SOS / Sharelock bukan pengganti panggilan darurat. Posisi terakhir
+  tanpa umur yang dapat dipercaya harus dilabeli belum terverifikasi,
+  dan staf harus mengonfirmasi lokasi lewat telepon/WA.

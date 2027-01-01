@@ -31,7 +31,7 @@ class AdminNotification extends Model
 
     protected $casts = ['read_at' => 'datetime'];
 
-    public const TYPES = ['peserta_baru', 'pembayaran', 'reminder_h5', 'sos', 'sharelock_started'];
+    public const TYPES = ['peserta_baru', 'pembayaran', 'reminder_h5', 'sos', 'sharelock_started', 'backup_attention'];
 
     /** Matikan sementara saat import massal (cukup audit log import). */
     public static bool $suppress = false;
@@ -187,6 +187,17 @@ class AdminNotification extends Model
                 static::create($row);
             }
         }
+    }
+
+    public static function backupNeedsAttention(): void
+    {
+        static::fanOut([
+            'type' => 'backup_attention',
+            'title' => 'Cadangan data perlu diperiksa',
+            'body' => 'Cadangan harian lengkap belum terverifikasi. Hubungi pengelola aplikasi, jangan hapus bukti atau referensi data.',
+            'url' => route('notifications.index', [], false),
+            'dedupe_key' => 'backup:attention:'.now()->format('Ymd'),
+        ], ['operasional', 'owner']);
     }
 
     public static function participantCreated(Participant $participant): void

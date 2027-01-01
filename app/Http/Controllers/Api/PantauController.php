@@ -46,7 +46,7 @@ class PantauController extends WebTourLeaderController
                 'locations' => $data['locations']
                     ->map(fn ($l) => $this->locationPayload($l))->values()->all(),
                 'statuses' => $data['statuses']
-                    ->map(fn ($row) => $this->statusPayload($row))->values()->all(),
+                    ->map(fn ($row) => $this->statusPayload($row, $request->user()->id))->values()->all(),
                 'sos' => $data['activeSos']
                     ->map(fn ($sos) => $this->sosPayload($sos))->values()->all(),
                 'recent_sos' => $data['recentSos']
@@ -227,13 +227,13 @@ class PantauController extends WebTourLeaderController
             'client_mode' => $location->client_mode,
             'maps' => $location->mapsUrl(),
             'stale' => $location->isStale() || $location->isInaccurate(),
-            'ago' => $location->recorded_at?->diffForHumans(),
+            'ago' => $location->locationRecordedAt()?->diffForHumans(),
             'sharing_until' => $location->sharing_until?->toIso8601String(),
             'expires_at' => $location->sharing_until?->toIso8601String(),
             'remaining_seconds' => $location->remainingSeconds(),
             'remaining_label' => $location->remainingLabel(),
             'sharing_until_label' => $location->sharingUntilLabel(),
-        ];
+        ] + $location->locationMetadata();
     }
 
     private function tripPayload(Trip $trip): array

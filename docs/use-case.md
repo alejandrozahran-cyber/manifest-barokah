@@ -9,7 +9,7 @@ panduan di dalam Manifest, log lead manual.
 
 Aktor: **Admin** (web + APK Android, role tunggal), **Peserta** (hanya
 menerima invoice/tagihan/link denah via WhatsApp, tidak login),
-**Sistem** (scheduler cron: reminder H-5, backup mingguan, pruning).
+**Sistem** (scheduler cron: reminder H-5, backup harian, pruning).
 
 ## Admin — trip & peserta
 - Login & ganti password; lihat/cabut token API aktif.

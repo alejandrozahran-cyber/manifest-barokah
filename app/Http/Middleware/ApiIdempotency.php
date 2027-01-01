@@ -34,6 +34,22 @@ class ApiIdempotency
         if ($request->routeIs('api.team-chat.*')) {
             return $next($request);
         }
+        // Device registration must authorize current role and be scoped
+        // to this exact bearer. Otherwise a key reused by a new login
+        // can replay the old session's success without re-registering.
+        if ($request->routeIs('api.device-token.*')) {
+            if (! $request->user()?->hasValidRole() || $request->user()->must_change_password) {
+                return response()->json(['message' => 'Akses notifikasi ditolak.'], 403);
+            }
+            $sessionId = $request->attributes->get('api_token')?->id;
+            if ($sessionId === null) {
+                return response()->json(['message' => 'Sesi tidak valid. Silakan login ulang.'], 401);
+            }
+            $scope = 'api:device:'.substr(hash('sha256', $request->method().'|'.$sessionId.'|'.$request->user()->normalizedRole()), 0, 40);
+
+            // Do not consult the pre-fix user-only legacy replay scope.
+            return Idempotency::api($request, $scope, fn () => $next($request));
+        }
         // Mark-read is intrinsically idempotent (only unread rows change).
         // Re-authorize every read action; never return cached notification
         // payload to an account whose role/visibility changed in the meantime.

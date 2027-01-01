@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Sharelock live ala WhatsApp live location: posisi
@@ -56,11 +58,17 @@ class TourLeaderLocation extends Model
      */
     public const STALE_MINUTES = 5;
 
+    /** The server accepts timestamped fixes only within the live window. */
+    public const MAX_FIX_AGE_SECONDS = 300;
+
+    public const MAX_FUTURE_SKEW_SECONDS = 30;
+
     protected $fillable = [
         'user_id', 'trip_id', 'latitude', 'longitude',
         'accuracy', 'heading', 'speed', 'client_recorded_at',
         'client_mode', 'report_id', 'sharing', 'sharing_started_at',
         'sharing_duration_minutes', 'sharing_until', 'recorded_at',
+        'session_id', 'client_timestamp_ms', 'stopped_at_ms',
     ];
 
     protected $casts = [
@@ -68,6 +76,8 @@ class TourLeaderLocation extends Model
         'heading' => 'float',
         'speed' => 'float',
         'client_recorded_at' => 'datetime',
+        'client_timestamp_ms' => 'integer',
+        'stopped_at_ms' => 'integer',
         'sharing' => 'boolean',
         'sharing_started_at' => 'datetime',
         'sharing_duration_minutes' => 'integer',
@@ -154,10 +164,72 @@ class TourLeaderLocation extends Model
             && $this->accuracy > self::INACCURATE_METERS;
     }
 
-    /** Posisi basi bila tidak ada kabar > STALE_MINUTES. */
+    /** Serialize every field mutation for ONE user, not just one trip row.
+     * MySQL row lock handles concurrent starts including nullable trip_id;
+     * on SQLite a no-op update obtains the database write lock up-front.
+     * Call only inside a DB transaction.
+     */
+    public static function lockUser(int $userId): void
+    {
+        if (DB::getDriverName() === 'sqlite') {
+            DB::table('users')->where('id', $userId)->update(['id' => DB::raw('id')]);
+        } else {
+            DB::table('users')->where('id', $userId)->lockForUpdate()->first();
+        }
+    }
+
+    /** Stop only the requested session if provided; a delayed stop must not
+     * disable another device's newer session. Legacy clients stop all.
+     */
+    public static function stopForUser(int $userId, ?string $sessionId = null): bool
+    {
+        return DB::transaction(function () use ($userId, $sessionId) {
+            self::lockUser($userId);
+            $active = self::where('user_id', $userId)->where('sharing', true)
+                ->where(fn ($q) => $q->whereNull('sharing_until')->orWhere('sharing_until', '>', now()));
+            if ($sessionId !== null && (clone $active)
+                ->where(fn ($q) => $q->whereNull('session_id')->orWhere('session_id', '!=', $sessionId))->exists()) {
+                return false;
+            }
+            $stopMs = now()->getTimestampMs();
+            DB::table('users')->where('id', $userId)->update([
+                'sharelock_stopped_at_ms' => $stopMs,
+                'sharelock_stopped_session_id' => $sessionId ?? (clone $active)->latest('recorded_at')->value('session_id'),
+            ]);
+            self::where('user_id', $userId)->update([
+                'sharing' => false, 'sharing_until' => null,
+                'sharing_started_at' => null, 'sharing_duration_minutes' => null,
+                'stopped_at_ms' => $stopMs,
+            ]);
+
+            return true;
+        }, 3);
+    }
+
+    /** Distinguish the device fix timestamp from the server receipt. */
+    public function locationRecordedAt(): ?Carbon
+    {
+        return $this->client_recorded_at ?? $this->recorded_at;
+    }
+
+    public function locationMetadata(): array
+    {
+        $fix = $this->locationRecordedAt();
+
+        return [
+            'location_source' => $this->client_recorded_at ? 'gps' : 'server_received',
+            'location_recorded_at' => $fix?->toIso8601String(),
+            'location_age_seconds' => $fix ? (int) max(0, $fix->diffInSeconds(now(), false)) : null,
+            'location_stale' => $this->isStale(),
+        ];
+    }
+
+    /** Both GPS fix and server contact must be recent. */
     public function isStale(): bool
     {
-        return ! $this->recorded_at
-            || $this->recorded_at->lt(now()->subMinutes(self::STALE_MINUTES));
+        $cutoff = now()->subMinutes(self::STALE_MINUTES);
+
+        return ! $this->recorded_at || $this->recorded_at->lt($cutoff)
+            || ($this->client_recorded_at !== null && $this->client_recorded_at->lt($cutoff));
     }
 }

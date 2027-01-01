@@ -183,7 +183,7 @@ Admin klik kursi lalu pilih
   + laporan peserta dan uang masuk per sumber.
 - **Refund & reschedule tercatat**: status, nominal refund, pindah trip,
   riwayat per peserta; kursi dan laporan uang menyesuaikan.
-- **Backup database**: otomatis mingguan (Senin 02.00, butuh cron
+- **Backup database**: otomatis harian (02.00, butuh cron
   `schedule:run`) + tombol backup manual dan download, retensi 12 terakhir.
   Format JSON konsisten untuk SQLite/MySQL, disertai checksum SHA-256
   (`.sha256`) dan metadata (`.meta.json`); mencakup tabel penting (tanpa
@@ -212,7 +212,7 @@ Admin klik kursi lalu pilih
   header `Idempotency-Key` (field body `idempotency_key` diterima
   sebagai cadangan); form web terkait memakai token anti-submit-dobel.
 - **Scheduler** (butuh cron `schedule:run` di server): reminder H-5
-  harian 07.00, backup Senin 02.00, prune audit/notifikasi/idempotency
+  harian 07.00, backup harian 02.00, prune audit/notifikasi/idempotency
   Senin 03.00. Notifikasi per-admin; reminder dibersihkan setelah
   lunas/refund/reschedule/hapus.
 - Tampilan mobile-first Bahasa Indonesia, warna brand Barokah
@@ -318,18 +318,34 @@ tekan-tahan 2 detik anti salah tekan. Aplikasi polling
 
 Push SOS FCM (server): SOS baru/menyala ulang mengirim push
 FCM HTTP v1 data-only prioritas HIGH ke semua perangkat
-terdaftar selain pengirim; SOS ditangani/selesai (ack/cancel
-API maupun web Pantau) mengirim `sos_resolved` ke semua
-perangkat selain aktor ack/cancel — termasuk pengirim, agar
-alarm berhenti di mana pun. Data payload semua string:
-`type` (`sos`/`sos_resolved`), `sos_id`, `status`,
-`sender_name`, `sender_username`, `lat`/`lng`/`accuracy`
-bila ada, `created_at` ISO; Android `collapse_key`
-`sos-{id}`, TTL SOS 1 jam / resolved 10 menit. Aplikasi
-mendaftar token lewat `POST /api/device-token` sesudah login
-dan menghapusnya lewat `DELETE /api/device-token` saat
-logout; token yang sama berganti akun pindah ke akun baru,
-token ditolak FCM sebagai UNREGISTERED dihapus otomatis.
+dengan sesi API yang masih berlaku selain pengirim. SOS
+ditangani/selesai mengirim `sos_resolved` ke **semua** perangkat
+dengan sesi aktif, termasuk pengirim dan HP lain milik
+Owner/Admin yang menanggapi. Setiap event berisi hanya
+`type`, `sos_id`, `status`, `event_version` (semua string);
+nama/username, lokasi dan detail perjalanan **tidak**
+masuk FCM/layar kunci karena pesan yang sudah antre tidak
+dapat ditarik setelah sesi dicabut. Lihat detail terbaru
+di aplikasi melalui API yang terautentikasi. Android
+`collapse_key` `sos-{id}`, TTL SOS 1 jam / resolved 10 menit.
+Push `sharelock_started` dan `team_chat` juga generik.
+
+`POST /api/device-token` mengikat instalasi ke sesi bearer
+aktif (termasuk role saat mendaftar); `DELETE /api/device-token`
+menghapus pendaftaran sesi itu. Pencabutan token API (logout,
+ganti/reset password, cabut sesi atau pembatasan jumlah sesi)
+juga menghapus pendaftaran FCM melalui foreign key; sesi
+kedaluwarsa/role berubah/password wajib ganti tidak menerima
+push sampai sesi sah dan perangkat mendaftar ulang. Token
+yang sama di sesi login baru berpindah ke sesi itu, token
+UNREGISTERED dihapus hanya bila masih pendaftaran yang sama.
+**Pembaruan ini memerlukan migrasi database Manifest sebelum
+kode baru aktif.** Pendaftaran lama tidak dapat disambungkan
+ke sesi secara aman, sehingga setiap HP staf wajib membuka
+ulang/login ulang aplikasi untuk mendaftar, lalu uji penerimaan
+SOS dengan perangkat terkunci. Jangan andalkan push sebagai
+satu-satunya jalur darurat sebelum uji ini berhasil.
+
 Aktifkan di server: isi `FCM_PROJECT_ID` +
 `FCM_CREDENTIALS_PATH` (path file JSON service account di
 luar `public_html`, tidak pernah masuk repo) di `.env`

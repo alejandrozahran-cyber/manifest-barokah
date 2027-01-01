@@ -43,6 +43,12 @@ class FcmSosTest extends TestCase
         return ['Authorization' => 'Bearer '.$token];
     }
 
+    private function registerDevice(User $user, string $token): void
+    {
+        $this->postJson('/api/device-token', ['token' => $token], $this->auth($user))
+            ->assertOk()->assertJsonPath('ok', true);
+    }
+
     /** FcmService palsu pencatat panggilan, diikat ke container. */
     private function fakeFcm(): FcmService
     {
@@ -124,6 +130,8 @@ class FcmSosTest extends TestCase
         $this->assertDatabaseHas('device_tokens', [
             'token' => 'token-hp-bersama',
             'user_id' => $a->id,
+            'api_token_id' => $a->apiTokens()->firstOrFail()->id,
+            'registered_role' => $a->normalizedRole(),
             'platform' => 'android',
             'app_version' => '1.0.0',
         ]);
@@ -269,7 +277,7 @@ class FcmSosTest extends TestCase
         Http::fake();
         $leader = User::factory()->tourLeader()->create();
         $owner = User::factory()->owner()->create();
-        DeviceToken::create(['user_id' => $owner->id, 'token' => 'token-owner']);
+        $this->registerDevice($owner, 'token-owner');
 
         $this->postJson('/api/sos', ['message' => 'tolong'],
             $this->auth($leader))->assertCreated()->assertJsonPath('ok', true);
@@ -292,7 +300,7 @@ class FcmSosTest extends TestCase
             DB::table('team_chat_members')->insert(['group_id' => $group, 'user_id' => $u->id, 'visible_after_id' => $u->id === $new->id ? $message : 0, 'created_at' => now(), 'updated_at' => now()]);
         }
         foreach ([$sender, $member, $new, $outsider] as $u) {
-            DeviceToken::create(['user_id' => $u->id, 'token' => 'token-uji-'.$u->id]);
+            $this->registerDevice($u, 'token-uji-'.$u->id);
         }
         $this->configureFcmFixture();
         Http::fake(['oauth2.googleapis.com/*' => Http::response(['access_token' => 'access-token-uji', 'expires_in' => 3600]), 'fcm.googleapis.com/*' => Http::response(['name' => 'projects/proyek-uji/messages/chat'])]);
@@ -307,9 +315,9 @@ class FcmSosTest extends TestCase
         $leader = User::factory()->tourLeader()->create(['name' => 'Asep SOS']);
         $owner = User::factory()->owner()->create();
         $ops = User::factory()->operasional()->create();
-        DeviceToken::create(['user_id' => $leader->id, 'token' => 'token-pengirim']);
-        DeviceToken::create(['user_id' => $owner->id, 'token' => 'token-owner']);
-        DeviceToken::create(['user_id' => $ops->id, 'token' => 'token-ops']);
+        $this->registerDevice($leader, 'token-pengirim');
+        $this->registerDevice($owner, 'token-owner');
+        $this->registerDevice($ops, 'token-ops');
         $sos = $this->sosDari($leader);
 
         Http::fake([
@@ -345,20 +353,25 @@ class FcmSosTest extends TestCase
             return ($message['token'] ?? null) !== 'token-pengirim'
                 && ($message['data']['type'] ?? null) === 'sos'
                 && ($message['data']['sos_id'] ?? null) === (string) $sos->id
-                && ($message['data']['sender_name'] ?? null) === 'Asep SOS'
-                && ($message['data']['lat'] ?? null) === '-7.1'
+                && $message['data'] === [
+                    'type' => 'sos',
+                    'sos_id' => (string) $sos->id,
+                    'status' => 'aktif',
+                    'event_version' => (string) ($sos->event_version ?? 1),
+                ]
                 && ($message['android']['priority'] ?? null) === 'HIGH'
                 && ($message['android']['collapse_key'] ?? null) === 'sos-'.$sos->id;
         });
     }
 
-    public function test_send_resolved_ke_semua_selain_aktor_termaksud_pengirim(): void
+    public function test_send_resolved_ke_semua_perangkat_termasuk_aktor_dan_pengirim(): void
     {
         $this->configureFcmFixture();
         $leader = User::factory()->tourLeader()->create();
         $owner = User::factory()->owner()->create();
-        DeviceToken::create(['user_id' => $leader->id, 'token' => 'token-pengirim']);
-        DeviceToken::create(['user_id' => $owner->id, 'token' => 'token-owner']);
+        $this->registerDevice($leader, 'token-pengirim');
+        $this->registerDevice($owner, 'token-owner');
+        $this->registerDevice($owner, 'token-owner-hp-lain');
         $sos = $this->sosDari($leader);
         $sos->update(['status' => 'ditangani']);
 
@@ -371,21 +384,22 @@ class FcmSosTest extends TestCase
             ]),
         ]);
 
-        // Owner yang ack dikecualikan; pengirim tetap dapat
-        // resolved supaya alarm di HP-nya berhenti.
+        // Owner yang ack di satu HP juga harus menghentikan alarm
+        // di HP miliknya yang lain; pengirim tetap mendapat resolved.
         $sent = app(FcmService::class)->sendSosResolved($sos, $owner->id);
 
-        $this->assertSame(1, $sent);
-        Http::assertSent(function ($request) {
-            if (! str_contains($request->url(), 'fcm.googleapis.com')) {
-                return false;
-            }
-            $message = $request->data()['message'] ?? [];
-
-            return ($message['token'] ?? null) === 'token-pengirim'
-                && ($message['data']['type'] ?? null) === 'sos_resolved'
-                && ($message['data']['status'] ?? null) === 'ditangani';
-        });
+        $this->assertSame(3, $sent);
+        Http::assertSentCount(4); // OAuth + 3 perangkat
+        foreach (['token-pengirim', 'token-owner', 'token-owner-hp-lain'] as $token) {
+            Http::assertSent(fn ($request) => str_contains($request->url(), 'fcm.googleapis.com')
+                && $request['message']['token'] === $token
+                && $request['message']['data'] === [
+                    'type' => 'sos_resolved',
+                    'sos_id' => (string) $sos->id,
+                    'status' => 'ditangani',
+                    'event_version' => (string) ($sos->event_version ?? 1),
+                ]);
+        }
     }
 
     public function test_token_unregistered_dibersihkan_token_sehat_tetap(): void
@@ -394,8 +408,8 @@ class FcmSosTest extends TestCase
         $leader = User::factory()->tourLeader()->create();
         $owner = User::factory()->owner()->create();
         $ops = User::factory()->operasional()->create();
-        DeviceToken::create(['user_id' => $owner->id, 'token' => 'token-mati']);
-        DeviceToken::create(['user_id' => $ops->id, 'token' => 'token-sehat']);
+        $this->registerDevice($owner, 'token-mati');
+        $this->registerDevice($ops, 'token-sehat');
         $sos = $this->sosDari($leader);
 
         Http::fake([

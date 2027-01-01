@@ -27,7 +27,7 @@ class BackupController extends Controller
                 } catch (\Throwable $e) {
                     Log::error('Backup API gagal: '.$e->getMessage());
 
-                    return response()->json(['message' => 'Backup GAGAL dibuat: '.$e->getMessage()], 500);
+                    return response()->json(['message' => 'Cadangan lengkap gagal dibuat. Hubungi pengelola untuk memeriksa media dan penyimpanan cadangan; data tidak dihapus.'], 500);
                 }
                 AuditLog::record('backup.created', 'Backup database dibuat lewat API: '.basename($path), strict: true);
 
