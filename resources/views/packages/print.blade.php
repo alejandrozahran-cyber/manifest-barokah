@@ -37,4 +37,7 @@ Single supplement {{ \App\Support\Rupiah::format($calc['single_supplement']) }}<
 <p>Harga terhitung dari wilayah {{ $package->departure_city ?: 'titik berangkat' }}, belum termasuk pajak, dan dapat berubah sesuai jumlah peserta, lokasi wisata, hotel, dan musim. Pembayaran hanya melalui rekening perusahaan PT Bina Barokah Sejahtera.</p>
 <p>Hormat kami,<br><strong>Barokah Tour Indonesia</strong><br>WA 0859-3000-5544 • @barokahtour_indonesia</p>
 @unless($nativePrint ?? false)<script>window.addEventListener('load',function(){setTimeout(function(){window.print()},400)});</script>@endunless
+@unless ($nativePrint ?? false)
+@include('tour-leader._sharelock-global')
+@endunless
 </body></html>

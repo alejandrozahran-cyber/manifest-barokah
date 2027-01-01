@@ -76,6 +76,12 @@ class DatabaseBackup
         'tour_packages' => [],
         'tour_package_items' => [],
         'ai_memories' => [],
+        // Chat groups and text are encrypted in ordinary database backups.
+        // Ephemeral Snap bytes and private filenames are deliberately excluded.
+        'team_chat_groups' => [],
+        'team_chat_members' => [],
+        'team_chat_messages' => ['media_name', 'media_mime'],
+        'team_chat_snap_recipients' => [],
         'audit_logs' => [],
     ];
 
@@ -616,6 +622,12 @@ class DatabaseBackup
                     .'; restore ditolak karena kelengkapan data lapangan tidak dapat dipastikan.');
             }
         }
+        // An older archive must not silently erase a populated private chat.
+        foreach (['team_chat_groups', 'team_chat_members', 'team_chat_messages', 'team_chat_snap_recipients'] as $table) {
+            if (! array_key_exists($table, $data) && Schema::hasTable($table) && DB::table($table)->exists()) {
+                throw new \RuntimeException('Backup lama belum mencakup obrolan tim; restore ditolak.');
+            }
+        }
         // File divalidasi + distaging SEBELUM database disentuh:
         // file .php/traversal/collision tidak pernah sampai disk tujuan.
         $stagedFiles = self::stageRestoreFiles($payload['files'] ?? []);
@@ -1090,6 +1102,10 @@ class DatabaseBackup
                 ['seat_map_id', 'seat_maps'], ['participant_id', 'participants'],
             ],
             'content_items' => [['content_idea_id', 'content_ideas']],
+            'team_chat_groups' => [['creator_id', 'users']],
+            'team_chat_members' => [['group_id', 'team_chat_groups'], ['user_id', 'users']],
+            'team_chat_messages' => [['group_id', 'team_chat_groups'], ['sender_id', 'users']],
+            'team_chat_snap_recipients' => [['message_id', 'team_chat_messages'], ['user_id', 'users']],
             'audit_logs' => [['user_id', 'users']],
             'estimates' => [['converted_invoice_id', 'manual_invoices'], ['signer_id', 'invoice_signers']],
             'estimate_items' => [['estimate_id', 'estimates']],

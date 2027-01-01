@@ -27,6 +27,7 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SeatMapController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\TeamChatController;
 use App\Http\Controllers\TempleController;
 use App\Http\Controllers\TourLeaderController;
 use App\Http\Controllers\TourLeaderReportController;
@@ -75,6 +76,20 @@ Route::get('/tanda-tangan/{signer}', [InvoiceSignerController::class, 'signature
     ->middleware('signed')->name('invoice-signers.signature');
 
 Route::middleware(['auth', 'password.changed'])->group(function () {
+
+    Route::get('/team-chat', [TeamChatController::class, 'page'])->name('team-chat.index');
+    Route::prefix('team-chat')->name('team-chat.')->group(function () {
+        Route::get('/groups', [TeamChatController::class, 'index'])->name('groups');
+        Route::get('/people', [TeamChatController::class, 'people'])->name('people');
+        Route::post('/groups', [TeamChatController::class, 'storeGroup'])->middleware('throttle:20,1')->name('create');
+        Route::get('/groups/{group}', [TeamChatController::class, 'group'])->whereNumber('group')->name('group');
+        Route::put('/groups/{group}/members', [TeamChatController::class, 'updateMembers'])->whereNumber('group')->middleware('throttle:20,1')->name('members');
+        Route::get('/groups/{group}/messages', [TeamChatController::class, 'messages'])->whereNumber('group')->middleware('throttle:90,1')->name('messages');
+        Route::post('/groups/{group}/messages', [TeamChatController::class, 'storeMessage'])->whereNumber('group')->middleware('throttle:30,1')->name('send');
+        Route::post('/groups/{group}/read', [TeamChatController::class, 'read'])->whereNumber('group')->middleware('throttle:90,1')->name('read');
+        Route::post('/groups/{group}/snaps/{message}', [TeamChatController::class, 'openSnap'])->whereNumber(['group', 'message'])->middleware('throttle:30,1')->name('snap');
+    });
+
     Route::get('/biaya-trip/{expense}/struk', [ExpenseReceiptController::class, 'show'])
         ->whereNumber('expense')->name('expenses.receipt');
 

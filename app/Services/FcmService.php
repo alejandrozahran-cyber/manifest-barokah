@@ -6,6 +6,7 @@ use App\Models\DeviceToken;
 use App\Models\SosAlert;
 use App\Models\TourLeaderLocation;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -131,6 +132,48 @@ class FcmService
                 'user_id' => $location->user_id,
                 'error' => $e->getMessage(),
             ]);
+
+            return 0;
+        }
+    }
+
+    /** Send a generic, non-SOS chat notice only to the current eligible group members. */
+    public function sendTeamChat(int $group, int $message, int $sender): int
+    {
+        try {
+            $project = trim((string) config('services.fcm.project_id', ''));
+            $credentials = trim((string) config('services.fcm.credentials_path', ''));
+            if ($project === '' || $credentials === '') {
+                return 0;
+            }
+            $recipients = DB::table('team_chat_members')->where('group_id', $group)
+                ->where('visible_after_id', '<', $message)->where('user_id', '!=', $sender)->pluck('user_id');
+            $devices = DeviceToken::whereIn('user_id', $recipients)->whereHas('user', fn ($q) => $q->whereIn(DB::raw('LOWER(TRIM(role))'), ['operasional', 'marketing', 'tour_leader', 'owner']))->orderByDesc('last_seen_at')->limit(100)->get();
+            if ($devices->isEmpty() || ($access = $this->accessToken($credentials)) === null) {
+                return 0;
+            }
+            $url = 'https://fcm.googleapis.com/v1/projects/'.rawurlencode($project).'/messages:send';
+            $sent = 0;
+            foreach ($devices as $device) {
+                try {
+                    $res = Http::withToken($access)->timeout(3)->connectTimeout(2)->post($url, ['message' => [
+                        'token' => $device->token,
+                        'data' => ['type' => 'team_chat'],
+                        'android' => ['priority' => 'NORMAL', 'ttl' => '300s', 'collapse_key' => 'team-chat'],
+                    ]]);
+                    if ($res->successful()) {
+                        $sent++;
+                    } elseif ($this->isDeadToken($res->json())) {
+                        $device->delete();
+                    }
+                } catch (Throwable) {
+                    // Background delivery is best-effort; saved messages remain available.
+                }
+            }
+
+            return $sent;
+        } catch (Throwable) {
+            Log::warning('Push obrolan tim gagal.');
 
             return 0;
         }

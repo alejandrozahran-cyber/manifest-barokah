@@ -4,6 +4,7 @@ use App\Models\AdminNotification;
 use App\Models\AuditLog;
 use App\Support\DatabaseBackup;
 use App\Support\Idempotency;
+use App\Support\TeamChatMedia;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -74,3 +75,8 @@ Artisan::command('audit:prune', function () {
 Schedule::command('backup:database')->weeklyOn(1, '02:00')->withoutOverlapping();
 Schedule::command('reminders:sync')->dailyAt('07:00')->withoutOverlapping();
 Schedule::command('audit:prune')->weeklyOn(1, '03:00')->withoutOverlapping();
+
+Artisan::command('team-chat:prune-snaps', function () {
+    $this->info('Snap kedaluwarsa dibersihkan: '.TeamChatMedia::prune());
+})->purpose('Hapus media Snap privat yang kedaluwarsa');
+Schedule::command('team-chat:prune-snaps')->everyFiveMinutes()->withoutOverlapping();

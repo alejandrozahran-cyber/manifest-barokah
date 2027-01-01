@@ -28,6 +28,12 @@ class ApiIdempotency
         if (! in_array($request->method(), ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
             return $next($request);
         }
+        // Chat authorizes current membership on every action; Snap bytes must
+        // never be cached/replayed by generic API idempotency. Message/group IDs
+        // provide their own scoped transport deduplication.
+        if ($request->routeIs('api.team-chat.*')) {
+            return $next($request);
+        }
         // Mark-read is intrinsically idempotent (only unread rows change).
         // Re-authorize every read action; never return cached notification
         // payload to an account whose role/visibility changed in the meantime.

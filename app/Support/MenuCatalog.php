@@ -119,6 +119,12 @@ class MenuCatalog
                 'active' => ['sharelock.*'],
                 'icon' => '<path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.8"/>',
             ],
+            'team-chat' => [
+                'label' => 'Obrolan Tim', 'short' => 'Chat', 'route' => 'team-chat.index',
+                'roles' => [User::ROLE_OPERASIONAL, User::ROLE_MARKETING, User::ROLE_TOUR_LEADER, User::ROLE_OWNER],
+                'active' => ['team-chat.*'],
+                'icon' => '<path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8M8 12h5"/>',
+            ],
             'settings' => [
                 'label' => 'Settings', 'short' => 'Settings', 'route' => 'settings.index',
                 'roles' => [User::ROLE_OPERASIONAL, User::ROLE_MARKETING, User::ROLE_TOUR_LEADER, User::ROLE_OWNER],

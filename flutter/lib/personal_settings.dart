@@ -28,6 +28,7 @@ const nativeMenuByRole = <String, List<String>>{
     'laporan-trip',
     'pantau',
     'sharelock',
+    'team-chat',
   ],
   'marketing': [
     'marketing',
@@ -37,11 +38,12 @@ const nativeMenuByRole = <String, List<String>>{
     'laporan-trip',
     'pantau',
     'sharelock',
+    'team-chat',
   ],
   'owner': ['trips', 'invoice-advance', 'marketing', 'ideas', 'report',
     'keuangan', 'laporan-trip', 'pantau', 'sharelock', 'packages', 'guidebooks',
-    'invoice', 'penawaran', 'notifications', 'trash', 'dashboard', 'strategy'],
-  'tour_leader': ['tour-leader', 'laporan-trip', 'sharelock'],
+    'invoice', 'penawaran', 'notifications', 'trash', 'dashboard', 'strategy', 'team-chat'],
+  'tour_leader': ['tour-leader', 'laporan-trip', 'sharelock', 'team-chat'],
 };
 
 /// Default lokal tetap sama seperti sebelum preferensi tersinkronisasi.

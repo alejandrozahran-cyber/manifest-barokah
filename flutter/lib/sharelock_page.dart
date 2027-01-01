@@ -6,13 +6,11 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:geolocator_android/geolocator_android.dart';
-import 'package:geolocator_apple/geolocator_apple.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'sharelock_baterai.dart';
+import 'sharelock_session.dart';
 import 'sos_darurat.dart';
 
 // Sharelock Lapangan — peta 2D ringan (MapLibre) + berbagi lokasi
@@ -322,43 +320,28 @@ class _SharelockPageState extends State<SharelockPage>
   Timer? _timerPolling;
   bool _fitAwalSelesai = false;
 
-  // Berbagi posisi sendiri + hemat baterai adaptif.
-  bool _berbagi = false;
-  bool _sibukToggle = false;
-  bool _perluStart = true;
-  bool _presisiRendah = false;
-  StreamSubscription<Position>? _streamPosisi;
-  Timer? _timerBerkala;
-  Position? _posisiTerakhir;
-  DateTime? _terakhirPercobaanKirim;
-  DateTime? _terakhirKirimSukses;
-  Position? _posisiTerkirimSukses;
-  bool _percobaanTerakhirGagal = false;
-  String? _errorKirim;
-
-  PengaturanBateraiSharelock _pengaturanBaterai =
-      PengaturanBateraiSharelock.seimbang;
-  ModeKirimSharelock _modeKirim = ModeKirimSharelock.live;
-  KonfigurasiGpsSharelock? _konfigurasiGpsAktif;
-  int _generasiStream = 0;
-  Position? _jangkarDiam;
-  DateTime? _terakhirBergerak;
+  // Location lifetime belongs to the authenticated app, not this map route.
+  final _session = SharelockSession.instance;
+  bool get _berbagi => _session.sharing;
+  bool get _sibukToggle => _session.busy;
+  bool get _perluStart => _session.needsStart;
+  bool get _presisiRendah => _session.reduced;
+  Position? get _posisiTerakhir => _session.position;
+  Position? get _posisiTerkirimSukses => _session.lastSentPosition;
+  DateTime? get _terakhirKirimSukses => _session.lastSuccess;
+  String? get _errorKirim => _session.error;
+  PengaturanBateraiSharelock get _pengaturanBaterai => _session.battery;
+  ModeKirimSharelock get _modeKirim => _session.mode;
+  int get _durasiMenit => _session.duration;
+  set _durasiMenit(int value) => _session.duration = value;
+  int? get _reportIdPilihan => _session.reportId;
+  set _reportIdPilihan(int? value) => _session.reportId = value;
+  DateTime? get _expiresAt => _session.expiresAt;
   bool _aplikasiTerlihat = true;
   bool _adaSosAktif = false;
   bool _sosSendiriAktif = false;
-  int? _idSosSendiri;
-  int? _autoSosDicobaId;
-  int? _tolakAutoSosId;
-
-  static const _kunciPengaturanBaterai = 'sharelock_mode_baterai';
-
-  // Sesi ala WhatsApp: durasi pilihan, expiry server,
-  // hitung mundur, laporan trip terkait (opsional).
-  int _durasiMenit = 480;
-  int? _reportIdPilihan;
   List<Map<String, dynamic>> _pilihanLaporan = const [];
-  DateTime? _expiresAt;
-  Timer? _timerHitungMundur;
+  void _sessionChanged(){ if(mounted)setState((){}); }
   String _filterStatus = 'semua';
   final _cariOrang = TextEditingController();
 
@@ -371,38 +354,24 @@ class _SharelockPageState extends State<SharelockPage>
     if (widget.fokusLat != null && widget.fokusLng != null) {
       _fitAwalSelesai = true;
     }
-    unawaited(_muatPengaturanBaterai());
+    _session.addListener(_sessionChanged);
     SosDaruratManager.aktif.addListener(_sosBerubah);
     _perbaruiKeadaanSos(SosDaruratManager.aktif.value);
     _muatStatus();
     unawaited(_muatPilihanLaporan());
     _jadwalkanPolling();
     _jagaPetaGagal();
-    // Halaman dibuka saat SOS sendiri sudah aktif (mis. kembali
-    // dari layar lain): boost GPS maksimum berlaku sejak awal.
-    if (_sosSendiriAktif) {
-      WidgetsBinding.instance
-          .addPostFrameCallback((_) => _sosBerubah());
-    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     SosDaruratManager.aktif.removeListener(_sosBerubah);
+    _session.removeListener(_sessionChanged);
     _timerPolling?.cancel();
     _timerPetaGagal?.cancel();
-    _timerHitungMundur?.cancel();
     _cariOrang.dispose();
-    _timerBerkala?.cancel();
-    _timerHitungMundur?.cancel();
-    _expiresAt = null;
-    // Meninggalkan layar menghentikan pengiriman dari HP ini;
-    // membatalkan stream juga menghentikan foreground service +
-    // notifikasi Sharelock Android (geolocator). Server menandai
-    // basi lalu mati sendiri. Tombol Matikan tetap jalur resmi
-    // yang mengirim POST /stop.
-    unawaited(_streamPosisi?.cancel() ?? Future<void>.value());
+    // GPS/foreground notification remains owned by the app-wide session.
     super.dispose();
   }
 
@@ -435,19 +404,6 @@ class _SharelockPageState extends State<SharelockPage>
     _timerPolling = Timer.periodic(interval, (_) => _muatStatus());
   }
 
-  Future<void> _muatPengaturanBaterai() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final tersimpan =
-          pengaturanBateraiDariTeks(prefs.getString(_kunciPengaturanBaterai));
-      if (!mounted || tersimpan == _pengaturanBaterai) return;
-      setState(() => _pengaturanBaterai = tersimpan);
-      if (_berbagi) _terapkanPengaturanBaterai();
-    } catch (_) {
-      // Gagal baca preferensi: tetap Seimbang adaptif (default).
-    }
-  }
-
   void _perbaruiKeadaanSos(List<SosDarurat> daftar) {
     _adaSosAktif = daftar.isNotEmpty;
     SosDarurat? sendiri;
@@ -459,50 +415,14 @@ class _SharelockPageState extends State<SharelockPage>
       if (s.milikSendiri(usernameSaya)) sendiri = s;
     }
     _sosSendiriAktif = sendiri != null;
-    _idSosSendiri = sendiri?.id;
   }
 
-  /// SOS berubah: sesuaikan polling peta, dan SOS sendiri
-  /// mengabaikan hemat — GPS maksimum + kirim sering sampai
-  /// ditangani/dibatalkan. Bila sharelock belum nyala, SOS
-  /// sendiri menyalakannya otomatis (tanpa dialog; lokasi memang
-  /// sudah terkirim bersama SOS) kecuali pengguna mematikan
-  /// manual selama SOS yang sama.
   void _sosBerubah() {
     if (!mounted) return;
-    final adaSebelumnya = _adaSosAktif;
-    final sendiriSebelumnya = _sosSendiriAktif;
+    final before = _adaSosAktif;
     _perbaruiKeadaanSos(SosDaruratManager.aktif.value);
-    if (_adaSosAktif != adaSebelumnya) _jadwalkanPolling();
-    if (_sosSendiriAktif == sendiriSebelumnya &&
-        !(_sosSendiriAktif && !_berbagi)) {
-      if (mounted) setState(() {});
-      return;
-    }
+    if (_adaSosAktif != before) _jadwalkanPolling();
     setState(() {});
-    if (_sosSendiriAktif) {
-      if (_berbagi) {
-        _modeKirim = ModeKirimSharelock.live;
-        unawaited(_mulaiStream());
-        final p = _posisiTerakhir;
-        if (p != null) unawaited(_kirimPosisi(p, paksa: true));
-      } else if (_idSosSendiri != null &&
-          _idSosSendiri != _tolakAutoSosId &&
-          _idSosSendiri != _autoSosDicobaId &&
-          !_sibukToggle) {
-        _autoSosDicobaId = _idSosSendiri;
-        unawaited(_nyalakan(dariSos: true));
-      }
-    } else if (sendiriSebelumnya && _berbagi) {
-      // SOS selesai: kembali adaptif, buktikan diam dari awal
-      // agar tidak langsung hemat sesaat sesudah darurat.
-      _jangkarDiam = _posisiTerakhir;
-      _terakhirBergerak = DateTime.now();
-      _modeKirim = ModeKirimSharelock.live;
-      unawaited(_mulaiStream());
-      final p = _posisiTerakhir;
-      if (p != null) unawaited(_kirimPosisi(p, paksa: true));
-    }
   }
 
   void _jagaPetaGagal() {
@@ -544,26 +464,6 @@ class _SharelockPageState extends State<SharelockPage>
     }
     if (detik >= 60) return 'sisa ${detik ~/ 60} menit';
     return 'sisa $detik detik';
-  }
-
-  void _terapkanSesi(dynamic respons) {
-    if (respons is! Map) return;
-    final expiry = DateTime.tryParse(
-        '${respons['expires_at'] ?? respons['sharing_until'] ?? ''}');
-    if (expiry != null) _expiresAt = expiry.toLocal();
-    final durasi = respons['duration_minutes'];
-    if (durasi is num) _durasiMenit = durasi.toInt();
-    _timerHitungMundur?.cancel();
-    _timerHitungMundur = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || !_berbagi) return;
-      if (_expiresAt != null &&
-          !_sosSendiriAktif &&
-          !_expiresAt!.isAfter(DateTime.now())) {
-        unawaited(_matikan(dariExpiry: true));
-        return;
-      }
-      setState(() {});
-    });
   }
 
   Future<void> _muatStatus() async {
@@ -874,408 +774,19 @@ class _SharelockPageState extends State<SharelockPage>
 
   // ---------- Berbagi posisi sendiri ----------
 
-  Future<void> _nyalakan({bool dariSos = false}) async {
+  Future<void> _nyalakan() async {
     if (_berbagi || _sibukToggle) return;
-    if (!dariSos) {
-      final lanjut = await showCupertinoDialog<bool>(
-        context: context,
-        builder: (ctx) => CupertinoAlertDialog(
-          title: const Text('Nyalakan Sharelock?'),
-          content: const Text(
-            'Posisi GPS HP ini dikirim ke server Barokah selama '
-            'Sharelock nyala, supaya tim bisa memantau di peta.\n\n'
-            'Saat izin lokasi muncul, pilih lokasi PRESISI '
-            '(bukan perkiraan) agar pin akurat. Mode Seimbang '
-            'menghemat baterai otomatis saat Anda diam; bergerak '
-            'lagi langsung akurat. Matikan kapan saja dari tombol '
-            'yang sama.',
-          ),
-          actions: [
-            CupertinoDialogAction(
-              child: const Text('Batal'),
-              onPressed: () => Navigator.pop(ctx, false),
-            ),
-            CupertinoDialogAction(
-              isDefaultAction: true,
-              child: const Text('Lanjut'),
-              onPressed: () => Navigator.pop(ctx, true),
-            ),
-          ],
-        ),
-      );
-      if (lanjut != true || !mounted) return;
-    }
-    setState(() => _sibukToggle = true);
-    try {
-      final layananNyala = await Geolocator.isLocationServiceEnabled();
-      if (!layananNyala) {
-        _pesan('GPS/layanan lokasi HP mati. Nyalakan lokasi di '
-            'pengaturan HP, lalu coba lagi.');
-        return;
-      }
-      var izin = await Geolocator.checkPermission();
-      if (izin == LocationPermission.denied) {
-        izin = await Geolocator.requestPermission();
-      }
-      if (izin == LocationPermission.deniedForever) {
-        _pesan('Izin lokasi ditolak permanen. Buka Pengaturan '
-            'aplikasi dan izinkan lokasi presisi untuk Barokah '
-            'Manifest.');
-        unawaited(Geolocator.openAppSettings());
-        return;
-      }
-      if (izin != LocationPermission.whileInUse &&
-          izin != LocationPermission.always) {
-        _pesan('Izin lokasi belum diberikan, Sharelock tidak '
-            'dinyalakan.');
-        return;
-      }
-      // Presisi vs perkiraan (Android 12+ / iOS): peringatkan
-      // jujur, jangan blokir — akurasi live tetap ditampilkan.
-      var presisiRendah = false;
-      try {
-        presisiRendah = await Geolocator.getLocationAccuracy() ==
-            LocationAccuracyStatus.reduced;
-      } catch (_) {}
-      if (!mounted) return;
-
-      _perluStart = true;
-      _terakhirPercobaanKirim = null;
-      _terakhirKirimSukses = null;
-      _posisiTerkirimSukses = null;
-      _percobaanTerakhirGagal = false;
-      _jangkarDiam = null;
-      _terakhirBergerak = DateTime.now();
-      _modeKirim = ModeKirimSharelock.live;
-      _konfigurasiGpsAktif = null;
-      setState(() {
-        _berbagi = true;
-        _presisiRendah = presisiRendah;
-        _errorKirim = null;
-      });
-      await _mulaiStream();
-      // Timer berkala 5 detik: menilai transisi diam->hemat
-      // (sampel GPS bisa berhenti saat diam karena
-      // distanceFilter), mengirim heartbeat sesuai mode
-      // (hemat 90 detik, live diam 30 detik, Akurat/SOS 5
-      // detik) dari posisi terakhir, dan menyegarkan teks
-      // "terakhir terkirim". Timer ini murah; yang mahal (GPS
-      // + jaringan) diatur logika di sharelock_baterai.dart.
-      _timerBerkala?.cancel();
-      _timerBerkala =
-          Timer.periodic(const Duration(seconds: 5), (_) => _tickBerkala());
-      if (dariSos) {
-        _pesan('SOS aktif: Sharelock menyala otomatis dengan GPS '
-            'akurasi maksimum sampai SOS ditangani/dibatalkan.');
-      }
-      if (presisiRendah) {
-        _pesan('Izin lokasi masih PERKIRAAN, bukan presisi. Pin '
-            'bisa meleset jauh. Ubah ke lokasi presisi di '
-            'pengaturan aplikasi.');
-      }
-    } catch (e) {
-      if (mounted) setState(() => _berbagi = false);
-      _pesan('Sharelock gagal dinyalakan: $e');
-    } finally {
-      if (mounted) setState(() => _sibukToggle = false);
-    }
+    final lanjut = await showCupertinoDialog<bool>(context:context,builder:(ctx)=>CupertinoAlertDialog(
+      title:const Text('Bagikan lokasi langsung?'),
+      content:const Text('GPS dibagikan ke tim selama durasi pilihan. Di Android, notifikasi Sharelock tetap aktif saat pindah halaman atau layar terkunci. Matikan kapan saja; jika aplikasi dihentikan paksa, pembaruan dapat berhenti.'),
+      actions:[CupertinoDialogAction(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),CupertinoDialogAction(isDefaultAction:true,onPressed:()=>Navigator.pop(ctx,true),child:const Text('Lanjut'))],
+    ));
+    if(lanjut!=true||!mounted)return;
+    try {await _session.start(minutes:_durasiMenit,report:_reportIdPilihan);if(mounted&&_presisiRendah)_pesan('Izin masih lokasi perkiraan; pilih lokasi presisi untuk hasil akurat.');}
+    catch(e){_pesan('Sharelock gagal dinyalakan: $e');}
   }
-
-  /// LocationSettings untuk konfigurasi GPS saat ini. Android:
-  /// foreground service + notifikasi HANYA selama stream ini
-  /// hidup (sharelock nyala, mode apa pun); membatalkan stream
-  /// di _matikan/dispose menghentikannya total.
-  LocationSettings _pengaturanLokasi(KonfigurasiGpsSharelock konfigurasi) {
-    final akurasi = konfigurasi.akurasiMaksimum
-        ? LocationAccuracy.bestForNavigation
-        : LocationAccuracy.high;
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return AndroidSettings(
-        accuracy: akurasi,
-        distanceFilter: konfigurasi.distanceFilterMeter,
-        forceLocationManager: true,
-        intervalDuration: Duration(seconds: konfigurasi.intervalDetik),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'Sharelock Barokah nyala',
-          notificationText:
-              'Posisi Anda dibagikan ke tim Barokah. Ketuk untuk membuka aplikasi.',
-          notificationChannelName: 'Sharelock Lapangan',
-          enableWakeLock: true,
-        ),
-      );
-    }
-    if (defaultTargetPlatform == TargetPlatform.iOS ||
-        defaultTargetPlatform == TargetPlatform.macOS) {
-      return AppleSettings(
-        accuracy: akurasi,
-        distanceFilter: konfigurasi.distanceFilterMeter,
-        pauseLocationUpdatesAutomatically: false,
-      );
-    }
-    return LocationSettings(
-      accuracy: akurasi,
-      distanceFilter: konfigurasi.distanceFilterMeter,
-    );
-  }
-
-  /// Mulai/restart stream GPS bila konfigurasi keadaan sekarang
-  /// berbeda dari yang berjalan. Restart hanya pada transisi
-  /// (live<->hemat, SOS mulai/selesai, ganti pengaturan) —
-  /// LocationSettings tidak bisa diubah di tengah stream, dan
-  /// restart per sampel akan mengedipkan foreground service +
-  /// menghilangkan fix berulang. Generasi menjaga restart
-  /// beruntun tidak meninggalkan dua stream.
-  Future<void> _mulaiStream() async {
-    if (!_berbagi) return;
-    final konfigurasi = konfigurasiGps(
-      pengaturan: _pengaturanBaterai,
-      sosAktifSendiri: _sosSendiriAktif,
-      mode: _modeKirim,
-    );
-    if (konfigurasi == _konfigurasiGpsAktif && _streamPosisi != null) {
-      return;
-    }
-    final generasi = ++_generasiStream;
-    final lama = _streamPosisi;
-    _streamPosisi = null;
-    _konfigurasiGpsAktif = null;
-    await lama?.cancel();
-    if (generasi != _generasiStream || !_berbagi || !mounted) return;
-    _konfigurasiGpsAktif = konfigurasi;
-    _streamPosisi = Geolocator.getPositionStream(
-      locationSettings: _pengaturanLokasi(konfigurasi),
-    ).listen(
-      (p) {
-        if (generasi == _generasiStream) _posisiBaru(p);
-      },
-      onError: (Object e) {
-        if (!mounted || generasi != _generasiStream) return;
-        setState(() => _errorKirim = 'GPS bermasalah: $e');
-      },
-    );
-  }
-
-  Future<void> _matikan({bool dariExpiry = false}) async {
-    setState(() => _sibukToggle = true);
-    if (_sosSendiriAktif && _idSosSendiri != null) {
-      // Matikan manual selama SOS: dihormati, tidak dinyalakan
-      // otomatis lagi untuk SOS yang sama.
-      _tolakAutoSosId = _idSosSendiri;
-    }
-    _timerBerkala?.cancel();
-    _generasiStream++;
-    await _streamPosisi?.cancel();
-    _streamPosisi = null;
-    _konfigurasiGpsAktif = null;
-    if (mounted) {
-      setState(() {
-        _berbagi = false;
-        _posisiTerakhir = null;
-        _jangkarDiam = null;
-        _modeKirim = ModeKirimSharelock.live;
-        _errorKirim = null;
-      });
-    }
-    try {
-      await widget.post('/api/sharelock/stop', {});
-    } catch (e) {
-      _pesan('Sharelock mati di HP ini, tapi server belum '
-          'terkonfirmasi ($e). Status di peta bisa terlihat '
-          'basi sebentar lalu mati sendiri.');
-    } finally {
-      if (mounted) setState(() => _sibukToggle = false);
-    }
-    if (dariExpiry) {
-      _pesan('Berbagi lokasi berhenti otomatis, durasi habis.');
-    }
-    if (_sosSendiriAktif) {
-      _pesan('Sharelock dimatikan. SOS tetap aktif, tapi posisi '
-          'live berhenti terkirim sampai Anda menyalakannya lagi.');
-    }
-    unawaited(_muatStatus());
-  }
-
-  double? _kecepatanValid(Position p) =>
-      (p.speed.isFinite && p.speed >= 0) ? p.speed : null;
-
-  void _posisiBaru(Position p) {
-    if (!mounted || !_berbagi) return;
-    final sekarang = DateTime.now();
-    final kecepatan = _kecepatanValid(p);
-    double perpindahan = 0;
-    final jangkar = _jangkarDiam;
-    if (jangkar == null) {
-      _jangkarDiam = p;
-      _terakhirBergerak = sekarang;
-    } else {
-      perpindahan = Geolocator.distanceBetween(
-          jangkar.latitude, jangkar.longitude, p.latitude, p.longitude);
-      if (perpindahan >= ambangPerpindahanDiamMeter) {
-        // Bergeser >=10 m dari jangkar: jangkar + jam diam
-        // mulai lagi di titik baru (perpindahan lama tetap
-        // dipakai menilai gerakan pada sampel ini).
-        _jangkarDiam = p;
-        _terakhirBergerak = sekarang;
-      } else if ((kecepatan ?? 0) >= ambangKecepatanDiamMps) {
-        _terakhirBergerak = sekarang;
-      }
-    }
-    setState(() => _posisiTerakhir = p);
-    final berubah = _evaluasiMode(
-        perpindahanDariJangkar: perpindahan, kecepatan: kecepatan);
-    unawaited(_kirimPosisi(p, paksa: berubah));
-  }
-
-  /// Nilai ulang mode dari keadaan terakhir; true bila berubah
-  /// (stream di-restart + kirim segera agar server/UI langsung
-  /// tahu client_mode baru).
-  bool _evaluasiMode(
-      {required double perpindahanDariJangkar, required double? kecepatan}) {
-    if (!_berbagi) return false;
-    final modeBaru = tentukanModeKirim(
-      pengaturan: _pengaturanBaterai,
-      sosAktifSendiri: _sosSendiriAktif,
-      kecepatanMps: kecepatan,
-      perpindahanDariJangkarMeter: perpindahanDariJangkar,
-      durasiDiam: _terakhirBergerak == null
-          ? Duration.zero
-          : DateTime.now().difference(_terakhirBergerak!),
-    );
-    if (modeBaru == _modeKirim) return false;
-    setState(() => _modeKirim = modeBaru);
-    unawaited(_mulaiStream());
-    return true;
-  }
-
-  void _tickBerkala() {
-    if (!_berbagi || !mounted) return;
-    final p = _posisiTerakhir;
-    if (p != null) {
-      final jangkar = _jangkarDiam;
-      final perpindahan = jangkar == null
-          ? 0.0
-          : Geolocator.distanceBetween(
-              jangkar.latitude, jangkar.longitude, p.latitude, p.longitude);
-      // Kecepatan dari fix lama (>30 detik, sampel berhenti)
-      // tidak boleh menahan mode hemat selamanya.
-      final fixBasi =
-          DateTime.now().difference(p.timestamp) >
-              const Duration(seconds: 30);
-      final berubah = _evaluasiMode(
-          perpindahanDariJangkar: perpindahan,
-          kecepatan: fixBasi ? null : _kecepatanValid(p));
-      // Heartbeat/coba-lagi sesuai logika murni; posisi sama
-      // tidak dikirim sebelum heartbeat mode-nya jatuh tempo.
-      unawaited(_kirimPosisi(p, paksa: berubah));
-    }
-    if (_aplikasiTerlihat) setState(() {});
-  }
-
-  /// Ganti pengaturan Akurat/Seimbang: simpan, terapkan segera
-  /// bila sedang berbagi (restart stream + kirim sekali).
-  void _gantiPengaturanBaterai(PengaturanBateraiSharelock baru) {
-    if (baru == _pengaturanBaterai) return;
-    setState(() => _pengaturanBaterai = baru);
-    unawaited(() async {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(
-            _kunciPengaturanBaterai, teksPengaturanBaterai(baru));
-      } catch (_) {}
-    }());
-    if (_berbagi) _terapkanPengaturanBaterai();
-  }
-
-  void _terapkanPengaturanBaterai() {
-    // Buktikan diam dari awal pada pengaturan baru; Akurat
-    // langsung live maksimum, Seimbang mulai adaptif lagi.
-    _jangkarDiam = _posisiTerakhir;
-    _terakhirBergerak = DateTime.now();
-    _modeKirim = ModeKirimSharelock.live;
-    if (mounted) setState(() {});
-    unawaited(_mulaiStream());
-    final p = _posisiTerakhir;
-    if (p != null) unawaited(_kirimPosisi(p, paksa: true));
-  }
-
-  /// Kirim ter-throttle menurut logika murni sharelock_baterai:
-  /// bergerak 5–10 detik, hemat heartbeat 90 detik, posisi sama
-  /// ditahan sampai heartbeat, SOS/Akurat tiap 5 detik. Payload
-  /// kecil: koordinat 7 desimal + client_mode live/hemat.
-  Future<void> _kirimPosisi(Position p, {bool paksa = false}) async {
-    if (!_berbagi && !_perluStart) return;
-    final sekarang = DateTime.now();
-    final terkirim = _posisiTerkirimSukses;
-    final jarak = terkirim == null
-        ? null
-        : Geolocator.distanceBetween(
-            terkirim.latitude, terkirim.longitude, p.latitude, p.longitude);
-    // Fix basi (heartbeat posisi terakhir): kecepatan lamanya
-    // bukan gerakan sekarang, jangan dipakai keputusan/payload.
-    final fixBasi =
-        sekarang.difference(p.timestamp) > const Duration(seconds: 30);
-    final kecepatan = fixBasi ? null : _kecepatanValid(p);
-    final boleh = bolehKirimPosisi(
-      pengaturan: _pengaturanBaterai,
-      sosAktifSendiri: _sosSendiriAktif,
-      mode: _modeKirim,
-      jedaSejakPercobaanTerakhir: _terakhirPercobaanKirim == null
-          ? null
-          : sekarang.difference(_terakhirPercobaanKirim!),
-      jarakDariTerkirimMeter: jarak,
-      selisihAkurasiMeter:
-          terkirim == null ? null : p.accuracy - terkirim.accuracy,
-      kecepatanMps: kecepatan,
-      paksa: paksa || _perluStart,
-      percobaanTerakhirGagal: _percobaanTerakhirGagal,
-    );
-    if (!boleh) return;
-    // Cadangkan slot throttle sebelum await agar update GPS
-    // beruntun tidak mengirim dobel bersamaan.
-    _terakhirPercobaanKirim = sekarang;
-    final start = _perluStart;
-    // API menerima epoch milidetik; fix lama memakai waktu kirim heartbeat.
-    try {
-      final respons = await widget.post('/api/sharelock/location', {
-        'latitude': bulatkanKoordinat(p.latitude),
-        'longitude': bulatkanKoordinat(p.longitude),
-        'accuracy': double.parse(p.accuracy.toStringAsFixed(1)),
-        'heading': (p.heading.isFinite && p.heading >= 0)
-            ? double.parse(p.heading.toStringAsFixed(2))
-            : null,
-        'speed': kecepatan == null
-            ? null
-            : double.parse(kecepatan.toStringAsFixed(2)),
-        'client_timestamp': sharelockClientTimestampMs(p.timestamp, sekarang),
-        'start': start,
-        'client_mode': _sosSendiriAktif
-            ? ModeKirimSharelock.live.clientMode
-            : _modeKirim.clientMode,
-        if (start) 'duration_minutes': _durasiMenit,
-        if (start && _reportIdPilihan != null)
-          'report_id': _reportIdPilihan,
-      });
-      _terapkanSesi(respons);
-      _perluStart = false;
-      _percobaanTerakhirGagal = false;
-      _posisiTerkirimSukses = p;
-      _terakhirKirimSukses = DateTime.now();
-      if (mounted) {
-        setState(() => _errorKirim = null);
-        if (start) unawaited(_muatStatus());
-      }
-    } catch (e) {
-      // Gagal kirim: start berikutnya tetap start:true; coba
-      // lagi dipercepat logika murni (SOS 5 dtk, live 10 dtk,
-      // hemat 30 dtk), tidak menunggu heartbeat penuh.
-      if (start) _perluStart = true;
-      _percobaanTerakhirGagal = true;
-      if (mounted) {
-        setState(() => _errorKirim =
-            'Posisi gagal terkirim ke server ($e). Mencoba lagi otomatis.');
-      }
-    }
-  }
+  Future<void> _matikan() async {await _session.stop();if(mounted){if(_errorKirim!=null)_pesan(_errorKirim!);unawaited(_muatStatus());}}
+  void _gantiPengaturanBaterai(PengaturanBateraiSharelock baru)=>unawaited(_session.setBattery(baru));
 
   void _pesan(String teks) {
     if (!mounted) return;
@@ -1918,11 +1429,7 @@ class _SharelockPageState extends State<SharelockPage>
     });
     if (extend) {
       try {
-        final respons = await widget.post('/api/sharelock/extend', {
-          'duration_minutes': hasil.$1,
-          'extend_mode': hasil.$3,
-        });
-        _terapkanSesi(respons);
+        await _session.extend(hasil.$1, hasil.$3);
         if (mounted) setState(() {});
         _pesan('Durasi berbagi diperbarui, $_sisaWaktuTeks.');
       } catch (e) {

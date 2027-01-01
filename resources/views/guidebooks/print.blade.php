@@ -5,4 +5,7 @@
 @unless($nativePrint ?? false)<div class="no-print"><button onclick="window.print()" style="background:#00AAFF;color:#fff;border:0;border-radius:8px;padding:11px 22px;font-weight:700;cursor:pointer">Cetak / Simpan PDF</button></div>@endunless
 @include('guidebooks._sheet')
 @unless($nativePrint ?? false)<script>window.addEventListener('load',function(){setTimeout(function(){window.print()},400)});</script>@endunless
+@unless ($nativePrint ?? false)
+@include('tour-leader._sharelock-global')
+@endunless
 </body></html>
