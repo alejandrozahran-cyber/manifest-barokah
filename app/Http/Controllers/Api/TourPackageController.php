@@ -90,7 +90,7 @@ class TourPackageController extends WebTourPackageController
 
     public function update(Request $request, TourPackage $package): JsonResponse
     {
-        $this->persistPackage($request, $package);
+        $package = $this->persistPackage($request, $package, preserveExisting: true);
         $package->load('items.vendorPrice');
 
         return response()->json([

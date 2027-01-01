@@ -206,6 +206,10 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
         Route::delete('/trips/{trip}/seat-map/seats/{seat}', [SeatMapController::class, 'clear'])->whereNumber('seat')->name('api.seat-maps.clear');
         Route::post('/trips/{trip}/seat-map/swap', [SeatMapController::class, 'swap'])->name('api.seat-maps.swap');
         Route::post('/trips/{trip}/seat-map/auto-fill', [SeatMapController::class, 'autoFill'])->name('api.seat-maps.autoFill');
+        Route::post('/trips/{trip}/seat-map/clear-all', [SeatMapController::class, 'clearAll'])
+            ->whereNumber('trip')->name('api.seat-maps.clearAll');
+        Route::post('/trips/{trip}/seat-map/reset-share', [SeatMapController::class, 'resetShare'])
+            ->whereNumber('trip')->middleware('throttle:sensitive-web')->name('api.seat-maps.resetShare');
 
         Route::get('/reminders', [ReminderController::class, 'index'])->name('api.reminders.index');
 
@@ -342,6 +346,10 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
             ->whereNumber(['trip', 'user'])->name('api.pantau.unassign');
         Route::post('/pantau/accounts', [PantauController::class, 'createAccount'])
             ->middleware('throttle:sensitive-web')->name('api.pantau.accounts.store');
+        Route::post('/pantau/accounts/{user}/reset-password', [PantauController::class, 'resetAccountPasswordApi'])
+            ->whereNumber('user')->middleware('throttle:sensitive-web')->name('api.pantau.accounts.reset-password');
+        Route::post('/pantau/accounts/{user}/rename', [PantauController::class, 'renamePermanentAccountApi'])
+            ->whereNumber('user')->middleware('throttle:sensitive-web')->name('api.pantau.accounts.rename');
         Route::post('/pantau/profile/{user}', [PantauController::class, 'updateLeaderProfileApi'])
             ->whereNumber('user')->name('api.pantau.profile.update');
     }); // akhir role monitor (pantau)

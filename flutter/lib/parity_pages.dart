@@ -87,10 +87,13 @@ List<Map<String, dynamic>> daftarParitas(dynamic v,
     [List<String> kunci = const []]) {
   dynamic mentah = v;
   if (v is Map) {
-    final p = petaParitas(v);
+    // Respons API nyata memakai {data:{packages:[...]}}, bukan
+    // hanya daftar polos (juga vendor, guidebook, dan memori).
+    final p = isiParitas(v);
     if (p['data'] is List) {
       mentah = p['data'];
     } else {
+      mentah = p;
       for (final k in [...kunci, 'data']) {
         if (p[k] is List) {
           mentah = p[k];
@@ -601,7 +604,10 @@ String _judulPaket(Map<String, dynamic> p) {
   return t.isEmpty ? 'Paket tanpa judul' : t;
 }
 
-int _hargaPerOrang(Map<String, dynamic> p) => angkaDari(p, [
+int _hargaPerOrang(Map<String, dynamic> p) {
+  final calc = petaParitas(p['calc']);
+  if (calc.containsKey('price_per_pax')) return angkaParitas(calc['price_per_pax']);
+  return angkaDari(p, [
       'price_per_person',
       'harga_per_orang',
       'per_person',
@@ -610,6 +616,7 @@ int _hargaPerOrang(Map<String, dynamic> p) => angkaDari(p, [
       'price',
       'harga',
     ]);
+}
 
 class PaketPage extends StatefulWidget {
   final ParitasApi api;
@@ -868,9 +875,19 @@ class _PaketDetailPageState extends State<PaketDetailPage> {
                                 color: w.aksenTeks)),
                         Text('Harga dihitung server dari item di bawah.',
                             style: _kecil(w)),
+                        if (p['can_export'] == false)
+                          Text('Harga internal saja — penawaran belum dapat diekspor.',
+                              style: _kecil(w)),
                       ],
                     ]),
               ),
+              if (p['can_export'] == false)
+                _Kartu(
+                  child: Text(
+                    'Penawaran diblokir: ${(p['export_problems'] is List ? p['export_problems'] as List : const []).join('; ')}',
+                    style: _isi(w),
+                  ),
+                ),
               const SizedBox(height: 14),
               Row(children: [
                 Expanded(
@@ -1032,23 +1049,28 @@ class _PaketDetailPageState extends State<PaketDetailPage> {
 
 class _BarisItem {
   final nama = TextEditingController();
-  final kategori = TextEditingController();
-  final satuan = TextEditingController();
-  final harga = TextEditingController();
   final jumlah = TextEditingController(text: '1');
+  final kapasitas = TextEditingController();
+  final isiKamar = TextEditingController();
+  final pengali = TextEditingController(text: '1');
+  String kategori = 'lainnya';
+  String satuan = 'per_pax';
+  int? snapshotId;
+  int? vendorId;
+  int harga = 0; // hanya dari server
+  String sumber = '';
+  String masalah = '';
   void buang() {
     nama.dispose();
-    kategori.dispose();
-    satuan.dispose();
-    harga.dispose();
     jumlah.dispose();
+    kapasitas.dispose();
+    isiKamar.dispose();
+    pengali.dispose();
   }
 }
 
 class PaketFormPage extends StatefulWidget {
   final ParitasApi api;
-
-  /// Data awal: paket tersimpan (edit, ada id) atau draft Elena.
   final Map<String, dynamic>? awal;
   const PaketFormPage({super.key, required this.api, this.awal});
 
@@ -1063,52 +1085,81 @@ class _PaketFormPageState extends State<PaketFormPage> {
   final _pelanggan = TextEditingController();
   final _durasi = TextEditingController();
   final _peserta = TextEditingController();
-  final _hari = TextEditingController();
-  final _malam = TextEditingController();
+  final _hari = TextEditingController(text: '3');
+  final _malam = TextEditingController(text: '1');
+  final _foc = TextEditingController(text: '0');
+  final _crew = TextEditingController(text: '0');
+  final _margin = TextEditingController(text: '10');
+  final _fee = TextEditingController(text: '0');
+  final _dp = TextEditingController(text: '30');
+  final _anak = TextEditingController(text: '75');
+  final _single = TextEditingController();
+  final _rounding = TextEditingController(text: '5000');
   final _termasuk = TextEditingController();
   final _tidakTermasuk = TextEditingController();
   final _itinerary = TextEditingController();
   final _catatan = TextEditingController();
   final _items = <_BarisItem>[];
   String _status = 'draft';
+  String _marginType = 'percent_price';
+  String _feeType = 'none';
+  String _dpType = 'percent';
   bool _sibuk = false;
-
+  bool _muatVendor = false;
   int get _id => angkaDari(widget.awal ?? {}, ['id']);
   bool get _edit => _id > 0;
+  static const _kategori = ['tiket', 'hotel', 'kendaraan', 'kapal', 'makan',
+    'guide', 'dokumentasi', 'asuransi', 'lainnya'];
+  static const _satuan = ['per_pax', 'per_group', 'per_room_night', 'per_vehicle_day', 'per_unit'];
+  static const _jenisMargin = [
+    ('percent_price', '% harga jual'), ('percent_cost', '% modal'),
+    ('per_pax', 'Rp/peserta'), ('total', 'Rp total'), ('none', 'Tidak ada'),
+  ];
+  String? _angkaOpsional(TextEditingController c) =>
+      c.text.trim().isEmpty ? null : c.text.trim();
 
   @override
   void initState() {
     super.initState();
     final p = widget.awal ?? {};
-    _judulCtrl.text = teksDari(p, ['title', 'name', 'judul']);
-    _tujuan.text = teksDari(p, ['destination', 'tujuan']);
-    _kota.text = teksDari(p, ['departure_city', 'kota_berangkat']);
-    _pelanggan.text = teksDari(p, ['customer_name', 'pelanggan']);
-    _durasi.text = teksDari(p, ['duration_text', 'durasi']);
-    if (angkaDari(p, ['participants', 'peserta']) > 0) {
-      _peserta.text = '${angkaDari(p, ['participants', 'peserta'])}';
+    for (final (ctrl, key) in [
+      (_judulCtrl, 'title'), (_tujuan, 'destination'),
+      (_kota, 'departure_city'), (_pelanggan, 'customer_name'),
+      (_durasi, 'duration_text'), (_peserta, 'participants'),
+      (_hari, 'days'), (_malam, 'nights'), (_foc, 'foc'), (_crew, 'crew'),
+      (_margin, 'margin_value'), (_fee, 'fee_value'), (_dp, 'dp_value'),
+      (_anak, 'child_percent'), (_single, 'single_supplement'), (_rounding, 'rounding'),
+      (_termasuk, 'includes'), (_tidakTermasuk, 'excludes'),
+      (_itinerary, 'itinerary'), (_catatan, 'notes'),
+    ]) {
+      if (p.containsKey(key)) ctrl.text = teksParitas(p[key]);
     }
-    if (angkaDari(p, ['days', 'hari']) > 0) {
-      _hari.text = '${angkaDari(p, ['days', 'hari'])}';
-    }
-    if (angkaDari(p, ['nights', 'malam']) > 0) {
-      _malam.text = '${angkaDari(p, ['nights', 'malam'])}';
-    }
-    _termasuk.text = teksDari(p, ['includes']);
-    _tidakTermasuk.text = teksDari(p, ['excludes']);
-    _itinerary.text = teksDari(p, ['itinerary']);
-    _catatan.text = teksDari(p, ['notes']);
-    final status = teksDari(p, ['status']).toLowerCase();
-    if (status.isNotEmpty) _status = status;
-    for (final it in daftarParitas(p['items'] ?? p['package_items'])) {
+    final status = teksDari(p, ['status']);
+    if (['draft', 'sent', 'deal'].contains(status)) _status = status;
+    final margin = teksDari(p, ['margin_type']);
+    final fee = teksDari(p, ['fee_type']);
+    final dp = teksDari(p, ['dp_type']);
+    if (_jenisMargin.any((e) => e.$1 == margin)) _marginType = margin;
+    if (_jenisMargin.any((e) => e.$1 == fee)) _feeType = fee;
+    if (['percent', 'fixed'].contains(dp)) _dpType = dp;
+    for (final it in daftarParitas(p['items'])) {
       final baris = _BarisItem();
-      baris.nama.text = teksDari(it, ['name', 'nama']);
-      baris.kategori.text = teksDari(it, ['category', 'kategori']);
-      baris.satuan.text = teksDari(it, ['unit', 'satuan']);
-      final harga = angkaDari(it, ['unit_price', 'price', 'harga']);
-      if (harga > 0) baris.harga.text = '$harga';
-      final jumlah = angkaDari(it, ['quantity', 'qty', 'jumlah']);
-      if (jumlah > 0) baris.jumlah.text = '$jumlah';
+      baris.nama.text = teksDari(it, ['name']);
+      final kategori = teksDari(it, ['category']);
+      final satuan = teksDari(it, ['unit']);
+      if (_kategori.contains(kategori)) baris.kategori = kategori;
+      if (_satuan.contains(satuan)) baris.satuan = satuan;
+      final snapshotId = angkaDari(it, ['id']);
+      final vendorId = angkaDari(it, ['vendor_price_id']);
+      baris.snapshotId = _edit && snapshotId > 0 ? snapshotId : null;
+      baris.vendorId = vendorId > 0 ? vendorId : null;
+      baris.harga = angkaDari(it, ['unit_price']);
+      baris.sumber = teksDari(it, ['source_vendor']);
+      baris.masalah = teksDari(it, ['problem']);
+      baris.jumlah.text = teksDari(it, ['quantity']).isEmpty ? '1' : teksDari(it, ['quantity']);
+      baris.kapasitas.text = teksDari(it, ['capacity']);
+      baris.isiKamar.text = teksDari(it, ['occupancy']);
+      baris.pengali.text = teksDari(it, ['multiplier']).isEmpty ? '1' : teksDari(it, ['multiplier']);
       _items.add(baris);
     }
   }
@@ -1117,7 +1168,8 @@ class _PaketFormPageState extends State<PaketFormPage> {
   void dispose() {
     for (final c in [
       _judulCtrl, _tujuan, _kota, _pelanggan, _durasi, _peserta, _hari,
-      _malam, _termasuk, _tidakTermasuk, _itinerary, _catatan,
+      _malam, _foc, _crew, _margin, _fee, _dp, _anak, _single, _rounding,
+      _termasuk, _tidakTermasuk, _itinerary, _catatan,
     ]) {
       c.dispose();
     }
@@ -1127,37 +1179,100 @@ class _PaketFormPageState extends State<PaketFormPage> {
     super.dispose();
   }
 
+  Future<void> _pilihVendor(_BarisItem? baris) async {
+    if (_muatVendor || _sibuk) return;
+    setState(() => _muatVendor = true);
+    try {
+      final response = await widget.api.get('/api/packages/meta');
+      final all = daftarParitas(response, ['vendors']);
+      final vendor = all.where((v) => angkaDari(v, ['id']) > 0 &&
+          boolParitas(v['is_verified']) && boolParitas(v['is_active']) &&
+          !hargaBasiParitas(v)).toList();
+      if (!mounted) return;
+      if (vendor.isEmpty) {
+        _snack(context, 'Belum ada harga vendor terverifikasi. Verifikasi di Harga Vendor terlebih dahulu.');
+        return;
+      }
+      final pilihan = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Pilih harga vendor terverifikasi'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: vendor.length,
+              itemBuilder: (_, i) {
+                final v = vendor[i];
+                return ListTile(
+                  title: Text(teksDari(v, ['name'])),
+                  subtitle: Text('${rpParitas(angkaDari(v, ['price']))} • ${teksDari(v, ['unit'])} • ${teksDari(v, ['vendor_name'])} • ${tanggalParitas(v['verified_at'])}'),
+                  onTap: () => Navigator.pop(ctx, v),
+                );
+              },
+            ),
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal'))],
+        ),
+      );
+      if (!mounted || pilihan == null) return;
+      setState(() {
+        final item = baris ?? _BarisItem();
+        item.snapshotId = null; // refresh harga eksplisit
+        item.vendorId = angkaDari(pilihan, ['id']);
+        item.nama.text = teksDari(pilihan, ['name']);
+        item.kategori = teksDari(pilihan, ['category']);
+        item.satuan = teksDari(pilihan, ['unit']);
+        item.harga = angkaDari(pilihan, ['price']);
+        item.sumber = '${teksDari(pilihan, ['vendor_name'])} • ${tanggalParitas(pilihan['verified_at'])}';
+        item.masalah = '';
+        if (baris == null) _items.add(item);
+      });
+    } catch (e) {
+      if (mounted) _snack(context, _pesanGalat(e));
+    } finally {
+      if (mounted) setState(() => _muatVendor = false);
+    }
+  }
+
   Future<void> _simpan() async {
-    if (_judulCtrl.text.trim().isEmpty) {
-      _snack(context, 'Judul paket wajib diisi.');
+    if (_judulCtrl.text.trim().isEmpty ||
+        (int.tryParse(_peserta.text.trim()) ?? 0) < 1 ||
+        (int.tryParse(_hari.text.trim()) ?? 0) < 1) {
+      _snack(context, 'Judul, jumlah peserta bayar, dan jumlah hari wajib diisi.');
       return;
     }
-    if (_sibuk) return;
+    if (_items.any((i) => i.nama.text.trim().isEmpty)) {
+      _snack(context, 'Nama item biaya wajib diisi; hapus item yang belum diperlukan.');
+      return;
+    }
+    if (_sibuk || _muatVendor) return;
     setState(() => _sibuk = true);
     final body = <String, dynamic>{
-      'title': _judulCtrl.text.trim(),
-      'destination': _tujuan.text.trim(),
-      'departure_city': _kota.text.trim(),
-      'customer_name': _pelanggan.text.trim(),
-      'duration_text': _durasi.text.trim(),
-      'participants': angkaParitas(_peserta.text),
-      'days': angkaParitas(_hari.text),
-      'nights': angkaParitas(_malam.text),
+      'title': _judulCtrl.text.trim(), 'destination': _tujuan.text.trim(),
+      'departure_city': _kota.text.trim(), 'customer_name': _pelanggan.text.trim(),
+      'duration_text': _durasi.text.trim(), 'participants': _peserta.text.trim(),
+      'days': _hari.text.trim(), 'nights': _angkaOpsional(_malam),
+      'foc': _angkaOpsional(_foc), 'crew': _angkaOpsional(_crew),
       'status': _status,
-      'includes': _termasuk.text.trim(),
-      'excludes': _tidakTermasuk.text.trim(),
-      'itinerary': _itinerary.text.trim(),
-      'notes': _catatan.text.trim(),
+      'margin_type': _marginType, 'margin_value': _angkaOpsional(_margin),
+      'fee_type': _feeType, 'fee_value': _angkaOpsional(_fee),
+      'dp_type': _dpType, 'dp_value': _angkaOpsional(_dp),
+      'child_percent': _angkaOpsional(_anak), 'single_supplement': _angkaOpsional(_single),
+      'rounding': _angkaOpsional(_rounding),
+      'includes': _termasuk.text.trim(), 'excludes': _tidakTermasuk.text.trim(),
+      'itinerary': _itinerary.text.trim(), 'notes': _catatan.text.trim(),
       'items': [
         for (final i in _items)
-          if (i.nama.text.trim().isNotEmpty)
-            {
-              'name': i.nama.text.trim(),
-              'category': i.kategori.text.trim(),
-              'unit': i.satuan.text.trim(),
-              'unit_price': angkaParitas(i.harga.text),
-              'quantity': angkaParitas(i.jumlah.text),
-            },
+          {
+            'name': i.nama.text.trim(), 'category': i.kategori,
+            'unit': i.satuan,
+            // Tidak mengirim nominal harga/sumber dari aplikasi.
+            if (i.snapshotId != null) 'preserve_item_id': i.snapshotId,
+            if (i.snapshotId == null && i.vendorId != null) 'vendor_price_id': i.vendorId,
+            'capacity': _angkaOpsional(i.kapasitas), 'occupancy': _angkaOpsional(i.isiKamar),
+            'quantity': _angkaOpsional(i.jumlah), 'multiplier': _angkaOpsional(i.pengali),
+          },
       ],
     };
     try {
@@ -1179,109 +1294,104 @@ class _PaketFormPageState extends State<PaketFormPage> {
   @override
   Widget build(BuildContext context) {
     final w = _warna(context);
+    const desimal = TextInputType.numberWithOptions(decimal: true);
     return _Layar(
       judul: _edit ? 'Edit Paket' : 'Paket Baru',
       keterangan: 'Total harga dihitung ulang di server',
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 120),
         children: [
-          _Kolom(_judulCtrl, 'Judul paket *',
-              petunjuk: 'mis. Open Trip Dufan — 17 Jan 2027'),
-          _Kolom(_tujuan, 'Tujuan', petunjuk: 'mis. Pangalengan, Bandung'),
+          _Kolom(_judulCtrl, 'Judul paket *'),
+          _Kolom(_tujuan, 'Tujuan'),
+          _Kolom(_durasi, 'Durasi'),
           Row(children: [
-            Expanded(child: _Kolom(_durasi, 'Durasi', petunjuk: '2H1M')),
+            Expanded(child: _Kolom(_peserta, 'Peserta bayar *', keyboard: TextInputType.number)),
             const SizedBox(width: 10),
-            Expanded(
-                child: _Kolom(_peserta, 'Peserta',
-                    keyboard: TextInputType.number)),
+            Expanded(child: _Kolom(_foc, 'FOC (gratis)', keyboard: TextInputType.number)),
           ]),
           Row(children: [
-            Expanded(
-                child:
-                    _Kolom(_hari, 'Hari', keyboard: TextInputType.number)),
+            Expanded(child: _Kolom(_hari, 'Hari *', keyboard: TextInputType.number)),
             const SizedBox(width: 10),
-            Expanded(
-                child:
-                    _Kolom(_malam, 'Malam', keyboard: TextInputType.number)),
+            Expanded(child: _Kolom(_malam, 'Malam', keyboard: TextInputType.number)),
           ]),
-          _PilihChip(
-            label: 'Status',
-            opsi: const [
-              ('draft', 'Draft'),
-              ('sent', 'Terkirim'),
-              ('confirmed', 'Terkonfirmasi'),
-            ],
-            terpilih: _status,
-            onPilih: (v) => setState(() => _status = v),
-          ),
+          _Kolom(_crew, 'Crew / tour leader', keyboard: TextInputType.number),
+          _PilihChip(label: 'Status', opsi: const [
+            ('draft', 'Draft'), ('sent', 'Terkirim'), ('deal', 'Deal'),
+          ], terpilih: _status, onPilih: (v) => setState(() => _status = v)),
           _judulBagian(context, 'Item biaya'),
-          Text(
-              'Isi dari Harga Vendor yang terverifikasi. Harga basi/tidak ada sumbernya jangan dipakai untuk penawaran.',
-              style: _kecil(w, 13)),
-          const SizedBox(height: 10),
-          for (var idx = 0; idx < _items.length; idx++)
+          Text('Ambil harga dari Harga Vendor terverifikasi. Snapshot lama hanya diperbarui bila Anda memilih vendor ulang.', style: _kecil(w)),
+          for (final i in _items)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: _Kartu(
-                child: Column(children: [
-                  Row(children: [
-                    Expanded(
-                        child: Text('Item ${idx + 1}', style: _judul(w, 15))),
-                    IconButton(
-                      tooltip: 'Hapus item',
-                      constraints:
-                          const BoxConstraints(minWidth: 44, minHeight: 44),
-                      onPressed: () => setState(() {
-                        _items[idx].buang();
-                        _items.removeAt(idx);
-                      }),
-                      icon: const Icon(CupertinoIcons.trash,
-                          color: _merah, size: 20),
-                    ),
-                  ]),
-                  _Kolom(_items[idx].nama, 'Nama item',
-                      petunjuk: 'mis. Bus pariwisata 51 seat'),
-                  Row(children: [
-                    Expanded(child: _Kolom(_items[idx].kategori, 'Kategori')),
-                    const SizedBox(width: 10),
-                    Expanded(child: _Kolom(_items[idx].satuan, 'Satuan')),
-                  ]),
-                  Row(children: [
-                    Expanded(
-                        child: _Kolom(_items[idx].harga, 'Harga satuan (Rp)',
-                            keyboard: TextInputType.number)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                        child: _Kolom(_items[idx].jumlah, 'Jumlah',
-                            keyboard: TextInputType.number)),
-                  ]),
+              child: _Kartu(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(i.nama.text.isEmpty ? 'Item tanpa harga' : i.nama.text, style: _judul(w, 15))),
+                  IconButton(tooltip: 'Hapus item', onPressed: _sibuk || _muatVendor ? null : () => setState(() {
+                    _items.remove(i); i.buang();
+                  }), icon: const Icon(CupertinoIcons.trash, color: _merah)),
                 ]),
-              ),
+                if (i.vendorId == null && i.snapshotId == null) ...[
+                  _Kolom(i.nama, 'Nama item tanpa harga'),
+                  _PilihChip(label: 'Kategori', opsi: _kategori.map((k) => (k,k)).toList(),
+                    terpilih: i.kategori, onPilih: (v) => setState(() => i.kategori = v)),
+                  _PilihChip(label: 'Satuan', opsi: _satuan.map((k) => (k,k)).toList(),
+                    terpilih: i.satuan, onPilih: (v) => setState(() => i.satuan = v)),
+                  Text('Harga belum terverifikasi — penawaran diblokir.', style: _kecil(w)),
+                ] else ...[
+                  Text('${rpParitas(i.harga)} • ${i.satuan} • ${i.kategori}', style: _isi(w)),
+                  if (i.sumber.isNotEmpty) Text('Sumber: ${i.sumber}', style: _kecil(w)),
+                  if (i.masalah.isNotEmpty) Text(i.masalah, style: const TextStyle(color: _merah)),
+                  if (i.snapshotId != null) Text('Snapshot tersimpan (tidak diubah otomatis).', style: _kecil(w)),
+                ],
+                _Tombol('Pilih / perbarui harga vendor', ikon: CupertinoIcons.tag_fill,
+                    onTap: _sibuk || _muatVendor ? null : () => _pilihVendor(i)),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(child: _Kolom(i.jumlah, 'Qty', keyboard: desimal)),
+                  const SizedBox(width: 10),
+                  Expanded(child: _Kolom(i.pengali, 'Pengali', keyboard: TextInputType.number)),
+                ]),
+                Row(children: [
+                  Expanded(child: _Kolom(i.kapasitas, 'Kapasitas kendaraan', keyboard: TextInputType.number)),
+                  const SizedBox(width: 10),
+                  Expanded(child: _Kolom(i.isiKamar, 'Isi kamar', keyboard: TextInputType.number)),
+                ]),
+              ])),
             ),
-          _Tombol('Tambah item',
-              ikon: CupertinoIcons.add,
-              onTap: () => setState(() => _items.add(_BarisItem()))),
+          _Tombol('Tambah dari Harga Vendor', ikon: CupertinoIcons.add,
+              utama: true, onTap: _sibuk || _muatVendor ? null : () => _pilihVendor(null)),
           const SizedBox(height: 8),
-          _Kartu(
+          _Tombol('Tambah item belum ada harga', ikon: CupertinoIcons.add,
+              onTap: _sibuk || _muatVendor ? null : () => setState(() => _items.add(_BarisItem()))),
+          _judulBagian(context, 'Margin, fee & DP'),
+          _PilihChip(label: 'Jenis margin', opsi: _jenisMargin,
+            terpilih: _marginType, onPilih: (v) => setState(() => _marginType = v)),
+          _Kolom(_margin, 'Nilai margin', keyboard: desimal),
+          _PilihChip(label: 'Jenis fee koordinator', opsi: _jenisMargin,
+            terpilih: _feeType, onPilih: (v) => setState(() => _feeType = v)),
+          _Kolom(_fee, 'Nilai fee', keyboard: desimal),
+          _PilihChip(label: 'Jenis DP', opsi: const [('percent', '% harga'), ('fixed', 'Rp tetap')],
+            terpilih: _dpType, onPilih: (v) => setState(() => _dpType = v)),
+          _Kolom(_dp, 'Nilai DP', keyboard: desimal),
+          _Kolom(_anak, 'Harga anak (% dewasa)', keyboard: desimal),
+          _Kolom(_single, 'Single supplement (Rp, kosong = otomatis)', keyboard: TextInputType.number),
+          _Kolom(_rounding, 'Pembulatan harga (Rp)', keyboard: TextInputType.number),
+          _Kartu(child: Material(
+            type: MaterialType.transparency,
             child: ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 8),
               title: Text('Detail lain (opsional)', style: _judul(w, 15)),
               children: [
-                _Kolom(_kota, 'Kota berangkat'),
-                _Kolom(_pelanggan, 'Nama pelanggan / rombongan'),
-                _Kolom(_termasuk, 'Termasuk', baris: 4),
-                _Kolom(_tidakTermasuk, 'Tidak termasuk', baris: 4),
-                _Kolom(_itinerary, 'Itinerary', baris: 5),
-                _Kolom(_catatan, 'Catatan', baris: 3),
+                _Kolom(_kota, 'Kota berangkat'), _Kolom(_pelanggan, 'Pelanggan / rombongan'),
+                _Kolom(_termasuk, 'Termasuk', baris: 4), _Kolom(_tidakTermasuk, 'Tidak termasuk', baris: 4),
+                _Kolom(_itinerary, 'Itinerary', baris: 5), _Kolom(_catatan, 'Catatan', baris: 3),
               ],
             ),
-          ),
+          )),
           const SizedBox(height: 16),
           _Tombol(_edit ? 'Simpan perubahan' : 'Buat paket',
-              ikon: CupertinoIcons.checkmark_circle_fill,
-              utama: true,
-              onTap: _sibuk ? null : _simpan),
+              ikon: CupertinoIcons.checkmark_circle_fill, utama: true,
+              onTap: _sibuk || _muatVendor ? null : _simpan),
         ],
       ),
     );
@@ -2405,6 +2515,26 @@ List<Map<String, dynamic>> _bagianPantau(
   return const [];
 }
 
+/// Kontrak server sebenarnya: tiap trip membawa tour_leaders sendiri.
+List<Map<String, dynamic>> penugasanPantau(Map<String, dynamic> akar) {
+  final hasil = <Map<String, dynamic>>[];
+  for (final trip in daftarParitas(akar['trips'])) {
+    final tripId = angkaDari(trip, ['id']);
+    if (tripId <= 0) continue;
+    for (final leader in daftarParitas(trip['tour_leaders'])) {
+      final leaderId = angkaDari(leader, ['id']);
+      if (leaderId <= 0) continue;
+      hasil.add({
+        'trip_id': tripId,
+        'trip_title': teksDari(trip, ['name']),
+        'user_id': leaderId,
+        'user_name': teksDari(leader, ['name', 'username']),
+      });
+    }
+  }
+  return hasil;
+}
+
 String _namaOrang(Map<String, dynamic> p) {
   final n = teksDari(p, ['name', 'nama', 'username']);
   return n.isEmpty ? 'Tanpa nama' : n;
@@ -2591,6 +2721,56 @@ class _PantauPageState extends State<PantauPage> {
         'Profil ${_namaOrang(leader)} diperbarui.');
   }
 
+  Future<void> _resetPassword(int id, String nama) async {
+    final sandi = TextEditingController();
+    final ulang = TextEditingController();
+    try {
+      final simpan = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Reset password $nama'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('Semua sesi akun ini dicabut. Pemilik wajib mengganti password saat login berikutnya. Sampaikan password baru langsung kepada orangnya.'),
+              _Kolom(sandi, 'Password awal baru (min. 8)', sandi: true),
+              _Kolom(ulang, 'Ulangi password awal', sandi: true),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Batal')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Reset password')),
+          ],
+        ),
+      );
+      if (simpan != true || !mounted) return;
+      if (sandi.text.length < 8 || sandi.text != ulang.text) {
+        _snack(context, 'Password minimal 8 karakter dan harus sama dengan ulangannya.');
+        return;
+      }
+      await _aksi(
+          () => widget.api.post('/api/pantau/accounts/$id/reset-password', {
+                'password': sandi.text,
+                'password_confirmation': ulang.text,
+              }),
+          'Password awal $nama direset. Pemilik wajib menggantinya saat login berikutnya.');
+    } finally {
+      sandi.dispose();
+      ulang.dispose();
+    }
+  }
+
+  Future<void> _rapikanAkun(int id, String lama, String baru) async {
+    final yakin = await _konfirmasi(context, 'Rapikan username akun?',
+        'Username $lama akan menjadi $baru. Sesi dan token akun itu dicabut, termasuk HP ini apabila akun sendiri.',
+        tombol: 'Rapikan');
+    if (!yakin || !mounted) return;
+    await _aksi(
+        () => widget.api.post('/api/pantau/accounts/$id/rename', {}),
+        'Username dirapikan menjadi $baru.');
+  }
+
   Widget _badgeStatus(String status) {
     final s = status.toLowerCase();
     if (s.contains('sos')) return const _Badge('SOS', _merah);
@@ -2625,7 +2805,10 @@ class _PantauPageState extends State<PantauPage> {
               akar, ['statuses', 'people', 'users', 'status', 'tim']);
           final sos = _bagianPantau(
               akar, ['sos', 'sos_alerts', 'active_sos', 'alerts']);
-          final trips = _bagianPantau(akar, ['trips', 'trip']);
+          final trips = _bagianPantau(akar, ['all_trips', 'trips']);
+          final permanen = daftarParitas(akar['permanent_accounts']);
+          final me = petaParitas(akar['me']);
+          final myId = angkaDari(me, ['id']);
           var leaders = _bagianPantau(
               akar, ['leaders', 'tour_leaders', 'accounts', 'akun']);
           if (leaders.isEmpty) {
@@ -2639,13 +2822,13 @@ class _PantauPageState extends State<PantauPage> {
                   s,
             ];
           }
-          final tugas = _bagianPantau(
-              akar, ['assignments', 'penugasan', 'assigned']);
+          final tugas = penugasanPantau(akar);
+          final kelola = _kelola && boolParitas(akar['can_manage']);
           return ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(18, 12, 18, 120),
             children: [
-              if (!_kelola)
+              if (!kelola)
                 _Kartu(
                   child: Row(children: [
                     const Icon(CupertinoIcons.eye_fill,
@@ -2700,7 +2883,7 @@ class _PantauPageState extends State<PantauPage> {
                               ].where((t) => t.isNotEmpty).join(' • '),
                               style: _kecil(w, 13),
                             ),
-                            if (_kelola) ...[
+                            if (kelola) ...[
                               const SizedBox(height: 12),
                               Row(children: [
                                 Expanded(
@@ -2760,12 +2943,13 @@ class _PantauPageState extends State<PantauPage> {
                                 ),
                               ]),
                         ),
-                        _badgeStatus(teksDari(
-                            s, ['state', 'status', 'sharelock_state'])),
+                        _badgeStatus(boolParitas(s['sos'])
+                            ? 'sos'
+                            : teksDari(s, ['state', 'status', 'sharelock_state'])),
                       ]),
                     ),
                   ),
-              if (_kelola) ...[
+              if (kelola) ...[
                 _judulBagian(context, 'Penugasan trip'),
                 _Tombol('Tugaskan tour leader',
                     ikon: CupertinoIcons.person_add_solid,
@@ -2867,12 +3051,63 @@ class _PantauPageState extends State<PantauPage> {
                                   ),
                                 ]),
                           ),
-                          _Tombol('Profil',
-                              ikon: CupertinoIcons.pencil,
-                              onTap: _sibuk ? null : () => _editProfil(l)),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              _Tombol('Profil',
+                                  ikon: CupertinoIcons.pencil,
+                                  onTap: _sibuk ? null : () => _editProfil(l)),
+                              if (angkaDari(l, ['id', 'user_id']) > 0 &&
+                                  angkaDari(l, ['id', 'user_id']) != myId)
+                                TextButton(
+                                  onPressed: _sibuk ? null : () => _resetPassword(
+                                      angkaDari(l, ['id', 'user_id']), _namaOrang(l)),
+                                  child: const Text('Reset password'),
+                                ),
+                            ],
+                          ),
                         ]),
                       ),
                     ),
+                if (permanen.isNotEmpty) ...[
+                  _judulBagian(context, 'Akun permanen'),
+                  for (final a in permanen)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _Kartu(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(teksDari(a, ['name', 'username']), style: _judul(w, 15)),
+                            Text(
+                              boolParitas(a['exists'])
+                                  ? 'Username: ${teksDari(a, ['current_username'])}'
+                                  : 'Belum dibuat — gunakan Buat akun permanen di atas.',
+                              style: _kecil(w),
+                            ),
+                            if (boolParitas(a['exists']) &&
+                                angkaDari(a, ['user_id']) > 0) ...[
+                              if (boolParitas(a['needs_rename']))
+                                TextButton(
+                                  onPressed: _sibuk ? null : () => _rapikanAkun(
+                                      angkaDari(a, ['user_id']),
+                                      teksDari(a, ['current_username']),
+                                      teksDari(a, ['username'])),
+                                  child: const Text('Rapikan username'),
+                                ),
+                              if (teksDari(a, ['role']) == 'owner' &&
+                                  angkaDari(a, ['user_id']) != myId)
+                                TextButton(
+                                  onPressed: _sibuk ? null : () => _resetPassword(
+                                      angkaDari(a, ['user_id']), teksDari(a, ['username'])),
+                                  child: const Text('Reset password'),
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ],
             ],
           );

@@ -53,7 +53,7 @@ class TourPackageController extends Controller
      * Harga Vendor, total selalu dihitung ulang server
      * (PackageCalculator) — angka kiriman klien/AI tidak dipercaya.
      */
-    protected function persistPackage(Request $request, ?TourPackage $package = null): TourPackage
+    protected function persistPackage(Request $request, ?TourPackage $package = null, bool $preserveExisting = false): TourPackage
     {
         $data = $this->validated($request);
         $items = $data['items'] ?? [];
@@ -62,17 +62,75 @@ class TourPackageController extends Controller
             $data['created_by'] = $request->user()->id;
         }
 
-        return DB::transaction(function () use ($package, $data, $items) {
+        return DB::transaction(function () use ($package, $data, $items, $preserveExisting) {
             if ($package === null) {
                 $package = TourPackage::create($data);
             } else {
+                $package = TourPackage::whereKey($package->id)->lockForUpdate()->firstOrFail();
                 $package->update($data);
             }
-            $this->syncItems($package, $items);
+            if ($preserveExisting) {
+                $items = $this->snapshotItemsFromDatabase($package, $items);
+            }
+            $this->syncItems($package, $items, allowPreserve: $preserveExisting);
             AiMemoryService::recordDeal($package);
 
             return $package;
         });
+    }
+
+    /**
+     * Aplikasi dapat mempertahankan snapshot yang sudah ada saat hanya
+     * mengubah detail/kuantitas. Snapshot SELALU dari item paket sendiri,
+     * bukan angka/sumber yang dikirim klien. Pilih vendor ulang = refresh
+     * secara eksplisit. Snapshot basi tetap memblokir export.
+     */
+    protected function snapshotItemsFromDatabase(TourPackage $package, array $items): array
+    {
+        $existing = $package->items()->lockForUpdate()->get()->keyBy('id');
+        $seen = [];
+        foreach ($items as $index => &$item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $id = $item['preserve_item_id'] ?? null;
+            if ($id === null) {
+                unset($item['_preserve'], $item['_unit_price'], $item['_source_vendor'], $item['_source_date']);
+
+                continue;
+            }
+            if (isset($seen[$id]) || ! $existing->has($id)) {
+                throw ValidationException::withMessages([
+                    'items.'.$index.'.preserve_item_id' => 'Snapshot item tidak tersedia atau dobel. Muat ulang paket.',
+                ]);
+            }
+            $snapshot = $existing->get($id);
+            $seen[$id] = true;
+            // Jangan izinkan parameter preserve sekaligus ganti vendor.
+            if (isset($item['vendor_price_id'])
+                && (int) $item['vendor_price_id'] !== (int) $snapshot->vendor_price_id) {
+                throw ValidationException::withMessages([
+                    'items.'.$index.'.vendor_price_id' => 'Pilih pertahankan snapshot atau ganti vendor, bukan keduanya.',
+                ]);
+            }
+            $item = [
+                '_preserve' => true,
+                'vendor_price_id' => $snapshot->vendor_price_id,
+                'name' => $snapshot->name,
+                'category' => $snapshot->category,
+                'unit' => $snapshot->unit,
+                '_unit_price' => $snapshot->unit_price,
+                '_source_vendor' => $snapshot->source_vendor,
+                '_source_date' => $snapshot->source_date,
+                'capacity' => array_key_exists('capacity', $item) ? $item['capacity'] : $snapshot->capacity,
+                'occupancy' => array_key_exists('occupancy', $item) ? $item['occupancy'] : $snapshot->occupancy,
+                'quantity' => $item['quantity'] ?? $snapshot->quantity,
+                'multiplier' => $item['multiplier'] ?? $snapshot->multiplier,
+            ];
+        }
+        unset($item);
+
+        return $items;
     }
 
     public function show(TourPackage $package)
@@ -598,6 +656,7 @@ class TourPackageController extends Controller
             'rounding' => 'nullable|integer|min:1|max:1000000',
             'status' => ['nullable', Rule::in(['draft', 'sent', 'deal'])],
             'items' => 'nullable|array|max:100',
+            'items.*.preserve_item_id' => 'nullable|integer|min:1',
             'items.*.name' => 'nullable|string|max:191',
             'items.*.category' => ['nullable', Rule::in(VendorPrice::CATEGORIES)],
             'items.*.vendor_price_id' => 'nullable|integer|exists:vendor_prices,id',

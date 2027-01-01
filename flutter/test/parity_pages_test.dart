@@ -145,6 +145,7 @@ void main() {
     await tester.pumpWidget(bungkus(PantauPage(
       api: apiPalsu(peran: 'owner', jawabanGet: {
         '/api/pantau/data': {
+          'can_manage': true,
           'statuses': [
             {'name': 'Risman', 'state': 'mati'},
           ],
@@ -184,4 +185,126 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Belum ada paket'), findsOneWidget);
   });
+  test('penugasan Pantau memakai kontrak nested tour_leaders API', () {
+    final data = {
+      'trips': [
+        {
+          'id': 8, 'name': 'Trip Uji',
+          'tour_leaders': [
+            {'id': 2, 'name': 'Leader A'}, {'id': 3, 'name': 'Leader B'},
+          ],
+        },
+        {'id': 9, 'name': 'Trip kosong', 'tour_leaders': []},
+      ],
+      'all_trips': [{'id': 10, 'name': 'Pilihan saja'}],
+    };
+    expect(penugasanPantau(data), [
+      {'trip_id': 8, 'trip_title': 'Trip Uji', 'user_id': 2, 'user_name': 'Leader A'},
+      {'trip_id': 8, 'trip_title': 'Trip Uji', 'user_id': 3, 'user_name': 'Leader B'},
+    ]);
+  });
+
+  testWidgets('Pantau tampilkan penugasan asli dan role server fail closed',
+      (tester) async {
+    final data = {
+      'data': {
+        'can_manage': true,
+        'trips': [
+          {'id': 8, 'name': 'Trip Uji', 'tour_leaders': [
+            {'id': 2, 'name': 'Leader A'},
+          ]},
+        ],
+        'tour_leaders': [{'id': 2, 'name': 'Leader A'}],
+        'permanent_accounts': [
+          {'username': 'OwnerBarokah', 'name': 'Owner', 'role': 'owner',
+            'user_id': 99, 'exists': true, 'current_username': 'pakrizal',
+            'needs_rename': true},
+        ],
+      },
+    };
+    await tester.pumpWidget(bungkus(PantauPage(
+      api: apiPalsu(jawabanGet: {'/api/pantau/data': data}),
+    )));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Trip Uji'), 130);
+    expect(find.text('Trip Uji'), findsOneWidget);
+    expect(find.byTooltip('Lepas penugasan'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Rapikan username'), 130);
+    expect(find.text('Rapikan username'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(bungkus(PantauPage(
+      api: apiPalsu(jawabanGet: {'/api/pantau/data': {'data': {'can_manage': false}}}),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Buat akun permanen'), findsNothing);
+    expect(find.textContaining('Mode lihat saja'), findsOneWidget);
+  });
+
+  test('daftar API memakai nested data map', () {
+    expect(daftarParitas({'data': {'packages': [{'id': 1}]}}, ['packages']).single['id'], 1);
+    expect(daftarParitas({'data': {'vendors': [{'id': 2}]}}, ['vendors']).single['id'], 2);
+    expect(daftarParitas({'data': {'guidebooks': [{'id': 3}]}}, ['guidebooks']).single['id'], 3);
+  });
+
+  testWidgets('daftar paket tampil dari payload server asli dan calc', (tester) async {
+    await tester.pumpWidget(bungkus(PaketPage(api: apiPalsu(jawabanGet: {
+      '/api/packages': {'data': {'packages': [
+        {'id': 9, 'title': 'Paket Server', 'calc': {'price_per_pax': 345000}},
+      ]}},
+    }))));
+    await tester.pumpAndSettle();
+    expect(find.text('Paket Server'), findsOneWidget);
+    expect(find.text('Rp345.000/orang'), findsOneWidget);
+  });
+
+  testWidgets('edit paket kirim snapshot id dan semua jenis harga wajib',
+      (tester) async {
+    Map<String, dynamic>? submitted;
+    final api = ParitasApi(
+      get: (_) async => <String, dynamic>{},
+      post: (_, _) async => <String, dynamic>{},
+      put: (path, body) async {
+        expect(path, '/api/packages/8');
+        submitted = body;
+        return <String, dynamic>{'ok': true};
+      },
+      delete: (_) async => <String, dynamic>{},
+      bukaLink: (_) async => false,
+      peran: 'operasional',
+    );
+    await tester.pumpWidget(bungkus(PaketFormPage(api: api, awal: {
+      'id': 8, 'title': 'Paket Uji', 'participants': 30, 'days': 3,
+      'nights': 0, 'foc': 2, 'crew': 3, 'status': 'deal',
+      'margin_type': 'percent_cost', 'margin_value': '12.5',
+      'fee_type': 'per_pax', 'fee_value': 15000,
+      'dp_type': 'percent', 'dp_value': 25, 'rounding': 5000,
+      'items': [
+        {'id': 9, 'vendor_price_id': 4, 'name': 'Tiket Uji',
+          'category': 'tiket', 'unit': 'per_pax', 'unit_price': 300000,
+          'quantity': '1.25', 'multiplier': 2},
+      ],
+    })));
+    await tester.pumpAndSettle();
+    // Form contains scrollable text inputs too; scroll the outer ListView.
+    final formScroll = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(find.text('Simpan perubahan'), 250,
+        scrollable: formScroll);
+    await tester.tap(find.text('Simpan perubahan'));
+    await tester.pumpAndSettle();
+    expect(submitted?['margin_type'], 'percent_cost');
+    expect(submitted?['margin_value'], '12.5');
+    expect(submitted?['fee_type'], 'per_pax');
+    expect(submitted?['dp_type'], 'percent');
+    expect(submitted?['status'], 'deal');
+    expect(submitted?['nights'], '0');
+    final item = (submitted?['items'] as List).single as Map;
+    expect(item['preserve_item_id'], 9);
+    expect(item['quantity'], '1.25');
+    expect(item.containsKey('unit_price'), isFalse);
+  });
+
 }

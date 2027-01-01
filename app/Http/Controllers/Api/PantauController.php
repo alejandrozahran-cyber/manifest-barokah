@@ -179,6 +179,20 @@ class PantauController extends WebTourLeaderController
         ]);
     }
 
+    public function resetAccountPasswordApi(Request $request, User $user): JsonResponse
+    {
+        return response()->json([
+            'message' => $this->resetAccountPasswordCore($request, $user),
+        ]);
+    }
+
+    public function renamePermanentAccountApi(Request $request, User $user): JsonResponse
+    {
+        return response()->json([
+            'message' => $this->renamePermanentAccountCore($request, $user),
+        ]);
+    }
+
     private function userPayload(User $user): array
     {
         return [

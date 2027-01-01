@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 /**
@@ -1337,56 +1338,71 @@ class TourLeaderController extends Controller
      */
     public function renamePermanentAccount(Request $request, User $user): RedirectResponse
     {
+        $message = $this->renamePermanentAccountCore($request, $user);
+
+        return back()->with('success', $message);
+    }
+
+    /** Sama untuk web dan API, tanpa membutuhkan session pada API. */
+    protected function renamePermanentAccountCore(Request $request, User $user): string
+    {
         abort_unless($request->user()->canManageField(), 403);
-        $spec = User::permanentAccount((string) $user->username);
-        abort_unless($spec !== null, 422,
-            'Akun itu bukan akun permanen OwnerBarokah/Risman/Asep/Sahrul.');
-        $canonical = $spec['username'];
-        if ($user->username === $canonical) {
-            return back()->with('success',
-                'Username '.$canonical.' sudah persis.');
-        }
-        $taken = User::whereKeyNot($user->id)
-            ->whereRaw('LOWER(TRIM(username)) = ?', [strtolower($canonical)])
-            ->exists();
-        abort_if($taken, 422,
-            'Username '.$canonical.' sudah dipakai akun lain; '
-            .'periksa dulu, jangan sampai dobel.');
 
-        $old = $user->username;
-        $update = [
-            'username' => $canonical,
-            'name' => $spec['name'],
-            'role' => $spec['role'],
-        ];
-        $newEmail = strtolower($canonical).'@barokah.local';
-        if (str_ends_with(strtolower((string) $user->email), '@barokah.local')
-            && ! User::whereKeyNot($user->id)
-                ->whereRaw('LOWER(TRIM(email)) = ?', [$newEmail])->exists()) {
-            $update['email'] = $newEmail;
-        }
-        $user->update($update);
-        $user->apiTokens()->delete();
-        $user->revokeOtherWebSessions(
-            $user->id === $request->user()->id
-                ? $request->session()->getId() : null);
-        AuditLog::record('account.permanent_renamed',
-            'Username akun permanen dirapikan dari '.$old.' ke '
-            .$canonical.'; sesi dan token dicabut.',
-            $user, $request->user());
+        return DB::transaction(function () use ($request, $user) {
+            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $spec = User::permanentAccount((string) $user->username);
+            abort_unless($spec !== null, 422,
+                'Akun itu bukan akun permanen OwnerBarokah/Risman/Asep/Sahrul.');
+            $canonical = $spec['username'];
+            if ($user->username === $canonical) {
+                return 'Username '.$canonical.' sudah persis.';
+            }
+            $taken = User::whereKeyNot($user->id)
+                ->whereRaw('LOWER(TRIM(username)) = ?', [strtolower($canonical)])
+                ->exists();
+            abort_if($taken, 422,
+                'Username '.$canonical.' sudah dipakai akun lain; '
+                .'periksa dulu, jangan sampai dobel.');
 
-        return back()->with('success',
-            'Username dirapikan: '.$old.' sekarang '.$canonical
-            .' (login tetap case-insensitive).');
+            $old = $user->username;
+            $update = [
+                'username' => $canonical,
+                'name' => $spec['name'],
+                'role' => $spec['role'],
+            ];
+            $newEmail = strtolower($canonical).'@barokah.local';
+            if (str_ends_with(strtolower((string) $user->email), '@barokah.local')
+                && ! User::whereKeyNot($user->id)
+                    ->whereRaw('LOWER(TRIM(email)) = ?', [$newEmail])->exists()) {
+                $update['email'] = $newEmail;
+            }
+            $user->update($update);
+            $user->apiTokens()->delete();
+            $user->revokeOtherWebSessions(
+                $user->id === $request->user()->id && $request->hasSession()
+                    ? $request->session()->getId() : null);
+            AuditLog::record('account.permanent_renamed',
+                'Username akun permanen dirapikan dari '.$old.' ke '
+                .$canonical.'; sesi dan token dicabut.',
+                $user, $request->user(), strict: true);
+
+            return 'Username dirapikan: '.$old.' sekarang '.$canonical
+                .' (login tetap case-insensitive).';
+        });
     }
 
     /**
-     * Reset password awal akun permanen owner/tour leader oleh
-     * admin (pengganti lupa sandi email): password baru diinput
-     * admin, wajib diganti pada login berikutnya, semua sesi +
-     * token API akun itu dicabut.
+     * Reset password awal akun permanen owner/tour leader oleh admin.
+     * Password baru diinput admin, tanpa password bawaan.
      */
     public function resetAccountPassword(Request $request, User $user): RedirectResponse
+    {
+        $message = $this->resetAccountPasswordCore($request, $user);
+
+        return back()->with('success', $message);
+    }
+
+    protected function resetAccountPasswordCore(Request $request, User $user): string
     {
         abort_unless($request->user()->canManageField(), 403);
         abort_unless($user->isOwner() || $user->isTourLeader(), 422,
@@ -1397,25 +1413,34 @@ class TourLeaderController extends Controller
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
         if (strtolower($data['password']) === strtolower((string) $user->username)) {
-            return back()->withErrors([
+            throw ValidationException::withMessages([
                 'password' => 'Password awal tidak boleh sama dengan username.',
             ]);
         }
 
-        $user->update([
-            'password' => Hash::make($data['password']),
-            'must_change_password' => true,
-        ]);
-        $user->apiTokens()->delete();
-        $user->revokeOtherWebSessions();
-        AuditLog::record('account.password_reset_by_admin',
-            'Password awal akun '.$user->username
-            .' direset admin dari Pantau; sesi dan token dicabut.',
-            $user, $request->user());
+        DB::transaction(function () use ($user, $request, $data) {
+            $user = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            abort_unless($user->isOwner() || $user->isTourLeader(), 422,
+                'Reset dari Pantau hanya untuk akun Owner/Tour Leader.');
+            if (strtolower($data['password']) === strtolower((string) $user->username)) {
+                throw ValidationException::withMessages([
+                    'password' => 'Password awal tidak boleh sama dengan username.',
+                ]);
+            }
+            $user->update([
+                'password' => Hash::make($data['password']),
+                'must_change_password' => true,
+            ]);
+            $user->apiTokens()->delete();
+            $user->revokeOtherWebSessions();
+            AuditLog::record('account.password_reset_by_admin',
+                'Password awal akun '.$user->username
+                .' direset admin dari Pantau; sesi dan token dicabut.',
+                $user, $request->user(), strict: true);
+        });
 
-        return back()->with('success',
-            'Password awal '.$user->username.' direset. Sampaikan langsung ke '
-            .'orangnya; dia wajib menggantinya pada login berikutnya.');
+        return 'Password awal '.$user->username.' direset. Sampaikan langsung ke '
+            .'orangnya; dia wajib menggantinya pada login berikutnya.';
     }
 
     private function assertAssigned(Request $request, Trip $trip): void

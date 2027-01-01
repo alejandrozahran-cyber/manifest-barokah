@@ -170,12 +170,22 @@ void main() {
   testWidgets('Login Barokah Manifest tampil', (tester) async {
     await tester.pumpWidget(const BarokahManifestApp());
     expect(find.text('Barokah Manifest'), findsOneWidget);
-    expect(find.text('Log in'), findsOneWidget);
+    expect(find.text('Masuk ke akun'), findsOneWidget);
     expect(find.text('Masuk'), findsOneWidget);
-    expect(find.text('Masuk dengan akun Barokah Tour Indonesia Anda.'), findsOneWidget);
-    // Login ringan tanpa bumi hologram/doodle, tanpa logo dekat maskot.
-    expect(find.textContaining('maskotnya ngikutin kamu'), findsOneWidget);
+    expect(find.text('Gunakan akun kerja Barokah Tour Indonesia Anda.'), findsOneWidget);
+    // Login memakai logo resmi dan form nyata; tidak ada maskot yang
+    // mengambil ruang form atau interaksi dekoratif yang wajib.
+    expect(find.byKey(const Key('login-official-logo')), findsOneWidget);
+    expect(find.byKey(const Key('login-username')), findsOneWidget);
+    expect(find.byKey(const Key('login-password')), findsOneWidget);
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
     expect(find.textContaining('manifest.barokahevent.com'), findsOneWidget);
+    // Klik kosong tidak pernah menghubungi API; ada pesan tindakan di form.
+    await tester.ensureVisible(find.byKey(const Key('login-submit')));
+    await tester.tap(find.byKey(const Key('login-submit')));
+    await tester.pump();
+    expect(find.text('Isi nama pengguna dan kata sandi terlebih dahulu.'),
+        findsOneWidget);
   });
 
   testWidgets('Denah Duduk tampil seperti contoh dan preset Hiace jalan', (tester) async {
