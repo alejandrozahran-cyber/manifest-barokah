@@ -44,6 +44,16 @@
 .sl-duration.active .sl-radio::after{content:"";width:11px;height:11px;border-radius:50%;background:#00AAFF}
 .sl-live-card{border:1.5px solid rgba(0,170,255,.45);background:rgba(0,170,255,.08);
     border-radius:18px;padding:14px 16px;margin:10px 0}
+
+html[data-theme="dark"] .sl-sheet{background:#17374D;color:#F2F8FC;border:1px solid #365D74}
+html[data-theme="dark"] .sl-sheet .muted{color:#C0D7E5}
+html[data-theme="dark"] .sl-sheet .sl-sheet-handle{background:#7396AD}
+html[data-theme="dark"] .sl-sheet .sl-preview-note{background:#FFF;color:#12242E}
+html[data-theme="dark"] .sl-sheet .sl-duration{background:#102C40;color:#F2F8FC;border-color:#52748C}
+html[data-theme="dark"] .sl-sheet .sl-duration.active{background:#244B66;color:#F2F8FC;border-color:#00AAFF}
+html[data-theme="dark"] .sl-sheet .sl-duration .sl-radio{border-color:#9AB9CC}
+html[data-theme="dark"] .sl-sheet .sl-duration.active .sl-radio{border-color:#00AAFF}
+html[data-theme="dark"] .sl-sheet button[id$="-share"]{background:#006CA6!important;color:#FFF}
 </style>
 <div id="{{ $shareId }}-live-card" class="sl-live-card" @unless ($shareActive) hidden @endunless>
     <div style="display:flex;gap:10px;align-items:center">
@@ -161,6 +171,9 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
     var remaining = document.getElementById(prefix + '-remaining');
     var modeBadge = document.getElementById(prefix + '-mode');
     var sheet = document.getElementById(prefix + '-sheet');
+    // Escape the card's backdrop-filter stacking context so the modal
+    // covers the map, navigation and page consistently in both themes.
+    document.body.appendChild(sheet);
     var sheetTitle = document.getElementById(prefix + '-sheet-title');
     var shareButton = document.getElementById(prefix + '-share');
     var extendAddButton = document.getElementById(prefix + '-extend-add');
