@@ -222,6 +222,8 @@ class LaporanTlPage extends StatefulWidget {
   final LaporanAmbilFoto ambilFoto;
   final LaporanUnduhFoto unduhFoto;
   final bool dariTab;
+  final String? tripAwal, tanggalAwal;
+  final int? reportIdAwal;
   final JurnalKirimTl? jurnal;
   final LaporanPenolakanPasti? penolakanPasti;
 
@@ -235,6 +237,7 @@ class LaporanTlPage extends StatefulWidget {
     this.ambilFoto = _kameraStruk,
     required this.unduhFoto,
     this.dariTab = false,
+    this.tripAwal, this.tanggalAwal, this.reportIdAwal,
     this.jurnal,
     this.penolakanPasti,
   });
@@ -259,7 +262,14 @@ class _LaporanTlPageState extends State<LaporanTlPage> {
   @override
   void initState() {
     super.initState();
-    _muat();
+    _muat().then((_) {
+      if (!mounted) return;
+      if (widget.reportIdAwal != null) {
+        _bukaDetail({'id': widget.reportIdAwal});
+      } else if (widget.tripAwal != null && _bisaBuat) {
+        _buatLaporan();
+      }
+    });
   }
 
   @override
@@ -337,6 +347,7 @@ class _LaporanTlPageState extends State<LaporanTlPage> {
           post: widget.post,
           put: widget.put,
           saranTrip: _saranTrip,
+          tripAwal: widget.tripAwal, tanggalAwal: widget.tanggalAwal,
           jurnal: _jurnal,
           penolakanPasti: widget.penolakanPasti,
         ),
@@ -623,6 +634,7 @@ class _FormLaporanPage extends StatefulWidget {
   final LaporanPut put;
   final List<Map<String, dynamic>> saranTrip;
   final Map<String, dynamic>? laporan;
+  final String? tripAwal, tanggalAwal;
   final JurnalKirimTl? jurnal;
   final LaporanPenolakanPasti? penolakanPasti;
 
@@ -631,6 +643,7 @@ class _FormLaporanPage extends StatefulWidget {
     required this.put,
     required this.saranTrip,
     this.laporan,
+    this.tripAwal, this.tanggalAwal,
     this.jurnal,
     this.penolakanPasti,
   });
@@ -651,9 +664,9 @@ class _FormLaporanPageState extends State<_FormLaporanPage> {
   @override
   void initState() {
     super.initState();
-    _tanggal = DateTime.tryParse('${widget.laporan?['report_date'] ?? ''}') ??
+    _tanggal = DateTime.tryParse('${widget.laporan?['report_date'] ?? widget.tanggalAwal ?? ''}') ??
         DateTime.now();
-    _trip.text = '${widget.laporan?['trip_name'] ?? ''}';
+    _trip.text = '${widget.laporan?['trip_name'] ?? widget.tripAwal ?? ''}';
   }
 
   @override

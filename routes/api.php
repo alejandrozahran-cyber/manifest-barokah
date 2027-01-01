@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\InvoiceDashboardController;
 use App\Http\Controllers\Api\InvoiceSettingController;
 use App\Http\Controllers\Api\ManualInvoiceController;
 use App\Http\Controllers\Api\MarketingController;
+use App\Http\Controllers\Api\MenuPreferenceController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\PantauController;
 use App\Http\Controllers\Api\ParticipantController;
@@ -27,6 +28,7 @@ use App\Http\Controllers\Api\TripController;
 use App\Http\Controllers\Api\VendorPriceController;
 use App\Http\Controllers\ExpenseReceiptController;
 use App\Http\Controllers\MarketingReportController;
+use App\Http\Controllers\SearchController;
 use App\Http\Controllers\TourLeaderController;
 use App\Http\Controllers\TourLeaderReportController;
 use Illuminate\Support\Facades\Route;
@@ -53,7 +55,23 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
     Route::get('/expenses/{expense}/receipt', [ExpenseReceiptController::class, 'show'])
         ->whereNumber('expense')->name('api.expenses.receipt');
 
+    Route::get('/search', [SearchController::class, 'live'])->name('api.search')
+        ->middleware('throttle:120,1');
+    Route::get('/search/{kind}/{id}', [SearchController::class, 'nativeDetail'])
+        ->whereNumber('id')->name('api.search.detail');
     Route::get('/me', [AuthController::class, 'me'])->name('api.me');
+    Route::get('/settings/menu', [MenuPreferenceController::class, 'apiIndex'])->name('api.settings.menu');
+    Route::post('/settings/menu', [MenuPreferenceController::class, 'apiUpdate'])->name('api.settings.menu.update');
+    Route::post('/settings/menu/reset', [MenuPreferenceController::class, 'apiReset'])->name('api.settings.menu.reset');
+
+    // Profil diri sendiri semua role; foto tidak menerima ID akun lain.
+    Route::get('/settings/profile', [TourLeaderController::class, 'apiProfile'])->name('api.settings.profile');
+    Route::get('/settings/profile/photo', [TourLeaderController::class, 'apiProfilePhoto'])->name('api.settings.profile.photo');
+    Route::post('/settings/profile/avatar', [TourLeaderController::class, 'apiUpdateAvatar'])->name('api.settings.profile.avatar');
+
+    // Detail TL saja; role middleware memblokir replay setelah perubahan role.
+    Route::post('/tour-leader/profile', [TourLeaderController::class, 'apiUpdateProfile'])
+        ->middleware('role:tour_leader')->name('api.tour-leader.profile.update');
     Route::post('/logout', [AuthController::class, 'logout'])->name('api.logout');
     Route::post('/change-password', [AuthController::class, 'changePassword'])
         ->middleware('throttle:change-password')->name('api.changePassword');
@@ -87,6 +105,16 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
         ->whereNumber('sos')->name('api.sos.ack');
     Route::post('/sos/{sos}/cancel', [TourLeaderController::class, 'apiSosCancel'])
         ->whereNumber('sos')->name('api.sos.cancel');
+
+    // Legacy assigned-trip view and expenses. The controller also checks
+    // exact assignment and expense ownership; Owner must not impersonate TL.
+    Route::middleware('role:tour_leader')->group(function () {
+        Route::get('/assigned-trips', [TourLeaderController::class, 'apiAssignedTrips'])->name('api.assigned-trips.index');
+        Route::get('/assigned-trips/{trip}', [TourLeaderController::class, 'apiAssignedTrip'])->whereNumber('trip')->name('api.assigned-trips.show');
+        Route::get('/assigned-trips/{trip}/submission-status', [TourLeaderController::class, 'apiLegacySubmissionStatus'])->whereNumber('trip')->name('api.assigned-trips.submission-status');
+        Route::post('/assigned-trips/{trip}/expenses', [TourLeaderController::class, 'apiStoreLegacyExpense'])->whereNumber('trip')->name('api.assigned-trips.expenses.store');
+        Route::delete('/assigned-trips/{trip}/expenses/{expense}', [TourLeaderController::class, 'apiDestroyLegacyExpense'])->whereNumber(['trip', 'expense'])->name('api.assigned-trips.expenses.destroy');
+    });
 
     // Laporan trip mandiri tour leader (Flutter setara web):
     // TL membuat/mengubah/menghapus laporannya sendiri;
@@ -360,6 +388,7 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
     // Token API aktif milik akun yang login (kedua role).
     Route::get('/tokens', [AuthController::class, 'tokens'])->name('api.tokens.index');
     Route::post('/tokens/revoke-others', [AuthController::class, 'revokeOtherTokens'])->name('api.tokens.revokeOthers');
+    Route::post('/tokens/revoke-all', [AuthController::class, 'revokeAllTokens'])->name('api.tokens.revokeAll');
     Route::delete('/tokens/{token}', [AuthController::class, 'revokeToken'])->whereNumber('token')->name('api.tokens.destroy');
 
     Route::middleware('role:operasional')->group(function () {

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AdminNotification;
 use App\Models\AuditLog;
+use App\Models\IdempotencyKey;
 use App\Models\SosAlert;
 use App\Models\TourLeaderLocation;
 use App\Models\TourLeaderReport;
@@ -26,6 +27,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * Lapangan: tour leader, sharelock live ala WhatsApp live
@@ -837,10 +839,15 @@ class TourLeaderController extends Controller
         $this->assertAssigned($request, $trip);
 
         return Idempotency::webGuard($request, 'tl.legacy-expense.store.'.$trip->id,
-            fn () => $this->storeLegacyExpense($request, $trip));
+            function () use ($request, $trip) {
+                $expense = $this->createLegacyExpense($request, $trip);
+
+                return back()->with('success',
+                    'Pengeluaran '.Rupiah::format($expense->amount).' tercatat.');
+            });
     }
 
-    private function storeLegacyExpense(Request $request, Trip $trip): RedirectResponse
+    private function createLegacyExpense(Request $request, Trip $trip): TripExpense
     {
         $data = $request->validate([
             // Tanpa kategori (keputusan Zahran): keterangan
@@ -875,22 +882,112 @@ class TourLeaderController extends Controller
             throw $e;
         }
 
-        return back()->with('success',
-            'Pengeluaran '.Rupiah::format((int) $data['amount']).' tercatat.');
+        return $expense;
     }
 
     public function destroyExpense(Request $request, TripExpense $expense): RedirectResponse
     {
-        DB::transaction(function () use ($request, $expense) {
+        $this->deleteLegacyExpense($request, $expense);
+
+        return back()->with('success', 'Catatan biaya dihapus.');
+    }
+
+    private function deleteLegacyExpense(Request $request, TripExpense $expense, ?Trip $trip = null): void
+    {
+        DB::transaction(function () use ($request, $expense, $trip) {
+            if ($trip !== null) {
+                $assigned = Trip::whereKey($trip->id)->lockForUpdate()->firstOrFail();
+                $this->assertAssigned($request, $assigned);
+            }
             $locked = TripExpense::whereKey($expense->id)->lockForUpdate()->firstOrFail();
             abort_unless($locked->report_id === null && $locked->trip_id !== null, 404);
+            abort_if($trip !== null && (int) $locked->trip_id !== (int) $trip->id, 404);
             abort_unless((int) $locked->user_id === (int) $request->user()->id, 403);
             $path = $locked->receipt_path;
             $locked->delete();
             DB::afterCommit(fn () => $this->discardLegacyReceipt($path));
         });
+    }
 
-        return back()->with('success', 'Catatan biaya dihapus.');
+    public function apiAssignedTrips(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->isTourLeader(), 403);
+        $trips = $request->user()->assignedTrips()->withCount('participants')
+            ->orderBy('departure_date')->get();
+
+        return response()->json(['data' => $trips->map(fn (Trip $t) => $this->assignedTripSummary($t))->values()], headers: ['Cache-Control' => 'private, no-store']);
+    }
+
+    private function assignedTripSummary(Trip $trip): array
+    {
+        return [
+            'id' => $trip->id, 'name' => $trip->name, 'destination' => $trip->destination,
+            'departure_date' => $trip->departure_date->toDateString(),
+            'meeting_points' => $trip->meeting_points,
+            'participants_count' => $trip->participants_count ?? $trip->participants()->count(),
+        ];
+    }
+
+    public function apiAssignedTrip(Request $request, Trip $trip): JsonResponse
+    {
+        abort_unless($request->user()->isTourLeader(), 403);
+        $this->assertAssigned($request, $trip);
+        $expenses = $trip->expenses()->whereNull('report_id')->with('user')->orderByDesc('expense_date')->get();
+
+        return response()->json(['data' => $this->assignedTripSummary($trip) + [
+            // Same minimal participant fields as Trip Saya web. No payment,
+            // invoice, notes or booking token for the field role.
+            'participants' => $trip->participants()->orderBy('name')->get()->map(fn ($p) => [
+                'name' => $p->name, 'pax' => $p->pax,
+                'meeting_point' => $p->meeting_point, 'whatsapp' => $p->whatsapp,
+            ])->values(),
+            'expenses' => $expenses->map(function (TripExpense $e) use ($request) {
+                $own = (int) $e->user_id === (int) $request->user()->id;
+
+                return [
+                    'id' => $e->id, 'description' => $e->description,
+                    'amount' => $e->amount, 'expense_date' => $e->expense_date->toDateString(),
+                    'user_name' => $e->user?->name, 'can_delete' => $own,
+                    'receipt_url' => $own ? $e->receiptApiUrl() : null,
+                    'receipt_private' => ! $own && $e->receipt_path !== null,
+                ];
+            })->values(),
+            'total' => (int) $expenses->sum('amount'),
+            'by_category' => TripExpense::totalsByCategory($trip->id),
+        ]], headers: ['Cache-Control' => 'private, no-store']);
+    }
+
+    public function apiStoreLegacyExpense(Request $request, Trip $trip): JsonResponse
+    {
+        abort_unless($request->user()->isTourLeader(), 403);
+        $this->assertAssigned($request, $trip);
+        $expense = $this->createLegacyExpense($request, $trip);
+
+        return response()->json(['data' => ['id' => $expense->id]], 201);
+    }
+
+    public function apiDestroyLegacyExpense(Request $request, Trip $trip, TripExpense $expense): JsonResponse
+    {
+        abort_unless($request->user()->isTourLeader(), 403);
+        $this->assertAssigned($request, $trip);
+        $this->deleteLegacyExpense($request, $expense, $trip);
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function apiLegacySubmissionStatus(Request $request, Trip $trip): JsonResponse
+    {
+        abort_unless($request->user()->isTourLeader(), 403);
+        $this->assertAssigned($request, $trip);
+        $data = $request->validate(['key' => ['required', 'string', 'max:128']]);
+        $scope = 'api:r:'.substr(hash('sha256', 'api:POST:api.assigned-trips.expenses.store|api/assigned-trips/'.$trip->id.'/expenses'), 0, 54);
+        $claim = IdempotencyKey::where('user_id', $request->user()->id)
+            ->where('scope', $scope)->where('key', trim($data['key']))->first();
+        $status = ! $claim ? 'missing' : ($claim->response_status >= 200 && $claim->response_status < 300 ? 'completed' : 'pending');
+
+        return response()->json(['data' => ['status' => $status,
+            'resource_id' => $status === 'completed' ? data_get(json_decode((string) $claim->response_body, true), 'data.id') : null,
+        ]], headers: ['Cache-Control' => 'private, no-store']);
     }
 
     private function discardLegacyReceipt(?string $path): void
@@ -910,14 +1007,105 @@ class TourLeaderController extends Controller
     /** Profil tour leader sendiri: foto, nama, WA, pengalaman. Tanpa email. */
     public function profile(Request $request): View
     {
+        abort_unless($request->user()->isTourLeader(), 403);
+
         return view('tour-leader.profile', ['user' => $request->user()]);
     }
 
     public function updateProfile(Request $request): RedirectResponse
     {
+        abort_unless($request->user()->isTourLeader(), 403);
         $this->applyProfile($request, $request->user());
 
         return back()->with('success', 'Profil kamu tersimpan.');
+    }
+
+    /** Profil diri sendiri untuk semua role sah; tidak menerima ID akun. */
+    public function apiProfile(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user->hasValidRole(), 403);
+
+        return response()->json(['data' => $this->selfProfilePayload($user)]);
+    }
+
+    /** Detail nama/WA/pengalaman tetap hak TL seperti form web. */
+    public function apiUpdateProfile(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isTourLeader(), 403);
+        $this->rejectProfileIdentityFields($request);
+        $this->applyProfile($request, $user);
+
+        return response()->json([
+            'data' => $this->selfProfilePayload($user),
+            'message' => 'Profil kamu tersimpan.',
+        ]);
+    }
+
+    /** Semua role boleh mengganti foto sendiri, tanpa mengubah identitas. */
+    public function apiUpdateAvatar(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user->hasValidRole(), 403);
+        $this->rejectProfileIdentityFields($request);
+        $request->validate([
+            'name' => ['prohibited'],
+            'whatsapp' => ['prohibited'],
+            'experience' => ['prohibited'],
+            'photo' => ['required', ...SecureImageUpload::rules(10240)],
+        ]);
+        $this->persistOwnPhoto($request, $user, []);
+
+        return response()->json([
+            'data' => $this->selfProfilePayload($user),
+            'message' => 'Foto profil kamu tersimpan.',
+        ]);
+    }
+
+    private function rejectProfileIdentityFields(Request $request): void
+    {
+        $request->validate([
+            'id' => ['prohibited'],
+            'user_id' => ['prohibited'],
+            'username' => ['prohibited'],
+            'role' => ['prohibited'],
+            'email' => ['prohibited'],
+            'password' => ['prohibited'],
+            'photo_path' => ['prohibited'],
+            'must_change_password' => ['prohibited'],
+        ]);
+    }
+
+    /** Endpoint foto sendiri memakai Bearer, bukan URL publik di Settings. */
+    public function apiProfilePhoto(Request $request): BinaryFileResponse
+    {
+        $user = $request->user();
+        abort_unless($user->hasValidRole(), 403);
+        $path = $this->safeProfilePhoto($user->photo_path);
+        abort_unless($path !== null, 404, 'Belum ada foto profil.');
+        $info = @getimagesize($path);
+        $mime = $info['mime'] ?? null;
+        abort_unless($info !== false && isset(SecureImageUpload::ALLOWED[$mime]), 404);
+
+        return response()->file($path, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    private function selfProfilePayload(User $user): array
+    {
+        return [
+            'name' => $user->name,
+            'username' => $user->username,
+            'role' => $user->normalizedRole(),
+            'role_label' => $user->roleLabel(),
+            'whatsapp' => $user->isTourLeader() ? $user->whatsapp : null,
+            'experience' => $user->isTourLeader() ? $user->experience : null,
+            'has_photo' => $this->safeProfilePhoto($user->photo_path) !== null,
+        ];
     }
 
     /** Pak Rizal / Teh Syifa mengubah profil tour leader dari Pantau. */
@@ -951,24 +1139,91 @@ class TourLeaderController extends Controller
                     }
                 }],
             'experience' => ['nullable', 'string', 'max:2000'],
-            'photo' => ['nullable', 'file', 'max:10240'],
+            'photo' => SecureImageUpload::rules(10240),
         ]);
 
-        $user->name = $data['name'];
-        $user->whatsapp = filled($data['whatsapp'] ?? null)
-            ? ManifestRules::normalizeWhatsapp($data['whatsapp']) : null;
-        $user->experience = filled($data['experience'] ?? null)
-            ? trim($data['experience']) : null;
+        $this->persistOwnPhoto($request, $user, [
+            'name' => $data['name'],
+            'whatsapp' => filled($data['whatsapp'] ?? null)
+                ? ManifestRules::normalizeWhatsapp($data['whatsapp']) : null,
+            'experience' => filled($data['experience'] ?? null)
+                ? trim($data['experience']) : null,
+        ]);
+    }
+
+    /**
+     * Inti avatar: hanya atribut yang sudah dipilih pemanggil.
+     * Folder avatar lama dipertahankan untuk kompatibilitas web/Sharelock;
+     * Settings memakai endpoint foto terautentikasi di atas.
+     */
+    private function persistOwnPhoto(Request $request, User $user, array $fields): void
+    {
+        // Simpan foto baru terlebih dahulu. Foto lama tetap utuh
+        // bila validasi/penyimpanan profil gagal atau transaksi rollback.
+        $newPhoto = null;
         if ($request->hasFile('photo')) {
-            $old = $user->photo_path;
-            $user->photo_path = 'images/foto-tour-leader/'.SecureImageUpload::store(
+            $newPhoto = 'images/foto-tour-leader/'.SecureImageUpload::store(
                 $request->file('photo'), public_path('images/foto-tour-leader'), 'photo');
-            if ($old && str_starts_with($old, 'images/foto-tour-leader/')
-                && ! str_contains($old, '..') && is_file(public_path($old))) {
-                @unlink(public_path($old));
-            }
         }
-        $user->save();
+
+        try {
+            $oldPhoto = DB::transaction(function () use ($fields, $user, $newPhoto) {
+                $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+                abort_unless($locked->hasValidRole()
+                    && $locked->normalizedRole() === $user->normalizedRole(), 403);
+                // Detail profil hanya TL; akun lain hanya menyimpan avatar.
+                abort_unless($fields === [] || $locked->isTourLeader(), 403);
+                $old = $locked->photo_path;
+                $locked->forceFill($fields);
+                if ($newPhoto !== null) {
+                    $locked->photo_path = $newPhoto;
+                }
+                $locked->save();
+
+                return $old;
+            });
+        } catch (\Throwable $e) {
+            $this->deleteProfilePhotoIfUnused($newPhoto);
+            throw $e;
+        }
+
+        $user->refresh();
+        if ($newPhoto !== null && $oldPhoto !== $newPhoto) {
+            DB::afterCommit(fn () => $this->deleteProfilePhotoIfUnused($oldPhoto));
+        }
+    }
+
+    /** Path ketat: hanya foto avatar yang tersimpan dalam folder profil. */
+    private function safeProfilePhoto(?string $relative): ?string
+    {
+        if (! is_string($relative)
+            || str_contains($relative, '..')
+            || ! preg_match('#\Aimages/foto-tour-leader/[a-zA-Z0-9_.-]+\.(?:jpe?g|png|webp)\z#i', $relative)) {
+            return null;
+        }
+        $root = realpath(public_path());
+        $directory = realpath(public_path('images/foto-tour-leader'));
+        $full = realpath(public_path($relative));
+        if ($root === false || $directory === false || $full === false
+            || $directory !== $root.DIRECTORY_SEPARATOR.'images'.DIRECTORY_SEPARATOR.'foto-tour-leader'
+            || dirname($full) !== $directory || ! is_file($full) || ! is_readable($full)) {
+            return null;
+        }
+
+        return $full;
+    }
+
+    private function deleteProfilePhotoIfUnused(?string $relative): void
+    {
+        try {
+            $full = $this->safeProfilePhoto($relative);
+            if ($full !== null && ! User::where('photo_path', $relative)->exists()) {
+                @unlink($full);
+            }
+        } catch (\Throwable $e) {
+            // Lebih aman meninggalkan file yatim daripada menghapus foto aktif.
+            report($e);
+        }
     }
 
     /**

@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\User;
 use App\Support\Idempotency;
 use App\Support\LoginGuard;
+use App\Support\TokenRevocation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -159,6 +160,17 @@ class AuthController extends Controller
                     'message' => $count.' token API lain dicabut.',
                 ]);
             });
+    }
+
+    /** Revoke every API device for this account, including current token. */
+    public function revokeAllTokens(Request $request): JsonResponse
+    {
+        $data = TokenRevocation::allFor($request->user(), 'API');
+
+        return response()->json([
+            'data' => $data,
+            'message' => $data['revoked'].' token API dicabut. Semua perangkat harus login ulang.',
+        ]);
     }
 
     private function userArray(User $user): array

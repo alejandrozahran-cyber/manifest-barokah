@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Api\PresentsManifest;
 use App\Models\ContentIdea;
 use App\Models\ContentItem;
 use App\Models\ManualInvoice;
@@ -26,6 +27,8 @@ use Illuminate\View\View;
  */
 class SearchController extends Controller
 {
+    use PresentsManifest;
+
     public function index(Request $request): View
     {
         $user = $request->user();
@@ -51,6 +54,9 @@ class SearchController extends Controller
         $user = $request->user();
         abort_unless($user->isOperasional() || $user->isMarketing() || $user->isOwner(), 403);
 
+        if ($request->is('api/*')) {
+            $request->validate(['q' => ['nullable', 'string', 'max:200']]);
+        }
         $q = trim((string) $request->query('q', ''));
         if (mb_strlen($q) < 2) {
             return response()->json(['q' => $q, 'groups' => []]);
@@ -63,6 +69,8 @@ class SearchController extends Controller
             $groups[] = [
                 'label' => 'Trip',
                 'items' => $hasil['trips']->map(fn (Trip $trip) => [
+                    'kind' => 'trip',
+                    'id' => $trip->id,
                     'title' => $trip->name,
                     'subtitle' => $trip->departure_date->translatedFormat('d F Y'),
                     'url' => route('trips.show', $trip),
@@ -74,12 +82,16 @@ class SearchController extends Controller
             $items = collect();
             foreach ($hasil['participants'] as $p) {
                 $items->push([
+                    'kind' => 'participant',
+                    'id' => $p->id,
                     'title' => $p->name,
                     'subtitle' => trim(($p->trip?->name ?? '').' • '.$p->whatsapp.' • '.$p->status(), ' •'),
                     'url' => $p->trip ? route('trips.show', $p->trip) : route('search.index', ['q' => $q]),
                 ]);
                 if ($p->invoice_no) {
                     $items->push([
+                        'kind' => 'participant-invoice',
+                        'id' => $p->id,
                         'title' => 'Invoice '.$p->invoice_no,
                         'subtitle' => $p->name,
                         'url' => route('participants.invoice', $p),
@@ -93,6 +105,8 @@ class SearchController extends Controller
             $groups[] = [
                 'label' => 'Invoice Lanjutan',
                 'items' => $hasil['invoices']->map(fn (ManualInvoice $inv) => [
+                    'kind' => 'manual-invoice',
+                    'id' => $inv->id,
                     'title' => $inv->invoice_no,
                     'subtitle' => trim($inv->client_name.' • '.$inv->category, ' •'),
                     'url' => route('invoices.advance.show', $inv),
@@ -104,6 +118,8 @@ class SearchController extends Controller
             $groups[] = [
                 'label' => 'Konten',
                 'items' => $hasil['contents']->map(fn (ContentItem $c) => [
+                    'kind' => 'content',
+                    'id' => $c->id,
                     'title' => $c->title,
                     'subtitle' => trim($c->platform.' • '.$c->format.' • '.$c->status, ' •'),
                     'url' => route('marketing.contents.edit', $c),
@@ -115,6 +131,8 @@ class SearchController extends Controller
             $groups[] = [
                 'label' => 'Bank Ide',
                 'items' => $hasil['ideas']->map(fn (ContentIdea $idea) => [
+                    'kind' => 'idea',
+                    'id' => $idea->id,
                     'title' => $idea->title,
                     'subtitle' => $idea->category,
                     // status=semua: default Bank Ide cuma status "baru",
@@ -124,7 +142,59 @@ class SearchController extends Controller
             ];
         }
 
-        return response()->json(['q' => $q, 'groups' => $groups]);
+        // Native clients receive only exact record IDs, not web destinations.
+        if ($request->is('api/*')) {
+            $groups = array_map(function ($group) {
+                $group['items'] = $group['items']->map(function ($item) {
+                    unset($item['url']);
+
+                    return $item;
+                });
+
+                return $group;
+            }, $groups);
+        }
+
+        return response()->json(['q' => $q, 'groups' => $groups], headers: ['Cache-Control' => 'private, no-store']);
+    }
+
+    /**
+     * Re-check the same role boundary at detail read; never trust result IDs
+     * produced by a previous search or permit role changes via a crafted URL.
+     */
+    public function nativeDetail(Request $request, string $kind, int $id): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isOperasional() || $user->isOwner() || $user->isMarketing(), 403);
+        if (in_array($kind, ['trip', 'participant', 'participant-invoice', 'manual-invoice'], true)) {
+            abort_unless($user->isOperasional() || $user->isOwner(), 403);
+        } elseif (in_array($kind, ['content', 'idea'], true)) {
+            abort_unless($user->isMarketing(), 403);
+        } else {
+            abort(404);
+        }
+
+        if ($kind === 'trip') {
+            $record = Trip::findOrFail($id);
+            $data = $this->tripArray($record);
+        } elseif (in_array($kind, ['participant', 'participant-invoice'], true)) {
+            $record = Participant::query()
+                ->whereHas('trip', fn ($trip) => $trip->whereNull('trips.deleted_at'))
+                ->with('trip', 'payments', 'seatAssignments', 'notes')
+                ->findOrFail($id);
+            abort_if($kind === 'participant-invoice' && ! $record->invoice_no, 404);
+            $data = $this->participantArray($record);
+            $data['trip_name'] = $record->trip->name;
+            $data['departure_date'] = $record->trip->departure_date->toDateString();
+        } elseif ($kind === 'manual-invoice') {
+            $data = ManualInvoice::findOrFail($id)->toApiArray();
+        } elseif ($kind === 'content') {
+            $data = ContentItem::findOrFail($id)->toApiArray();
+        } else {
+            $data = ContentIdea::findOrFail($id)->toApiArray();
+        }
+
+        return response()->json(['kind' => $kind, 'data' => $data], headers: ['Cache-Control' => 'private, no-store']);
     }
 
     /** Query bersama halaman /cari dan overlay live. */

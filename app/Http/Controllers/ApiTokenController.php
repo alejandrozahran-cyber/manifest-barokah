@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
+use App\Support\TokenRevocation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -30,10 +31,8 @@ class ApiTokenController extends Controller
 
     public function revokeAll(Request $request): RedirectResponse
     {
-        $count = $request->user()->apiTokens()->delete();
-        AuditLog::record('api_token.revoked_all',
-            $count.' token API dicabut dari web.', $request->user(), strict: true);
+        $data = TokenRevocation::allFor($request->user(), 'web');
 
-        return back()->with('success', $count.' token API dicabut. Semua perangkat harus login ulang.');
+        return back()->with('success', $data['revoked'].' token API dicabut. Semua perangkat harus login ulang.');
     }
 }

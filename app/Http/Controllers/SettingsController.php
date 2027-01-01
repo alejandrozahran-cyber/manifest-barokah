@@ -31,7 +31,16 @@ class SettingsController extends Controller
     /** Simpan pilihan menu utama user ini saja. */
     public function updateMenu(Request $request): RedirectResponse
     {
+        $this->persistMenu($request);
+
+        return back()->with('success', 'Menu utama tersimpan. Dock & sidebar langsung mengikuti pilihanmu.');
+    }
+
+    /** Inti validasi urutan katalog dan role, dipakai web serta API. */
+    protected function persistMenu(Request $request): void
+    {
         $user = $request->user();
+        abort_unless($user->hasValidRole(), 403);
         $allowed = array_keys(MenuCatalog::allowedFor($user));
 
         $data = $request->validate([
@@ -42,22 +51,25 @@ class SettingsController extends Controller
             'menu.max' => 'Menu utama maksimal '.MenuCatalog::MAX_MAIN.' supaya dock tetap rapi. Sisanya otomatis masuk Lainnya.',
         ]);
 
-        // Urutan tampil mengikuti urutan katalog, bukan urutan klik.
         $keys = array_values(array_filter(
             $allowed,
             fn (string $key) => in_array($key, $data['menu'], true)
         ));
 
         $user->forceFill(['menu_preferences' => $keys])->save();
-
-        return back()->with('success', 'Menu utama tersimpan. Dock & sidebar langsung mengikuti pilihanmu.');
     }
 
     /** Kembalikan menu utama ke bawaan role. */
     public function resetMenu(Request $request): RedirectResponse
     {
-        $request->user()->forceFill(['menu_preferences' => null])->save();
+        $this->clearMenu($request);
 
         return back()->with('success', 'Menu utama dikembalikan ke bawaan.');
+    }
+
+    protected function clearMenu(Request $request): void
+    {
+        abort_unless($request->user()->hasValidRole(), 403);
+        $request->user()->forceFill(['menu_preferences' => null])->save();
     }
 }
