@@ -1568,10 +1568,10 @@ class _SharelockPageState extends State<SharelockPage>
               'bergerak lagi langsung akurat. Akurat: GPS maksimum '
               'terus. SOS aktif selalu maksimum. Akurasi tergantung '
               'GPS HP dan izin lokasi presisi. Di Android posisi '
-              'tetap terkirim selama notifikasi Sharelock berjalan '
-              'dan notifikasi berhenti total saat dimatikan; di iOS '
-              'selama aplikasi terbuka. Menutup aplikasi / '
-              'meninggalkan layar ini menghentikan pengiriman.',
+              'tetap terkirim saat pindah halaman, masuk background, '
+              'atau layar terkunci selama layanan lokasi masih berjalan. '
+              'Hentikan lewat tombol Berhenti Berbagi. Jika aplikasi '
+              'dihentikan paksa atau dimatikan sistem, pembaruan GPS berhenti.',
               style: TextStyle(fontSize: 11.5, height: 1.4, color: _inkSoft),
             ),
           ],

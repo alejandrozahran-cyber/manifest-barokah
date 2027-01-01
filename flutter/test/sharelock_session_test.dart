@@ -21,9 +21,11 @@ Position sample({DateTime? timestamp}) => Position(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets(
+  // This is a session/service test, not a widget test. Real asynchronous
+  // stream cancellation must complete outside the widget test fake clock.
+  test(
     'location session outlives page listener and app background, stops explicitly',
-    (tester) async {
+    () async {
       SharedPreferences.setMockInitialValues({});
       final calls = <String>[];
       final payloads = <Map<String, dynamic>>[];
@@ -56,8 +58,8 @@ void main() {
       await session.start(minutes: 15);
       expect(session.sharing, isTrue);
       stream.add(sample());
-      await tester.pump();
-      await tester.pump();
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
       expect(calls, contains('/api/sharelock/location'));
       expect(payloads.first['start'], isTrue);
       session.removeListener(
@@ -68,7 +70,7 @@ void main() {
       expect(session.sharing, isTrue);
       expect(cancelled, isFalse);
       stream.add(sample());
-      await tester.pump();
+      await Future<void>.delayed(Duration.zero);
       expect(pageTicks, previous);
       await session.stop();
       expect(session.sharing, isFalse);
@@ -79,9 +81,7 @@ void main() {
       session.dispose();
     },
   );
-  testWidgets('account change ends stream and rejects old-account location', (
-    tester,
-  ) async {
+  test('account change ends stream and rejects old-account location', () async {
     SharedPreferences.setMockInitialValues({});
     var actor = 'one';
     var cancelled = false;
@@ -103,7 +103,7 @@ void main() {
     await session.start(minutes: 15);
     actor = 'two';
     stream.add(sample());
-    await tester.pump();
+    await Future<void>.delayed(Duration.zero);
     expect(calls, isEmpty);
     await session.clear();
     expect(cancelled, isTrue);
