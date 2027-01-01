@@ -1,4 +1,5 @@
 {{-- CSS lembar invoice contoh asli; dipakai halaman invoice + preview live edit. --}}
+@unless ($nativePrint ?? false)
 <script>
 // Gambar TTD/logo kadang gagal muat: coba sekali lagi (cache-bust),
 // lalu sembunyikan + tampilkan ruang kosong supaya tidak ada ikon broken.
@@ -21,6 +22,7 @@ window.__sigRetry = function (img) {
   }
 };
 </script>
+@endunless
 <style>
   /* Lembar invoice premium Barokah: pita navy–vivid azure, aksen emas,
      kartu meta, tabel tegas, Balance Due menonjol. Satu sumber tampilan

@@ -55,6 +55,10 @@
         'draft_label' => 'DRAFT — BELUM TERBIT',
     ];
 @endphp
+@if ($nativePrint ?? false)
+    @php $inv['signature_url'] = $nativeSignatureUri; @endphp
+    @include('invoices.native-print', ['inv' => $inv])
+@else
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -174,3 +178,4 @@
 @endunless
 </body>
 </html>
+@endif

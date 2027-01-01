@@ -1,4 +1,8 @@
 @php $inv = $invoice->sheetData($setting); @endphp
+@if ($nativePrint ?? false)
+    @php $inv['signature_url'] = $nativeSignatureUri; @endphp
+    @include('invoices.native-print', ['inv' => $inv])
+@else
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -69,3 +73,4 @@
 @include('invoices._sheet', ['inv' => $inv])
 </body>
 </html>
+@endif

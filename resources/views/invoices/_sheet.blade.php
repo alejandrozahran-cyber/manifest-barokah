@@ -38,7 +38,7 @@
       <h1>INVOICE</h1>
       <div class="hero-sub">Ingat Liburan, Ingat Barokah Tour Indonesia</div>
     </div>
-    <div class="logo-card"><img class="logo" src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90" loading="eager" fetchpriority="high" decoding="async" onerror="window.__sigRetry&&window.__sigRetry(this)"></div>
+    <div class="logo-card"><img class="logo" src="{{ $nativeLogoUri ?? asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90" loading="eager" fetchpriority="high" decoding="async" @unless ($nativePrint ?? false) onerror="window.__sigRetry&&window.__sigRetry(this)" @endunless></div>
   </div>
   <div class="sheet-body">
   <div class="top">
@@ -120,9 +120,10 @@
     </div>
     <div class="sign">
       <img data-pv-img="signature" data-signature-img data-fallback-text="(gambar TTD gagal dimuat)" src="{{ $inv['signature_url'] ?? '' }}" alt="Tanda tangan {{ $inv['signer_name'] ?? '' }}"
-           loading="eager" fetchpriority="high" decoding="async" onerror="window.__sigRetry&&window.__sigRetry(this)"
+           loading="eager" fetchpriority="high" decoding="async" @unless ($nativePrint ?? false) onerror="window.__sigRetry&&window.__sigRetry(this)" @endunless
            @if (empty($inv['signature_url'])) style="display:none" @endif>
       <div data-pv-empty="signature" @if (!empty($inv['signature_url'])) style="display:none" @else style="height:84px" @endif></div>
+      @if ($nativeSignatureMissing ?? false)<p class="muted">Gambar tanda tangan belum tersedia.</p>@endif
       <div class="name" data-pv="signer_name">{{ $inv['signer_name'] ?? '' }}</div>
       <div data-pv="issued_by" data-pv-prefix="Dibuat oleh: " style="font-size:12.5px;color:#555;margin-top:4px;{{ empty($inv['issued_by']) ? 'display:none' : '' }}">Dibuat oleh: {{ $inv['issued_by'] ?? '' }}</div>
     </div>

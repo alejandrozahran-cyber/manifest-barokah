@@ -48,6 +48,15 @@ class SecurityHeaders
             "worker-src 'self' blob:",
             "manifest-src 'self'",
         ];
+        // These authenticated native print endpoints return only self-contained
+        // HTML/data images, with no scripts, forms, external resources or frames.
+        if ($response->isSuccessful() && $request->routeIs(
+            'api.participants.invoice.print', 'api.manual-invoices.print',
+            'api.estimates.print', 'api.purchase-orders.print', 'api.receipts.print'
+        )) {
+            $csp = ["default-src 'none'", 'img-src data:', "style-src 'unsafe-inline'",
+                'font-src data:', "frame-ancestors 'none'", "form-action 'none'", "base-uri 'none'"];
+        }
         if ($request->isSecure()) {
             $csp[] = 'upgrade-insecure-requests';
         }

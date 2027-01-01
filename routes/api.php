@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\DeviceTokenController;
 use App\Http\Controllers\Api\FinanceController;
+use App\Http\Controllers\Api\FinancialPrintController;
 use App\Http\Controllers\Api\GuidebookController;
 use App\Http\Controllers\Api\ImportController;
 use App\Http\Controllers\Api\InvoiceDashboardController;
@@ -221,6 +222,12 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
         Route::post('/receipts', [TempleController::class, 'receiptStore'])->name('api.receipts.store');
         Route::get('/receipts/{receipt}', [TempleController::class, 'receiptShow'])->name('api.receipts.show');
         Route::delete('/receipts/{receipt}', [TempleController::class, 'receiptDestroy'])->name('api.receipts.destroy');
+        // Native Android print (same web documents; no changes to records).
+        Route::get('/participants/{participant}/invoice/print', [FinancialPrintController::class, 'participant'])->name('api.participants.invoice.print');
+        Route::get('/manual-invoices/{manualInvoice}/print', [FinancialPrintController::class, 'manual'])->name('api.manual-invoices.print');
+        Route::get('/estimates/{estimate}/print', [FinancialPrintController::class, 'estimate'])->name('api.estimates.print');
+        Route::get('/purchase-orders/{purchaseOrder}/print', [FinancialPrintController::class, 'purchaseOrder'])->name('api.purchase-orders.print');
+        Route::get('/receipts/{receipt}/print', [FinancialPrintController::class, 'receipt'])->name('api.receipts.print');
         Route::get('/invoice-settings', [InvoiceSettingController::class, 'show'])->name('api.invoice-settings.show');
         Route::put('/invoice-settings', [InvoiceSettingController::class, 'update'])->name('api.invoice-settings.update');
         Route::get('/invoice-signers', [InvoiceSettingController::class, 'signers'])->name('api.invoice-signers.index');
