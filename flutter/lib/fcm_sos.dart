@@ -34,7 +34,7 @@ import 'sos_darurat.dart';
 // - Pesan type=sos: notifikasi alarm ongoing/insistent/
 //   fullScreenIntent yang sama dengan polling (MethodChannel
 //   ".../notif" -> ManifestNotif.sosMulai, channel
-//   manifest_sos_darurat_v1) + polling SOS disegarkan agar layar
+//   manifest_sos_darurat_v2) + polling SOS disegarkan agar layar
 //   merah tampil. type=sos_resolved: alarm dimatikan + polling
 //   disegarkan (SOS lain yang masih aktif menyalakan lagi).
 // - Aplikasi dibunuh: isolate background Dart TIDAK punya
@@ -66,7 +66,7 @@ const _kanalNotifFcm =
 /// Id channel notifikasi SOS — HARUS sama dengan CHANNEL_SOS_ID
 /// di ManifestNotif.kt dan meta-data default_notification_channel_id
 /// di AndroidManifest.xml.
-const channelSosFcmId = 'manifest_sos_darurat_v1';
+const channelSosFcmId = 'manifest_sos_darurat_v2';
 
 /// Status diagnostik FCM untuk menu Lainnya → Status FCM SOS.
 /// Teksnya untuk pengguna, tanpa token/detail config.

@@ -31,7 +31,7 @@ import 'package:url_launcher/url_launcher.dart';
 // Notifikasi memakai pola native yang SUDAH ADA di aplikasi ini
 // (MethodChannel ".../notif" + ManifestNotif.kt), bukan paket
 // flutter_local_notifications baru: native memberi kontrol penuh
-// FLAG_INSISTENT (bunyi alarm sistem berulang), ongoing/no-clear,
+// FLAG_INSISTENT (bunyi SOS Morse berulang), ongoing/no-clear,
 // fullScreenIntent, dan kategori alarm tanpa dependensi tambahan.
 //
 // BATAS JUJUR (jangan diklaim lebih):
