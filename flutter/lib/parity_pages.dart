@@ -1376,14 +1376,17 @@ class _PaketFormPageState extends State<PaketFormPage> {
           _Kolom(_anak, 'Harga anak (% dewasa)', keyboard: desimal),
           _Kolom(_single, 'Single supplement (Rp, kosong = otomatis)', keyboard: TextInputType.number),
           _Kolom(_rounding, 'Pembulatan harga (Rp)', keyboard: TextInputType.number),
-          _Kartu(child: ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: Text('Detail lain (opsional)', style: _judul(w, 15)),
-            children: [
-              _Kolom(_kota, 'Kota berangkat'), _Kolom(_pelanggan, 'Pelanggan / rombongan'),
-              _Kolom(_termasuk, 'Termasuk', baris: 4), _Kolom(_tidakTermasuk, 'Tidak termasuk', baris: 4),
-              _Kolom(_itinerary, 'Itinerary', baris: 5), _Kolom(_catatan, 'Catatan', baris: 3),
-            ],
+          _Kartu(child: Material(
+            type: MaterialType.transparency,
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text('Detail lain (opsional)', style: _judul(w, 15)),
+              children: [
+                _Kolom(_kota, 'Kota berangkat'), _Kolom(_pelanggan, 'Pelanggan / rombongan'),
+                _Kolom(_termasuk, 'Termasuk', baris: 4), _Kolom(_tidakTermasuk, 'Tidak termasuk', baris: 4),
+                _Kolom(_itinerary, 'Itinerary', baris: 5), _Kolom(_catatan, 'Catatan', baris: 3),
+              ],
+            ),
           )),
           const SizedBox(height: 16),
           _Tombol(_edit ? 'Simpan perubahan' : 'Buat paket',
