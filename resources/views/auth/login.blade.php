@@ -4,8 +4,7 @@
 <style>
   /* ============================================================
      Login Barokah Manifest — premium ringan (HP RAM 4GB lancar).
-     Latar gradasi art bersih, maskot berfisika pegas mengikuti
-     kursor. Berhasil: flash kamera singkat lalu langsung masuk. Salah: Terkunci + sound meme.
+     Latar bersih, mata maskot mengikuti kursor. Login berhasil langsung masuk.
      Tanpa logo di dekat maskot, tanpa doodle, tanpa bumi hologram.
      ============================================================ */
   .login-shell{position:relative;z-index:1;max-width:960px;margin:24px auto;
@@ -354,35 +353,6 @@
     .login-sea .wave,.login-sea .bubble{animation:none!important}
   }
 
-  /* LOGIN EAGLE v10 — kamera Eagle jepret: flash + suara foto
-     realistis saat maskot/kamera diklik & saat login berhasil.
-     Suara hanya setelah interaksi user; reduced-motion tanpa flash. */
-  .eagle-stage{cursor:pointer;-webkit-tap-highlight-color:transparent}
-  .eagle-stage:focus-visible{outline:3px solid #FFBC11;outline-offset:4px}
-  .eagle-camera-flash{position:absolute;left:52%;top:90%;z-index:6;width:46%;aspect-ratio:1;
-    transform:translate(-50%,-50%) scale(.25);border-radius:50%;pointer-events:none;opacity:0;
-    background:radial-gradient(circle,#fff 0 12%,rgba(255,246,200,.95) 26%,rgba(170,225,255,.55) 48%,transparent 72%);
-    filter:blur(2px);mix-blend-mode:screen}
-  .eagle-camera-flash::before,.eagle-camera-flash::after{content:"";position:absolute;inset:8%;
-    background:conic-gradient(from 0deg,transparent 0 10deg,rgba(255,255,255,.95) 14deg 18deg,transparent 22deg 80deg,rgba(255,255,255,.9) 84deg 88deg,transparent 92deg 170deg,rgba(255,255,255,.95) 174deg 178deg,transparent 182deg 260deg,rgba(255,255,255,.9) 264deg 268deg,transparent 272deg 350deg,rgba(255,255,255,.95) 354deg 358deg,transparent 360deg);
-    border-radius:50%;-webkit-mask-image:radial-gradient(circle,#000 0 18%,transparent 68%);
-    mask-image:radial-gradient(circle,#000 0 18%,transparent 68%)}
-  .eagle-camera-flash::after{transform:rotate(45deg) scale(.72)}
-  .login-camera-flash{position:fixed;inset:0;z-index:95;pointer-events:none;opacity:0;
-    background:radial-gradient(720px 520px at 38% 72%,rgba(255,255,255,.98),rgba(210,240,255,.72) 42%,rgba(255,255,255,.18) 72%,transparent)}
-  .camera-shot .eagle-camera-flash{animation:eagleFlash .52s cubic-bezier(.16,1,.3,1) both}
-  .login-camera-flash.camera-shot{animation:loginFlash .58s ease-out both}
-  .camera-shot #login-maskot{animation:eagleJepret .52s cubic-bezier(.22,1,.36,1) both}
-  @keyframes eagleFlash{0%{opacity:0;transform:translate(-50%,-50%) scale(.25) rotate(0deg)}
-    12%{opacity:1;transform:translate(-50%,-50%) scale(1.15) rotate(6deg)}
-    38%{opacity:.72;transform:translate(-50%,-50%) scale(1.55) rotate(12deg)}
-    100%{opacity:0;transform:translate(-50%,-50%) scale(2.05) rotate(18deg)}}
-  @keyframes loginFlash{0%{opacity:0}10%{opacity:.92}34%{opacity:.38}100%{opacity:0}}
-  @keyframes eagleJepret{0%,100%{transform:scale(1)}18%{transform:scale(1.018)}42%{transform:scale(.996)}}
-  @media (prefers-reduced-motion:reduce){
-    .camera-shot .eagle-camera-flash,.login-camera-flash.camera-shot,
-    .camera-shot #login-maskot{animation:none!important}
-  }
   /* AUDIT v13 login: hero terang teks navy di atas scrim putih
      lembut (bukan putih di atas langit terang), gradien teks
      mulai #0077CC, blur berat form/shell dilepas, mode gelap
@@ -407,7 +377,6 @@
   .login-form .muted{color:#47687C}
   .login-form input::placeholder{color:#47687C;opacity:1}
   .login-form input:focus{outline:3px solid #0077CC;outline-offset:1px;border-color:#0077CC}
-  .eagle-stage:focus-visible{outline:3px solid #005E94;outline-offset:4px}
   html[data-theme="dark"] body:has(.login-shell) header{
     background:linear-gradient(155deg,rgba(30,68,98,.96),rgba(20,52,78,.94));
     border-color:rgba(190,228,250,.38);color:#fff}
@@ -422,25 +391,86 @@
     border-color:rgba(190,228,250,.42);color:#FFFFFF}
   html[data-theme="dark"] .login-form input::placeholder{color:#D7EAF5;opacity:1}
   html[data-theme="dark"] .login-form input:focus{outline:3px solid #FFBC11;outline-offset:1px}
-  html[data-theme="dark"] .eagle-stage:focus-visible{outline-color:#FFBC11}
   html[data-theme="dark"] .login-hero h2{color:#FFFFFF;background:none}
   html[data-theme="dark"] .login-hero p{color:#EFF7FC;background:none}
-  /* Form-first keyboard and mobile flow; keep the Eagle experience
-     alongside it on desktop, below the controls on small screens. */
-  .login-shell{border-radius:24px}
-  .login-form{grid-column:2;grid-row:1;border-radius:18px;
-    background:#FFFFFF;border:1px solid #D5E2EB;box-shadow:0 8px 24px #112F4320}
-  .login-hero{grid-column:1;grid-row:1}
-  .login-form input{border-radius:11px}
-  .login-form .btn{border-radius:12px;background:#006BA5;box-shadow:0 3px 8px #102C4020}
-  .login-form .btn:hover{background:#005783}
-  html[data-theme="dark"] .login-form{background:#17374D;border-color:#365D74;box-shadow:0 8px 24px #07192555}
+  /* Calm workplace login. Form-first keyboard/mobile; Eagle stays animated. */
+  body:has(.login-shell){
+    background:linear-gradient(180deg,#F2F8FC 0%,#DCECF6 100%);
+    background-attachment:fixed
+  }
+  body:has(.login-shell)::before,body:has(.login-shell)::after{display:none}
+  body:has(.login-shell) header{box-shadow:0 6px 24px rgba(20,55,90,.08)}
+  .login-shell{max-width:1060px;grid-template-columns:1.02fr .98fr;
+    background:linear-gradient(180deg,#E9F7FF 0%,#B7E1FB 100%);border:1px solid #D5E5EF;border-radius:26px;
+    box-shadow:0 20px 56px rgba(19,65,94,.13);margin:24px auto}
+  .login-sea .rays{opacity:.18}
+  .login-sea .wave{opacity:.4;animation-duration:30s}
+  .login-sea .wave.w2{opacity:.32;animation-duration:42s}
+  .login-hero{grid-column:1;grid-row:1;min-height:610px;padding:36px 36px 0;
+    background:transparent}
+  .login-hero::before,.login-hero::after{display:none}
+  html:not([data-theme="dark"]) .login-hero h2,
+  html:not([data-theme="dark"]) .login-hero p{background:none;border-radius:0;padding:0}
+  .login-hero h2{font-size:clamp(29px,3vw,38px);line-height:1.13;max-width:17ch}
+  .login-hero p{font-size:14px;font-weight:450;line-height:1.65;max-width:34ch;margin:12px auto 0}
+  .mascot-stage{margin-top:auto}
+  .eagle-stage{width:min(455px,110%);border-radius:24px 24px 0 0;
+    box-shadow:none;margin:24px auto -14px}
+  .eagle-stage::after{background:linear-gradient(180deg,transparent 65%,rgba(0,96,160,.2));box-shadow:none}
+  .eagle-eye{transition:transform .11s ease-in-out}
+  .login-form{grid-column:2;grid-row:1;border-radius:20px;align-self:stretch;
+    margin:16px;padding:38px clamp(24px,3vw,42px);background:#FFFFFF;
+    border:1px solid #D5E2EB;box-shadow:0 8px 24px #112F4310}
+  .login-form .login-logo{height:auto;width:148px;max-width:100%;margin-bottom:22px}
+  .login-form .eyebrow{color:#006BA5;letter-spacing:.15em;font-size:10px;font-weight:700}
+  html:not([data-theme="dark"]) .login-form .eyebrow::before,
+  html[data-theme="dark"] .login-form .eyebrow::before{background:#00AAFF}
+  .login-form h1{font-size:clamp(28px,3vw,38px);letter-spacing:-.045em;line-height:1.15;margin:8px 0 10px}
+  .login-form .muted{font-size:14px;line-height:1.7}
+  .login-form label{margin:19px 0 7px;font-size:13px}
+  .login-form input{border-radius:10px;min-height:48px;padding:12px 14px;box-shadow:none}
+  .login-form input:focus{transform:none;box-shadow:0 0 0 3px #0077CC20}
+  .login-password-wrap{position:relative}
+  .login-password-wrap input{padding-right:50px}
+  .login-password-toggle{position:absolute;right:4px;top:50%;transform:translateY(-50%);
+    color:#34556B;background:transparent;border:0;border-radius:8px;width:44px;height:44px;
+    display:grid;place-items:center;cursor:pointer;padding:0}
+  .login-password-toggle[hidden]{display:none}
+  .login-password-toggle:hover{background:#E8F3FA}
+  .login-password-toggle:focus-visible{outline:2px solid #006BA5;outline-offset:1px}
+  .login-eye-slash{display:none}
+  .login-password-toggle[aria-pressed="true"] .login-eye-slash{display:block}
+  .login-form .btn{border-radius:11px;background:#006BA5;box-shadow:0 3px 8px #102C4020;min-height:48px}
+  .login-form .btn:hover{background:#005783;transform:none;box-shadow:0 5px 12px #102C4020}
+  .login-form .btn:active{transform:scale(.99)}
+  html[data-theme="dark"] body:has(.login-shell){background:linear-gradient(180deg,#0E2130,#152D40)}
+  html[data-theme="dark"] .login-shell{background:linear-gradient(180deg,#17374D,#205575);border-color:#365D74;box-shadow:0 16px 48px #07192566}
+  html[data-theme="dark"] .login-hero{background:transparent}
+  html[data-theme="dark"] .login-form{background:#17374D;border-color:#365D74;box-shadow:0 8px 24px #07192544}
+  html[data-theme="dark"] .login-form .eyebrow{color:#BDE9FF}
   html[data-theme="dark"] .login-form input{background:#102C40;border-color:#365D74}
-  @media(max-width:760px){
-    .login-shell{margin:12px auto;border-radius:18px}
+  html[data-theme="dark"] .login-password-toggle{color:#D7EAF5}
+  html[data-theme="dark"] .login-password-toggle:hover{background:#25465D}
+  html[data-theme="dark"] .login-password-toggle:focus-visible{outline-color:#FFBC11}
+  html[data-theme="dark"] .login-error{color:#FFE0E7;background:#482D3B;border-color:#A34962}
+  @media(max-width:860px){
+    .login-shell{grid-template-columns:minmax(0,1fr);margin:12px auto;border-radius:18px}
     .login-form{grid-column:1;grid-row:1;margin:10px;padding:24px 20px;border-radius:16px}
-    .login-hero{grid-column:1;grid-row:2}
-    .login-form h1{font-size:30px}
+    .login-hero{grid-column:1;grid-row:2;min-height:0;padding:16px 22px 24px}
+    .login-form .login-logo{width:128px;margin-bottom:12px}
+    .login-form h1{font-size:30px;margin:5px 0 8px}
+    .login-form p{margin-block:7px}
+    .login-form .muted{line-height:1.5}
+    .login-form label{margin-top:14px}
+    .login-form .btn{padding:12px}
+    .mascot-stage{order:1;margin-top:0}
+    .eagle-stage{width:min(255px,100%);margin:0 auto;border-radius:120px 120px 16px 16px}
+    .login-hero h2{order:2;font-size:24px;margin-top:12px}
+    .login-hero p{order:3;margin-top:8px}
+
+  }
+  @media(prefers-reduced-motion:reduce){
+    .login-form input,.login-form .btn,.eagle-eye,.eagle-fur{transition:none!important}
   }
 </style>
 
@@ -454,24 +484,29 @@
   </div>
   <section class="login-form">
     <img class="login-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" width="744" height="194" loading="eager" decoding="async" onerror="this.style.display='none'">
-    <span class="eyebrow">Admin Barokah</span>
-    <h1>Log in</h1>
-    <p class="muted">Masuk untuk mengelola manifest peserta Barokah Tour Indonesia.</p>
+    <span class="eyebrow">MY TEAM BAROKAH</span>
+    <h1>Selamat datang</h1>
+    <p class="muted">Masuk dengan akun tim untuk melanjutkan pekerjaanmu.</p>
     {{-- Action relatif: POST selalu ke /login host yang sama. --}}
     <form id="login-form" method="POST" action="{{ route('login', [], false) }}">
         @csrf
         <label for="username">Username</label>
-        <input id="username" type="text" name="username" value="{{ old('username') }}" placeholder="Username admin" autocomplete="username" required autofocus>
-        <label for="password">Password</label>
-        <input id="password" type="password" name="password" placeholder="Password" required>
+        <input id="username" type="text" name="username" value="{{ old('username') }}" placeholder="Masukkan username" autocomplete="username" required autofocus>
+        <label for="password">Kata sandi</label>
+        <div class="login-password-wrap">
+            <input id="password" type="password" name="password" placeholder="Masukkan kata sandi" autocomplete="current-password" required>
+            <button class="login-password-toggle" id="login-password-toggle" type="button" aria-controls="password" aria-label="Tampilkan kata sandi" aria-pressed="false" hidden>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/><path class="login-eye-slash" d="M4 4 20 20"/></svg>
+            </button>
+        </div>
         <div class="login-error" id="login-error" role="alert"></div>
         <div style="margin-top:22px">
-            <button class="btn" id="login-submit" type="submit">Masuk sebagai Admin</button>
+            <button class="btn" id="login-submit" type="submit">Masuk ke akun</button>
         </div>
     </form>
     <p style="margin-top:14px;font-size:13.5px"><a href="{{ route('password.request') }}">Lupa sandi?</a>
 </p>
-    <p class="muted" style="margin-top:16px;font-size:12.5px">Ingat Liburan, Ingat Barokah Tour Indonesia! Barokah Tour? Barokallah!</p>
+    <p class="muted" style="margin-top:16px;font-size:12.5px">Barokah Tour Indonesia · Ruang kerja tim</p>
   </section>
 
   <section class="login-hero" id="login-hero" aria-label="Maskot Barokah">
@@ -484,25 +519,22 @@
       </svg>
     </div>
     <div class="mascot-stage">
-      <div class="eagle-stage" id="eagle-stage" role="button" tabindex="0" title="Klik Eagle — kameranya jepret!" aria-label="Klik maskot Eagle untuk memotret dengan kameranya">
+      <div class="eagle-stage" id="eagle-stage">
         <img id="login-maskot" src="{{ asset('images/eagle-login.svg') }}" alt="Maskot Eagle Barokah berjaket biru, bulu putih bersih" width="510" height="460" loading="eager" decoding="async" onerror="this.style.display='none'">
         <span class="eagle-fur eagle-fur--left" aria-hidden="true"></span>
         <span class="eagle-fur eagle-fur--right" aria-hidden="true"></span>
         <span class="eagle-eye eagle-eye--left" aria-hidden="true"><span class="eagle-pupil"></span><span class="eagle-lid"></span></span>
         <span class="eagle-eye eagle-eye--right" aria-hidden="true"><span class="eagle-pupil"></span><span class="eagle-lid"></span></span>
-        <span class="eagle-camera-flash" aria-hidden="true"></span>
       </div>
     </div>
     <h2>Manifest, kursi, dan invoice <span class="grad">dalam satu tempat.</span></h2>
-    <p>Geser kursornya — mata Eagle ngikutin kamu. Klik Eagle-nya, kameranya jepret! Masuk sebagai admin untuk mengelola peserta Barokah Tour Indonesia.</p>
+    <p>Rencanakan perjalanan, kelola peserta, dan pantau kegiatan tim dengan lebih mudah.</p>
   </section>
 </div>
 
 @if (isset($publicPage))
 @include('partials.public-site')
 @endif
-
-<div class="login-camera-flash" id="login-camera-flash" aria-hidden="true"></div>
 
 {{-- Overlay terkunci (login salah) saja; berhasil langsung masuk --}}
 <div class="login-overlay" id="login-overlay" aria-hidden="true">
@@ -525,7 +557,6 @@
   function gerakDikurangi() {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
-  var hero = document.getElementById('login-hero');
   var shell = document.getElementById('login-shell');
   var form = document.getElementById('login-form');
   var errorBox = document.getElementById('login-error');
@@ -539,8 +570,8 @@
   var eagle = document.getElementById('eagle-stage');
   var mataTarget = { x: 0, y: 0 }, mataKini = { x: 0, y: 0 }, mataRaf = null;
   function gambarMata() {
-    mataKini.x += (mataTarget.x - mataKini.x) * .22;
-    mataKini.y += (mataTarget.y - mataKini.y) * .22;
+    mataKini.x += (mataTarget.x - mataKini.x) * .16;
+    mataKini.y += (mataTarget.y - mataKini.y) * .16;
     if (eagle) {
       eagle.style.setProperty('--eye-x', mataKini.x.toFixed(2) + '%');
       eagle.style.setProperty('--eye-y', mataKini.y.toFixed(2) + '%');
@@ -555,18 +586,15 @@
     var r = eagle.getBoundingClientRect();
     var dx = (cx - (r.left + r.width / 2)) / Math.max(r.width * .85, 1);
     var dy = (cy - (r.top + r.height * .41)) / Math.max(r.height * .85, 1);
-    mataTarget.x = Math.max(-1, Math.min(1, dx)) * 20;
-    mataTarget.y = Math.max(-1, Math.min(1, dy)) * 16;
+    mataTarget.x = Math.max(-1, Math.min(1, dx)) * 15;
+    mataTarget.y = Math.max(-1, Math.min(1, dy)) * 12;
     if (!mataRaf) mataRaf = requestAnimationFrame(gambarMata);
   }
   if (!reduced) {
     function arahkan(cx, cy) {
-      arahMata(cx, cy);
-      if (hero) {
-        var r = hero.getBoundingClientRect();
-        hero.style.setProperty('--mx', ((cx - r.left) / r.width * 100) + '%');
-        hero.style.setProperty('--my', ((cy - r.top) / r.height * 100) + '%');
-      }
+      if (document.activeElement === passwordField) { lirikKetik(passwordField); }
+      else { arahMata(cx, cy); }
+
     }
     window.addEventListener('pointermove', function (e) { arahkan(e.clientX, e.clientY); }, { passive: true });
     window.addEventListener('pointerdown', function (e) { arahkan(e.clientX, e.clientY); }, { passive: true });
@@ -576,18 +604,22 @@
     window.addEventListener('touchmove', function (e) {
       if (e.touches[0]) arahkan(e.touches[0].clientX, e.touches[0].clientY);
     }, { passive: true });
-    // Posisi ketik: mata melirik ke titik kursor di kolom yang aktif,
-    // bergerak mengikuti panjang ketikan (termasuk titik password).
+    // Username: arahkan pandangan ke kolom, bukan panjang ketikan.
+    // Saat kata sandi aktif, Eagle memalingkan pandangan.
+    var usernameField = document.getElementById('username');
+    var passwordField = document.getElementById('password');
     function lirikKetik(input) {
+      if (input === passwordField) {
+        mataTarget.x = -10; mataTarget.y = -7;
+        if (!mataRaf) mataRaf = requestAnimationFrame(gambarMata);
+        return;
+      }
       var r = input.getBoundingClientRect();
-      var isi = input.value ? input.value.length : 0;
-      var x = r.left + 22 + Math.min(isi * 8.5, Math.max(r.width - 44, 0));
-      arahMata(x, r.top + r.height / 2);
+      arahMata(r.left + r.width / 2, r.top + r.height / 2);
     }
-    ['username', 'password'].forEach(function (id) {
-      var input = document.getElementById(id);
+    [usernameField, passwordField].forEach(function (input) {
       if (!input || !eagle) return;
-      ['focus', 'input', 'keyup', 'click'].forEach(function (ev) {
+      ['focus', 'input'].forEach(function (ev) {
         input.addEventListener(ev, function () { lirikKetik(input); });
       });
       input.addEventListener('blur', function () {
@@ -595,6 +627,7 @@
         if (!mataRaf) mataRaf = requestAnimationFrame(gambarMata);
       });
     });
+    if (usernameField && document.activeElement === usernameField) lirikKetik(usernameField);
     // Berkedip alami tiap 2,6–5,2 detik, kadang dua kali.
     (function berkedip() {
       setTimeout(function () {
@@ -611,6 +644,18 @@
         berkedip();
       }, 2600 + Math.random() * 2600);
     })();
+  }
+
+  var passwordToggle = document.getElementById('login-password-toggle');
+  var passwordInput = document.getElementById('password');
+  if (passwordToggle && passwordInput) {
+    passwordToggle.hidden = false;
+    passwordToggle.addEventListener('click', function () {
+      var shown = passwordInput.type === 'password';
+      passwordInput.type = shown ? 'text' : 'password';
+      passwordToggle.setAttribute('aria-pressed', String(shown));
+      passwordToggle.setAttribute('aria-label', shown ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+    });
   }
 
   /* ---------- Sound lokal WebAudio (tanpa file berhak cipta) ---------- */
@@ -652,87 +697,6 @@
       });
     } catch (e) { /* audio diblokir: animasi tetap jalan */ }
   }
-  /* ---------- Kamera Eagle: flash + suara foto realistis ----------
-     Jepret saat maskot/kamera diklik dan saat login berhasil.
-     Suara HANYA setelah interaksi user (klik/ketik/submit),
-     flash dimatikan untuk prefers-reduced-motion. */
-  var userSudahInteraksi = false;
-  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
-    window.addEventListener(ev, function () { userSudahInteraksi = true; },
-      { passive: true, once: true });
-  });
-  // Shutter kamera realistis: klik cermin + clack shutter + thunk
-  // mekanik, disintesis WebAudio (tanpa file berhak cipta).
-  function bunyiKamera() {
-    if (!userSudahInteraksi || gerakDikurangi()) return;
-    try {
-      var ac = ctxAudio(), t = ac.currentTime + .01;
-      function letupan(mulai, dur, freq, vol, q) {
-        var len = Math.max(1, Math.floor(ac.sampleRate * dur));
-        var buf = ac.createBuffer(1, len, ac.sampleRate);
-        var d = buf.getChannelData(0);
-        for (var i = 0; i < len; i++) {
-          d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.6);
-        }
-        var src = ac.createBufferSource(); src.buffer = buf;
-        var bp = ac.createBiquadFilter(); bp.type = 'bandpass';
-        bp.frequency.value = freq; bp.Q.value = q;
-        var hp = ac.createBiquadFilter(); hp.type = 'highpass';
-        hp.frequency.value = 900;
-        var g = ac.createGain();
-        g.gain.setValueAtTime(vol, mulai);
-        g.gain.exponentialRampToValueAtTime(.001, mulai + dur);
-        src.connect(bp); bp.connect(hp); hp.connect(g);
-        g.connect(ac.destination); src.start(mulai);
-      }
-      letupan(t, .045, 3400, .55, .8);        // klik cermin naik
-      letupan(t + .075, .07, 2100, .8, .7);   // clack shutter utama
-      letupan(t + .155, .05, 1500, .38, .9);  // shutter menutup
-      // Thunk mekanik badan kamera.
-      var osc = ac.createOscillator(), og = ac.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(210, t + .075);
-      osc.frequency.exponentialRampToValueAtTime(82, t + .19);
-      og.gain.setValueAtTime(0, t + .075);
-      og.gain.linearRampToValueAtTime(.22, t + .085);
-      og.gain.exponentialRampToValueAtTime(.001, t + .22);
-      osc.connect(og); og.connect(ac.destination);
-      osc.start(t + .075); osc.stop(t + .24);
-    } catch (e) { /* audio diblokir: flash tetap jalan */ }
-  }
-  var jepretTerakhir = 0;
-  function jepretKamera() {
-    var kini = Date.now();
-    if (kini - jepretTerakhir < 650) return;
-    jepretTerakhir = kini;
-    bunyiKamera();
-    if (reduced || !eagle) return;
-    var flash = document.getElementById('login-camera-flash');
-    eagle.classList.remove('camera-shot'); void eagle.offsetWidth;
-    eagle.classList.add('camera-shot');
-    if (flash) {
-      flash.classList.remove('camera-shot'); void flash.offsetWidth;
-      flash.classList.add('camera-shot');
-    }
-    setTimeout(function () {
-      eagle.classList.remove('camera-shot');
-      if (flash) flash.classList.remove('camera-shot');
-    }, 620);
-  }
-  if (eagle) {
-    eagle.addEventListener('click', function () {
-      userSudahInteraksi = true;
-      jepretKamera();
-    });
-    eagle.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        userSudahInteraksi = true;
-        jepretKamera();
-      }
-    });
-  }
-
   function tampilTerkunci(pesan, judul) {
     if (!judul) bunyiMemeTerkunci();
     shell.classList.remove('shake'); void shell.offsetWidth; shell.classList.add('shake');
@@ -748,7 +712,12 @@
       errorBox.textContent = pesan || 'Username atau password salah.';
       errorBox.classList.add('show');
       var pw = document.getElementById('password');
-      pw.value = ''; pw.focus();
+      pw.value = ''; pw.type = 'password';
+      if (passwordToggle) {
+        passwordToggle.setAttribute('aria-pressed', 'false');
+        passwordToggle.setAttribute('aria-label', 'Tampilkan kata sandi');
+      }
+      pw.focus();
     }, reduced ? 600 : 1900);
   }
 
@@ -771,7 +740,7 @@
         // "Login gagal (404)" padahal sesi sudah masuk.
         var tujuanHilang = res.status === 404 && !gagal;
         if ((!res.ok || gagal) && !tujuanHilang) {
-          btn.disabled = false; btn.textContent = 'Masuk sebagai Admin';
+          btn.disabled = false; btn.textContent = 'Masuk ke akun';
           // Bedakan penyebab: jangan semua disamarkan "password salah".
           if (res.status === 419) {
             tampilTerkunci('Sesi kedaluwarsa (CSRF). Muat ulang halaman ini lalu login lagi.', 'Sesi Kedaluwarsa');
@@ -806,14 +775,10 @@
           }
           return;
         }
-        // Berhasil: flash kamera singkat, lalu LANGSUNG masuk.
-        userSudahInteraksi = true;
-        jepretKamera();
-        setTimeout(function () {
-          window.location.href = tujuanHilang ? dashboardUrl : res.url;
-        }, reduced ? 0 : 340);
+        // Berhasil: langsung masuk tanpa menunda navigasi.
+        window.location.href = tujuanHilang ? dashboardUrl : res.url;
       }).catch(function () {
-        btn.disabled = false; btn.textContent = 'Masuk sebagai Admin';
+        btn.disabled = false; btn.textContent = 'Masuk ke akun';
         form.submit();
       });
     });

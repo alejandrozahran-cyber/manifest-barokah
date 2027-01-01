@@ -16,7 +16,7 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('data-theme-toggle', false)
             ->assertSee('manifest-theme-v2', false)
             ->assertSee('logo-barokah.png', false)
-            ->assertSee('Log in')
+            ->assertSee('Selamat datang')
             ->assertSee('eagle-login.svg', false)
             ->assertSee('eagle-eye--left', false)
             ->assertSee('eagle-eye--right', false)
@@ -25,11 +25,13 @@ class ThemeRedesignTest extends TestCase
             ->assertSee('lirikKetik', false)
             ->assertSee('login-sea', false)
             ->assertSee('LOGIN EAGLE v9', false)
-            ->assertSee('LOGIN EAGLE v10', false)
-            ->assertSee('eagle-camera-flash', false)
-            ->assertSee('jepretKamera', false)
-            ->assertSee('bunyiKamera', false)
-            ->assertSee('userSudahInteraksi', false);
+            ->assertDontSee('eagle-camera-flash', false)
+            ->assertDontSee('jepretKamera', false)
+            ->assertDontSee('bunyiKamera', false)
+            ->assertDontSee('userSudahInteraksi', false)
+            ->assertDontSee('login-camera-flash', false)
+            ->assertSee('id="login-password-toggle"', false)
+            ->assertSee('autocomplete="current-password"', false);
     }
 
     public function test_halaman_app_punya_toggle_mode_gelap_tersimpan(): void

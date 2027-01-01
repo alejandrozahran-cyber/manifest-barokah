@@ -503,7 +503,7 @@ public function test_simpan_kursi_tanpa_label_warna_mempertahankan_data_lama(): 
         $this->get(route('login'))->assertOk()
             ->assertSee('id="login-maskot"', false)
             ->assertSee('pointermove')
-            ->assertSee('Masuk sebagai Admin')
+            ->assertSee('Masuk ke akun')
             // Tanpa logo di dekat maskot, tanpa garis border-image di nav,
             // tanpa doodle, tanpa bumi hologram (login ringan RAM 4GB):
             // latar gradasi bersih + maskot mengikuti kursor.
@@ -513,9 +513,9 @@ public function test_simpan_kursi_tanpa_label_warna_mempertahankan_data_lama(): 
             ->assertDontSee('hologram-globe')
             ->assertDontSee('bumiPerak')
             ->assertSee('function arahkan', false)
-            ->assertSee('eagleJepret', false)
-            // Flash kamera singkat (berhasil) + terkunci & sound meme lokal (salah).
-            ->assertSee('jepretKamera();', false)
+            ->assertDontSee('eagleJepret', false)
+            // Login berhasil langsung redirect; efek kamera sengaja dihapus.
+            ->assertDontSee('jepretKamera();', false)
             ->assertSee('window.location.href = tujuanHilang ? dashboardUrl : res.url', false)
             ->assertSee('Terkunci!')
             ->assertSee('bunyiMemeTerkunci', false)
