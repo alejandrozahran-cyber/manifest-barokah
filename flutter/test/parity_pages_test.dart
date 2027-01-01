@@ -286,7 +286,13 @@ void main() {
       ],
     })));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Simpan perubahan'), 250);
+    // Form contains scrollable text inputs too; scroll the outer ListView.
+    final formScroll = find.descendant(
+      of: find.byType(ListView),
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(find.text('Simpan perubahan'), 250,
+        scrollable: formScroll);
     await tester.tap(find.text('Simpan perubahan'));
     await tester.pumpAndSettle();
     expect(submitted?['margin_type'], 'percent_cost');
