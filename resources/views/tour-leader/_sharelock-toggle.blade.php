@@ -147,6 +147,8 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
     var startUrl = @json($startUrl);
     var stopUrl = @json($stopUrl);
     var extendUrl = @json($extendUrl ?? null);
+    window.__manifestSharelockToggle = true;
+    var consentKey = 'manifest-sharelock-active:' + @json((string) auth()->id());
     var active = @json((bool) $shareActive);
     var sosActive = @json((bool) ($shareSosActive ?? false));
     var expiresAt = @json($shareExpiresAt ?? null);
@@ -352,7 +354,7 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
         if (watchId !== null) navigator.geolocation.clearWatch(watchId);
         watchId = null;
         releaseAwake();
-        try { localStorage.removeItem(storageKey); } catch (e) {}
+        try { localStorage.removeItem(storageKey); sessionStorage.removeItem(consentKey); } catch (e) {}
         lastSentAt = 0; lastSentPos = null; lastSentText = '';
         stillSince = null; currentMode = 'live'; expiresAt = null;
         active = false;
@@ -390,6 +392,7 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
                 until: expiresAt, minutes: selectedMinutes
             }));
         } catch (e) {}
+        if (watchId !== null) { try { sessionStorage.setItem(consentKey, '1'); } catch (e) {} }
         armCountdown();
         paint();
     }
@@ -536,13 +539,21 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
         stopLocal('Berbagi lokasi berhenti. Statusmu sekarang mati untuk semua orang.');
         post(stopUrl);
     });
-    // Halaman dibuka lagi saat sesi server masih aktif:
-    // lanjutkan kiriman + hitung mundur dari expiry server.
-    if (active && expiresAt && new Date(expiresAt).getTime() > Date.now()) {
+    // Resume only after this browser tab explicitly started/continued sharing.
+    var consented = false;
+    try { consented = sessionStorage.getItem(consentKey) === '1'; } catch (e) {}
+    if (active && (!expiresAt || new Date(expiresAt).getTime() > Date.now())) {
         armCountdown();
-        begin(false);
-    } else if (active && !expiresAt) {
-        begin(false);
+        if (consented) {
+            begin(false);
+        } else {
+            var resume = document.createElement('button');
+            resume.type = 'button'; resume.className = 'btn ghost';
+            resume.textContent = 'Lanjutkan GPS di tab ini';
+            resume.addEventListener('click', function () { resume.remove(); begin(false); });
+            liveCard.appendChild(resume);
+            status.textContent = 'Sesi server masih aktif. GPS tab ini belum berjalan. Lanjutkan GPS bila ingin berbagi dari tab ini.';
+        }
     }
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden') {
@@ -556,6 +567,13 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
                 function (pos) { send(pos, false); }, function () {},
                 {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
         }
+    });
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (!(form instanceof HTMLFormElement) || new URL(form.action, location.origin).pathname !== '/logout') return;
+        try { if (sessionStorage.getItem(consentKey) !== '1') return; } catch (e) { return; }
+        var field = document.createElement('input');field.type='hidden';field.name='stop_sharelock';field.value='1';form.appendChild(field);
+        stopLocal();
     });
     paint();
 })();

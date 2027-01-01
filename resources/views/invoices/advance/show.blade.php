@@ -71,6 +71,7 @@
 </div>
 @if (session('success'))<div class="flash no-print" role="status">{{ session('success') }}</div>@endif
 @include('invoices._sheet', ['inv' => $inv])
+@include('tour-leader._sharelock-global')
 </body>
 </html>
 @endif

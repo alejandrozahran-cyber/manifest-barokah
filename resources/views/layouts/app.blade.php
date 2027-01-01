@@ -1529,5 +1529,6 @@ document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
 })();
 </script>
 @endauth
+@include('tour-leader._sharelock-global')
 </body>
 </html>

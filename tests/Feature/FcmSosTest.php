@@ -9,7 +9,9 @@ use App\Models\User;
 use App\Services\FcmService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -278,6 +280,27 @@ class FcmSosTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_chat_push_is_generic_and_only_for_eligible_members(): void
+    {
+        $sender = User::factory()->operasional()->create();
+        $member = User::factory()->tourLeader()->create();
+        $new = User::factory()->marketing()->create();
+        $outsider = User::factory()->owner()->create();
+        $group = DB::table('team_chat_groups')->insertGetId(['creator_id' => $sender->id, 'name' => 'Grup Privat Uji', 'client_id' => (string) Str::uuid(), 'created_at' => now(), 'updated_at' => now()]);
+        $message = DB::table('team_chat_messages')->insertGetId(['group_id' => $group, 'sender_id' => $sender->id, 'client_id' => (string) Str::uuid(), 'kind' => 'text', 'body' => 'Konten privat', 'created_at' => now(), 'updated_at' => now()]);
+        foreach ([$sender, $member, $new] as $u) {
+            DB::table('team_chat_members')->insert(['group_id' => $group, 'user_id' => $u->id, 'visible_after_id' => $u->id === $new->id ? $message : 0, 'created_at' => now(), 'updated_at' => now()]);
+        }
+        foreach ([$sender, $member, $new, $outsider] as $u) {
+            DeviceToken::create(['user_id' => $u->id, 'token' => 'token-uji-'.$u->id]);
+        }
+        $this->configureFcmFixture();
+        Http::fake(['oauth2.googleapis.com/*' => Http::response(['access_token' => 'access-token-uji', 'expires_in' => 3600]), 'fcm.googleapis.com/*' => Http::response(['name' => 'projects/proyek-uji/messages/chat'])]);
+        $this->assertSame(1, app(FcmService::class)->sendTeamChat($group, $message, $sender->id));
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'fcm.googleapis.com') && $r['message']['token'] === 'token-uji-'.$member->id && $r['message']['data'] === ['type' => 'team_chat'] && $r['message']['android']['priority'] === 'NORMAL');
+    }
+
     public function test_send_sos_ke_token_penerima_lain_bukan_pengirim(): void
     {
         $this->configureFcmFixture();
@@ -303,7 +326,7 @@ class FcmSosTest extends TestCase
         $this->assertSame(2, $sent);
         // 1 tukar JWT + 2 kirim FCM (owner + ops, bukan pengirim).
         Http::assertSentCount(3);
-        Http::assertSent(function ($request) use ($sos) {
+        Http::assertSent(function ($request) {
             if (! str_contains($request->url(), 'oauth2.googleapis.com')) {
                 return false;
             }

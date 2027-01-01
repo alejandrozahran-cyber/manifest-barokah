@@ -20,7 +20,9 @@ import 'login_view.dart';
 import 'parity_pages.dart';
 import 'personal_settings.dart';
 import 'sharelock_page.dart';
+import 'sharelock_session.dart';
 import 'sos_darurat.dart';
+import 'team_chat_page.dart';
 
 
 // Barokah Manifest — Flutter, tema terang premium (latar putih/abu sangat
@@ -612,6 +614,7 @@ bool _sedangKeLogin = false;
 /// banner, dan registry idempotency) agar tidak terbawa antar-sesi/
 /// antar-akun. Dipakai logout, 401 global, dan ganti password.
 void bersihkanStateSesi() {
+  unawaited(SharelockSession.instance.clear());
   peranPengguna = null;
   usernamePengguna = null;
   _idAkunLaporanTl = null;
@@ -972,6 +975,7 @@ Future<void> _perbaruiWidgetLayarUtamaInternal() async {
 }
 /// 401 global: hapus token lokal dan kembali ke layar login.
 Future<void> paksaKeLogin() async {
+  await SharelockSession.instance.clear();
   await TokenStore.clear();
   await hapusCache();
   bersihkanStateSesi();
@@ -1152,6 +1156,52 @@ class ApiClient {
   static Future<dynamic> delete(String path,
           {String? idempotencyKey, Map<String, dynamic>? body}) =>
       _kirim('DELETE', path, body, idempotencyKey);
+
+  static Future<dynamic> postSharelockBound(String path, Map<String,dynamic> body, String boundToken) async {
+    if (boundToken.isEmpty || await TokenStore.read()!=boundToken ||
+      !const {'/api/sharelock/location','/api/sharelock/stop','/api/sharelock/extend'}.contains(path)) {
+      throw const ApiException('Sesi Sharelock sudah berubah.',statusCode:401);
+    }
+    final client = http.Client();
+    try {
+      final req = http.Request('POST', _uri(path))..followRedirects=false
+        ..headers.addAll({'Accept':'application/json','Content-Type':'application/json','Authorization':'Bearer $boundToken'})
+        ..body=jsonEncode(body);
+      final response = await http.Response.fromStream(await client.send(req).timeout(const Duration(seconds:12))).timeout(const Duration(seconds:12));
+      if(await TokenStore.read()!=boundToken)throw const ApiException('Sesi Sharelock berubah.',statusCode:401);
+      if(response.statusCode!=200){final e=ApiException(_pesanError(response),statusCode:response.statusCode);if(e.unauthorized)unawaited(paksaKeLogin());throw e;}
+      return jsonDecode(response.body);
+    } finally {client.close();}
+  }
+
+  /// View-once Snap must use POST and never pass through a cache/retry layer.
+  static Future<Uint8List> openTeamSnap(String path) async {
+    final token = await TokenStore.read();
+    final client = http.Client();
+    try {
+      final req = http.Request('POST', _uri(path))..followRedirects = false
+        ..headers.addAll(await _headers());
+      final response = await client.send(req).timeout(const Duration(seconds: 30));
+      final limit = 8 * 1024 * 1024;
+      if ((response.contentLength ?? 0) > limit) throw const ApiException('Snap terlalu besar.');
+      final buffer = BytesBuilder(copy: false);
+      await for(final chunk in response.stream.timeout(const Duration(seconds: 30))) {
+        if(buffer.length + chunk.length > limit) throw const ApiException('Snap terlalu besar.');
+        buffer.add(chunk);
+      }
+      final bytes=buffer.takeBytes();
+      if(response.statusCode != 200) {
+        final e=ApiException(_pesanError(http.Response.bytes(bytes,response.statusCode,headers:response.headers)),statusCode:response.statusCode);
+        if(e.unauthorized) unawaited(paksaKeLogin());
+        throw e;
+      }
+      final mime=response.headers['content-type']?.split(';').first;
+      if (!const {'image/jpeg','image/png','image/webp'}.contains(mime) || bytes.isEmpty || await TokenStore.read()!=token) {
+        throw const ApiException('Snap tidak valid atau akun berubah.');
+      }
+      return bytes;
+    } finally { client.close(); }
+  }
 
   /// Unduh file biner (backup) dengan token Bearer yang sama.
   /// Host tetap terkunci lewat [_uri]; 401 memaksa kembali ke login.
@@ -1442,6 +1492,9 @@ class ApiClient {
   /// di server MUNGKIN masih hidup sampai kedaluwarsa/dicabut, dan
   /// pemanggil wajib menyampaikan itu jujur ke admin.
   static Future<bool> logout() async {
+    // Explicit logout stops GPS before forgetting the account/token.
+    try { await SharelockSession.instance.stop(); } catch (_) {}
+    await SharelockSession.instance.clear();
     // Hapus pendaftaran token FCM perangkat ini DULU, selagi
     // token login masih berlaku untuk DELETE /api/device-token.
     // Gagal/offline tidak memblokir logout (ditangani di FcmSos).
@@ -2920,6 +2973,14 @@ Future<dynamic> simpanProfilPribadi(Map<String, String> fields,
 }
 
 /// Scope hanya halaman root dock; halaman turunan di Navigator tetap punya tombol kembali.
+Widget halamanTeamChat({bool dariTab = false}) => TeamChatPage(inDock:dariTab,api:TeamChatApi(
+  get:ApiClient.get,post:(path,body)=>ApiClient.post(path,body),
+  put:(path,body)=>ApiClient.put(path,body),
+  upload:(path,fields,bytes)=>ApiClient.uploadMultipart(path,fields:fields,fileField:'photo',fileBytes:bytes,filename:'snap.jpg',rejectRedirects:true),
+  openSnap:ApiClient.openTeamSnap,
+  identity:()=>peranValid&&usernamePengguna!=null?'$peranPengguna:$usernamePengguna':'',
+));
+
 class _DockRoot extends InheritedWidget {
   const _DockRoot({required super.child});
   static bool of(BuildContext context) =>
@@ -2953,6 +3014,14 @@ class _ShellState extends State<Shell> {
         halamanPeta: (sos) =>
             halamanSharelock(fokusLat: sos.lat, fokusLng: sos.lng),
       );
+      unawaited(() async {
+        String identity()=>peranValid&&usernamePengguna!=null?'$peranPengguna:$usernamePengguna':'';
+        final actor=identity(),token=await TokenStore.read();
+        if(!mounted||actor.isEmpty||identity()!=actor||token.isEmpty)return;
+        SharelockSession.instance.bind(identity:identity,
+          post:(path,body)=>ApiClient.postSharelockBound(path,body,token),
+          terminal:(e)=>e is ApiException&&(e.statusCode==401||e.statusCode==403||e.statusCode==422));
+      }());
       // FCM SOS sesudah login: izin notifikasi + daftarkan token
       // perangkat ke server (POST /api/device-token lewat
       // ApiClient yang sama). Tanpa google-services.json ini
@@ -3021,6 +3090,7 @@ class _ShellState extends State<Shell> {
     'laporan-trip' => halamanLaporanTl(dariTab: true),
     'pantau' => PantauPage(api: apiParitas()),
     'sharelock' => halamanSharelock(dariTab: true),
+    'team-chat' => halamanTeamChat(dariTab:true),
     'marketing' => hanyaOwner ? const OwnerReadPage(module: 'contents') : const MarketingPage(dariTab: true),
     'ideas' => hanyaOwner ? const OwnerReadPage(module: 'ideas') : const MarketingPage(dariTab: true, tabAwal: 'Bank Ide'),
     'strategy' => hanyaOwner ? const OwnerReadPage(module:'strategy') : const MarketingPage(dariTab: true, tabAwal: 'Strategi'),
@@ -3046,6 +3116,7 @@ class _ShellState extends State<Shell> {
     'laporan-trip' => (CupertinoIcons.doc_text_fill, 'Laporan'),
     'pantau' => (CupertinoIcons.person_2_fill, 'Pantau'),
     'sharelock' => (CupertinoIcons.location_solid, 'Sharelock'),
+    'team-chat' => (CupertinoIcons.chat_bubble_2_fill, 'Chat'),
     'marketing' => (CupertinoIcons.speaker_2_fill, 'Marketing'),
     'ideas' => (CupertinoIcons.lightbulb, 'Bank Ide'),
     'strategy' => (CupertinoIcons.list_bullet, 'Strategi'),
@@ -3065,6 +3136,16 @@ class _ShellState extends State<Shell> {
     return Scaffold(
         body: GlassBg(child: Column(children: [
           bannerPeringatan(),
+          ListenableBuilder(listenable: SharelockSession.instance, builder:(context,_) {
+            final sl=SharelockSession.instance;
+            if(!sl.sharing||_dockKeys[idxAman]=='sharelock')return const SizedBox.shrink();
+            return Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),child:Row(children:[
+              const Icon(CupertinoIcons.location_solid,color:azureDeep,size:16),const SizedBox(width:6),
+              Expanded(child:Text(sl.error==null?'Sharelock sedang aktif':'Sharelock: GPS/koneksi tertunda',style:sub)),
+              TextButton(onPressed:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>halamanSharelock())),child:const Text('Lihat')),
+              TextButton(onPressed:sl.busy?null:()async{await sl.stop();},child:const Text('Matikan')),
+            ]));
+          }),
           // Tab yang pernah dibuka dipertahankan (Offstage) agar state
           // & posisi scroll tidak hilang saat pindah tab (audit 53);
           // tab yang belum dibuka tidak dibangun (hemat RAM 4GB).
@@ -16954,6 +17035,9 @@ class _LainnyaPageState extends State<LainnyaPage> {
               ? 'Laporan, Admin & pengaturan'
               : 'Sharelock & pengaturan akun'),
       const SizedBox(height: 10),
+      if (peranValid) _menu(context, CupertinoIcons.chat_bubble_2_fill, 'Obrolan Tim',
+          'Grup privat, pesan dan Snap sekali lihat / 24 jam',
+          onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => halamanTeamChat()))),
       if (peranValid) _menu(context, CupertinoIcons.person_crop_circle, 'Profil Saya',
           hanyaTourLeader ? 'Foto, nama, WhatsApp dan pengalaman sendiri' : 'Foto profil akun sendiri',
           onTap: () => Navigator.push(context, CupertinoPageRoute(builder: (_) => ProfilSayaPage(

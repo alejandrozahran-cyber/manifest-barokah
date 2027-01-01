@@ -31,6 +31,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExpenseReceiptController;
 use App\Http\Controllers\MarketingReportController;
 use App\Http\Controllers\SearchController;
+use App\Http\Controllers\TeamChatController;
 use App\Http\Controllers\TourLeaderController;
 use App\Http\Controllers\TourLeaderReportController;
 use Illuminate\Support\Facades\Route;
@@ -54,6 +55,19 @@ Route::post('/login', [AuthController::class, 'login'])
 
 // throttle:api sesudah api.token: bucket per user, bukan per token/IP.
 Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle:api'])->group(function () {
+
+    Route::prefix('team-chat')->name('api.team-chat.')->group(function () {
+        Route::get('/groups', [TeamChatController::class, 'index'])->name('groups');
+        Route::get('/people', [TeamChatController::class, 'people'])->name('people');
+        Route::post('/groups', [TeamChatController::class, 'storeGroup'])->middleware('throttle:20,1')->name('create');
+        Route::get('/groups/{group}', [TeamChatController::class, 'group'])->whereNumber('group')->name('group');
+        Route::put('/groups/{group}/members', [TeamChatController::class, 'updateMembers'])->whereNumber('group')->middleware('throttle:20,1')->name('members');
+        Route::get('/groups/{group}/messages', [TeamChatController::class, 'messages'])->whereNumber('group')->middleware('throttle:90,1')->name('messages');
+        Route::post('/groups/{group}/messages', [TeamChatController::class, 'storeMessage'])->whereNumber('group')->middleware('throttle:30,1')->name('send');
+        Route::post('/groups/{group}/read', [TeamChatController::class, 'read'])->whereNumber('group')->middleware('throttle:90,1')->name('read');
+        Route::post('/groups/{group}/snaps/{message}', [TeamChatController::class, 'openSnap'])->whereNumber(['group', 'message'])->middleware('throttle:30,1')->name('snap');
+    });
+
     Route::get('/expenses/{expense}/receipt', [ExpenseReceiptController::class, 'show'])
         ->whereNumber('expense')->name('api.expenses.receipt');
 

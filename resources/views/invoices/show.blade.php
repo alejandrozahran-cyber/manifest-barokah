@@ -176,6 +176,7 @@
 @unless ($embed ?? false)
 @include('invoices._live-preview-js')
 @endunless
+@include('tour-leader._sharelock-global')
 </body>
 </html>
 @endif

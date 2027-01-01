@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
+use App\Models\TourLeaderLocation;
 use App\Models\User;
 use App\Support\LoginGuard;
 use Illuminate\Http\RedirectResponse;
@@ -192,6 +193,9 @@ class AuthController extends Controller
     public function logout(Request $request): RedirectResponse
     {
         if ($request->user()) {
+            if ($request->boolean('stop_sharelock')) {
+                TourLeaderLocation::where('user_id', $request->user()->id)->update(['sharing' => false, 'sharing_until' => null, 'sharing_started_at' => null, 'sharing_duration_minutes' => null]);
+            }
             AuditLog::record('auth.logout', 'Admin logout dari web.', $request->user());
         }
         Auth::logout();

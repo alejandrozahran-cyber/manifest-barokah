@@ -62,6 +62,10 @@ class ManifestFcmService : FlutterFirebaseMessagingService() {
                 )
             }
             "sos_resolved" -> ManifestNotif.sosBerhenti(this)
+            "team_chat" -> {
+                // Generic lock-screen notice; no sender, group or Snap detail.
+                ManifestNotif.tampilkan(this, 9802, "Pesan baru My Team Barokah", "Buka Obrolan Tim untuk melihat pesan.")
+            }
             "sharelock_started" -> {
                 // Notifikasi biasa saat seseorang mulai berbagi
                 // lokasi langsung — BUKAN alarm SOS.

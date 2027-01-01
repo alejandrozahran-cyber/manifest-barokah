@@ -1,0 +1,512 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:geolocator_android/geolocator_android.dart';
+import 'package:geolocator_apple/geolocator_apple.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'sharelock_baterai.dart';
+import 'sos_darurat.dart';
+
+/// One explicit-consent location session per signed-in account, not per page.
+/// The foreground GPS stream is retained when the map widget is disposed.
+/// The OS may still stop/kill the process; the server then shows a stale fix.
+class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
+  SharelockSession({
+    Future<bool> Function()? locationEnabled,
+    Future<LocationPermission> Function()? permission,
+    Future<LocationPermission> Function()? requestPermission,
+    Future<LocationAccuracyStatus> Function()? accuracy,
+    Stream<Position> Function(LocationSettings)? positions,
+    Future<Position> Function()? freshPosition,
+  }) : _locationEnabled =
+           locationEnabled ?? Geolocator.isLocationServiceEnabled,
+       _permission = permission ?? Geolocator.checkPermission,
+       _requestPermission = requestPermission ?? Geolocator.requestPermission,
+       _accuracy = accuracy ?? Geolocator.getLocationAccuracy,
+       _positions =
+           positions ??
+           ((settings) =>
+               Geolocator.getPositionStream(locationSettings: settings)),
+       _freshPosition =
+           freshPosition ??
+           (() => Geolocator.getCurrentPosition(
+             locationSettings: const LocationSettings(
+               accuracy: LocationAccuracy.high,
+               timeLimit: Duration(seconds: 10),
+             ),
+           ));
+  final Future<bool> Function() _locationEnabled;
+  final Future<LocationPermission> Function() _permission, _requestPermission;
+  final Future<LocationAccuracyStatus> Function() _accuracy;
+  final Stream<Position> Function(LocationSettings) _positions;
+  final Future<Position> Function() _freshPosition;
+  bool _refreshing = false;
+  DateTime? _lastFixAttempt;
+  static final instance = SharelockSession();
+  Future<dynamic> Function(String, Map<String, dynamic>)? _post;
+  String Function()? _account;
+  String _bound = '';
+  bool _listening = false,
+      _foreground = true,
+      _sending = false,
+      _stopping = false;
+  Future<void>? _inflight;
+  int _generation = 0;
+  StreamSubscription<Position>? _stream;
+  Timer? _timer;
+  DateTime? _lastAttempt, _lastMotion;
+  Position? _anchor;
+  bool _lastFailed = false;
+  int? _autoSosId, _ignoredSosId;
+  bool Function(Object)? _terminal;
+  bool sharing = false,
+      busy = false,
+      needsStart = true,
+      reduced = false,
+      sosOwn = false;
+  Position? position, lastSentPosition;
+  DateTime? lastSuccess, expiresAt;
+  String? error;
+  int duration = 480;
+  int? reportId;
+  var battery = PengaturanBateraiSharelock.seimbang;
+  var mode = ModeKirimSharelock.live;
+  bool get _valid => _bound.isNotEmpty && _account?.call() == _bound;
+
+  void bind({
+    required String Function() identity,
+    required Future<dynamic> Function(String, Map<String, dynamic>) post,
+    bool Function(Object)? terminal,
+  }) {
+    final next = identity();
+    if (next != _bound) {
+      unawaited(clear());
+      _bound = next;
+    }
+    _account = identity;
+    _post = post;
+    _terminal = terminal;
+    if (!_listening) {
+      _listening = true;
+      WidgetsBinding.instance.addObserver(this);
+      SosDaruratManager.aktif.addListener(_sosChanged);
+    }
+    unawaited(_loadBattery());
+    _sosChanged();
+  }
+
+  Future<void> _loadBattery() async {
+    final gen = _generation;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (gen != _generation || !_valid) return;
+      battery = pengaturanBateraiDariTeks(
+        prefs.getString('sharelock_mode_baterai'),
+      );
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && _valid) {
+      _sosChanged();
+      if (sharing) unawaited(_tick());
+    }
+  }
+
+  void _sosChanged() {
+    if (!_valid) return;
+    final list = SosDaruratManager.aktif.value;
+    final own = list
+        .where((e) => e.milikSendiri(SosDaruratManager.usernameSaya))
+        .firstOrNull;
+    final before = sosOwn;
+    sosOwn = own != null;
+    if (sharing && before != sosOwn) {
+      mode = ModeKirimSharelock.live;
+      _lastMotion = DateTime.now();
+      notifyListeners();
+      final p = position;
+      if (p != null) unawaited(_send(p, force: true));
+    }
+    if (own != null &&
+        !sharing &&
+        !busy &&
+        _foreground &&
+        _ignoredSosId != own.id &&
+        _autoSosId != own.id) {
+      _autoSosId = own.id;
+      // User initiated their own SOS. Only auto-start while foreground and
+      // permission is already granted; never surprise-prompt in background.
+      unawaited(
+        start(minutes: 4320, dariSos: true).catchError((Object e) {
+          if (_valid) {
+            error = '$e';
+            notifyListeners();
+          }
+        }),
+      );
+    }
+  }
+
+  Future<void> setBattery(PengaturanBateraiSharelock value) async {
+    battery = value;
+    mode = ModeKirimSharelock.live;
+    _lastMotion = DateTime.now();
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'sharelock_mode_baterai',
+        teksPengaturanBaterai(value),
+      );
+    } catch (_) {}
+    final p = position;
+    if (sharing && p != null) unawaited(_send(p, force: true));
+  }
+
+  Future<void> start({
+    required int minutes,
+    int? report,
+    bool dariSos = false,
+  }) async {
+    if (!_valid || sharing || busy || _stopping || !_foreground) return;
+    final gen = ++_generation;
+    busy = true;
+    error = null;
+    notifyListeners();
+    try {
+      if (!await _locationEnabled())
+        throw StateError('GPS HP mati. Nyalakan lokasi dahulu.');
+      var permission = await _permission();
+      if (permission == LocationPermission.denied && !dariSos)
+        permission = await _requestPermission();
+      if (permission != LocationPermission.whileInUse &&
+          permission != LocationPermission.always)
+        throw StateError('Izinkan akses lokasi untuk menyalakan Sharelock.');
+      if (gen != _generation || !_valid) return;
+      if (!_foreground)
+        throw StateError('Buka aplikasi lagi untuk memulai Sharelock.');
+      reduced = false;
+      try {
+        reduced = await _accuracy() == LocationAccuracyStatus.reduced;
+      } catch (_) {}
+      if (gen != _generation || !_valid) return;
+      if (!_foreground)
+        throw StateError('Buka aplikasi lagi untuk memulai Sharelock.');
+      duration = minutes;
+      reportId = report;
+      needsStart = true;
+      lastSuccess = null;
+      lastSentPosition = null;
+      position = null;
+      _lastAttempt = null;
+      _lastFailed = false;
+      _anchor = null;
+      _lastMotion = DateTime.now();
+      mode = ModeKirimSharelock.live;
+      expiresAt = DateTime.now().add(Duration(minutes: minutes));
+      sharing = true;
+      // Keep one foreground service for the entire session. Adaptive mode
+      // still limits network sends. Avoid restarting location FGS while the
+      // app is locked or backgrounded (Android restrictions).
+      final settings = defaultTargetPlatform == TargetPlatform.android
+          ? AndroidSettings(
+              accuracy: LocationAccuracy.bestForNavigation,
+              distanceFilter: 5,
+              forceLocationManager: true,
+              intervalDuration: Duration(seconds: 8),
+              foregroundNotificationConfig: const ForegroundNotificationConfig(
+                notificationTitle: 'Sharelock Barokah nyala',
+                notificationText: 'Lokasi dibagikan ke tim. Buka aplikasi untuk menghentikan.',
+                notificationChannelName: 'Sharelock Lapangan',
+                enableWakeLock: true,
+              ),
+            )
+          : defaultTargetPlatform == TargetPlatform.iOS
+          ? AppleSettings(
+              accuracy: LocationAccuracy.high,
+              distanceFilter: 5,
+              pauseLocationUpdatesAutomatically: false,
+            )
+          : const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              distanceFilter: 5,
+            );
+      _stream = _positions(settings).listen(
+        (p) {
+          if (gen == _generation && _valid && sharing) {
+            position = p;
+            unawaited(_tick());
+          }
+        },
+        onError: (Object e) {
+          if (gen == _generation && _valid) {
+            error = 'GPS bermasalah: $e';
+            notifyListeners();
+          }
+        },
+      );
+      _timer = Timer.periodic(
+        const Duration(seconds: 5),
+        (_) => unawaited(_tick()),
+      );
+    } catch (e) {
+      if (gen == _generation) {
+        sharing = false;
+        error = '$e';
+        _timer?.cancel();
+        await _stream?.cancel();
+        _stream = null;
+      }
+      rethrow;
+    } finally {
+      if (gen == _generation) {
+        busy = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  void applySession(dynamic r) {
+    if (r is! Map) return;
+    final expiry = DateTime.tryParse(
+      '${r['expires_at'] ?? r['sharing_until'] ?? ''}',
+    );
+    if (expiry != null) expiresAt = expiry;
+    final d = r['duration_minutes'];
+    if (d is num) duration = d.toInt();
+    notifyListeners();
+  }
+
+  Future<void> extend(int minutes, String how) async {
+    if (!_valid || !sharing) return;
+    final gen = _generation;
+    final r = await _post!('/api/sharelock/extend', {
+      'duration_minutes': minutes,
+      'extend_mode': how,
+    });
+    if (_valid && gen == _generation) applySession(r);
+  }
+
+  double? _speed(Position p) =>
+      p.speed.isFinite && p.speed >= 0 ? p.speed : null;
+  Future<void> _tick() async {
+    if (!sharing || !_valid) return;
+    if (!sosOwn && expiresAt != null && !expiresAt!.isAfter(DateTime.now())) {
+      await stop();
+      return;
+    }
+    final now = DateTime.now();
+    var p = position;
+    // A cached fix is not a new live location. Ask the provider for a real
+    // fix if the stream is quiet, but do not invent timestamps or status.
+    if (p == null ||
+        now.difference(p.timestamp) > const Duration(seconds: 30)) {
+      if (_refreshing ||
+          (_lastFixAttempt != null &&
+              now.difference(_lastFixAttempt!) < const Duration(seconds: 30)))
+        return;
+      final gen = _generation;
+      _refreshing = true;
+      _lastFixAttempt = now;
+      try {
+        final fresh = await _freshPosition();
+        if (gen != _generation || !_valid || !sharing) return;
+        if (DateTime.now().difference(fresh.timestamp) >
+            const Duration(seconds: 30))
+          return;
+        position = fresh;
+        p = fresh;
+      } catch (_) {
+        if (gen == _generation) {
+          error = 'GPS belum memberi posisi terbaru; lokasi terakhir dapat menjadi basi.';
+          notifyListeners();
+        }
+        return;
+      } finally {
+        if (gen == _generation) _refreshing = false;
+      }
+    }
+    final current = position;
+    if (current == null) return;
+    p = current;
+    final anchor = _anchor;
+    final delta = anchor == null
+        ? 0.0
+        : Geolocator.distanceBetween(
+            anchor.latitude,
+            anchor.longitude,
+            p.latitude,
+            p.longitude,
+          );
+    final speed = now.difference(p.timestamp) > const Duration(seconds: 30)
+        ? null
+        : _speed(p);
+    if (anchor == null || delta >= ambangPerpindahanDiamMeter) {
+      _anchor = p;
+      _lastMotion = now;
+    } else if ((speed ?? 0) >= ambangKecepatanDiamMps) {
+      _lastMotion = now;
+    }
+    final next = tentukanModeKirim(
+      pengaturan: battery,
+      sosAktifSendiri: sosOwn,
+      kecepatanMps: speed,
+      perpindahanDariJangkarMeter: delta,
+      durasiDiam: _lastMotion == null
+          ? Duration.zero
+          : now.difference(_lastMotion!),
+    );
+    final changed = next != mode;
+    mode = next;
+    notifyListeners();
+    await _send(p, force: changed);
+  }
+
+  Future<void> _send(Position p, {bool force = false}) async {
+    if (!_valid ||
+        !sharing ||
+        _sending ||
+        DateTime.now().difference(p.timestamp) > const Duration(seconds: 30))
+      return;
+    final now = DateTime.now(), sent = lastSentPosition, gen = _generation;
+    final speed = now.difference(p.timestamp) > const Duration(seconds: 30)
+        ? null
+        : _speed(p);
+    if (!bolehKirimPosisi(
+      pengaturan: battery,
+      sosAktifSendiri: sosOwn,
+      mode: mode,
+      jedaSejakPercobaanTerakhir: _lastAttempt == null
+          ? null
+          : now.difference(_lastAttempt!),
+      jarakDariTerkirimMeter: sent == null
+          ? null
+          : Geolocator.distanceBetween(
+              sent.latitude,
+              sent.longitude,
+              p.latitude,
+              p.longitude,
+            ),
+      selisihAkurasiMeter: sent == null ? null : p.accuracy - sent.accuracy,
+      kecepatanMps: speed,
+      paksa: force || needsStart,
+      percobaanTerakhirGagal: _lastFailed,
+    ))
+      return;
+    _lastAttempt = now;
+    _sending = true;
+    final start = needsStart;
+    final future = () async {
+      try {
+        final r = await _post!('/api/sharelock/location', {
+          'latitude': bulatkanKoordinat(p.latitude),
+          'longitude': bulatkanKoordinat(p.longitude),
+          'accuracy': double.parse(p.accuracy.toStringAsFixed(1)),
+          'heading': p.heading.isFinite && p.heading >= 0 ? p.heading : null,
+          'speed': speed,
+          'client_timestamp': sharelockClientTimestampMs(p.timestamp, now),
+          'start': start,
+          'client_mode': sosOwn ? 'live' : mode.clientMode,
+          if (start) 'duration_minutes': duration,
+          if (start && reportId != null) 'report_id': reportId,
+        });
+        if (gen != _generation || !_valid) return;
+        applySession(r);
+        needsStart = false;
+        lastSentPosition = p;
+        lastSuccess = DateTime.now();
+        _lastFailed = false;
+        error = null;
+      } catch (e) {
+        if (gen != _generation || !_valid) return;
+        _lastFailed = true;
+        error = 'Posisi belum terkirim. Mencoba lagi.';
+        if (!start && (_terminal?.call(e) ?? false)) {
+          unawaited(clear(keepBinding: true));
+        }
+      } finally {
+        if (gen == _generation) {
+          _sending = false;
+          notifyListeners();
+        }
+      }
+    }();
+    _inflight = future;
+    await future;
+  }
+
+  Future<void> stop() async {
+    if ((!sharing && !busy) || _stopping) return;
+    _stopping = true;
+    final bound = _bound, post = _post, inflight = _inflight;
+    final own = SosDaruratManager.aktif.value
+        .where((s) => s.milikSendiri(SosDaruratManager.usernameSaya))
+        .firstOrNull;
+    if (own != null) _ignoredSosId = own.id;
+    try {
+      await clear(keepBinding: true);
+      final gen = _generation;
+      busy = true;
+      notifyListeners();
+      try {
+        await inflight;
+      } catch (_) {}
+      if (_bound == bound && _valid && post != null && gen == _generation) {
+        try {
+          await post('/api/sharelock/stop', {});
+        } catch (_) {
+          error = 'Sharelock berhenti di HP; server belum mengonfirmasi.';
+        }
+      }
+    } finally {
+      _stopping = false;
+      busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> clear({bool keepBinding = false}) async {
+    ++_generation;
+    sharing = false;
+    busy = false;
+    needsStart = true;
+    position = null;
+    lastSuccess = null;
+    lastSentPosition = null;
+    expiresAt = null;
+    error = null;
+    _timer?.cancel();
+    _timer = null;
+    final stream = _stream;
+    _stream = null;
+    _sending = false;
+    _refreshing = false;
+    _lastFixAttempt = null;
+    _lastAttempt = null;
+    _lastFailed = false;
+    if (!keepBinding) {
+      _bound = '';
+      _account = null;
+      _post = null;
+      _autoSosId = null;
+      _ignoredSosId = null;
+      sosOwn = false;
+      if (_listening) {
+        _listening = false;
+        SosDaruratManager.aktif.removeListener(_sosChanged);
+        WidgetsBinding.instance.removeObserver(this);
+      }
+    }
+    notifyListeners();
+    try {
+      await stream?.cancel();
+    } catch (_) {}
+  }
+}

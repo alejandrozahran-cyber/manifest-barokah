@@ -574,5 +574,6 @@
   recalc();
 })();
 </script>
+@include('tour-leader._sharelock-global')
 </body>
 </html>
