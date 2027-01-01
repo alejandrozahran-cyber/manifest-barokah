@@ -35,7 +35,7 @@ class WorkspaceDesignTest extends TestCase
         $this->assertNotFalse($form);
         $this->assertNotFalse($hero);
         $this->assertLessThan($hero, $form);
-        $response->assertSee('Masuk sebagai Admin')->assertSee('id="eagle-stage"', false);
+        $response->assertSee('Masuk ke akun')->assertSee('id="eagle-stage"', false);
     }
 
     public function test_invoice_editor_theme_keeps_document_separate(): void

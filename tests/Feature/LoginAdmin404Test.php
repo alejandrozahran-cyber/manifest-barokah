@@ -28,7 +28,7 @@ class LoginAdmin404Test extends TestCase
         // yang POST ke /login host yang sama.
         $this->get('/login')
             ->assertOk()
-            ->assertSee('Masuk sebagai Admin')
+            ->assertSee('Masuk ke akun')
             ->assertSee('action="/login"', false);
     }
 
