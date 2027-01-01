@@ -449,7 +449,13 @@ ParitasApi apiParitas() => ParitasApi(
 /// Native Android print preview: only a successfully authenticated, bounded
 /// HTML response is passed to Android. No token/browser URL is transferred.
 Future<void> cetakDokumenParitas(String path, String namaDokumen) async {
+  final token = await TokenStore.read();
+  final role = peranPengguna;
+  if (token.isEmpty) throw const ApiException('Belum login.');
   final bytes = await ApiClient.downloadParitas(path);
+  if (await TokenStore.read() != token || peranPengguna != role) {
+    throw const ApiException('Akun berubah. Cetak dibatalkan.');
+  }
   final html = utf8.decode(bytes);
   final trimmed = html.trimLeft();
   final awal = trimmed.substring(0, math.min(trimmed.length, 20)).toLowerCase();
@@ -1487,18 +1493,37 @@ class CatatanPeserta {
 }
 /// Notifikasi admin di dalam aplikasi. Push HP saat aplikasi tertutup
 /// butuh server online + FCM/APNs, belum termasuk.
+String? tujuanNotifikasiNative({required String? role, required String type,
+    required int tripId, required int participantId, bool tripDeleted = false,
+    bool participantDeleted = false}) {
+  if (!const {'operasional', 'owner', 'marketing'}.contains(role) || tripDeleted) return null;
+  if (type == 'sos') return 'pantau';
+  if (type == 'sharelock_started') return 'sharelock';
+  if (role == 'marketing') return null;
+  if (type == 'reminder_h5') return 'reminder';
+  if (const {'peserta_baru', 'pembayaran'}.contains(type)) {
+    if (participantId > 0 && !participantDeleted) return 'participant';
+    if (tripId > 0) return 'trip';
+  }
+  return null;
+}
+
 class NotifikasiAdmin {
   final int id;
   final String jenis, judul, isi, waktu; // peserta_baru | pembayaran | reminder_h5
   bool dibaca;
   final int participantId, tripId; // tujuan ketukan notifikasi
   final String url;
+  final bool tripDeleted, participantDeleted;
   NotifikasiAdmin(this.jenis, this.judul, this.isi, this.waktu,
       {this.id = 0, this.dibaca = false, this.participantId = 0,
-       this.tripId = 0, this.url = ''});
-  String get label => jenis == 'peserta_baru'
-      ? 'Peserta Baru'
-      : (jenis == 'pembayaran' ? 'Pembayaran Masuk' : 'Reminder H-5');
+       this.tripId = 0, this.url = '', this.tripDeleted = false,
+       this.participantDeleted = false});
+  String get label => switch (jenis) {
+    'peserta_baru' => 'Peserta Baru', 'pembayaran' => 'Pembayaran Masuk',
+    'reminder_h5' => 'Reminder H-5', 'sos' => 'SOS',
+    'sharelock_started' => 'Sharelock', _ => 'Notifikasi',
+  };
   IconData get ikon => jenis == 'peserta_baru'
       ? CupertinoIcons.person_add_solid
       : (jenis == 'pembayaran'
@@ -1856,6 +1881,8 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
             _peta(raw['data'])['participant_id']),
         tripId: _angka(raw['trip_id'] ?? _peta(raw['data'])['trip_id']),
         url: _teks(raw['url'] ?? _peta(raw['data'])['url']),
+        tripDeleted: raw['trip_deleted'] == true,
+        participantDeleted: raw['participant_deleted'] == true,
       ),
   ];
   // Reminder: days_left/bucket ASLI dari server; saring ulang di klien
@@ -1887,28 +1914,11 @@ void _terapkanSnapshot(Map<String, dynamic> snap) {
   }
   final konten = <KontenLive>[
     for (final raw in _daftar(_peta(snap['konten'])['data']))
-      if (raw is Map) KontenLive(
-        _teks(raw['title']), _teks(raw['platform']), _teks(raw['format']),
-        _teks(raw['status_label']).isEmpty ? _teks(raw['status']) : _teks(raw['status_label']),
-        DateTime.tryParse(_teks(raw['scheduled_at'] ?? raw['posted_at'])),
-        id: _angka(raw['id']), views: _angka(raw['views']),
-        engagement: _angka(raw['engagement']), followerBaru: _angka(raw['new_followers']),
-        caption: _teks(raw['caption']),
-        likes: _angka(raw['likes']), comments: _angka(raw['comments']),
-        shares: _angka(raw['shares']), saves: _angka(raw['saves']),
-        postedAt: DateTime.tryParse(_teks(raw['posted_at'])),
-        scheduledAt: DateTime.tryParse(_teks(raw['scheduled_at'])),
-      ),
+      if (raw is Map) KontenLive.dariApi(_peta(raw)),
   ];
   final ide = <IdeLive>[
     for (final raw in _daftar(_peta(snap['ide'])['data']))
-      if (raw is Map) IdeLive(
-        _teks(raw['title']),
-        _teks(raw['type_label']).isEmpty ? _teks(raw['type']) : _teks(raw['type_label']),
-        _teks(raw['category']),
-        _teks(raw['description']).isNotEmpty ? _teks(raw['description']) : _teks(raw['audio_name']),
-        id: _angka(raw['id']), dipakai: _teks(raw['status']) == 'dipakai',
-      ),
+      if (raw is Map) IdeLive.dariApi(_peta(raw)),
   ];
   // Ketat per role (audit 19 Des M5): bagian di luar role snapshot
   // TIDAK pernah diterapkan walau snapshot/cache kebetulan berisi
@@ -14226,19 +14236,38 @@ class KontenLive {
   String judul, platform, format, status; // Draft|Terjadwal|Terposting
   DateTime? jadwal;
   int views, engagement, followerBaru;
-  String caption;
+  String caption, idea, script, postUrl, notes;
   int likes, comments, shares, saves;
   DateTime? postedAt, scheduledAt;
   KontenLive(this.judul, this.platform, this.format, this.status, this.jadwal,
       {this.id = 0, this.views = 0, this.engagement = 0, this.followerBaru = 0,
        this.caption = '', this.likes = 0, this.comments = 0, this.shares = 0,
-       this.saves = 0, this.postedAt, this.scheduledAt});
+       this.saves = 0, this.postedAt, this.scheduledAt, this.idea = '',
+       this.script = '', this.postUrl = '', this.notes = ''});
+  factory KontenLive.dariApi(Map<String, dynamic> d) => KontenLive(
+    _teks(d['title']), _teks(d['platform']), _teks(d['format']),
+    _teks(d['status_label']).isEmpty ? _teks(d['status']) : _teks(d['status_label']),
+    DateTime.tryParse(_teks(d['scheduled_at'] ?? d['posted_at'])),
+    id: _angka(d['id']), views: _angka(d['views']), engagement: _angka(d['engagement']),
+    followerBaru: _angka(d['new_followers']), caption: _teks(d['caption']),
+    likes: _angka(d['likes']), comments: _angka(d['comments']), shares: _angka(d['shares']),
+    saves: _angka(d['saves']), postedAt: DateTime.tryParse(_teks(d['posted_at'])),
+    scheduledAt: DateTime.tryParse(_teks(d['scheduled_at'])), idea: _teks(d['idea']),
+    script: _teks(d['script']), postUrl: _teks(d['post_url']), notes: _teks(d['notes']));
 }
 class IdeLive {
   int id;
   String judul, jenis, kategori, isi; // Ide|Hook|Audio
   bool dipakai;
-  IdeLive(this.judul, this.jenis, this.kategori, this.isi, {this.id = 0, this.dipakai = false});
+  String audioName, sourceUrl, status;
+  IdeLive(this.judul, this.jenis, this.kategori, this.isi, {this.id = 0,
+    this.dipakai = false, this.audioName = '', this.sourceUrl = '', this.status = 'baru'});
+  factory IdeLive.dariApi(Map<String, dynamic> d) => IdeLive(
+    _teks(d['title']), switch (_teks(d['type']).isEmpty ? _teks(d['type_label']).toLowerCase() : _teks(d['type'])) {
+      'hook' => 'Hook', 'audio' || 'audio trending' => 'Audio', _ => 'Ide'},
+    _teks(d['category']), _teks(d['description']), id: _angka(d['id']),
+    dipakai: d['status'] == 'dipakai', audioName: _teks(d['audio_name']),
+    sourceUrl: _teks(d['source_url']), status: _teks(d['status']).isEmpty ? 'baru' : _teks(d['status']));
 }
 final liveKonten = <KontenLive>[];
 final liveIde = <IdeLive>[];
@@ -14320,6 +14349,38 @@ Future<void> exportCsvMarketing(
   await bagikan(bytes, 'laporan-marketing-$month.csv', 'text/csv');
 }
 
+Future<void> exportLaporanMarketingAman(String month, {required bool csv,
+    required bool Function() masihAktif}) async {
+  if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(month)) {
+    throw const ApiException('Periode laporan tidak valid.');
+  }
+  final tokenAwal = await TokenStore.read();
+  Future<void> cekAkun() async {
+    if (!masihAktif() || tokenAwal.isEmpty || await TokenStore.read() != tokenAwal ||
+        (!hanyaMarketing && !hanyaOwner)) {
+      throw const ApiException('Akun berubah. Unduhan dibatalkan.');
+    }
+  }
+  await cekAkun();
+  if (csv) {
+    await exportCsvMarketing(month, unduh: ApiClient.downloadParitas,
+      bagikan: (data, filename, mime) async {
+        await cekAkun();
+        await bagikanBerkasParitas(data, filename, mime);
+      });
+  } else {
+    final data = await ApiClient.get('/api/marketing/report?month=$month');
+    if (data is! Map || data['month'] != month || data['text'] is! String ||
+        (data['text'] as String).trim().isEmpty) {
+      throw const ApiException('Laporan dari server tidak valid.');
+    }
+    await cekAkun();
+    await bagikanBerkasParitas(
+      buatPdfTeks('LAPORAN DIGITAL MARKETING', (data['text'] as String).split('\n')),
+      'laporan-marketing-$month.pdf', 'application/pdf');
+  }
+}
+
 class MarketingPage extends StatefulWidget {
   final Map<String, dynamic>? hasilCariAwal;
   final String? jenisCariAwal;
@@ -14340,16 +14401,9 @@ class _MarketingPageState extends State<MarketingPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || !hanyaMarketing) return;
       if (widget.jenisCariAwal == 'content') {
-        await _formKonten(KontenLive(_teks(d['title']), _teks(d['platform']), _teks(d['format']),
-          _teks(d['status_label']), DateTime.tryParse(_teks(d['scheduled_at'])), id: _angka(d['id']),
-          views: _angka(d['views']), engagement: _angka(d['engagement']), followerBaru: _angka(d['new_followers']),
-          caption: _teks(d['caption']), likes: _angka(d['likes']), comments: _angka(d['comments']),
-          shares: _angka(d['shares']), saves: _angka(d['saves']),
-          postedAt: DateTime.tryParse(_teks(d['posted_at'])),
-          scheduledAt: DateTime.tryParse(_teks(d['scheduled_at']))));
+        await _formKonten(KontenLive.dariApi(d));
       } else if (widget.jenisCariAwal == 'idea') {
-        await _formIde(IdeLive(_teks(d['title']), _teks(d['type_label']), _teks(d['category']),
-          _teks(d['description']), id: _angka(d['id']), dipakai: d['status'] == 'dipakai'));
+        await _formIde(IdeLive.dariApi(d));
       }
       if (mounted) Navigator.pop(context);
     });
@@ -14402,30 +14456,7 @@ class _MarketingPageState extends State<MarketingPage> {
     final month = _bulan;
     setState(() => _exporting = true);
     try {
-      final tokenAwal = await TokenStore.read();
-      Future<void> cekAkun() async {
-        if (!mounted || tokenAwal.isEmpty || await TokenStore.read() != tokenAwal ||
-            (!hanyaMarketing && !hanyaOwner)) {
-          throw const ApiException('Akun berubah. Unduhan dibatalkan.');
-        }
-      }
-      if (csv) {
-        await exportCsvMarketing(month,
-          unduh: ApiClient.downloadParitas,
-          bagikan: (data, filename, mime) async {
-            await cekAkun();
-            await bagikanBerkasParitas(data, filename, mime);
-          });
-      } else {
-        final data = await ApiClient.get('/api/marketing/report?month=$month');
-        if (data is! Map || data['month'] != month || data['text'] is! String) {
-          throw const ApiException('Laporan dari server tidak valid.');
-        }
-        await cekAkun();
-        await bagikanBerkasParitas(
-          buatPdfTeks('LAPORAN DIGITAL MARKETING', (data['text'] as String).split('\n')),
-          'laporan-marketing-$month.pdf', 'application/pdf');
-      }
+      await exportLaporanMarketingAman(month, csv: csv, masihAktif: () => mounted);
     } catch (e) {
       if (mounted) _info(context, 'Gagal menyiapkan laporan: $e');
     } finally {
@@ -14661,13 +14692,16 @@ class _MarketingPageState extends State<MarketingPage> {
                   style: const TextStyle(color: ink, fontSize: 11, fontWeight: FontWeight.w700))),
           ]),
           Text('${i.kategori}\n${i.isi}', style: sub),
+          if (i.audioName.isNotEmpty) Text('Audio: ${i.audioName}', style: sub),
+          if (i.sourceUrl.isNotEmpty) SelectableText(i.sourceUrl, style: sub),
+          if (i.status == 'arsip') const Text('Diarsipkan', style: sub),
           const SizedBox(height: 10),
           Row(children: [
             _tombolKecilM('Edit', () => _formIde(i)),
             const SizedBox(width: 8),
             _tombolKecilM('Hapus', () => _hapusIde(i), merah: true),
           ]),
-          if (!i.dipakai) ...[
+          if (!i.dipakai && i.status != 'arsip') ...[
             const SizedBox(height: 8),
             SizedBox(width: double.infinity, child: CupertinoButton(
               color: gold, borderRadius: BorderRadius.circular(14),
@@ -14985,6 +15019,10 @@ class _MarketingPageState extends State<MarketingPage> {
   Future<void> _formKonten([KontenLive? k]) async {
     final judul = TextEditingController(text: k?.judul ?? '');
     final caption = TextEditingController(text: k?.caption ?? '');
+    final idea = TextEditingController(text: k?.idea ?? '');
+    final script = TextEditingController(text: k?.script ?? '');
+    final postUrl = TextEditingController(text: k?.postUrl ?? '');
+    final notes = TextEditingController(text: k?.notes ?? '');
     final views = TextEditingController(text: k == null ? '' : '${k.views}');
     final likes = TextEditingController(text: k == null ? '' : '${k.likes}');
     final comments =
@@ -14996,7 +15034,18 @@ class _MarketingPageState extends State<MarketingPage> {
     var platform = k?.platform ?? 'Instagram';
     var format = k?.format ?? 'Reels';
     var status = k?.status ?? 'Draft';
-    DateTime? jadwal = k?.scheduledAt ?? k?.jadwal;
+    // Picker values are wall-clock WIB, regardless of phone timezone.
+    DateTime? jamWib(DateTime? d) {
+      if (d == null) return null;
+      final w = _keWib(d.toIso8601String()) ?? d;
+      return DateTime(w.year, w.month, w.day, w.hour, w.minute);
+    }
+    DateTime? jadwal = jamWib(k?.scheduledAt);
+    DateTime? posted = jamWib(k?.postedAt);
+    bool scheduleChanged = false, postedChanged = false;
+    String? apiWib(DateTime? value) => value == null ? null :
+      DateTime.utc(value.year, value.month, value.day, value.hour, value.minute)
+        .subtract(const Duration(hours: 7)).toIso8601String();
     const platforms = ['Instagram', 'TikTok', 'Facebook', 'YouTube'];
     const formats = ['Reels', 'Carousel', 'Foto', 'Story', 'Video', 'Live'];
     const statuses = ['Draft', 'Terjadwal', 'Terposting'];
@@ -15046,7 +15095,7 @@ class _MarketingPageState extends State<MarketingPage> {
                 const SizedBox(height: 5),
                 GestureDetector(
                   onTap: () async {
-                    var sementara = jadwal ?? DateTime.now();
+                    var sementara = jadwal ?? jamWib(DateTime.now().toUtc())!;
                     final dipilih = await showCupertinoModalPopup<DateTime>(
                       context: ctx,
                       builder: (c2) => Container(
@@ -15081,6 +15130,7 @@ class _MarketingPageState extends State<MarketingPage> {
                     if (dipilih != null) {
                       setSheet(() {
                         jadwal = dipilih;
+                        scheduleChanged = true;
                         if (status == 'Draft') status = 'Terjadwal';
                       });
                     }
@@ -15097,20 +15147,37 @@ class _MarketingPageState extends State<MarketingPage> {
                       const SizedBox(width: 10),
                       Expanded(child: Text(
                           jadwal == null
-                              ? 'Belum dijadwalkan — ketuk untuk atur'
+                              ? 'Belum dijadwalkan — ketuk untuk atur (WIB)'
                               : '${jadwal!.day}/${jadwal!.month}/${jadwal!.year} '
                                   '${jadwal!.hour.toString().padLeft(2, '0')}:'
                                   '${jadwal!.minute.toString().padLeft(2, '0')}',
                           style: const TextStyle(color: ink, fontSize: 14, fontWeight: FontWeight.w700))),
                       if (jadwal != null)
                         GestureDetector(
-                          onTap: () => setSheet(() => jadwal = null),
+                          onTap: () => setSheet(() { jadwal = null; scheduleChanged = true; }),
                           child: const Icon(CupertinoIcons.xmark_circle_fill,
                               color: inkSoft, size: 20)),
                     ]),
                   ),
                 ),
                 const SizedBox(height: 13),
+                if (status == 'Terposting') ...[
+                  TextButton(onPressed: () async {
+                    final now = jamWib(DateTime.now().toUtc())!;
+                    final current = posted ?? now;
+                    final date = await showDatePicker(context: ctx, initialDate: current,
+                      firstDate: DateTime(2000), lastDate: DateTime(2100));
+                    if (date == null || !ctx.mounted) return;
+                    final time = await showTimePicker(context: ctx, initialTime: TimeOfDay.fromDateTime(current));
+                    if (time == null || !ctx.mounted) return;
+                    setSheet(() { posted = DateTime(date.year, date.month, date.day, time.hour, time.minute); postedChanged = true; });
+                  }, child: Text(posted == null ? 'Waktu terposting: sekarang (WIB)' :
+                    'Waktu terposting: ${tanggalIso(posted!)} ${posted!.hour.toString().padLeft(2,'0')}:${posted!.minute.toString().padLeft(2,'0')} WIB')),
+                ],
+                kolomForm('Ide konten', idea, lines: 3),
+                kolomForm('Skrip / hook', script, lines: 4),
+                kolomForm('Link posting', postUrl, placeholder: 'https://…'),
+                kolomForm('Catatan', notes, lines: 3),
                 kolomForm('Caption', caption,
                     placeholder: 'Caption siap posting', lines: 5),
                 const Text('Insight (isi setelah terposting, dari aplikasi platform)',
@@ -15146,9 +15213,12 @@ class _MarketingPageState extends State<MarketingPage> {
       'format': format,
       'status': statusApi(status),
       'caption': caption.text.trim().isEmpty ? null : caption.text.trim(),
-      'scheduled_at': jadwal?.toIso8601String(),
-      if (status == 'Terposting')
-        'posted_at': (k?.postedAt ?? DateTime.now()).toIso8601String(),
+      'idea': idea.text.trim().isEmpty ? null : idea.text.trim(),
+      'script': script.text.trim().isEmpty ? null : script.text.trim(),
+      'post_url': postUrl.text.trim().isEmpty ? null : postUrl.text.trim(),
+      'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
+      'scheduled_at': !scheduleChanged && k?.scheduledAt != null ? k!.scheduledAt!.toIso8601String() : apiWib(jadwal),
+      'posted_at': status == 'Terposting' ? (!postedChanged && k?.postedAt != null ? k!.postedAt!.toIso8601String() : (apiWib(posted) ?? DateTime.now().toUtc().toIso8601String())) : null,
       'views': angkaDari(views.text),
       'likes': angkaDari(likes.text),
       'comments': angkaDari(comments.text),
@@ -15182,6 +15252,11 @@ class _MarketingPageState extends State<MarketingPage> {
     final judul = TextEditingController(text: i?.judul ?? '');
     final kategori = TextEditingController(text: i?.kategori ?? '');
     final isi = TextEditingController(text: i?.isi ?? '');
+    final audio = TextEditingController(text: i?.audioName ?? '');
+    final source = TextEditingController(text: i?.sourceUrl ?? '');
+    var status = i == null ? 'baru' : (i.dipakai ? 'dipakai' : (i.status == 'arsip' ? 'arsip' : 'baru'));
+    const statuses = ['baru', 'dipakai', 'arsip'];
+    const statusLabels = ['Baru', 'Sudah dipakai', 'Arsip'];
     var jenis = i?.jenis ?? 'Ide';
     const jenises = ['Ide', 'Hook', 'Audio'];
     String jenisApi(String j) => j.toLowerCase();
@@ -15211,6 +15286,12 @@ class _MarketingPageState extends State<MarketingPage> {
                 const SizedBox(height: 13),
                 kolomForm('Kategori', kategori, placeholder: 'Contoh: Dufan, Edukasi, Promo'),
                 kolomForm('Isi / keterangan', isi, lines: 3),
+                kolomForm('Nama audio', audio, placeholder: 'Nama audio trending (opsional)'),
+                kolomForm('Link sumber', source, placeholder: 'https://…'),
+                const Text('Status', style: TextStyle(color: ink, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                pilihanChip([for (var n=0; n<statuses.length; n++) (statusLabels[n], statuses[n]==status)],
+                  (idx) => setSheet(() => status = statuses[idx])),
+                const SizedBox(height: 12),
                 tombolUtama(i == null ? 'Simpan Ide' : 'Simpan Perubahan',
                     () => Navigator.pop(ctx, true)),
                 const SizedBox(height: 8),
@@ -15232,7 +15313,9 @@ class _MarketingPageState extends State<MarketingPage> {
       'type': jenisApi(jenis),
       'category': kategori.text.trim().isEmpty ? 'Lainnya' : kategori.text.trim(),
       'description': isi.text.trim().isEmpty ? null : isi.text.trim(),
-      if (i == null) 'status': 'baru',
+      'audio_name': audio.text.trim().isEmpty ? null : audio.text.trim(),
+      'source_url': source.text.trim().isEmpty ? null : source.text.trim(),
+      'status': status,
     };
     final lingkupIdem = 'ide-simpan-${i?.id ?? 0}';
     final kunciIdem = kunciIdempotencyStabil(lingkupIdem, body);
@@ -15397,6 +15480,30 @@ class _MarketingPageState extends State<MarketingPage> {
 // ---------- Notifikasi admin: peserta baru, pembayaran, reminder H-5 ----------
 // Data asli dari GET /api/notifications. Push HP saat aplikasi tertutup
 // butuh FCM/APNs.
+Future<void> bukaTujuanNotifikasi(BuildContext context, {required String type,
+    required int tripId, required int participantId, required String title,
+    bool tripDeleted = false, bool participantDeleted = false}) async {
+  final target = tujuanNotifikasiNative(role: peranPengguna, type: type,
+    tripId: tripId, participantId: participantId, tripDeleted: tripDeleted,
+    participantDeleted: participantDeleted);
+  final Widget? page = switch (target) {
+    'pantau' => PantauPage(api: apiParitas()),
+    'sharelock' => halamanSharelock(),
+    'reminder' => hanyaOwner ? const OwnerOperationalReadPage(module: 'reminder')
+      : const Scaffold(body: ReminderPage()),
+    'participant' => _DetailCariPage(hit: (kind: 'participant', id: participantId,
+      grup: 'Peserta', judul: title, ket: '')),
+    'trip' => _DetailCariPage(hit: (kind: 'trip', id: tripId,
+      grup: 'Trip', judul: title, ket: '')),
+    _ => null,
+  };
+  if (page == null) {
+    _info(context, tripDeleted ? 'Trip notifikasi sudah dihapus.' : 'Tujuan notifikasi tidak tersedia.');
+    return;
+  }
+  await Navigator.push(context, CupertinoPageRoute(builder: (_) => page));
+}
+
 class NotifikasiPage extends StatefulWidget {
   const NotifikasiPage({super.key});
   @override
@@ -15405,11 +15512,9 @@ class NotifikasiPage extends StatefulWidget {
 class _NotifikasiPageState extends State<NotifikasiPage> {
   Future<void> _bukaNotifikasi(NotifikasiAdmin n) async {
     await jagaSekali('notif-buka-${n.id}', () async {
-      // Tandai dibaca (lokal dulu, server menyusul; gagal tandai tidak
-      // menghalangi membuka tujuan).
+      // Tandai dibaca setelah server mengonfirmasi; gagal menandai tidak
+      // menghalangi membuka tujuan.
       if (!n.dibaca) {
-        n.dibaca = true;
-        if (mounted) setState(() {});
         try {
           final kunciIdem = kunciIdempotencyStabil(
               'notif-read-${n.id}', 'read');
@@ -15417,35 +15522,16 @@ class _NotifikasiPageState extends State<NotifikasiPage> {
               {'idempotency_key': kunciIdem},
               idempotencyKey: kunciIdem);
           lupakanKunciIdempotency('notif-read-${n.id}', 'read');
-        } catch (_) {}
+          n.dibaca = true;
+          if (mounted) setState(() {});
+        } catch (_) {
+          if (mounted) _info(context, 'Notifikasi belum berhasil ditandai dibaca.');
+        }
       }
       if (!mounted) return;
-      final peserta = livePeserta.where((e) => e.id == n.participantId).firstOrNull;
-      final trip = liveTrips.where((e) => e.id == n.tripId).firstOrNull ??
-          (peserta == null
-              ? null
-              : liveTrips.where((e) => e.id == peserta.tripId).firstOrNull);
-      Widget tujuan;
-      if (n.jenis == 'pembayaran') {
-        tujuan = const InvoiceDashboardPage();
-      } else if (n.jenis == 'reminder_h5') {
-        tujuan = const Scaffold(body: ReminderPage());
-      } else if (trip != null && n.jenis.contains('kursi')) {
-        tujuan = DenahPage(trip: trip, pilihUntuk: peserta);
-      } else if (peserta != null || n.jenis == 'peserta_baru') {
-        tujuan = const Scaffold(body: ManifestPage());
-      } else if (trip != null) {
-        tujuan = DenahPage(trip: trip);
-      } else if (n.url.isNotEmpty) {
-        if (!await bukaLinkEksternal(n.url) && mounted) {
-          _info(context, 'Tidak bisa membuka link notifikasi ini.');
-        }
-        return;
-      } else {
-        tujuan = const Scaffold(body: ManifestPage());
-      }
-      await Navigator.push(
-          context, CupertinoPageRoute(builder: (_) => tujuan));
+      await bukaTujuanNotifikasi(context, type: n.jenis, tripId: n.tripId,
+        participantId: n.participantId, title: n.judul, tripDeleted: n.tripDeleted,
+        participantDeleted: n.participantDeleted);
       if (mounted) setState(() {});
     });
   }
@@ -15743,6 +15829,48 @@ class _PencarianGlobalPageState extends State<PencarianGlobalPage> {
 
 /// Real exact-record native detail, reauthorized at open. Never opens URLs
 /// supplied by search results or substitutes a similarly named cached item.
+class TombolCetakKeuangan extends StatefulWidget {
+  final String module;
+  final int id;
+  const TombolCetakKeuangan({super.key, required this.module, required this.id});
+  @override
+  State<TombolCetakKeuangan> createState() => _TombolCetakKeuanganState();
+}
+
+String? jalurCetakKeuangan(String module, int id) {
+  if (id <= 0) return null;
+  return switch (module) {
+    'participant-invoice' => '/api/participants/$id/invoice/print',
+    'manual-invoice' => '/api/manual-invoices/$id/print',
+    'estimates' => '/api/estimates/$id/print',
+    'purchase_orders' => '/api/purchase-orders/$id/print',
+    'receipts' => '/api/receipts/$id/print', _ => null,
+  };
+}
+
+class _TombolCetakKeuanganState extends State<TombolCetakKeuangan> {
+  bool _busy = false;
+  Future<void> _cetak() async {
+    final path = jalurCetakKeuangan(widget.module, widget.id);
+    if (_busy || path == null || (!hanyaOwner && !hanyaOperasional)) return;
+    setState(() => _busy = true);
+    try {
+      await cetakDokumenParitas(path, '${widget.module}-${widget.id}');
+    } catch (e) {
+      if (mounted) _info(context, 'Dokumen belum dapat dicetak: $e');
+    } finally { if (mounted) setState(() => _busy = false); }
+  }
+  @override
+  Widget build(BuildContext context) {
+    if ((!hanyaOwner && !hanyaOperasional) || jalurCetakKeuangan(widget.module, widget.id) == null) {
+      return const SizedBox.shrink();
+    }
+    return OutlinedButton.icon(onPressed: _busy ? null : _cetak,
+      icon: const Icon(CupertinoIcons.printer),
+      label: Text(_busy ? 'Menyiapkan dokumen…' : 'Cetak / Simpan PDF'));
+  }
+}
+
 class _DetailCariPage extends StatefulWidget {
   final HasilCariServer hit;
   const _DetailCariPage({required this.hit});
@@ -15818,6 +15946,7 @@ class _DetailCariPageState extends State<_DetailCariPage> {
         _baris('Dibayar bersih', rp(p.dibayar)), _baris('Sisa', rp(p.sisaBayar)),
         _baris('Nomor invoice', p.invoiceNumber), _baris('Kursi', d['seat_numbers']),
         if (p.invoiceText.isNotEmpty) _baris('Invoice', p.invoiceText),
+        if (p.invoiceNumber.isNotEmpty) TombolCetakKeuangan(module: 'participant-invoice', id: p.id),
         for (final pay in p.pembayaran)
           _baris('Pembayaran ${pay.tanggal}', '${rp(pay.jumlah)} • ${pay.metode} • ${pay.catatan}'),
         for (final n in p.catatan) _baris(n.penting ? 'Catatan penting' : 'Catatan', n.isi),
@@ -15834,6 +15963,7 @@ class _DetailCariPageState extends State<_DetailCariPage> {
           discountPercent: inv.discountPercent, discountAmount: inv.discountAmount,
           taxPercent: inv.taxPercent, taxAmount: inv.taxAmount, notes: inv.notes,
           issuedBy: inv.issuedBy, signerName: inv.signerName, signatureUrl: inv.signatureUrl),
+        TombolCetakKeuangan(module: 'manual-invoice', id: inv.id),
         if (hanyaOperasional) tombolUtama('Edit Invoice', () => _edit(InvoiceAdvanceFormPage(invoice: inv))),
       ];
     }
@@ -16149,6 +16279,19 @@ class OwnerReadPage extends StatefulWidget {
 class _OwnerReadPageState extends State<OwnerReadPage> {
   int _page = 1;
   String _month = tanggalIso(hariIniWib()).substring(0,7);
+  bool _exporting = false;
+  Future<void> _export(bool csv) async {
+    if (!hanyaOwner || _exporting) return;
+    final month = _month;
+    setState(() => _exporting = true);
+    try {
+      await exportLaporanMarketingAman(month, csv: csv, masihAktif: () => mounted && hanyaOwner);
+    } catch (e) {
+      if (mounted) _info(context, 'Gagal menyiapkan laporan: $e');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
   late Future<dynamic> _data = _load();
   String get _title => switch (widget.module) {
     'participants' => 'Peserta Trip', 'invoices' => 'Invoice Lanjutan',
@@ -16258,6 +16401,13 @@ class _OwnerReadPageState extends State<OwnerReadPage> {
             Text(_teks(r['month_label']),style:cardTitle),
             SelectableText(_teks(r['text']).isEmpty ? 'Laporan belum tersedia.' : _teks(r['text']),style:sub),
           ])),
+          if (r['month'] == _month && r['text'] is String && _teks(r['text']).trim().isNotEmpty) ...[
+            Wrap(spacing: 8, children: [
+              OutlinedButton(onPressed: _exporting ? null : () => _export(true), child: const Text('Export CSV')),
+              OutlinedButton(onPressed: _exporting ? null : () => _export(false), child: const Text('Export PDF')),
+            ]),
+            if (_exporting) const LinearProgressIndicator(),
+          ],
           if (r['text'] is String) TextButton(onPressed:() async {
             await Clipboard.setData(ClipboardData(text:r['text'] as String));
             if(mounted) _info(context,'Teks laporan disalin.');
@@ -16298,6 +16448,17 @@ class _OwnerReadPageState extends State<OwnerReadPage> {
 
 /// Owner can see only a saved seat layout. Server supplies row geometry
 /// and occupant data, and the GET never constructs a map or rotates its link.
+String? linkDenahPublikAman(Map<String, dynamic> data) {
+  if (data['share_expired'] == true) return null;
+  final raw = _teks(data['url'] ?? data['share_url']);
+  final uri = Uri.tryParse(raw);
+  if (uri == null || uri.scheme != 'https' || uri.host != Uri.parse(ApiClient.defaultBaseUrl).host ||
+      uri.userInfo.isNotEmpty || uri.hasPort || uri.pathSegments.length != 2 ||
+      uri.pathSegments.first != 'denah' || uri.pathSegments.last.isEmpty ||
+      uri.hasQuery || uri.hasFragment) return null;
+  return raw;
+}
+
 class OwnerSeatMapPage extends StatefulWidget {
   final int tripId;
   final String title;
@@ -16312,6 +16473,36 @@ class _OwnerSeatMapPageState extends State<OwnerSeatMapPage> {
     return (widget.get ?? ApiClient.get)('/api/trips/${widget.tripId}/seat-map');
   }
   late Future<dynamic> _data = _load();
+  bool _checkingLink = false;
+  Future<void> _lihatLink() async {
+    if (!hanyaOwner || _checkingLink) return;
+    final username = usernamePengguna;
+    setState(() => _checkingLink = true);
+    try {
+      final r = await (widget.get ?? ApiClient.get)('/api/trips/${widget.tripId}/seat-map/share-link');
+      if (!mounted || !hanyaOwner || usernamePengguna != username) return;
+      final link = linkDenahPublikAman(_peta(_peta(r)['data']));
+      if (link == null) {
+        _info(context, 'Link denah tidak aktif. Hanya Admin yang dapat membuat link baru.');
+      } else {
+        await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+          title: const Text('Link denah publik'),
+          content: SelectableText(link),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Tutup')),
+            TextButton(onPressed: () async {
+              if (!hanyaOwner || usernamePengguna != username) return;
+              await Clipboard.setData(ClipboardData(text: link));
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (mounted) _info(context, 'Link denah disalin.');
+            }, child: const Text('Salin link'))],
+        ));
+      }
+    } catch (e) {
+      if (mounted) _info(context, 'Link denah belum dapat dimuat. Coba lagi.');
+    } finally {
+      if (mounted) setState(() => _checkingLink = false);
+    }
+  }
   @override
   Widget build(BuildContext context)=>halamanTurunan(context,'Denah Duduk',widget.title,
     FutureBuilder<dynamic>(future:_data,builder:(context,snap){
@@ -16367,7 +16558,9 @@ class _OwnerSeatMapPageState extends State<OwnerSeatMapPage> {
           const SizedBox(height:12),Text('Fasilitas bus',style:cardTitle),
           for(final item in _daftar(d['facilities'])) Text('• ${_teks(item)}',style:sub),
         ],
-        const SizedBox(height:10),TextButton(onPressed:()=>setState((){_data=_load();}),child:const Text('Muat ulang')),
+        const SizedBox(height:10),
+        TextButton(onPressed: _checkingLink ? null : _lihatLink, child: const Text('Lihat link denah publik')),
+        TextButton(onPressed:()=>setState((){_data=_load();}),child:const Text('Muat ulang')),
       ]);
     }));
 }
@@ -16428,6 +16621,14 @@ class _OwnerOperationalReadPageState extends State<OwnerOperationalReadPage> {
                 Text('Sisa: ${rp(_angka(e['balance']))}',style:cardTitle),
                 TextButton(onPressed:()=>_participant(_angka(_peta(e['participant'])['id']),_teks(_peta(e['participant'])['name'])),
                   child:const Text('Lihat detail peserta')),
+                if (_teks(e['billing_link']).isNotEmpty)
+                  TextButton(onPressed: () async {
+                    if (!hanyaOwner) return;
+                    final link = _teks(e['billing_link']);
+                    final host = Uri.tryParse(link)?.host;
+                    final ok = const {'wa.me','api.whatsapp.com'}.contains(host) && await bukaLinkEksternal(link);
+                    if (!ok && mounted) _info(context, 'Tidak bisa membuka WhatsApp.');
+                  }, child: const Text('Buka tagihan di WhatsApp')),
               ]),
         ],
         if(widget.module=='history') ...[
@@ -16617,6 +16818,8 @@ class _OwnerDocumentsPageState extends State<OwnerDocumentsPage> {
                 line('${m['type']} • ${_teks(m['created_at'])}',
                   '${m['qty']} • stok setelah ${m['stock_after']} • ${_teks(m['note'])}'),
             ],
+            if (const {'estimates','purchase_orders','receipts'}.contains(widget.module))
+              TombolCetakKeuangan(module: widget.module, id: _angka(data['id'])),
             for(final key in ['estimate_text','po_text','receipt_text'])
               if(_teks(data[key]).isNotEmpty) ...[
                 line('Teks dokumen',data[key]),
@@ -16669,7 +16872,17 @@ class _OwnerDocumentsPageState extends State<OwnerDocumentsPage> {
             Text(_name(d),style:cardTitle),Text(_subtitle(d),style:sub),
             if(widget.module=='notifications') ...[
               Text(d['is_unread']==true?'Belum dibaca':'Sudah dibaca',style:sub),
-              if(d['is_unread']==true && (hanyaOwner || d['type']=='sos'))
+              if (tujuanNotifikasiNative(role: peranPengguna, type: _teks(d['type']),
+                  tripId: _angka(d['trip_id']), participantId: _angka(d['participant_id']),
+                  tripDeleted: d['trip_deleted']==true, participantDeleted: d['participant_deleted']==true) != null)
+                TextButton(onPressed: _marking ? null : () async {
+                  if(d['is_unread']==true) await _markRead(_angka(d['id']));
+                  if (!mounted || !_boleh) return;
+                  await bukaTujuanNotifikasi(context, type:_teks(d['type']), tripId:_angka(d['trip_id']),
+                    participantId:_angka(d['participant_id']), title:_teks(d['title']),
+                    tripDeleted:d['trip_deleted']==true, participantDeleted:d['participant_deleted']==true);
+                }, child: const Text('Buka tujuan')),
+              if(d['is_unread']==true && (hanyaOwner || const {'sos','sharelock_started'}.contains(d['type'])))
                 TextButton(onPressed:_marking?null:()=>_markRead(_angka(d['id'])),child:const Text('Tandai dibaca')),
             ],
             if(widget.module!='trash') TextButton(onPressed:()=>_open(d),child:const Text('Lihat detail')),

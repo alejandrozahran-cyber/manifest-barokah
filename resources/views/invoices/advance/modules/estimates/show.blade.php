@@ -1,18 +1,18 @@
-@extends('layouts.app')
+@extends(($nativePrint ?? false) ? 'layouts.native-financial-print' : 'layouts.app')
 @section('title', 'Estimate '.$estimate->estimate_no)
 @section('content')
 @php
     use App\Support\Rupiah;
     $expired = $estimate->status === 'open' && $estimate->isExpired();
     $signerName = $estimate->signer_name ?: ($estimate->signerProfile?->name ?? $estimate->issued_by);
-    $signatureUrl = $estimate->signer_name ? null : $estimate->signerProfile?->signatureUrl();
+    $signatureUrl = ($nativePrint ?? false) ? $nativeSignatureUri : ($estimate->signer_name ? null : $estimate->signerProfile?->signatureUrl());
 @endphp
 <span class="eyebrow no-print">Keuangan • Advance • Estimates</span>
 <h1 class="no-print" style="margin-bottom:4px">{{ $estimate->client_name }}</h1>
 <p class="muted no-print" style="margin-top:0">{{ $estimate->estimate_no }} • {{ $estimate->estimate_date->translatedFormat('d F Y') }}@if ($estimate->expiry_date) • berlaku sampai {{ $estimate->expiry_date->translatedFormat('d F Y') }}@endif</p>
 <div class="card">
     <div class="doc-kop">
-        <div><img src="{{ asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90" onerror="this.style.display='none'">
+        <div><img src="{{ $nativeLogoUri ?? asset('images/logo-barokah-invoice.jpg') }}" alt="Barokah Tour Indonesia" width="280" height="90" @unless ($nativePrint ?? false) onerror="this.style.display='none'" @endunless>
         <div class="muted">Barokah Tour Indonesia</div></div>
         <div class="doc-title">ESTIMATE<br><span class="muted" style="font-size:13px;letter-spacing:0">{{ $estimate->estimate_no }}</span></div>
     </div>
@@ -35,11 +35,13 @@
     @if ($estimate->notes)<p class="muted">Catatan: {{ $estimate->notes }}</p>@endif
     <p class="muted">Syarat dan ketentuan: harga penawaran berlaku{{ $estimate->expiry_date ? ' sampai '.$estimate->expiry_date->translatedFormat('d F Y') : ' sesuai kesepakatan' }}; invoice diterbitkan setelah penawaran disetujui.</p>
     <div class="doc-sign">
-        @if ($signatureUrl)<img src="{{ $signatureUrl }}" alt="Tanda tangan {{ $signerName }}" data-signature-img data-fallback-text="(gambar TTD gagal dimuat)" onerror="window.__sigRetry&&window.__sigRetry(this)">
+        @if ($signatureUrl)<img src="{{ $signatureUrl }}" alt="Tanda tangan {{ $signerName }}" data-signature-img data-fallback-text="(gambar TTD gagal dimuat)" @unless ($nativePrint ?? false) onerror="window.__sigRetry&&window.__sigRetry(this)" @endunless>
         @else<div class="sign-space"></div>@endif
+        @if ($nativeSignatureMissing ?? false)<p class="muted">Gambar tanda tangan belum tersedia.</p>@endif
         <div class="sign-name">{{ $signerName ?: 'Barokah Tour Indonesia' }}</div>
         @if ($estimate->issued_by)<div class="muted">Dibuat oleh: {{ $estimate->issued_by }}</div>@endif
     </div>
+    @unless ($nativePrint ?? false)
     <div class="row no-print" style="margin-top:14px">
         <button class="btn yellow" onclick="window.print()"
             @if ($expired || $estimate->status === 'closed') data-confirm-link="Estimate ini {{ $expired ? 'sudah kedaluwarsa' : 'statusnya Closed' }} (label status tampil di cetakan). Tetap cetak / simpan PDF?" @endif>Cetak / Simpan PDF</button>
@@ -57,5 +59,6 @@
             @endif
         @endif
     </div>
+    @endunless
 </div>
 @endsection

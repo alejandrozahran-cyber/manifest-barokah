@@ -85,6 +85,15 @@ jobs:
           REQUIRE_RELEASE_SIGNING: 'false'
         run: flutter build apk --release
 
+      - name: Verifikasi suara dan aset notifikasi di APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          python3 tool/verify_notification_assets.py build/app/outputs/flutter-apk/app-release.apk \
+            --aapt2 "$sdk/build-tools/37.0.0/aapt2"
+
       - name: Uji verifier APK dengan debug key CI (bukan signing produksi)
         shell: bash
         run: |
@@ -203,6 +212,15 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: flutter build apk --release
+
+      - name: Verifikasi suara dan aset notifikasi di APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          python3 tool/verify_notification_assets.py build/app/outputs/flutter-apk/app-release.apk \
+            --aapt2 "$sdk/build-tools/37.0.0/aapt2"
 
       - name: Verifikasi tanda tangan APK dan fingerprint
         env:

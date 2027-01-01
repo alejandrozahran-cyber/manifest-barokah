@@ -95,7 +95,7 @@ class AdminNotification extends Model
                 return $query->whereRaw('1 = 0');
             }
             // Marketing (Zahran) ikut memantau lapangan, tapi
-            // hanya notifikasi SOS miliknya sendiri; notifikasi
+            // hanya notifikasi SOS/Sharelock miliknya sendiri; notifikasi
             // operasional (peserta/pembayaran/reminder, termasuk
             // baris legacy tanpa pemilik) tetap tertutup.
             if ($penerima !== null && $penerima->isMarketing()) {

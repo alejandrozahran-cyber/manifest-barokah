@@ -25,13 +25,9 @@ class NotificationController extends Controller
     /** Klik notifikasi: tandai sudah dibaca lalu buka tujuannya. */
     public function open(Request $request, AdminNotification $notification): RedirectResponse
     {
-        // Marketing hanya membuka SOS miliknya sendiri; baris
-        // legacy tanpa pemilik tetap khusus operasional/owner.
-        abort_unless($request->user()?->isMarketing()
-            ? ($notification->user_id === $request->user()?->id
-                && $notification->type === 'sos')
-            : ($notification->user_id === null
-                || $notification->user_id === $request->user()?->id), 404);
+        // Terapkan scope penerima dan jenis yang sama dengan daftar notifikasi.
+        abort_unless(AdminNotification::forUser($request->user()->id)
+            ->whereKey($notification->id)->exists(), 404);
         $notification->markRead();
         if ($notification->tripIsDeleted()) {
             return redirect()->route('notifications.index')
@@ -43,11 +39,8 @@ class NotificationController extends Controller
 
     public function markRead(Request $request, AdminNotification $notification): RedirectResponse
     {
-        abort_unless($request->user()?->isMarketing()
-            ? ($notification->user_id === $request->user()?->id
-                && $notification->type === 'sos')
-            : ($notification->user_id === null
-                || $notification->user_id === $request->user()?->id), 404);
+        abort_unless(AdminNotification::forUser($request->user()->id)
+            ->whereKey($notification->id)->exists(), 404);
         $notification->markRead();
 
         return back()->with('success', 'Notifikasi ditandai sudah dibaca.');

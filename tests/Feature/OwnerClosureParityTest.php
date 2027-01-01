@@ -65,6 +65,24 @@ class OwnerClosureParityTest extends TestCase
         $this->assertDatabaseCount('invoice_settings', 0);
     }
 
+    public function test_marketing_can_open_and_read_own_sharelock_but_not_other_accounts(): void
+    {
+        $marketing = User::factory()->marketing()->create();
+        $other = User::factory()->marketing()->create();
+        $mine = AdminNotification::create(['user_id' => $marketing->id, 'type' => 'sharelock_started', 'title' => 'Lokasi Uji', 'body' => 'Uji', 'url' => route('sharelock.index')]);
+        $theirs = AdminNotification::create(['user_id' => $other->id, 'type' => 'sharelock_started', 'title' => 'Lain', 'body' => 'Uji']);
+        $headers = $this->headers($marketing);
+        $this->getJson('/api/notifications', $headers)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $mine->id);
+        $this->postJson('/api/notifications/'.$mine->id.'/read', [], $headers)->assertOk();
+        $this->assertNotNull($mine->fresh()->read_at);
+        $this->postJson('/api/notifications/'.$theirs->id.'/read', [], $headers)->assertNotFound();
+        $mine->update(['read_at' => null]);
+        $this->actingAs($marketing)->get(route('notifications.open', $mine))->assertRedirect(route('sharelock.index'));
+        $this->assertNotNull($mine->fresh()->read_at);
+        $this->actingAs($marketing)->get(route('notifications.open', $theirs))->assertNotFound();
+        $this->assertNull($theirs->fresh()->read_at);
+    }
+
     public function test_notification_mark_read_scope_matches_web_and_never_replays_other_role_data(): void
     {
         $owner = User::factory()->owner()->create();
