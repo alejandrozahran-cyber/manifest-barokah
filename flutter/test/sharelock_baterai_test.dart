@@ -46,6 +46,16 @@ bool boleh({
     );
 
 void main() {
+  test('timestamp Sharelock adalah epoch milidetik, bukan ISO-8601', () {
+    final sekarang = DateTime.utc(2027, 1, 1, 12, 0, 0, 123);
+    final segar = sekarang.subtract(const Duration(seconds: 5));
+    final basi = sekarang.subtract(const Duration(seconds: 30));
+    expect(sharelockClientTimestampMs(segar, sekarang),
+        segar.millisecondsSinceEpoch);
+    expect(sharelockClientTimestampMs(basi, sekarang),
+        sekarang.millisecondsSinceEpoch);
+  });
+
   group('tentukanModeKirim', () {
     test('bergerak (kecepatan >=1 m/s) selalu live', () {
       expect(mode(kecepatan: 1, durasiDiam: const Duration(minutes: 10)),

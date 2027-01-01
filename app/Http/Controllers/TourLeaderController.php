@@ -250,6 +250,29 @@ class TourLeaderController extends Controller
      */
     private function handleSharelock(Request $request, ?int $tripId): JsonResponse
     {
+        // Kompatibilitas APK lama: Flutter sebelumnya mengirim ISO-8601
+        // UTC dengan 3 atau 6 digit pecahan detik, bukan epoch milidetik.
+        // Normalisasi format persis itu; input lain tetap divalidasi integer.
+        $timestamp = $request->input('client_timestamp');
+        if (is_string($timestamp) && preg_match(
+            '/\\A(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2})\\.(\\d{3}(?:\\d{3})?)Z\\z/',
+            $timestamp, $match
+        ) === 1) {
+            $parsed = \DateTimeImmutable::createFromFormat(
+                '!Y-m-d\\TH:i:s.u\\Z',
+                $match[1].'.'.str_pad($match[2], 6, '0').'Z',
+                new \DateTimeZone('UTC')
+            );
+            // DateTime bisa menormalkan tanggal tidak sah (mis. 30 Feb).
+            // Tolak warning/error agar tidak mengubah input yang tidak valid.
+            if ($parsed !== false && \DateTimeImmutable::getLastErrors() === false) {
+                $request->merge([
+                    'client_timestamp' => $parsed->getTimestamp() * 1000
+                        + (int) $parsed->format('v'),
+                ]);
+            }
+        }
+
         $data = $request->validate([
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
