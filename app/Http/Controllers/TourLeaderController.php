@@ -24,6 +24,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -150,12 +151,13 @@ class TourLeaderController extends Controller
 
     public function stopOwnSharing(Request $request): JsonResponse
     {
-        TourLeaderLocation::where('user_id', $request->user()->id)
-            ->update(['sharing' => false, 'sharing_until' => null,
-                'sharing_started_at' => null,
-                'sharing_duration_minutes' => null]);
+        $data = $request->validate(['session_id' => ['nullable', 'uuid']]);
+        $stopped = TourLeaderLocation::stopForUser($request->user()->id, $data['session_id'] ?? null);
 
-        return response()->json(['ok' => true, 'sharing' => false]);
+        return response()->json($stopped
+            ? ['ok' => true, 'sharing' => false]
+            : ['ok' => false, 'message' => 'Sesi sudah diganti oleh perangkat lain. Muat status terbaru.'],
+            $stopped ? 200 : 409);
     }
 
     public function stopSharing(Request $request, Trip $trip): JsonResponse
@@ -195,40 +197,47 @@ class TourLeaderController extends Controller
             'duration_minutes' => ['required', 'integer',
                 Rule::in(TourLeaderLocation::DURATION_OPTIONS)],
             'extend_mode' => ['nullable', Rule::in(['set', 'add'])],
-        ]);
-        $location = TourLeaderLocation::where('user_id', $request->user()->id)
-            ->where('sharing', true)
-            ->where(fn ($q) => $q->whereNull('sharing_until')
-                ->orWhere('sharing_until', '>', now()))
-            ->latest('recorded_at')->first();
-        if (! $location) {
-            return response()->json(['ok' => false, 'expired' => true,
-                'message' => 'Sharelock belum aktif atau sudah berhenti. '
-                    .'Bagikan lokasi langsung lagi untuk memulai sesi baru.'], 422);
-        }
-        $minutes = (int) $data['duration_minutes'];
-        $base = ($data['extend_mode'] ?? 'set') === 'add'
-            && $location->sharing_until?->isFuture()
-            ? $location->sharing_until : now();
-        $until = $base->copy()->addMinutes($minutes);
-        $maxUntil = now()->addMinutes(TourLeaderLocation::MAX_MINUTES);
-        if ($until->gt($maxUntil)) {
-            $until = $maxUntil;
-        }
-        $location->update([
-            'sharing_until' => $until,
-            'sharing_duration_minutes' => $minutes,
+            'session_id' => ['nullable', 'uuid'],
         ]);
 
-        return response()->json($this->sharelockSessionPayload($location->fresh()));
+        return DB::transaction(function () use ($request, $data) {
+            TourLeaderLocation::lockUser($request->user()->id);
+            $location = TourLeaderLocation::where('user_id', $request->user()->id)
+                ->where('sharing', true)
+                ->where(fn ($q) => $q->whereNull('sharing_until')
+                    ->orWhere('sharing_until', '>', now()))
+                ->latest('recorded_at')->first();
+            if (! $location || (isset($data['session_id']) && $location->session_id !== $data['session_id'])) {
+                return response()->json(['ok' => false, 'expired' => true,
+                    'message' => 'Sharelock belum aktif atau sudah berhenti. '
+                        .'Bagikan lokasi langsung lagi untuk memulai sesi baru.'], 422);
+            }
+            $minutes = (int) $data['duration_minutes'];
+            $base = ($data['extend_mode'] ?? 'set') === 'add'
+                && $location->sharing_until?->isFuture()
+                ? $location->sharing_until : now();
+            $until = $base->copy()->addMinutes($minutes);
+            $maxUntil = now()->addMinutes(TourLeaderLocation::MAX_MINUTES);
+            if ($until->gt($maxUntil)) {
+                $until = $maxUntil;
+            }
+            $location->update([
+                'sharing_until' => $until,
+                'sharing_duration_minutes' => $minutes,
+            ]);
+
+            return response()->json($this->sharelockSessionPayload($location->fresh()));
+        }, 3);
     }
 
     /** Payload sesi sharelock sendiri untuk web + API. */
-    private function sharelockSessionPayload(TourLeaderLocation $location): array
+    private function sharelockSessionPayload(TourLeaderLocation $location, bool $positionAccepted = true): array
     {
         return [
             'ok' => true,
             'sharing' => $location->isSharingActive(),
+            'session_id' => $location->session_id,
+            'position_accepted' => $positionAccepted,
             'accuracy' => $location->accuracy,
             'inaccurate' => $location->isInaccurate(),
             'client_mode' => $location->client_mode,
@@ -241,7 +250,7 @@ class TourLeaderController extends Controller
             'remaining_seconds' => $location->remainingSeconds(),
             'remaining_label' => $location->remainingLabel(),
             'report_id' => $location->report_id,
-        ];
+        ] + $location->locationMetadata();
     }
 
     /**
@@ -286,6 +295,7 @@ class TourLeaderController extends Controller
                 'between:0,4102444800000'],
             'client_mode' => ['nullable', Rule::in(['live', 'hemat'])],
             'start' => ['nullable', 'boolean'],
+            'session_id' => ['nullable', 'uuid'],
             // Durasi ala WhatsApp: 15/60/480 menit, atau
             // 4320 = Sampai saya matikan (maksimal 3 hari).
             'duration_minutes' => ['nullable', 'integer',
@@ -302,111 +312,133 @@ class TourLeaderController extends Controller
             abort_unless($report && $report->user_id === $request->user()->id,
                 403, 'Laporan itu bukan laporanmu.');
         }
-        $clientRecordedAt = null;
-        if (! empty($data['client_timestamp'])) {
-            $clientAt = Carbon::createFromTimestampMs(
-                (int) $data['client_timestamp'], config('app.timezone'));
-            if ($clientAt->lte(now()->addMinutes(5))
-                && $clientAt->gte(now()->subDays(7))) {
-                $clientRecordedAt = $clientAt;
+        $userId = $request->user()->id;
+        [$response, $notice] = DB::transaction(function () use ($request, $data, $tripId, $userId) {
+            TourLeaderLocation::lockUser($userId);
+            $now = now();
+            $clientMs = $data['client_timestamp'] ?? null;
+            $clientMs = $clientMs !== null ? (int) $clientMs : null;
+            $clientAt = $clientMs !== null ? Carbon::createFromTimestampMs($clientMs, config('app.timezone')) : null;
+            $fresh = $clientAt === null || ($clientAt->gte($now->copy()->subSeconds(TourLeaderLocation::MAX_FIX_AGE_SECONDS))
+                && $clientAt->lte($now->copy()->addSeconds(TourLeaderLocation::MAX_FUTURE_SKEW_SECONDS)));
+            // Clamp small clock skew. It cannot make a location live for longer.
+            $clientRecordedAt = $clientAt?->gt($now) ? $now : $clientAt;
+            $location = TourLeaderLocation::where('user_id', $userId)
+                ->when($tripId === null, fn ($q) => $q->whereNull('trip_id'), fn ($q) => $q->where('trip_id', $tripId))
+                ->orderByDesc('recorded_at')->orderByDesc('id')->first()
+                ?? new TourLeaderLocation(['user_id' => $userId, 'trip_id' => $tripId]);
+            $wasActive = $location->exists && $location->isSharingActive();
+            $sosActive = $this->hasActiveSos($userId);
+            $isStart = $request->boolean('start');
+            $sessionId = $data['session_id'] ?? null;
+            $stopMarker = DB::table('users')->where('id', $userId)->first(['sharelock_stopped_at_ms', 'sharelock_stopped_session_id']);
+            $lastStop = max((int) $stopMarker->sharelock_stopped_at_ms,
+                (int) TourLeaderLocation::where('user_id', $userId)->max('stopped_at_ms'));
+            $latestClientMs = max(
+                (int) TourLeaderLocation::where('user_id', $userId)->max('client_timestamp_ms'),
+                (int) ($location->client_timestamp_ms ?? $location->client_recorded_at?->getTimestampMs())
+            );
+            $outOfOrder = $clientMs !== null && $latestClientMs > 0 && $clientMs < $latestClientMs;
+            $sameFixChanged = $clientMs !== null && $location->client_timestamp_ms === $clientMs
+                && ((float) $location->latitude !== (float) $data['latitude'] || (float) $location->longitude !== (float) $data['longitude']);
+            $preStop = $clientMs !== null && $lastStop > 0 && $clientMs <= $lastStop;
+            // Explicit stop clears sharing even while SOS is active. A delayed
+            // heartbeat must not start again. Only an already-sharing expired
+            // session may continue under SOS; fresh user start remains possible.
+            $canContinueSos = $sosActive && $location->exists && $location->sharing;
+            $wrongSession = ! $isStart && $sessionId !== null
+                && $location->session_id !== null && $location->session_id !== $sessionId;
+            $stoppedReplay = $isStart && $sessionId !== null
+                && ($stopMarker->sharelock_stopped_session_id === $sessionId
+                    || (! $wasActive && $location->session_id === $sessionId && ! $canContinueSos));
+            // UUID-aware clients must explicitly end the current session before
+            // starting a different one. This also prevents a late START retry
+            // from taking over another device's newer session.
+            $otherActive = $isStart && $sessionId !== null && TourLeaderLocation::where('user_id', $userId)
+                ->where('sharing', true)->where(fn ($q) => $q->whereNull('sharing_until')->orWhere('sharing_until', '>', $now))
+                ->whereNotNull('session_id')->where('session_id', '!=', $sessionId)->exists();
+            if ($wrongSession || $stoppedReplay || $otherActive || (! $isStart && ! $wasActive && ! $canContinueSos)) {
+                if (! $isStart && ! $wasActive && $location->exists && $location->sharing && ! $canContinueSos) {
+                    $location->update(['sharing' => false, 'sharing_until' => null,
+                        'sharing_started_at' => null, 'sharing_duration_minutes' => null]);
+                }
+
+                return [response()->json(['ok' => false, 'expired' => true,
+                    'position_accepted' => false,
+                    'message' => 'Sesi berbagi lokasi telah berhenti atau diganti. Buka Bagikan Lokasi untuk memulai lagi.'], 422), null];
             }
-        }
+            if (! $fresh || $outOfOrder || $sameFixChanged || $preStop) {
+                if ($wasActive && (! $isStart || $sessionId === null || $sessionId === $location->session_id)) {
+                    return [response()->json($this->sharelockSessionPayload($location, false)
+                        + ['message' => 'GPS lama diabaikan. Menunggu posisi terbaru.']), null];
+                }
 
-        $location = TourLeaderLocation::where('user_id', $request->user()->id)
-            ->when($tripId === null,
-                fn ($q) => $q->whereNull('trip_id'),
-                fn ($q) => $q->where('trip_id', $tripId))
-            ->first() ?? new TourLeaderLocation([
-                'user_id' => $request->user()->id, 'trip_id' => $tripId,
-            ]);
-        $wasActive = $location->exists && $location->isSharingActive();
-        $sosActive = $this->hasActiveSos($request->user()->id);
-        $isStart = $request->boolean('start');
-
-        if (! $isStart && ! $wasActive && ! $sosActive) {
-            if ($location->exists && $location->sharing) {
-                $location->update(['sharing' => false,
-                    'sharing_until' => null,
-                    'sharing_started_at' => null,
-                    'sharing_duration_minutes' => null]);
+                return [response()->json(['ok' => false, 'position_accepted' => false,
+                    'message' => 'Posisi GPS terlalu lama. Tunggu posisi terbaru sebelum berbagi.'], 422), null];
             }
 
-            return response()->json(['ok' => false, 'expired' => true,
-                'message' => 'Berbagi lokasi sudah berhenti atau durasinya habis. '
-                    .'Tekan Bagikan Lokasi Langsung lagi bila masih di lapangan.'], 422);
-        }
-
-        $duration = $data['duration_minutes'] ?? null;
-        if ($duration === null && ! empty($data['duration_hours'])) {
-            $duration = min(max((int) $data['duration_hours'], 1), 72) * 60;
-            if (! in_array($duration, TourLeaderLocation::DURATION_OPTIONS, true)) {
-                $duration = TourLeaderLocation::DEFAULT_MINUTES;
+            $duration = $isStart && $wasActive && $sessionId !== null && $sessionId === $location->session_id
+                ? null : ($data['duration_minutes'] ?? null);
+            if ($duration === null && ! empty($data['duration_hours'])) {
+                $duration = min(max((int) $data['duration_hours'], 1), 72) * 60;
+                if (! in_array($duration, TourLeaderLocation::DURATION_OPTIONS, true)) {
+                    $duration = TourLeaderLocation::DEFAULT_MINUTES;
+                }
             }
-        }
-
-        $startedAt = $location->sharing_started_at;
-        $until = $location->sharing_until;
-        $newSession = false;
-        if ($isStart && ! $wasActive) {
-            $newSession = true;
-            $startedAt = now();
-            $duration ??= $sosActive
-                ? TourLeaderLocation::MAX_MINUTES
-                : TourLeaderLocation::DEFAULT_MINUTES;
-            $until = now()->addMinutes($duration);
-        } elseif ($isStart && $wasActive && $duration !== null) {
-            // Ubah/perpanjang durasi tanpa mati dulu, tanpa
-            // notifikasi mulai lagi.
-            $base = ($data['extend_mode'] ?? 'set') === 'add'
-                && $until?->isFuture() ? $until : now();
-            $until = $base->copy()->addMinutes($duration);
-            $maxUntil = now()->addMinutes(TourLeaderLocation::MAX_MINUTES);
-            if ($until->gt($maxUntil)) {
-                $until = $maxUntil;
+            $startedAt = $location->sharing_started_at;
+            $until = $location->sharing_until;
+            $newSession = false;
+            $newId = $isStart && $sessionId !== null && $sessionId !== $location->session_id;
+            if ($isStart && (! $wasActive || $newId)) {
+                $newSession = true;
+                $startedAt = $now;
+                $duration ??= $sosActive ? TourLeaderLocation::MAX_MINUTES : TourLeaderLocation::DEFAULT_MINUTES;
+                $until = $now->copy()->addMinutes($duration);
+                $location->session_id = $sessionId ?? (string) Str::uuid();
+            } elseif ($isStart && $wasActive && $duration !== null && $sessionId === null) {
+                // Keep old installed clients' explicit start-as-extend behavior.
+                $base = ($data['extend_mode'] ?? 'set') === 'add' && $until?->isFuture() ? $until : $now;
+                $until = $base->copy()->addMinutes($duration);
+                $maxUntil = $now->copy()->addMinutes(TourLeaderLocation::MAX_MINUTES);
+                if ($until->gt($maxUntil)) {
+                    $until = $maxUntil;
+                }
+                $startedAt ??= $now;
+            } elseif (! $wasActive && $canContinueSos) {
+                $startedAt = $now;
+                $duration = TourLeaderLocation::MAX_MINUTES;
+                $until = $now->copy()->addMinutes($duration);
             }
-            $startedAt ??= now();
-        } elseif (! $wasActive && $sosActive) {
-            // SOS mengabaikan durasi sharelock.
-            $newSession = ! $location->sharing;
-            $startedAt = now();
-            $duration = TourLeaderLocation::MAX_MINUTES;
-            $until = now()->addMinutes($duration);
-        }
-        if ($sosActive && $until !== null
-            && $until->lt(now()->addMinutes(15))) {
-            $until = now()->addMinutes(15);
-        }
-        $duration ??= $location->sharing_duration_minutes
-            ?? TourLeaderLocation::DEFAULT_MINUTES;
+            $location->session_id ??= $sessionId ?? (string) Str::uuid();
+            if ($sosActive && $until !== null && $until->lt($now->copy()->addMinutes(15))) {
+                $until = $now->copy()->addMinutes(15);
+            }
+            $duration ??= $location->sharing_duration_minutes ?? TourLeaderLocation::DEFAULT_MINUTES;
+            TourLeaderLocation::where('user_id', $userId)
+                ->when($location->exists, fn ($q) => $q->whereKeyNot($location->id))
+                ->update(['sharing' => false, 'sharing_until' => null,
+                    'sharing_started_at' => null, 'sharing_duration_minutes' => null]);
+            $location->fill([
+                'latitude' => $data['latitude'], 'longitude' => $data['longitude'],
+                'accuracy' => $data['accuracy'] ?? null,
+                'heading' => $data['heading'] ?? null, 'speed' => $data['speed'] ?? null,
+                'client_recorded_at' => $clientRecordedAt,
+                'client_timestamp_ms' => $clientMs,
+                'client_mode' => $data['client_mode'] ?? null,
+                'report_id' => $data['report_id'] ?? $location->report_id,
+                'sharing' => true, 'sharing_started_at' => $startedAt,
+                'sharing_duration_minutes' => $duration, 'sharing_until' => $until,
+                'recorded_at' => $now,
+            ])->save();
 
-        // Satu sesi aktif per orang.
-        TourLeaderLocation::where('user_id', $request->user()->id)
-            ->when($location->exists, fn ($q) => $q->whereKeyNot($location->id))
-            ->update(['sharing' => false, 'sharing_until' => null,
-                'sharing_started_at' => null,
-                'sharing_duration_minutes' => null]);
-
-        $location->fill([
-            'latitude' => $data['latitude'],
-            'longitude' => $data['longitude'],
-            'accuracy' => $data['accuracy'] ?? null,
-            'heading' => $data['heading'] ?? null,
-            'speed' => $data['speed'] ?? null,
-            'client_recorded_at' => $clientRecordedAt,
-            'client_mode' => $data['client_mode'] ?? null,
-            'report_id' => $data['report_id'] ?? $location->report_id,
-            'sharing' => true,
-            'sharing_started_at' => $startedAt,
-            'sharing_duration_minutes' => $duration,
-            'sharing_until' => $until,
-            'recorded_at' => now(),
-        ])->save();
-
-        if ($newSession) {
-            $this->notifySharelockStarted($location);
+            return [response()->json($this->sharelockSessionPayload($location)), $newSession ? $location : null];
+        }, 3);
+        // Never hold the account lock while delivering external notifications.
+        if ($notice !== null) {
+            $this->notifySharelockStarted($notice);
         }
 
-        return response()->json($this->sharelockSessionPayload($location));
+        return $response;
     }
 
     /**
@@ -458,7 +490,7 @@ class TourLeaderController extends Controller
 
         return response()->json([
             'statuses' => $this->sharelockStatuses()
-                ->map(fn ($row) => $this->statusPayload($row))->values(),
+                ->map(fn ($row) => $this->statusPayload($row, $request->user()->id))->values(),
             // SOS aktif ikut polling yang sama: banner darurat
             // menyala untuk semua akun login sampai ditangani.
             'sos' => $this->activeSosAlerts()
@@ -502,7 +534,7 @@ class TourLeaderController extends Controller
      * nyala/basi; yang mati semua null (posisi terakhir
      * tidak dibocorkan).
      */
-    protected function statusPayload(array $row): array
+    protected function statusPayload(array $row, ?int $viewerId = null): array
     {
         $live = $row['state'] !== 'mati';
 
@@ -529,6 +561,11 @@ class TourLeaderController extends Controller
             'duration_minutes' => $live ? ($row['duration_minutes'] ?? null) : null,
             'whatsapp_url' => $row['user']->whatsappUrl(),
             'ago' => $live ? $row['recorded_at']?->diffForHumans() : null,
+            'location_source' => $live ? ($row['location_source'] ?? null) : null,
+            'location_recorded_at' => $live ? ($row['location_recorded_at'] ?? null) : null,
+            'location_age_seconds' => $live ? ($row['location_age_seconds'] ?? null) : null,
+            'location_stale' => $live ? ($row['location_stale'] ?? false) : null,
+            'session_id' => $live && $viewerId === $row['user']->id ? ($row['session_id'] ?? null) : null,
             'sos' => $row['sos'],
         ];
     }
@@ -583,9 +620,10 @@ class TourLeaderController extends Controller
                 'remaining_seconds' => $loc?->remainingSeconds(),
                 'remaining_label' => $loc?->remainingLabel(),
                 'duration_minutes' => $loc?->sharing_duration_minutes,
-                'recorded_at' => $loc?->recorded_at,
+                'recorded_at' => $loc?->locationRecordedAt(),
+                'session_id' => $loc?->session_id,
                 'sos' => $sosUserIds->contains($person->id),
-            ];
+            ] + ($loc?->locationMetadata() ?? []);
         });
     }
 
@@ -605,8 +643,7 @@ class TourLeaderController extends Controller
         }
 
         return back()->with('success',
-            'SOS terkirim. Owner, Teh Syifa (Admin), dan Zahran langsung dapat '
-            .'notifikasi darurat yang menyala terus sampai SOS ditangani.');
+            'SOS tercatat di server. Pastikan tim menerima; jika darurat, hubungi juga lewat telepon atau WhatsApp.');
     }
 
     /** SOS global web tanpa trip/penugasan. */
@@ -621,8 +658,7 @@ class TourLeaderController extends Controller
         }
 
         return back()->with('success',
-            'SOS terkirim. Owner, Teh Syifa (Admin), dan Zahran langsung dapat '
-            .'notifikasi darurat yang menyala terus sampai SOS ditangani.');
+            'SOS tercatat di server. Pastikan tim menerima; jika darurat, hubungi juga lewat telepon atau WhatsApp.');
     }
 
     /**
@@ -669,15 +705,7 @@ class TourLeaderController extends Controller
      */
     public function apiSosAck(Request $request, SosAlert $sos): JsonResponse
     {
-        abort_unless($request->user()->canManageField(), 403);
-        if ($sos->status === 'aktif') {
-            $sos->update([
-                'status' => 'ditangani',
-                'acknowledged_by' => $request->user()->id,
-                'acknowledged_at' => now(),
-            ]);
-            $this->notifyFcmResolved($sos, $request->user()->id);
-        }
+        $this->acknowledgeSosCore($request, $sos);
 
         return response()->json(['ok' => true,
             'sos' => $this->sosPayload($sos->loadMissing('user', 'trip'))]);
@@ -695,16 +723,7 @@ class TourLeaderController extends Controller
                 || $request->user()->canManageField(),
             403
         );
-        if ($sos->status !== 'selesai') {
-            $sos->update([
-                'status' => 'selesai',
-                'acknowledged_by' => $sos->acknowledged_by
-                    ?? $request->user()->id,
-                'acknowledged_at' => $sos->acknowledged_at ?? now(),
-                'resolved_at' => now(),
-            ]);
-            $this->notifyFcmResolved($sos, $request->user()->id);
-        }
+        $this->transitionSos($request, $sos, 'selesai');
 
         return response()->json(['ok' => true,
             'sos' => $this->sosPayload($sos->loadMissing('user', 'trip'))]);
@@ -717,6 +736,7 @@ class TourLeaderController extends Controller
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'accuracy' => ['nullable', 'numeric', 'between:0,10000'],
             'message' => ['nullable', 'string', 'max:255'],
+            'client_timestamp' => ['nullable', 'integer', 'between:0,4102444800000'],
         ]);
     }
 
@@ -730,42 +750,60 @@ class TourLeaderController extends Controller
      */
     private function storeSos(User $user, ?int $tripId, array $data): array
     {
-        if (empty($data['latitude']) || empty($data['longitude'])) {
-            $last = TourLeaderLocation::where('user_id', $user->id)
-                ->when($tripId !== null,
-                    fn ($q) => $q->where('trip_id', $tripId))
-                ->latest('recorded_at')->first();
-            $data['latitude'] = $data['latitude'] ?? $last?->latitude;
-            $data['longitude'] = $data['longitude'] ?? $last?->longitude;
-            $data['accuracy'] = $data['accuracy'] ?? $last?->accuracy;
-        }
+        [$sos, $created, $notify] = DB::transaction(function () use ($user, $tripId, $data) {
+            TourLeaderLocation::lockUser($user->id);
+            $sos = SosAlert::where('user_id', $user->id)->where('status', '!=', 'selesai')
+                ->latest()->orderByDesc('id')->first();
+            $created = $sos === null;
+            $reactivated = $sos !== null && $sos->status === 'ditangani';
+            $sos ??= new SosAlert(['user_id' => $user->id, 'event_version' => 1]);
+            $location = null;
+            if (isset($data['latitude'], $data['longitude'])) {
+                $fix = isset($data['client_timestamp']) ? Carbon::createFromTimestampMs((int) $data['client_timestamp'], config('app.timezone')) : null;
+                $trusted = $fix !== null && $fix->lte(now()->addSeconds(TourLeaderLocation::MAX_FUTURE_SKEW_SECONDS));
+                $fix = $trusted ? ($fix->isFuture() ? now() : $fix) : null;
+                $location = [
+                    'latitude' => $data['latitude'], 'longitude' => $data['longitude'],
+                    'accuracy' => $data['accuracy'] ?? null,
+                    'location_recorded_at' => $fix,
+                    'location_source' => $fix ? ($fix->lt(now()->subSeconds(TourLeaderLocation::MAX_FIX_AGE_SECONDS)) ? 'last_known' : 'gps') : 'server_received',
+                ];
+            } else {
+                // Never mix one fresh coordinate with another old coordinate.
+                $last = TourLeaderLocation::where('user_id', $user->id)
+                    ->when($tripId !== null, fn ($q) => $q->where('trip_id', $tripId))
+                    ->whereNotNull('latitude')->whereNotNull('longitude')->latest('recorded_at')->first();
+                if ($last !== null) {
+                    $location = ['latitude' => $last->latitude, 'longitude' => $last->longitude,
+                        'accuracy' => $last->accuracy, 'location_recorded_at' => $last->locationRecordedAt(),
+                        'location_source' => $last->client_recorded_at ? 'last_known' : 'last_known_server_received'];
+                }
+            }
+            // A repeated SOS without fresh GPS must not replace a better
+            // location with a known older or unverified sample. Never reset its age.
+            if ($location !== null && $sos->location_recorded_at !== null
+                && (! $location['location_recorded_at'] instanceof \DateTimeInterface
+                    || $location['location_recorded_at']->lt($sos->location_recorded_at))) {
+                $location = null;
+            }
+            $sos->fill(($location ?? []) + [
+                'trip_id' => $tripId ?? $sos->trip_id,
+                'message' => filled($data['message'] ?? null) ? $data['message'] : $sos->message,
+                'status' => 'aktif',
+                'acknowledged_by' => $reactivated ? null : $sos->acknowledged_by,
+                'acknowledged_at' => $reactivated ? null : $sos->acknowledged_at,
+                'resolved_at' => null,
+                'event_version' => (int) ($sos->event_version ?? 1) + ($reactivated ? 1 : 0),
+            ])->save();
 
-        $sos = SosAlert::where('user_id', $user->id)
-            ->where('status', '!=', 'selesai')
-            ->latest()->first();
-        $created = $sos === null;
-        $reactivated = $sos !== null && $sos->status === 'ditangani';
-
-        if ($created) {
-            $sos = new SosAlert(['user_id' => $user->id]);
-        }
-        $sos->fill([
-            'trip_id' => $tripId ?? $sos->trip_id,
-            'latitude' => $data['latitude'] ?? $sos->latitude,
-            'longitude' => $data['longitude'] ?? $sos->longitude,
-            'accuracy' => $data['accuracy'] ?? $sos->accuracy,
-            'message' => filled($data['message'] ?? null)
-                ? $data['message'] : $sos->message,
-            'status' => 'aktif',
-            'acknowledged_by' => $reactivated ? null : $sos->acknowledged_by,
-            'acknowledged_at' => $reactivated ? null : $sos->acknowledged_at,
-            'resolved_at' => null,
-        ])->save();
-
-        if ($created || $reactivated) {
-            AdminNotification::sosCreated($sos);
-            // Push FCM ke semua perangkat selain pengirim;
-            // gagal/belum konfigurasi tidak menggagalkan SOS.
+            return [$sos, $created, $created || $reactivated];
+        }, 3);
+        if ($notify) {
+            try {
+                AdminNotification::sosCreated($sos);
+            } catch (\Throwable $e) {
+                Log::warning('Notifikasi SOS gagal (SOS tetap tercatat).', ['sos_id' => $sos->id]);
+            }
             $this->notifyFcm(fn (FcmService $fcm) => $fcm->sendSos($sos), $sos);
         }
 
@@ -830,7 +868,7 @@ class TourLeaderController extends Controller
             'status' => $sos->status,
             'created_at' => $sos->created_at?->toIso8601String(),
             'ago' => $sos->created_at?->diffForHumans(),
-        ];
+        ] + $sos->locationMetadata();
     }
 
     /** Laporan biaya: kategori + nominal + bukti foto struk. */
@@ -1285,15 +1323,15 @@ class TourLeaderController extends Controller
                 'client_mode' => $l->client_mode,
                 'maps' => $l->mapsUrl(),
                 'stale' => $l->isStale() || $l->isInaccurate(),
-                'ago' => $l->recorded_at?->diffForHumans(),
+                'ago' => $l->locationRecordedAt()?->diffForHumans(),
                 'sharing_until' => $l->sharing_until?->toIso8601String(),
                 'expires_at' => $l->sharing_until?->toIso8601String(),
                 'remaining_seconds' => $l->remainingSeconds(),
                 'remaining_label' => $l->remainingLabel(),
                 'sharing_until_label' => $l->sharingUntilLabel(),
-            ])->values(),
+            ] + $l->locationMetadata())->values(),
             'statuses' => $data['statuses']
-                ->map(fn ($row) => $this->statusPayload($row))->values(),
+                ->map(fn ($row) => $this->statusPayload($row, $request->user()->id))->values(),
             'sos' => $data['activeSos']
                 ->map(fn ($sos) => $this->sosPayload($sos))->values(),
         ]);
@@ -1372,14 +1410,7 @@ class TourLeaderController extends Controller
     protected function acknowledgeSosCore(Request $request, SosAlert $sos): void
     {
         abort_unless($request->user()->canManageField(), 403);
-        if ($sos->status === 'aktif') {
-            $sos->update([
-                'status' => 'ditangani',
-                'acknowledged_by' => $request->user()->id,
-                'acknowledged_at' => now(),
-            ]);
-            $this->notifyFcmResolved($sos, $request->user()->id);
-        }
+        $this->transitionSos($request, $sos, 'ditangani');
     }
 
     public function resolveSos(Request $request, SosAlert $sos): RedirectResponse
@@ -1393,13 +1424,30 @@ class TourLeaderController extends Controller
     protected function resolveSosCore(Request $request, SosAlert $sos): void
     {
         abort_unless($request->user()->canManageField(), 403);
-        if ($sos->status !== 'selesai') {
+        $this->transitionSos($request, $sos, 'selesai');
+    }
+
+    /** State change and increment are atomic; stale FCM delivery can be ignored. */
+    private function transitionSos(Request $request, SosAlert $sos, string $status): void
+    {
+        $changed = DB::transaction(function () use ($request, $sos, $status) {
+            TourLeaderLocation::lockUser($sos->user_id);
+            $sos->refresh();
+            if ($sos->status === 'selesai' || $sos->status === $status
+                || ($status === 'ditangani' && $sos->status !== 'aktif')) {
+                return false;
+            }
             $sos->update([
-                'status' => 'selesai',
+                'status' => $status,
                 'acknowledged_by' => $sos->acknowledged_by ?? $request->user()->id,
                 'acknowledged_at' => $sos->acknowledged_at ?? now(),
-                'resolved_at' => now(),
+                'resolved_at' => $status === 'selesai' ? now() : null,
+                'event_version' => (int) ($sos->event_version ?? 1) + 1,
             ]);
+
+            return true;
+        }, 3);
+        if ($changed) {
             $this->notifyFcmResolved($sos, $request->user()->id);
         }
     }
@@ -1444,9 +1492,12 @@ class TourLeaderController extends Controller
     protected function unassignCore(Request $request, Trip $trip, User $user): void
     {
         abort_unless($request->user()->canManageField(), 403);
-        $trip->tourLeaders()->detach($user->id);
-        TourLeaderLocation::where('user_id', $user->id)
-            ->where('trip_id', $trip->id)->update(['sharing' => false]);
+        DB::transaction(function () use ($trip, $user) {
+            TourLeaderLocation::lockUser($user->id);
+            $trip->tourLeaders()->detach($user->id);
+            TourLeaderLocation::where('user_id', $user->id)
+                ->where('trip_id', $trip->id)->update(['sharing' => false, 'stopped_at_ms' => now()->getTimestampMs()]);
+        }, 3);
     }
 
     /**

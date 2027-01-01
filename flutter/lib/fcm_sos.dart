@@ -33,10 +33,10 @@ import 'sos_darurat.dart';
 //   DELETE /api/device-token dengan body token perangkat ini.
 // - Pesan type=sos: notifikasi alarm ongoing/insistent/
 //   fullScreenIntent yang sama dengan polling (MethodChannel
-//   ".../notif" -> ManifestNotif.sosMulai, channel
+//   ".../notif" -> ManifestNotif.sosPush, channel
 //   manifest_sos_darurat_v2) + polling SOS disegarkan agar layar
-//   merah tampil. type=sos_resolved: alarm dimatikan + polling
-//   disegarkan (SOS lain yang masih aktif menyalakan lagi).
+//   merah tampil. type=sos_resolved: hanya ID yang selesai dihapus;
+//   alarm SOS lain tetap menyala tanpa menunggu polling.
 // - Aplikasi dibunuh: isolate background Dart TIDAK punya
 //   MethodChannel MainActivity, jadi jalur utama saat tertutup
 //   adalah service native ManifestFcmService.kt (subclass service
@@ -102,23 +102,14 @@ Future<void> fcmSosBackgroundHandler(RemoteMessage message) async {
 }
 
 Future<void> _terapkanPayloadNative(FcmSosPayload payload) async {
-  if (payload.isSharelockStarted) {
-    // Notifikasi biasa, bukan alarm SOS.
-    await _kanalNotifFcm.invokeMethod<dynamic>('sekarang', {
-      'id': 7000 + payload.sosId,
-      'judul': payload.judulNotif,
-      'isi': payload.isiNotif,
-    });
-    return;
-  }
-  if (payload.isResolved) {
-    await _kanalNotifFcm.invokeMethod<void>('sosBerhenti');
-    return;
-  }
-  await _kanalNotifFcm.invokeMethod<dynamic>('sosMulai', {
-    'ids': [payload.sosId],
-    'judul': payload.judulNotif,
-    'isi': payload.isiNotif,
+  // Generic Sharelock notices are handled once by the native service,
+  // which checks the persisted authenticated-session ledger. Background
+  // isolates must not bypass that gate via the generic reminder channel.
+  if (payload.isSharelockStarted) return;
+  await _kanalNotifFcm.invokeMethod<dynamic>('sosPush', {
+    'id': payload.sosId,
+    'version': payload.eventVersion,
+    'active': !payload.isResolved,
   });
 }
 
@@ -204,9 +195,11 @@ class FcmSos {
       );
       _pasangListener(messaging);
       final token = await messaging.getToken();
-      if (token != null && token.isNotEmpty) {
-        await _kirimToken(token);
+      if (token == null || token.isEmpty) {
+        throw StateError('Token FCM belum tersedia.');
       }
+      await _kirimToken(token);
+      if (!_loginAktif) return;
       final izinDitolak =
           izin.authorizationStatus == AuthorizationStatus.denied;
       status.value = FcmSosStatus(
@@ -216,8 +209,9 @@ class FcmSos {
                 'alarm SOS tidak berbunyi di luar aplikasi. '
                 'Izinkan notifikasi Barokah Manifest di '
                 'pengaturan HP.'
-            : 'FCM aktif — SOS darurat bisa membangunkan HP ini '
-                'walau aplikasi tertutup.',
+            : 'FCM terdaftar — penerimaan SOS saat aplikasi tertutup '
+                'bergantung izin, jaringan, dan pembatasan Android. '
+                'Gunakan telepon/WA sebagai cadangan.',
       );
       // Ketuk notifikasi yang membuka aplikasi dari keadaan
       // tertutup total, atau payload yang menunggu login.
@@ -271,6 +265,7 @@ class FcmSos {
   }
 
   static Future<void> _tanganiForeground(FcmSosPayload payload) async {
+    if (!_loginAktif) return;
     try {
       // SOS sendiri tidak boleh membunyikan alarm di HP pengirim;
       // polling yang menentukan status pengirim di panel.

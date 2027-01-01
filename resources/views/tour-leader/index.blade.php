@@ -44,7 +44,7 @@ dan kirim SOS bila darurat — semuanya tanpa menunggu penugasan admin.</p>
 </div>
 <div class="card" style="margin:12px 0;border:2px solid #e11d48">
     <strong style="color:#e11d48">Darurat?</strong>
-    <p class="muted">SOS langsung ke Owner, Teh Syifa (Admin), dan Zahran beserta lokasimu.
+    <p class="muted">SOS dicatat untuk Owner, Admin, dan Marketing. Jika lokasi belum tersedia, tim melihat lokasi terakhir dengan peringatan. Pastikan SOS diterima; hubungi juga lewat telepon atau WhatsApp.
     SOS terpisah dari durasi berbagi lokasi.</p>
     <form method="POST" action="{{ route('tour-leader.sos.own') }}"
           onsubmit="return confirm('Kirim SOS darurat sekarang?')">

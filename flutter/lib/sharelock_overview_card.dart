@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 
-enum SharelockVisualStatus { off, starting, live, delayed }
+enum SharelockVisualStatus { off, starting, live, delayed, stopUnconfirmed }
 
 SharelockVisualStatus sharelockVisualStatus({
   required bool sharing,
+  bool stopPending = false,
   required bool busy,
   required bool needsStart,
   required DateTime? lastSuccess,
   required String? error,
   required DateTime now,
 }) {
+  if (stopPending) return SharelockVisualStatus.stopUnconfirmed;
   if (!sharing)
     return busy ? SharelockVisualStatus.starting : SharelockVisualStatus.off;
   if (needsStart || lastSuccess == null) return SharelockVisualStatus.starting;
@@ -25,6 +27,7 @@ class SharelockOverviewCard extends StatelessWidget {
     super.key,
     required this.status,
     required this.sharing,
+    this.stopPending = false,
     required this.busy,
     required this.remaining,
     required this.detail,
@@ -34,6 +37,7 @@ class SharelockOverviewCard extends StatelessWidget {
 
   final SharelockVisualStatus status;
   final bool sharing;
+  final bool stopPending;
   final bool busy;
   final String remaining;
   final String detail;
@@ -65,6 +69,12 @@ class SharelockOverviewCard extends StatelessWidget {
         const Color(0xFFE3F6EE),
         Icons.my_location_rounded,
         'Sharelock aktif',
+      ),
+      SharelockVisualStatus.stopUnconfirmed => (
+        const Color(0xFF996400),
+        const Color(0xFFFFF3D8),
+        Icons.sync_problem_rounded,
+        'Berhenti belum dikonfirmasi',
       ),
       SharelockVisualStatus.delayed => (
         const Color(0xFF996400),
@@ -151,7 +161,7 @@ class SharelockOverviewCard extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : Icon(
-                    sharing
+                    sharing || stopPending
                         ? Icons.stop_circle_outlined
                         : Icons.share_location_rounded,
                     size: 20,
@@ -159,13 +169,17 @@ class SharelockOverviewCard extends StatelessWidget {
             label: Text(
               busy
                   ? 'Memproses…'
+                  : stopPending
+                  ? 'Coba hentikan lagi'
                   : sharing
                   ? 'Berhenti berbagi'
                   : 'Bagikan lokasi',
               textAlign: TextAlign.center,
             ),
             style: FilledButton.styleFrom(
-              backgroundColor: sharing ? const Color(0xFFBD3530) : azure,
+              backgroundColor: sharing || stopPending
+                  ? const Color(0xFFBD3530)
+                  : azure,
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
               minimumSize: const Size.fromHeight(48),

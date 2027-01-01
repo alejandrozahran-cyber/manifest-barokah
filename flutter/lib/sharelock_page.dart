@@ -175,7 +175,11 @@ _StatusOrang _statusDariJson(Map<String, dynamic> j) {
     trip: tripMentah is Map
         ? '${tripMentah['name'] ?? ''}'.trim()
         : '${tripMentah ?? ''}'.trim(),
-    agoTeks: _agoTeks(j['ago']),
+    agoTeks: (j['location_label'] is String && (j['location_label'] as String).isNotEmpty)
+        ? j['location_label'] as String
+        : j['location_source'] == 'server_received'
+            ? 'Waktu GPS tidak diketahui • diterima ${_agoTeks(j['ago'])}'
+            : _agoTeks(j['ago']),
     sos: _boolDari(j['sos']),
     photo: '${j['photo'] ?? ''}'.trim(),
     clientMode: '${j['client_mode'] ?? ''}'.trim().toLowerCase(),
@@ -326,6 +330,7 @@ class _SharelockPageState extends State<SharelockPage>
   // Location lifetime belongs to the authenticated app, not this map route.
   final _session = SharelockSession.instance;
   bool get _berbagi => _session.sharing;
+  bool get _stopPending => _session.stopPending;
   bool get _sibukToggle => _session.busy;
   bool get _perluStart => _session.needsStart;
   bool get _presisiRendah => _session.reduced;
@@ -784,7 +789,7 @@ class _SharelockPageState extends State<SharelockPage>
   // ---------- Berbagi posisi sendiri ----------
 
   Future<void> _nyalakan() async {
-    if (_berbagi || _sibukToggle) return;
+    if (_berbagi || _stopPending || _sibukToggle) return;
     final lanjut = await showCupertinoDialog<bool>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
@@ -1565,13 +1570,16 @@ class _SharelockPageState extends State<SharelockPage>
     final sentAccuracy = _posisiTerkirimSukses?.accuracy;
     final status = sharelockVisualStatus(
       sharing: _berbagi,
+      stopPending: _stopPending,
       busy: _sibukToggle,
       needsStart: _perluStart,
       lastSuccess: _terakhirKirimSukses,
       error: _errorKirim,
       now: DateTime.now(),
     );
-    final detail = !_berbagi
+    final detail = _stopPending
+        ? 'GPS HP ini sudah berhenti. Server belum mengonfirmasi. Ulangi saat internet tersedia.'
+        : !_berbagi
         ? 'Bagikan lokasi hanya saat diperlukan. Kamu bisa berhenti kapan saja.'
         : !confirmed
         ? 'Menunggu posisi GPS dan konfirmasi server.'
@@ -1586,11 +1594,12 @@ class _SharelockPageState extends State<SharelockPage>
         SharelockOverviewCard(
           status: status,
           sharing: _berbagi,
+          stopPending: _stopPending,
           busy: _sibukToggle,
           remaining: _sisaWaktuTeks,
           detail: detail,
           onToggle: () =>
-              unawaited(_berbagi ? _matikan() : _bukaLembarDurasi()),
+              unawaited((_berbagi || _stopPending) ? _matikan() : _bukaLembarDurasi()),
           onExtend: confirmed
               ? () => unawaited(_bukaLembarDurasi(extend: true))
               : null,

@@ -3020,7 +3020,14 @@ class _ShellState extends State<Shell> {
         if(!mounted||actor.isEmpty||identity()!=actor||token.isEmpty)return;
         SharelockSession.instance.bind(identity:identity,
           post:(path,body)=>ApiClient.postSharelockBound(path,body,token),
-          terminal:(e)=>e is ApiException&&(e.statusCode==401||e.statusCode==403||e.statusCode==422));
+          terminal:(e)=>e is ApiException&&(e.statusCode==401||e.statusCode==403||e.statusCode==422),
+          conflict:(e)=>e is ApiException&&e.statusCode==409,
+          getStatus:()async{
+            if(await TokenStore.read()!=token)throw const ApiException('Sesi Sharelock berubah.',statusCode:401);
+            final response=await ApiClient.get('/api/sharelock/status',timeout:const Duration(seconds:12));
+            if(await TokenStore.read()!=token)throw const ApiException('Sesi Sharelock berubah.',statusCode:401);
+            return response;
+          });
       }());
       // FCM SOS sesudah login: izin notifikasi + daftarkan token
       // perangkat ke server (POST /api/device-token lewat
@@ -3042,7 +3049,7 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
-    SosDaruratManager.berhenti();
+    SosDaruratManager.berhenti(clearNative: false);
     super.dispose();
   }
   final _pernahDibuka = <int>{0};
@@ -3138,12 +3145,12 @@ class _ShellState extends State<Shell> {
           bannerPeringatan(),
           ListenableBuilder(listenable: SharelockSession.instance, builder:(context,_) {
             final sl=SharelockSession.instance;
-            if(!sl.sharing||_dockKeys[idxAman]=='sharelock')return const SizedBox.shrink();
+            if((!sl.sharing&&!sl.stopPending)||_dockKeys[idxAman]=='sharelock')return const SizedBox.shrink();
             return Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),child:Row(children:[
               const Icon(CupertinoIcons.location_solid,color:azureDeep,size:16),const SizedBox(width:6),
-              Expanded(child:Text(sl.error==null?'Sharelock sedang aktif':'Sharelock: GPS/koneksi tertunda',style:sub)),
+              Expanded(child:Text(sl.stopPending?'Sharelock: berhenti belum dikonfirmasi':sl.needsStart||sl.lastSuccess==null?'Sharelock: menunggu konfirmasi GPS':sl.error!=null||DateTime.now().difference(sl.lastSuccess!)>const Duration(minutes:2)?'Sharelock: GPS/koneksi tertunda':'Sharelock sedang aktif',style:sub)),
               TextButton(onPressed:()=>Navigator.push(context,CupertinoPageRoute(builder:(_)=>halamanSharelock())),child:const Text('Lihat')),
-              TextButton(onPressed:sl.busy?null:()async{await sl.stop();},child:const Text('Matikan')),
+              TextButton(onPressed:sl.busy?null:()async{await sl.stop();},child:Text(sl.stopPending?'Coba lagi':'Matikan')),
             ]));
           }),
           // Tab yang pernah dibuka dipertahankan (Offstage) agar state
@@ -21840,12 +21847,12 @@ class _BackupPageState extends State<BackupPage> {
     if (nama.isEmpty || mengunduh.contains(nama)) return;
     // File backup berisi SELURUH database (nama/WA peserta, pembayaran):
     // peringatkan sensitivitasnya sebelum dibagikan ke aplikasi lain.
+    final partial = b['complete'] == false;
     final yakin = await konfirmasi(
       context,
-      'Unduh file backup?',
-      'File backup berisi seluruh data manifest: nama & nomor WA '
-          'peserta, pembayaran, dan invoice. Simpan hanya di tempat '
-          'aman dan jangan kirim ke orang/aplikasi yang tidak dipercaya.',
+      partial ? 'Unduh cadangan parsial?' : 'Unduh file backup?',
+      (partial ? 'Cadangan ini tidak lengkap dan tidak boleh digunakan untuk pemulihan biasa. ' : '') +
+          'File cadangan berisi data sensitif manifest. Simpan hanya di tempat aman dan jangan kirim ke orang/aplikasi yang tidak dipercaya.',
       labelYa: 'Ya, Unduh',
       merusak: false,
     );
@@ -21881,7 +21888,7 @@ class _BackupPageState extends State<BackupPage> {
     return halamanTurunan(
       context,
       'Backup',
-      'Backup database manifest di server',
+      'Cadangan harian dan status kelengkapan data',
       ListView.builder(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
         itemCount: backups.length + 2,
@@ -21900,6 +21907,16 @@ class _BackupPageState extends State<BackupPage> {
                   Padding(
                     padding: const EdgeInsets.only(top: 14),
                     child: Text('Memuat daftar backup…', style: sub),
+                  ),
+                if (!memuat && error == null && !backups.any((b) {
+                  final timestamp = int.tryParse('${b['modified_at_epoch'] ?? ''}');
+                  return b['complete'] == true && timestamp != null &&
+                      DateTime.fromMillisecondsSinceEpoch(timestamp * 1000).isAfter(DateTime.now().subtract(const Duration(hours: 36)));
+                }))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text('Cadangan lengkap dalam 36 jam belum terkonfirmasi. Hubungi pengelola.',
+                        style: const TextStyle(color: goldText, fontSize: 12.5, fontWeight: FontWeight.w700)),
                   ),
                 if (error != null)
                   Container(
@@ -21954,6 +21971,16 @@ class _BackupPageState extends State<BackupPage> {
                                   .where((e) => e.isNotEmpty && e != '-')
                                   .join(' • '),
                               style: sub),
+                          Text(
+                              b['complete'] == false
+                                  ? 'Cadangan parsial • ${_angka(b['missing_files_count'])} media tidak tersedia'
+                                  : b['complete'] == true
+                                      ? 'Tercatat lengkap • validasi pemulihan tetap diperlukan'
+                                      : 'Kelengkapan belum diketahui',
+                              style: TextStyle(
+                                  color: b['complete'] == true ? inkSoft : goldText,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700)),
                         ]),
                   ),
                   if (hanyaOperasional || (hanyaOwner && b['encrypted'] == true)) CupertinoButton(

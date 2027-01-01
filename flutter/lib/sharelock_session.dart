@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -47,6 +49,7 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
   DateTime? _lastFixAttempt;
   static final instance = SharelockSession();
   Future<dynamic> Function(String, Map<String, dynamic>)? _post;
+  Future<dynamic> Function()? _getStatus;
   String Function()? _account;
   String _bound = '';
   bool _listening = false,
@@ -61,7 +64,72 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
   Position? _anchor;
   bool _lastFailed = false;
   int? _autoSosId, _ignoredSosId;
-  bool Function(Object)? _terminal;
+  bool Function(Object)? _terminal, _conflict;
+  // The UUID belongs to this explicit session, not the device or user.
+  // Generate once before start and reuse even if the start response is lost.
+  String? _sessionId, _pendingStopId;
+  bool _restoredStop = false;
+  Future<void>? _restoreFuture;
+  static const _savedSessionKey = 'sharelock_server_session_v1';
+
+  bool get stopPending => _pendingStopId != null;
+
+  static String _newSessionId() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    final h = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+  }
+
+  // Persist only the ID/account (not coordinates or token) before a start
+  // may reach the server. A lost response is therefore recoverable after
+  // process death. Never restore a GPS stream automatically.
+  Future<void> _rememberServerSession(String id, String account) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _savedSessionKey,
+        jsonEncode({'account': account, 'id': id}),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _restoreServerSession(String account, int gen) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final record = jsonDecode(prefs.getString(_savedSessionKey) ?? 'null');
+      if (!_valid || gen != _generation || account != _bound || sharing || busy)
+        return;
+      if (record is Map &&
+          record['account'] == account &&
+          record['id'] is String) {
+        final id = record['id'] as String;
+        if (RegExp(
+          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        ).hasMatch(id)) {
+          _pendingStopId = id;
+          _restoredStop = true;
+          error =
+              'GPS HP ini berhenti; sesi sebelumnya belum terkonfirmasi berhenti di server. Coba hentikan kembali.';
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _forgetServerSession(String? id, String account) async {
+    if (id == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final record = jsonDecode(prefs.getString(_savedSessionKey) ?? 'null');
+      if (record is Map && record['account'] == account && record['id'] == id) {
+        await prefs.remove(_savedSessionKey);
+      }
+    } catch (_) {}
+  }
+
   bool sharing = false,
       busy = false,
       needsStart = true,
@@ -80,15 +148,22 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
     required String Function() identity,
     required Future<dynamic> Function(String, Map<String, dynamic>) post,
     bool Function(Object)? terminal,
+    bool Function(Object)? conflict,
+    Future<dynamic> Function()? getStatus,
   }) {
     final next = identity();
-    if (next != _bound) {
+    final changed = next != _bound;
+    if (changed) {
       unawaited(clear());
       _bound = next;
     }
     _account = identity;
     _post = post;
     _terminal = terminal;
+    _conflict = conflict;
+    _getStatus = getStatus;
+    if (changed && next.isNotEmpty)
+      _restoreFuture = _restoreServerSession(next, _generation);
     if (!_listening) {
       _listening = true;
       WidgetsBinding.instance.addObserver(this);
@@ -137,6 +212,7 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
     if (own != null &&
         !sharing &&
         !busy &&
+        !stopPending &&
         _foreground &&
         _ignoredSosId != own.id &&
         _autoSosId != own.id) {
@@ -175,8 +251,11 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
     int? report,
     bool dariSos = false,
   }) async {
-    if (!_valid || sharing || busy || _stopping || !_foreground) return;
+    await _restoreFuture;
+    if (!_valid || sharing || busy || _stopping || stopPending || !_foreground)
+      return;
     final gen = ++_generation;
+    _sessionId = _newSessionId();
     busy = true;
     error = null;
     notifyListeners();
@@ -223,7 +302,8 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
               intervalDuration: Duration(seconds: 8),
               foregroundNotificationConfig: const ForegroundNotificationConfig(
                 notificationTitle: 'Sharelock Barokah nyala',
-                notificationText: 'Lokasi dibagikan ke tim. Buka aplikasi untuk menghentikan.',
+                notificationText:
+                    'Lokasi dibagikan ke tim. Buka aplikasi untuk menghentikan.',
                 notificationChannelName: 'Sharelock Lapangan',
                 enableWakeLock: true,
               ),
@@ -274,7 +354,15 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void applySession(dynamic r) {
-    if (r is! Map) return;
+    if (r is! Map || r['ok'] == false || r['sharing'] == false) {
+      throw StateError('Server belum mengonfirmasi sesi berbagi.');
+    }
+    final returnedId = r['session_id'];
+    if (returnedId != null && returnedId != _sessionId) {
+      throw StateError(
+        'Sesi berubah; hentikan GPS lokal dan periksa status server.',
+      );
+    }
     final expiry = DateTime.tryParse(
       '${r['expires_at'] ?? r['sharing_until'] ?? ''}',
     );
@@ -285,9 +373,10 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> extend(int minutes, String how) async {
-    if (!_valid || !sharing) return;
+    if (!_valid || !sharing || _sessionId == null) return;
     final gen = _generation;
     final r = await _post!('/api/sharelock/extend', {
+      'session_id': _sessionId,
       'duration_minutes': minutes,
       'extend_mode': how,
     });
@@ -325,7 +414,8 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
         p = fresh;
       } catch (_) {
         if (gen == _generation) {
-          error = 'GPS belum memberi posisi terbaru; lokasi terakhir dapat menjadi basi.';
+          error =
+              'GPS belum memberi posisi terbaru; lokasi terakhir dapat menjadi basi.';
           notifyListeners();
         }
         return;
@@ -405,7 +495,14 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
     final start = needsStart;
     final future = () async {
       try {
+        if (start && _sessionId != null) {
+          // Write before sending. If stop changed the generation while
+          // persistence was in progress, skip the start entirely.
+          await _rememberServerSession(_sessionId!, _bound);
+          if (gen != _generation || !_valid || !sharing) return;
+        }
         final r = await _post!('/api/sharelock/location', {
+          'session_id': _sessionId,
           'latitude': bulatkanKoordinat(p.latitude),
           'longitude': bulatkanKoordinat(p.longitude),
           'accuracy': double.parse(p.accuracy.toStringAsFixed(1)),
@@ -420,6 +517,20 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
         if (gen != _generation || !_valid) return;
         applySession(r);
         needsStart = false;
+        if (start && r is Map && r['session_id'] == null) {
+          // An acknowledged legacy server ignored the client UUID. Keep
+          // the running in-memory session compatible, but do not persist
+          // a recovery ID that cannot scope a later stop.
+          await _forgetServerSession(_sessionId, _bound);
+          if (gen != _generation || !_valid) return;
+        }
+        if (r is Map && r['position_accepted'] == false) {
+          // Receipt of a stale or out-of-order ping is not confirmation of GPS.
+          _lastFailed = true;
+          position = null;
+          error = 'Posisi lama diabaikan server. Menunggu GPS terbaru.';
+          return;
+        }
         lastSentPosition = p;
         lastSuccess = DateTime.now();
         _lastFailed = false;
@@ -428,8 +539,15 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
         if (gen != _generation || !_valid) return;
         _lastFailed = true;
         error = 'Posisi belum terkirim. Mencoba lagi.';
-        if (!start && (_terminal?.call(e) ?? false)) {
-          unawaited(clear(keepBinding: true));
+        if ((_terminal?.call(e) ?? false) || (_conflict?.call(e) ?? false)) {
+          final ended = _sessionId, account = _bound;
+          await clear(keepBinding: true);
+          await _forgetServerSession(ended, account);
+          if (_bound == account && _valid) {
+            error =
+                'Sesi berbagi tidak aktif lagi di HP ini. Periksa status sebelum membagikan ulang.';
+            notifyListeners();
+          }
         }
       } finally {
         if (gen == _generation) {
@@ -443,7 +561,10 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> stop() async {
-    if ((!sharing && !busy) || _stopping) return;
+    await _restoreFuture;
+    if ((!sharing && !busy && !stopPending) || _stopping || !_valid) return;
+    final target = _pendingStopId ?? _sessionId;
+    if (target == null) return;
     _stopping = true;
     final bound = _bound, post = _post, inflight = _inflight;
     final own = SosDaruratManager.aktif.value
@@ -451,24 +572,75 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
         .firstOrNull;
     if (own != null) _ignoredSosId = own.id;
     try {
+      // Stop local collection immediately, then wait for any in-flight
+      // start/ping so a late start cannot resurrect the server session.
+      _pendingStopId = target;
       await clear(keepBinding: true);
       final gen = _generation;
       busy = true;
+      error = 'GPS HP berhenti; menunggu konfirmasi server.';
       notifyListeners();
       try {
         await inflight;
       } catch (_) {}
       if (_bound == bound && _valid && post != null && gen == _generation) {
         try {
-          await post('/api/sharelock/stop', {});
-        } catch (_) {
-          error = 'Sharelock berhenti di HP; server belum mengonfirmasi.';
+          if (_restoredStop) {
+            // Check the authenticated server's protocol before recovered
+            // stop: older deployments ignore unknown UUIDs and would stop
+            // every device. Never send that ambiguous stop after restart.
+            final status = await _getStatus?.call();
+            if (gen != _generation || !_valid || _bound != bound) return;
+            final rows = status is Map ? status['statuses'] : null;
+            final username = bound.split(':').last.trim().toLowerCase();
+            final supportsScope =
+                rows is List &&
+                rows.any(
+                  (r) =>
+                      r is Map &&
+                      '${r['username'] ?? ''}'.trim().toLowerCase() ==
+                          username &&
+                      r.containsKey('session_id'),
+                );
+            if (!supportsScope) {
+              error =
+                  'Server belum dapat memastikan identitas sesi lama. Hentikan lewat perangkat yang berbagi atau coba lagi setelah server diperbarui.';
+              return;
+            }
+          }
+          final r = await post('/api/sharelock/stop', {'session_id': target});
+          if (gen != _generation || !_valid || _bound != bound) return;
+          if (r is! Map || r['ok'] != true || r['sharing'] == true) {
+            throw StateError('Server belum mengonfirmasi berhenti.');
+          }
+          await _forgetServerSession(target, bound);
+          if (gen != _generation || !_valid || _bound != bound) return;
+          _pendingStopId = null;
+          _restoredStop = false;
+          error = null;
+        } catch (e) {
+          if (gen != _generation || !_valid || _bound != bound) return;
+          if (_conflict?.call(e) ?? false) {
+            // Server says another UUID now owns the active session. Never
+            // send an unscoped stop that would end the newer device's sharing.
+            await _forgetServerSession(target, bound);
+            if (gen != _generation || !_valid || _bound != bound) return;
+            _pendingStopId = null;
+            _restoredStop = false;
+            error =
+                'Sesi HP ini berakhir; perangkat lain mungkin masih berbagi. Periksa status.';
+          } else {
+            error =
+                'GPS HP berhenti; server belum mengonfirmasi. Coba hentikan lagi.';
+          }
         }
       }
     } finally {
       _stopping = false;
-      busy = false;
-      notifyListeners();
+      if (_bound == bound) {
+        busy = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -481,6 +653,7 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
     lastSuccess = null;
     lastSentPosition = null;
     expiresAt = null;
+    _sessionId = null;
     error = null;
     _timer?.cancel();
     _timer = null;
@@ -492,9 +665,13 @@ class SharelockSession extends ChangeNotifier with WidgetsBindingObserver {
     _lastAttempt = null;
     _lastFailed = false;
     if (!keepBinding) {
+      _pendingStopId = null;
+      _restoredStop = false;
+      _restoreFuture = null;
       _bound = '';
       _account = null;
       _post = null;
+      _getStatus = null;
       _autoSosId = null;
       _ignoredSosId = null;
       sosOwn = false;

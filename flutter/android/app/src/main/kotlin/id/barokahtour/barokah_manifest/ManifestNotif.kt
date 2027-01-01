@@ -55,6 +55,81 @@ object ManifestNotif {
     private const val PREFS = "manifest_notif"
     private const val KEY_JADWAL = "jadwal_json"
     private const val KEY_DIBUAT_PADA = "jadwal_dibuat_pada"
+    private const val KEY_SOS_LEDGER = "sos_ledger_v1"
+    private var ledgerCache: SosIncidentLedger? = null
+
+    private fun ledger(context: Context): SosIncidentLedger {
+        ledgerCache?.let { return it }
+        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SOS_LEDGER, null)
+        val state = try {
+            val obj = if (raw != null) JSONObject(raw) else JSONObject()
+            val events = mutableMapOf<Int, SosIncidentLedger.Event>()
+            val rows = obj.optJSONArray("states") ?: JSONArray()
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                val id = row.getInt("id")
+                val version = row.optLong("version", 0L).takeIf { it > 0 }
+                if (id > 0) events[id] = SosIncidentLedger.Event(version, row.getBoolean("active"))
+            }
+            SosIncidentLedger(obj.optBoolean("enabled", false), obj.optLong("revision", 0L), events)
+        } catch (_: Exception) { SosIncidentLedger() }
+        ledgerCache = state
+        return state
+    }
+
+    private fun persistLedger(context: Context, state: SosIncidentLedger) {
+        val rows = JSONArray()
+        for ((id, event) in state.states) rows.put(JSONObject().apply {
+            put("id", id); put("version", event.version ?: 0L); put("active", event.active)
+        })
+        val value = JSONObject().apply {
+            put("enabled", state.enabled); put("revision", state.revision); put("states", rows)
+        }
+        // Save before notification changes; service process may be killed immediately.
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_SOS_LEDGER, value.toString()).commit()
+    }
+
+    @Synchronized fun sosEnable(context: Context) {
+        val state = ledger(context)
+        if (state.enable()) persistLedger(context, state)
+    }
+
+    @Synchronized fun sosRevision(context: Context): Long = ledger(context).revision
+
+    /** Only authenticated device sessions may show queued generic FCM notices.
+     * Same lock as sosDisable: logout cannot race past the check and post. */
+    @Synchronized fun tampilkanPushTim(context: Context, id: Int, judul: String, isi: String) {
+        if (!ledger(context).enabled || id !in setOf(7000, 9802)) return
+        tampilkan(context, id, judul, isi)
+    }
+
+    @Synchronized fun sosPush(context: Context, id: Int, version: Long?, active: Boolean): Map<String, Boolean> {
+        val state = ledger(context)
+        val changed = state.push(id, version, active)
+        if (changed) persistLedger(context, state)
+        return renderSos(context, state.activeIds, changed)
+    }
+
+    @Synchronized fun sosSnapshot(context: Context, token: Long, active: Map<Int, Long?>): Map<String, Boolean> {
+        val state = ledger(context)
+        val previousRevision = state.revision
+        val applied = state.snapshot(token, active)
+        if (applied && previousRevision != state.revision) persistLedger(context, state)
+        return renderSos(context, state.activeIds, applied)
+    }
+
+    /** Explicit session logout/revocation only. Never an FCM resolve. */
+    @Synchronized fun sosDisable(context: Context) {
+        val state = ledger(context)
+        state.disable(); persistLedger(context, state)
+        stopSosNotification(context)
+        // These IDs belong only to generic Sharelock/team-chat pushes,
+        // not to scheduled reminders (1000/2000/3000 series).
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(7000); manager.cancel(9802)
+    }
 
     // Anti-basi per item, BUKAN batch >24 jam dibatalkan semua:
     // jadwal memang sengaja dibuat untuk beberapa hari ke depan
@@ -186,11 +261,8 @@ object ManifestNotif {
      * layar SOS bisa menampilkan peringatan jujur + tombol
      * pengaturan bila izin notifikasi/layar penuh belum ada.
      */
-    fun sosMulai(
-        context: Context,
-        ids: List<Int>,
-        judul: String,
-        isi: String
+    private fun renderSos(
+        context: Context, idSet: Set<Int>, applied: Boolean
     ): Map<String, Boolean> {
         buatChannelSos(context)
         val manager =
@@ -209,18 +281,27 @@ object ManifestNotif {
         } else {
             true
         }
-        val hasil = mapOf("izinNotif" to izinNotif, "fullScreen" to fullScreen)
+        val hasil = mapOf("izinNotif" to izinNotif, "fullScreen" to fullScreen,
+            "active" to idSet.isNotEmpty(), "applied" to applied)
+        // Reject invalid/stale events without changing Android notification state.
+        if (!applied) return hasil
+        if (idSet.isEmpty()) {
+            stopSosNotification(context)
+            return hasil
+        }
         val sekarang = System.currentTimeMillis()
-        val idSet = ids.toSet()
-        if (idSet == sosIdsAktif &&
-            sekarang - sosTerakhirBunyiMs < JARAK_REBUNYI_SOS_MS
-        ) {
-            // SOS yang sama masih menyala: jangan restart bunyi/
-            // layar penuh tiap polling.
+        // On removal of any but the final alarm, preserve existing ongoing audio.
+        // Generic text means it never describes the now-resolved sender or count.
+        val added = idSet.any { it !in sosIdsAktif }
+        if (!added && sosIdsAktif.isNotEmpty() &&
+            sekarang - sosTerakhirBunyiMs in 0L until JARAK_REBUNYI_SOS_MS) {
+            sosIdsAktif = idSet
             return hasil
         }
         sosIdsAktif = idSet
         sosTerakhirBunyiMs = sekarang
+        val judul = "🚨 SOS DARURAT"
+        val isi = "Ada SOS darurat dari tim. Buka aplikasi untuk melihat status dan penanganan."
         val bukaApp = PendingIntent.getActivity(
             context, ID_SOS,
             Intent(context, MainActivity::class.java).apply {
@@ -248,7 +329,7 @@ object ManifestNotif {
             .setContentIntent(bukaApp)
             .setFullScreenIntent(bukaApp, true)
             .setCategory(Notification.CATEGORY_ALARM)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPriority(Notification.PRIORITY_MAX)
             .setOngoing(true)
             .setAutoCancel(false)
@@ -259,7 +340,7 @@ object ManifestNotif {
             .build()
         // INSISTENT: bunyi berulang terus. ONGOING + NO_CLEAR:
         // tidak bisa digeser/dihapus penerima, termasuk tombol
-        // "hapus semua". Hanya sosBerhenti() yang membatalkan,
+        // "hapus semua". Hanya stopSosNotification() yang membatalkan,
         // dipanggil Dart sesudah polling server menyatakan SOS
         // ditangani Owner/Admin atau dibatalkan pengirim.
         notif.flags = notif.flags or Notification.FLAG_INSISTENT or
@@ -274,8 +355,8 @@ object ManifestNotif {
         return hasil
     }
 
-    /** Matikan alarm SOS (server menyatakan selesai / logout). */
-    fun sosBerhenti(context: Context) {
+    /** Cancel only when the ledger has no active incidents or the session ended. */
+    private fun stopSosNotification(context: Context) {
         sosIdsAktif = emptySet()
         sosTerakhirBunyiMs = 0L
         val manager =
@@ -326,7 +407,7 @@ object ManifestNotif {
             enableVibration(legacy?.shouldVibrate() ?: true)
             enableLights(legacy?.shouldShowLights() ?: true)
             lightColor = legacy?.lightColor ?: 0xFFC62828.toInt()
-            lockscreenVisibility = legacy?.lockscreenVisibility ?: Notification.VISIBILITY_PUBLIC
+            lockscreenVisibility = legacy?.lockscreenVisibility ?: Notification.VISIBILITY_PRIVATE
             setShowBadge(legacy?.canShowBadge() ?: true)
             // Tembus mode Jangan Ganggu hanya bila pengguna
             // memberi akses kebijakan DND ke aplikasi; tanpa itu

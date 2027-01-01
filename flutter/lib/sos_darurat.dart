@@ -125,6 +125,10 @@ String agoTeksSos(dynamic ago) {
 /// Satu SOS aktif dari server.
 class SosDarurat {
   final int id;
+  final int? eventVersion;
+  final String locationSource;
+  final int? locationAgeSeconds;
+  final String locationRecordedAt;
   final String name;
   final String username;
   final String roleMentah;
@@ -140,6 +144,10 @@ class SosDarurat {
 
   const SosDarurat({
     required this.id,
+    this.eventVersion,
+    this.locationSource = '',
+    this.locationAgeSeconds,
+    this.locationRecordedAt = '',
     required this.name,
     required this.username,
     required this.roleMentah,
@@ -155,6 +163,19 @@ class SosDarurat {
   });
 
   String get roleLabel => labelRoleSos(roleMentah);
+
+  String get locationStatus {
+    if (lat == null || lng == null) return 'Lokasi tidak tersedia — hubungi pengirim';
+    final parsedTime = DateTime.tryParse(locationRecordedAt);
+    final age = parsedTime != null
+        ? DateTime.now().difference(parsedTime).inSeconds
+        : locationAgeSeconds;
+    final ageText = age == null || age < 0 ? 'usia tidak diketahui' : agoTeksSos(age);
+    if (locationSource == 'gps' && age != null && age >= 0 && age <= 120) {
+      return 'GPS terukur • $ageText';
+    }
+    return 'Posisi terakhir / belum terverifikasi • $ageText. Konfirmasi lewat telepon/WA.';
+  }
 
   /// Endpoint /active seharusnya hanya berisi yang aktif; status
   /// selesai/ditangani/dibatalkan tetap disaring di klien agar
@@ -181,6 +202,10 @@ class SosDarurat {
     final tripMentah = j['trip'];
     return SosDarurat(
       id: _intSos(j['id']),
+      eventVersion: _positiveSosInt(j['event_version']),
+      locationSource: '${j['location_source'] ?? ''}',
+      locationAgeSeconds: int.tryParse('${j['location_age_seconds'] ?? ''}'),
+      locationRecordedAt: '${j['location_recorded_at'] ?? ''}', 
       name: '${j['name'] ?? j['username'] ?? 'Tanpa nama'}'.trim(),
       username: '${j['username'] ?? ''}'.trim(),
       roleMentah: '${j['role'] ?? ''}'.trim(),
@@ -214,6 +239,36 @@ List<SosDarurat> parseSosAktif(dynamic respons) {
       if (item is Map)
         SosDarurat.dariJson(Map<String, dynamic>.from(item)),
   ].where((s) => s.aktif && s.id > 0).toList();
+}
+
+/// Strict parser for cancellation-authoritative snapshots. A malformed
+/// successful response is not evidence that all emergencies ended.
+int? _positiveSosInt(dynamic v) {
+  final parsed = v is int ? v : v is String ? int.tryParse(v.trim()) : null;
+  return parsed != null && parsed > 0 ? parsed : null;
+}
+
+List<SosDarurat>? parseSosSnapshot(dynamic response) {
+  final rows = switch (response) {
+    Map m => m['sos'] ?? m['data'],
+    List l => l,
+    _ => null,
+  };
+  if (rows is! List) return null;
+  final ids = <int>{};
+  final result = <SosDarurat>[];
+  for (final row in rows) {
+    if (row is! Map) return null;
+    final id = _positiveSosInt(row['id']);
+    if (id == null || id > 2147483647 || !ids.add(id)) return null;
+    if (row['event_version'] != null && _positiveSosInt(row['event_version']) == null) return null;
+    final status = '${row['status'] ?? ''}'.trim().toLowerCase();
+    if (!const {'aktif', 'active', 'acknowledged', 'ack', 'ditangani', 'handled',
+      'resolved', 'selesai', 'cancelled', 'canceled', 'dibatalkan', 'closed'}.contains(status)) return null;
+    final item = SosDarurat.dariJson(Map<String, dynamic>.from(row));
+    if (item.aktif) result.add(item);
+  }
+  return result;
 }
 
 /// Nomor WA/telepon dinormalkan ke format internasional tanpa
@@ -298,6 +353,8 @@ class SosDaruratManager {
     }
     _jalan = true;
     _generasi++;
+    // Persist enabled state for the native service after an authenticated Shell.
+    unawaited(_nativeEnable());
     // Izin notifikasi diminta sekali per sesi aplikasi: tanpa
     // izin ini alarm SOS tidak berbunyi di luar aplikasi.
     // Owner/tour leader bisa belum pernah diminta izin oleh
@@ -324,7 +381,7 @@ class SosDaruratManager {
   /// Berhenti total: polling mati, notifikasi alarm dibatalkan,
   /// layar SOS ditutup. Dipanggil logout/401/ganti akun dan
   /// Shell dispose. SOS di server TIDAK ikut dibatalkan.
-  static void berhenti() {
+  static void berhenti({bool clearNative = true}) {
     _generasi++;
     _jalan = false;
     _timer?.cancel();
@@ -332,7 +389,7 @@ class SosDaruratManager {
     _usernameDariMe = null;
     aktif.value = const [];
     izin.value = null;
-    unawaited(_nativeBerhenti());
+    if (clearNative) unawaited(_nativeBerhenti());
     _tutupLayar();
   }
 
@@ -347,7 +404,7 @@ class SosDaruratManager {
       _usernameDariMe = u;
       // Nilai ulang daftar yang sudah terlanjur tampil: bila
       // ternyata SOS sendiri, alarm/layar merah harus berhenti.
-      if (aktif.value.isNotEmpty) _terapkan(aktif.value);
+      if (aktif.value.isNotEmpty) unawaited(segarkan());
     } catch (_) {
       // Offline/401 ditangani jalur sesi utama; polling SOS tetap
       // jalan dan SOS tak dikenal diperlakukan sebagai SOS orang
@@ -364,9 +421,16 @@ class SosDaruratManager {
     _sedangPoll = true;
     final generasi = _generasi;
     try {
+      final revision = await _nativeRevision();
+      if (generasi != _generasi || !_jalan) return;
       final r = await get('/api/sos/active');
       if (generasi != _generasi || !_jalan) return;
-      _terapkan(parseSosAktif(r));
+      final daftar = parseSosSnapshot(r);
+      if (daftar == null) return;
+      final orangLain = daftar.where((s) => !s.milikSendiri(usernameSaya)).toList();
+      if (revision != null && !await _nativeSnapshot(revision, orangLain)) return;
+      if (generasi != _generasi || !_jalan) return;
+      _terapkan(daftar);
     } catch (_) {
       // Server/jaringan gagal: pertahankan keadaan terakhir.
     } finally {
@@ -382,11 +446,9 @@ class SosDaruratManager {
       // Tidak ada SOS orang lain (kosong, atau hanya milik
       // sendiri): alarm + layar merah berhenti. Status SOS
       // sendiri tetap tampil di panel pengirim.
-      unawaited(_nativeBerhenti());
       _tutupLayar();
       return;
     }
-    unawaited(_nativeMulai(orangLain));
     _tampilkanLayar();
   }
 
@@ -419,42 +481,29 @@ class SosDaruratManager {
     await segarkan();
   }
 
-  static Future<void> _nativeMulai(List<SosDarurat> daftar) async {
-    final pertama = daftar.first;
-    final judul = daftar.length == 1
-        ? '🚨 SOS DARURAT — ${pertama.name}'
-        : '🚨 ${daftar.length} SOS DARURAT — ${pertama.name} dkk';
-    final isi = [
-      if (pertama.trip.isNotEmpty) pertama.trip,
-      if (pertama.message.isNotEmpty) pertama.message,
-      if (pertama.accuracy != null)
-        'akurasi ±${pertama.accuracy!.round()} m',
-      if (pertama.agoTeks.isNotEmpty) pertama.agoTeks,
-      'Alarm ini tidak bisa dimatikan/digeser. Berhenti hanya '
-          'setelah ditangani Owner/Admin atau dibatalkan pengirim.',
-    ].join(' • ');
+  static Future<void> _nativeEnable() async {
+    try { await _kanalNotifSos.invokeMethod<void>('sosEnable'); } catch (_) {}
+  }
+
+  static Future<int?> _nativeRevision() async {
+    try { return await _kanalNotifSos.invokeMethod<int>('sosRevision'); } catch (_) { return null; }
+  }
+
+  static Future<bool> _nativeSnapshot(int revision, List<SosDarurat> daftar) async {
     try {
-      final hasil = await _kanalNotifSos.invokeMethod<dynamic>(
-          'sosMulai', {
-        'ids': [for (final s in daftar) s.id],
-        'judul': judul,
-        'isi': isi,
+      final result = await _kanalNotifSos.invokeMethod<dynamic>('sosSnapshot', {
+        'revision': revision,
+        'rows': [for (final s in daftar) {'id': s.id, 'version': s.eventVersion}],
       });
-      if (hasil is Map) {
-        izin.value = (
-          notif: hasil['izinNotif'] == true,
-          fullScreen: hasil['fullScreen'] == true,
-        );
-      }
-    } catch (_) {
-      // iOS/platform tanpa channel native: layar merah di
-      // aplikasi tetap jalan selama aplikasi terbuka.
-    }
+      if (result is! Map || result['applied'] != true) return false;
+      izin.value = (notif: result['izinNotif'] == true, fullScreen: result['fullScreen'] == true);
+      return true;
+    } catch (_) { return false; }
   }
 
   static Future<void> _nativeBerhenti() async {
     try {
-      await _kanalNotifSos.invokeMethod<void>('sosBerhenti');
+      await _kanalNotifSos.invokeMethod<void>('sosDisable');
     } catch (_) {}
   }
 
@@ -815,9 +864,11 @@ class _LayarSosDaruratState extends State<LayarSosDarurat> {
                       fontSize: 13, fontWeight: FontWeight.w700)),
             ),
           ]),
+          const SizedBox(height: 6),
+          Text(sos.locationStatus, style: const TextStyle(color: Color(0xFF5B7180), fontSize: 12, fontWeight: FontWeight.w700)),
           const SizedBox(height: 14),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            _tombolKartu(
+            if (sos.lat != null && sos.lng != null) _tombolKartu(
               ikon: CupertinoIcons.map_fill,
               teks: 'Lihat Peta',
               warna: const Color(0xFF0077CC),
@@ -989,7 +1040,7 @@ class _PanelSosPengirimState extends State<PanelSosPengirim> {
             'Marketing, tour leader lain) menerima alarm menyala '
             'terus yang TIDAK bisa mereka matikan/geser, sampai '
             'ditangani Owner/Admin atau Anda batalkan sendiri. '
-            'Lokasi GPS Anda ikut terkirim.',
+            'Lokasi GPS ikut terkirim bila tersedia. SOS tetap dikirim tanpa GPS.',
           ),
           const SizedBox(height: 12),
           CupertinoTextField(
@@ -1019,45 +1070,16 @@ class _PanelSosPengirimState extends State<PanelSosPengirim> {
   }
 
   Future<Position?> _posisiTerbaik() async {
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      throw StateError(
-          'GPS/layanan lokasi HP mati. Nyalakan lokasi, lalu '
-          'tahan tombol SOS lagi.');
-    }
-    var izin = await Geolocator.checkPermission();
-    if (izin == LocationPermission.denied) {
-      izin = await Geolocator.requestPermission();
-    }
-    if (izin == LocationPermission.deniedForever) {
-      unawaited(Geolocator.openAppSettings());
-      throw StateError(
-          'Izin lokasi ditolak permanen. Izinkan lokasi presisi '
-          'untuk Barokah Manifest di pengaturan aplikasi.');
-    }
-    if (izin != LocationPermission.whileInUse &&
-        izin != LocationPermission.always) {
-      throw StateError('Izin lokasi belum diberikan, SOS belum '
-          'terkirim.');
-    }
     try {
-      return await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.bestForNavigation,
-          timeLimit: Duration(seconds: 15),
-        ),
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+      final izin = await Geolocator.checkPermission();
+      if (izin != LocationPermission.whileInUse && izin != LocationPermission.always) return null;
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 8)),
       );
-    } catch (_) {
-      // Fix presisi gagal/timeout: posisi terakhir yang diketahui
-      // tetap lebih berguna daripada SOS tanpa lokasi; akurasinya
-      // dikirim apa adanya agar penerima tahu ketepatannya.
-      final terakhir = await Geolocator.getLastKnownPosition();
-      if (terakhir != null) {
-        _info = 'GPS presisi belum dapat fix, SOS memakai posisi '
-            'terakhir HP (akurasi ±${terakhir.accuracy.round()} m).';
-        return terakhir;
-      }
-      rethrow;
-    }
+      final age = DateTime.now().difference(position.timestamp).inSeconds;
+      return age >= 0 && age <= 120 ? position : null;
+    } catch (_) { return null; }
   }
 
   Future<void> _kirim(String pesan) async {
@@ -1069,13 +1091,13 @@ class _PanelSosPengirimState extends State<PanelSosPengirim> {
     try {
       final posisi = await _posisiTerbaik();
       if (posisi == null) {
-        throw StateError('Posisi GPS tidak didapat, SOS belum '
-            'terkirim. Pindah ke area terbuka lalu coba lagi.');
+        _info = 'GPS belum tersedia. SOS tetap dikirim; hubungi tim untuk memastikan lokasi.';
       }
       final r = await widget.post('/api/sos', {
-        'latitude': posisi.latitude,
-        'longitude': posisi.longitude,
-        'accuracy': posisi.accuracy,
+        if (posisi != null) 'latitude': posisi.latitude,
+        if (posisi != null) 'longitude': posisi.longitude,
+        if (posisi != null) 'accuracy': posisi.accuracy,
+        if (posisi != null) 'client_timestamp': posisi.timestamp.millisecondsSinceEpoch,
         'message': pesan,
       });
       final sosMentah = r is Map ? r['sos'] : null;
@@ -1195,6 +1217,7 @@ class _PanelSosPengirimState extends State<PanelSosPengirim> {
                     if (saya.accuracy != null)
                       'akurasi ±${saya.accuracy!.round()} m',
                     if (saya.agoTeks.isNotEmpty) saya.agoTeks,
+                    saya.locationStatus,
                   ].join(' • '),
                   style: const TextStyle(
                       fontSize: 12.5, color: Color(0xFF5B7180)),

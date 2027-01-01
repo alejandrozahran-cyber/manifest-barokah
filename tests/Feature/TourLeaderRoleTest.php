@@ -612,13 +612,12 @@ class TourLeaderRoleTest extends TestCase
         }
         $this->assertEqualsWithDelta(9.5, $loc->fresh()->accuracy, 0.001);
 
-        // client_timestamp masa depan jauh diabaikan, bukan
-        // dipercaya; recorded_at server tetap otoritas.
+        // Timestamp jauh di masa depan tidak memperbarui fix sebelumnya.
         $this->actingAs($leader)->postJson(route('tour-leader.location.own'), [
             'latitude' => -6.92, 'longitude' => 106.93, 'accuracy' => 15,
             'client_timestamp' => now()->addDays(2)->getTimestampMs(),
-        ])->assertOk();
-        $this->assertNull($loc->fresh()->client_recorded_at);
+        ])->assertOk()->assertJsonPath('position_accepted', false);
+        $this->assertEqualsWithDelta($clientMs, $loc->fresh()->client_recorded_at->getTimestampMs(), 1000);
 
         // Akurasi >500 m: tetap disimpan, state basi/tidak
         // akurat (pin kuning), bukan tampil seolah persis.
@@ -664,13 +663,13 @@ class TourLeaderRoleTest extends TestCase
         }
         $this->assertEqualsWithDelta(-6.92, $loc->fresh()->latitude, 0.000001);
 
-        // ISO UTC valid namun terlalu jauh di masa depan: sama seperti
-        // epoch lama, posisi boleh diterima, waktu klien tidak dipercaya.
+        // ISO UTC valid namun terlalu jauh di masa depan tidak
+        // menggantikan posisi yang dipercaya.
         $this->postJson('/api/sharelock/location', [
             'latitude' => -6.92, 'longitude' => 106.93,
             'client_timestamp' => now()->addDays(2)->utc()->format('Y-m-d\\TH:i:s.v\\Z'),
-        ], $headers)->assertOk();
-        $this->assertNull($loc->fresh()->client_recorded_at);
+        ], $headers)->assertOk()->assertJsonPath('position_accepted', false);
+        $this->assertEqualsWithDelta($client->getTimestampMs(), $loc->fresh()->client_recorded_at->getTimestampMs(), 1000);
 
         // Klien baru dan web mengirim angka epoch milidetik.
         $this->postJson('/api/sharelock/location', [

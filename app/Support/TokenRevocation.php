@@ -16,8 +16,10 @@ class TokenRevocation
 
             // Also remove SOS push registrations for the devices that are
             // no longer signed in. No other account's sessions are touched.
-            $revoked = $user->apiTokens()->delete();
+            // Count/remove explicit registrations first (the API-token
+            // FK also cascades on individual/bulk revocation).
             $deviceTokens = $user->deviceTokens()->delete();
+            $revoked = $user->apiTokens()->delete();
 
             AuditLog::record('api_token.revoked_all',
                 $revoked.' token API dicabut dari '.$source.'.', $user,

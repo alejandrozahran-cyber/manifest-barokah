@@ -10,13 +10,14 @@
 <div class="card" style="margin:12px 0;border:2px solid #e11d48">
     <strong style="color:#e11d48">Darurat?</strong>
     <p class="muted">Tahan tombol SOS 2 detik: Owner, Teh Syifa (Admin), dan Zahran
-    langsung dapat notifikasi darurat yang menyala terus sampai ditangani,
-    beserta lokasimu. Tekan-tahan mencegah SOS terkirim karena salah tekan.</p>
+    mendapat SOS yang tercatat di server beserta lokasi bila tersedia.
+    Pastikan tim menerimanya; hubungi juga lewat telepon atau WhatsApp. Tekan-tahan mencegah SOS terkirim karena salah tekan.</p>
     <form method="POST" action="{{ route('tour-leader.sos', $trip) }}" id="sos-form">
         @csrf
         <input type="hidden" name="latitude" id="sos-lat">
         <input type="hidden" name="longitude" id="sos-lng">
         <input type="hidden" name="accuracy" id="sos-accuracy">
+        <input type="hidden" name="client_timestamp" id="sos-timestamp">
         <label for="sos-message">Keterangan (opsional)</label>
         <input id="sos-message" name="message" maxlength="255" placeholder="cth. bus mogok, peserta sakit">
         <button type="button" id="sos-hold-btn" aria-describedby="sos-hold-hint"
@@ -129,6 +130,7 @@
             document.getElementById('sos-lat').value = pos.coords.latitude;
             document.getElementById('sos-lng').value = pos.coords.longitude;
             document.getElementById('sos-accuracy').value = pos.coords.accuracy;
+            document.getElementById('sos-timestamp').value = pos.timestamp;
         }, function () {},
         {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
     }

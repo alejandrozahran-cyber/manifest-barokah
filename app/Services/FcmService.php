@@ -28,11 +28,10 @@ use Throwable;
  * terkirim. Kegagalan FCM tidak boleh menggagalkan SOS.
  *
  * Penerima:
- * - sendSos: semua device token user SELAIN pengirim SOS.
- * - sendSosResolved: semua device token user SELAIN aktor
- *   ack/cancel — termasuk pengirim SOS, supaya alarm berhenti
- *   di HP mana pun yang masih menyala. Aktor dikecualikan
- *   karena dia yang baru saja menekan tombolnya.
+ * - sendSos: semua perangkat dengan sesi valid SELAIN pengirim SOS.
+ * - sendSosResolved: semua perangkat dengan sesi valid, termasuk
+ *   pengirim & aktor ack/cancel. Aktor mungkin login di lebih
+ *   dari satu HP dan setiap alarm ID harus ikut berhenti.
  *
  * Di tes, service ini bisa diganti lewat binding container
  * (app->instance(FcmService::class, $fake)) atau Http::fake
@@ -52,11 +51,12 @@ class FcmService
 
     /**
      * Kirim push SOS ditangani/selesai agar alarm berhenti.
-     * $actorUserId = user yang ack/cancel (web maupun API).
+     * $actorUserId tetap diterima untuk kompatibilitas pemanggil;
+     * perangkat aktor tidak dikecualikan (termasuk HP lain).
      */
     public function sendSosResolved(SosAlert $sos, ?int $actorUserId = null): int
     {
-        return $this->send($sos, 'sos_resolved', excludeUserId: $actorUserId, ttlSeconds: 600);
+        return $this->send($sos, 'sos_resolved', excludeUserId: null, ttlSeconds: 600);
     }
 
     /**
@@ -74,7 +74,7 @@ class FcmService
             if ($projectId === '' || $credentialsPath === '') {
                 return 0;
             }
-            $devices = DeviceToken::query()
+            $devices = DeviceToken::eligibleForPush()
                 ->where('user_id', '!=', $location->user_id)->get();
             if ($devices->isEmpty()) {
                 return 0;
@@ -83,28 +83,18 @@ class FcmService
             if ($accessToken === null) {
                 return 0;
             }
-            $location->loadMissing('user', 'trip', 'report');
-            $data = [
-                'type' => 'sharelock_started',
-                'sender_name' => (string) ($location->user?->name ?? ''),
-                'sender_username' => (string) ($location->user?->username ?? ''),
-                'trip' => (string) ($location->report?->trip_name
-                    ?? $location->trip?->name ?? ''),
-                'expires_at' => $location->sharing_until?->toIso8601String() ?? '',
-                'remaining_label' => (string) ($location->remainingLabel() ?? ''),
-                'created_at' => $location->sharing_started_at?->toIso8601String() ?? '',
-            ];
-            if ($location->latitude !== null) {
-                $data['lat'] = (string) $location->latitude;
-            }
-            if ($location->longitude !== null) {
-                $data['lng'] = (string) $location->longitude;
-            }
+            // A queued push cannot be recalled after session revocation.
+            // Send only an opaque event, not identity/trip/location; the
+            // authenticated API supplies details when the user opens the app.
+            $data = ['type' => 'sharelock_started'];
             $url = 'https://fcm.googleapis.com/v1/projects/'
                 .rawurlencode($projectId).'/messages:send';
             $sent = 0;
             foreach ($devices as $device) {
                 try {
+                    if (! $device->isStillPushEligible()) {
+                        continue;
+                    }
                     $response = Http::withToken($accessToken)
                         ->timeout(5)->connectTimeout(3)
                         ->post($url, ['message' => [
@@ -113,13 +103,13 @@ class FcmService
                             'android' => [
                                 'priority' => 'NORMAL',
                                 'ttl' => '900s',
-                                'collapse_key' => 'sharelock-'.$location->user_id,
+                                'collapse_key' => 'sharelock',
                             ],
                         ]]);
                     if ($response->successful()) {
                         $sent++;
                     } elseif ($this->isDeadToken($response->json())) {
-                        $device->delete();
+                        $device->sameRegistration()->delete();
                     }
                 } catch (Throwable) {
                     // Satu perangkat gagal tidak menggagalkan sesi.
@@ -130,7 +120,7 @@ class FcmService
         } catch (Throwable $e) {
             Log::warning('Push FCM sharelock_started gagal.', [
                 'user_id' => $location->user_id,
-                'error' => $e->getMessage(),
+                'error_type' => $e::class,
             ]);
 
             return 0;
@@ -148,7 +138,7 @@ class FcmService
             }
             $recipients = DB::table('team_chat_members')->where('group_id', $group)
                 ->where('visible_after_id', '<', $message)->where('user_id', '!=', $sender)->pluck('user_id');
-            $devices = DeviceToken::whereIn('user_id', $recipients)->whereHas('user', fn ($q) => $q->whereIn(DB::raw('LOWER(TRIM(role))'), ['operasional', 'marketing', 'tour_leader', 'owner']))->orderByDesc('last_seen_at')->limit(100)->get();
+            $devices = DeviceToken::eligibleForPush()->whereIn('user_id', $recipients)->orderByDesc('last_seen_at')->limit(100)->get();
             if ($devices->isEmpty() || ($access = $this->accessToken($credentials)) === null) {
                 return 0;
             }
@@ -156,6 +146,12 @@ class FcmService
             $sent = 0;
             foreach ($devices as $device) {
                 try {
+                    if (! $device->isStillPushEligible()
+                        || ! DB::table('team_chat_members')->where('group_id', $group)
+                            ->where('user_id', $device->user_id)
+                            ->where('visible_after_id', '<', $message)->exists()) {
+                        continue;
+                    }
                     $res = Http::withToken($access)->timeout(3)->connectTimeout(2)->post($url, ['message' => [
                         'token' => $device->token,
                         'data' => ['type' => 'team_chat'],
@@ -164,7 +160,7 @@ class FcmService
                     if ($res->successful()) {
                         $sent++;
                     } elseif ($this->isDeadToken($res->json())) {
-                        $device->delete();
+                        $device->sameRegistration()->delete();
                     }
                 } catch (Throwable) {
                     // Background delivery is best-effort; saved messages remain available.
@@ -192,7 +188,7 @@ class FcmService
                 return 0;
             }
 
-            $devices = DeviceToken::query()
+            $devices = DeviceToken::eligibleForPush()
                 ->when($excludeUserId !== null,
                     fn ($q) => $q->where('user_id', '!=', $excludeUserId))
                 ->get();
@@ -212,6 +208,9 @@ class FcmService
 
             foreach ($devices as $device) {
                 try {
+                    if (! $device->isStillPushEligible()) {
+                        continue;
+                    }
                     $response = Http::withToken($accessToken)
                         ->timeout(5)->connectTimeout(3)
                         ->post($url, ['message' => [
@@ -236,7 +235,7 @@ class FcmService
                         Cache::forget($this->cacheKey($credentialsPath));
                     }
                     if ($this->isDeadToken($response->json())) {
-                        $device->delete();
+                        $device->sameRegistration()->delete();
                     }
                     Log::warning('FCM SOS gagal untuk satu perangkat.', [
                         'sos_id' => $sos->id,
@@ -248,7 +247,7 @@ class FcmService
                     Log::warning('FCM SOS error untuk satu perangkat.', [
                         'sos_id' => $sos->id,
                         'type' => $type,
-                        'error' => $e->getMessage(),
+                        'error_type' => $e::class,
                     ]);
                 }
             }
@@ -258,7 +257,7 @@ class FcmService
             Log::warning('FCM SOS gagal total (SOS tetap tercatat).', [
                 'sos_id' => $sos->id,
                 'type' => $type,
-                'error' => $e->getMessage(),
+                'error_type' => $e::class,
             ]);
 
             return 0;
@@ -268,26 +267,15 @@ class FcmService
     /** Data payload: semua nilai string (syarat FCM data). */
     private function payload(SosAlert $sos, string $type): array
     {
-        $sender = $sos->user;
-        $data = [
+        // SOS IDs and status are sufficient to activate/reconcile the
+        // alarm. Personal details and coordinates stay in authenticated
+        // API responses, never in queued FCM/lock-screen payloads.
+        return [
             'type' => $type,
             'sos_id' => (string) $sos->id,
             'status' => (string) $sos->status,
-            'sender_name' => (string) ($sender?->name ?? ''),
-            'sender_username' => (string) ($sender?->username ?? ''),
-            'created_at' => $sos->created_at?->toIso8601String() ?? '',
+            'event_version' => (string) ($sos->event_version ?? 1),
         ];
-        if ($sos->latitude !== null) {
-            $data['lat'] = (string) $sos->latitude;
-        }
-        if ($sos->longitude !== null) {
-            $data['lng'] = (string) $sos->longitude;
-        }
-        if ($sos->accuracy !== null) {
-            $data['accuracy'] = (string) $sos->accuracy;
-        }
-
-        return $data;
     }
 
     /**

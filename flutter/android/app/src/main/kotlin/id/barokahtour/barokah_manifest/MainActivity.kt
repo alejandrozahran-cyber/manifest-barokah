@@ -114,21 +114,51 @@ class MainActivity : FlutterActivity() {
                     ManifestNotif.batalkanSemua(applicationContext)
                     result.success(null)
                 }
-                "sosMulai" -> {
-                    // Alarm SOS darurat ongoing/insistent/full
-                    // screen; lihat ManifestNotif.sosMulai.
-                    val m = call.arguments as? Map<*, *> ?: emptyMap<Any, Any>()
-                    val ids = (m["ids"] as? List<*>)?.mapNotNull {
-                        (it as? Number)?.toInt()
-                    } ?: emptyList()
-                    result.success(
-                        ManifestNotif.sosMulai(
-                            applicationContext,
-                            ids,
-                            m["judul"] as? String ?: "🚨 SOS DARURAT",
-                            m["isi"] as? String ?: ""
-                        )
-                    )
+                "sosEnable" -> {
+                    ManifestNotif.sosEnable(applicationContext)
+                    result.success(null)
+                }
+                "sosRevision" -> result.success(ManifestNotif.sosRevision(applicationContext))
+                "sosPush" -> {
+                    val m = call.arguments as? Map<*, *>
+                    val id = (m?.get("id") as? Number)?.toLong()
+                    val version = (m?.get("version") as? Number)?.toLong()
+                    val active = m?.get("active") as? Boolean
+                    if (id == null || id !in 1L..Int.MAX_VALUE.toLong() || active == null ||
+                        (m?.get("version") != null && (version == null || version <= 0))) {
+                        result.error("BAD_SOS", "Invalid SOS event", null)
+                    } else {
+                        val state = ManifestNotif.sosPush(applicationContext, id.toInt(), version, active)
+                        if (state["applied"] == true && state["active"] == false && Build.VERSION.SDK_INT >= 27) {
+                            setShowWhenLocked(false); setTurnScreenOn(false)
+                        }
+                        result.success(state)
+                    }
+                }
+                "sosSnapshot" -> {
+                    val m = call.arguments as? Map<*, *>
+                    val token = (m?.get("revision") as? Number)?.toLong()
+                    val rows = m?.get("rows") as? List<*>
+                    val active = mutableMapOf<Int, Long?>()
+                    var valid = token != null && rows != null
+                    for (item in rows.orEmpty()) {
+                        val row = item as? Map<*, *>
+                        val id = (row?.get("id") as? Number)?.toLong()
+                        val version = (row?.get("version") as? Number)?.toLong()
+                        if (id == null || id !in 1L..Int.MAX_VALUE.toLong() ||
+                            (row?.get("version") != null && (version == null || version <= 0)) ||
+                            active.containsKey(id.toInt())) { valid = false; break }
+                        active[id.toInt()] = version
+                    }
+                    if (!valid || token == null) {
+                        result.error("BAD_SOS", "Invalid SOS snapshot", null)
+                    } else {
+                        val state = ManifestNotif.sosSnapshot(applicationContext, token, active)
+                        if (state["applied"] == true && state["active"] == false && Build.VERSION.SDK_INT >= 27) {
+                            setShowWhenLocked(false); setTurnScreenOn(false)
+                        }
+                        result.success(state)
+                    }
                 }
                 "buatChannelSos" -> {
                     // Channel SOS dibuat sebelum token FCM
@@ -136,8 +166,8 @@ class MainActivity : FlutterActivity() {
                     ManifestNotif.buatChannelSos(applicationContext)
                     result.success(null)
                 }
-                "sosBerhenti" -> {
-                    ManifestNotif.sosBerhenti(applicationContext)
+                "sosDisable" -> {
+                    ManifestNotif.sosDisable(applicationContext)
                     // Selesai SOS: aplikasi kembali normal di
                     // belakang kunci layar.
                     if (Build.VERSION.SDK_INT >= 27) {

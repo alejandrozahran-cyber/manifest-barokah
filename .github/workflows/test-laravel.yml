@@ -96,3 +96,51 @@ jobs:
           npm run build
       - name: Audit dependensi PHP
         run: composer audit --locked
+
+  test-mariadb-operasional:
+    name: Regresi operasional MariaDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: ci-only-password
+          MARIADB_DATABASE: manifest_ci
+          MARIADB_USER: manifest_ci
+          MARIADB_PASSWORD: ci-only-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: mbstring, xml, curl, zip, pdo_mysql, gd, bcmath, intl
+          coverage: none
+      - name: Ambil dependencies dan aset
+        run: |
+          composer install --no-interaction --prefer-dist
+          python3 tool/restore_invoice_images.py
+          cp .env.example .env
+          php artisan key:generate
+      - name: Tes operasional pada database MariaDB terisolasi
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: manifest_ci
+          DB_USERNAME: manifest_ci
+          DB_PASSWORD: ci-only-password
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          MAIL_MAILER: array
+        run: |
+          php artisan test --filter='BackupRecoverySafetyTest|ApiIdempotencyManifestTest|AuditMoneyInvoiceQuotaTest|TeamChatTest|SharelockSafetyRegressionTest|FcmSessionSafetyTest'
+          php tool/test_sharelock_concurrency.php

@@ -28,7 +28,7 @@
         'maps' => $sos->mapsUrl(),
         'status' => $sos->status,
         'ago' => $sos->created_at?->diffForHumans(),
-    ])->values();
+    ] + $sos->locationMetadata())->values();
 @endphp
 <style>
     .sos-banner{margin:12px 0;border:3px solid #e11d48;border-radius:16px;
@@ -65,12 +65,13 @@
             <div class="sos-row">
                 <strong>{{ $sos['name'] }}</strong> ({{ $sos['role'] }})
                 • {{ $sos['trip'] ?? 'Tanpa trip' }} • {{ $sos['ago'] }}
+                <div class="muted">{{ $sos['location_label'] }}</div>
                 @if ($sos['message'])<div>{{ $sos['message'] }}</div>@endif
             </div>
         @endforeach
     </div>
     <p class="muted" style="margin:8px 0 0">Banner ini tidak bisa ditutup
-    sampai SOS ditangani Pak Rizal/Teh Syifa atau dibatalkan pengirimnya.</p>
+    sampai SOS ditangani atau dibatalkan. Jika darurat, konfirmasikan melalui telepon atau WhatsApp; notifikasi dapat terganggu oleh koneksi dan izin perangkat.</p>
 </div>
 <script>
 (function () {
@@ -203,6 +204,12 @@
             badge.className = 'badge belum';
             head.appendChild(badge);
             row.appendChild(head);
+            var age = typeof sos.location_age_seconds === 'number'
+                ? ' • usia lokasi ' + (sos.location_age_seconds < 60 ? sos.location_age_seconds + ' detik'
+                    : (sos.location_age_seconds < 3600 ? Math.floor(sos.location_age_seconds/60) + ' menit'
+                    : Math.floor(sos.location_age_seconds/3600) + ' jam')) : '';
+            var note = el('div', (sos.location_label || 'Waktu lokasi tidak diketahui') + age, 'muted');
+            row.appendChild(note);
             if (sos.message) row.appendChild(el('div', sos.message));
             var actions = el('div', null, 'sos-row-actions');
             if (typeof sos.lat === 'number' && typeof sos.lng === 'number') {

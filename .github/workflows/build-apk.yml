@@ -85,6 +85,10 @@ jobs:
           REQUIRE_RELEASE_SIGNING: 'false'
         run: flutter build apk --release
 
+      - name: Uji ledger SOS native multi-insiden
+        working-directory: flutter/android
+        run: ./gradlew app:testDebugUnitTest --tests '*SosIncidentLedgerTest'
+
       - name: Verifikasi suara dan aset notifikasi di APK
         shell: bash
         run: |

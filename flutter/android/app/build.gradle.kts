@@ -138,6 +138,7 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // ManifestFcmService.kt (subclass service firebase_messaging)
     // butuh kelas FirebaseMessagingService/RemoteMessage saat
     // compile. Dependensi eksplisit ini menyelaraskan versi

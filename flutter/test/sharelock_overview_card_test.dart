@@ -9,12 +9,14 @@ void main() {
       final now = DateTime(2027, 1, 1, 12);
       SharelockVisualStatus status({
         bool sharing = true,
+        bool stopPending = false,
         bool busy = false,
         bool needsStart = false,
         DateTime? lastSuccess,
         String? error,
       }) => sharelockVisualStatus(
         sharing: sharing,
+        stopPending: stopPending,
         busy: busy,
         needsStart: needsStart,
         lastSuccess: lastSuccess,
@@ -22,6 +24,10 @@ void main() {
         now: now,
       );
       expect(status(sharing: false), SharelockVisualStatus.off);
+      expect(
+        status(sharing: false, stopPending: true),
+        SharelockVisualStatus.stopUnconfirmed,
+      );
       expect(
         status(sharing: false, busy: true),
         SharelockVisualStatus.starting,

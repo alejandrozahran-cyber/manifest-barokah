@@ -83,6 +83,7 @@ html[data-theme="dark"] .sl-sheet button[id$="-share"]{background:#006CA6!import
     Bagikan lokasi langsung seperti WhatsApp: pilih berapa lama, tim melihat
     posisimu bergerak di peta, lalu berhenti otomatis saat durasi habis.
 </p>
+<button type="button" id="{{ $shareId }}-stop-retry" class="btn ghost" hidden>Coba hentikan di server lagi</button>
 <button type="button" id="{{ $shareId }}-open"
         style="width:100%;padding:18px;border:0;border-radius:16px;font-size:19px;font-weight:800;cursor:pointer;color:#fff;background:#00AAFF;font-family:Poppins,sans-serif"
         @if ($shareActive) hidden @endif>
@@ -101,8 +102,7 @@ html[data-theme="dark"] .sl-sheet button[id$="-share"]{background:#006CA6!import
 </div>
 <p class="muted">Hemat baterai: Seimbang mengirim ±8 detik saat bergerak, heartbeat
 90 detik saat diam; Akurat tiap 5 detik; SOS aktif selalu maksimum dan mengabaikan
-durasi. Browser hanya mengirim selama halaman ini terbuka — untuk latar belakang
-pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
+durasi. Browser membutuhkan tab tetap berjalan; tutup tab atau kunci layar dapat menghentikan kiriman. Untuk latar belakang gunakan aplikasi, selama izin GPS dan layanan masih berjalan. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
 
 <div class="sl-sheet-backdrop" id="{{ $shareId }}-sheet" role="dialog" aria-modal="true"
      aria-label="Bagikan lokasi langsung">
@@ -159,11 +159,21 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
     var extendUrl = @json($extendUrl ?? null);
     window.__manifestSharelockToggle = true;
     var consentKey = 'manifest-sharelock-active:' + @json((string) auth()->id());
+    var sessionKey = consentKey + ':session';
+    var pendingStopKey = consentKey + ':pending-stop';
+    function sessionValue(key) { try { return sessionStorage.getItem(key); } catch (_) { return null; } }
+    function saveSessionValue(key, value) { try { sessionStorage.setItem(key, value); } catch (_) {} }
+    function removeSessionValue(key) { try { sessionStorage.removeItem(key); } catch (_) {} }
+    function pendingStop() { try { return JSON.parse(sessionValue(pendingStopKey)); } catch (_) { return null; } }
+    var sessionId = sessionValue(sessionKey);
+    var stopPending = pendingStop();
+    var stopInFlight = false, sending = false, needsStart = false, generation = 0;
     var active = @json((bool) $shareActive);
     var sosActive = @json((bool) ($shareSosActive ?? false));
     var expiresAt = @json($shareExpiresAt ?? null);
     var openButton = document.getElementById(prefix + '-open');
     var stopButton = document.getElementById(prefix + '-stop');
+    var retryStopButton = document.getElementById(prefix + '-stop-retry');
     var extendOpen = document.getElementById(prefix + '-extend-open');
     var liveCard = document.getElementById(prefix + '-live-card');
     var idleStatus = document.getElementById(prefix + '-idle-status');
@@ -292,7 +302,8 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
     }
     function paint() {
         liveCard.hidden = !active;
-        openButton.hidden = active;
+        openButton.hidden = active || !!stopPending;
+        retryStopButton.hidden = !stopPending;
         idleStatus.hidden = active;
         if (remaining) remaining.textContent = active ? remainingText() : '';
         Object.keys(prefButtons).forEach(function (key) {
@@ -307,7 +318,7 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
             modeBadge.textContent = sosActive
                 ? '🆘 SOS aktif, kiriman maksimum'
                 : (currentMode === 'hemat'
-                    ? '🔋 Hemat baterai, diam' : '📍 Live akurat');
+                    ? '🔋 Hemat baterai, diam' : '📍 GPS aktif');
             modeBadge.className = 'badge '
                 + (currentMode === 'hemat' && !sosActive ? 'belum' : 'lunas');
         }
@@ -387,7 +398,7 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
             + (sosActive ? ' SOS aktif: kiriman maksimum, durasi diabaikan.'
                 : (currentMode === 'hemat'
                     ? ' Hemat baterai (diam), heartbeat 90 detik.'
-                    : ' Live akurat.'))
+                    : ' GPS aktif.'))
             + (lastSentText ? ' Terakhir terkirim ' + lastSentText + '.' : '');
         paint();
     }
@@ -397,6 +408,7 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
     }
     function applySession(d) {
         active = true;
+        if (d.session_id) { sessionId = d.session_id; saveSessionValue(sessionKey, sessionId); }
         expiresAt = d.expires_at || d.sharing_until || expiresAt;
         if (d.duration_minutes) selectedMinutes = d.duration_minutes;
         if (typeof d.sos_active === 'boolean') sosActive = d.sos_active;
@@ -410,6 +422,13 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
         paint();
     }
     function send(pos, isStart) {
+        if (stopPending || sending) return;
+        var gen = generation;
+        isStart = needsStart || isStart;
+        if (Date.now() - pos.timestamp > 30000) {
+            (active ? status : idleStatus).textContent = 'Menunggu posisi GPS terbaru…';
+            return;
+        }
         previewPos = pos;
         var sosLat = document.getElementById('sos-lat');
         var sosLng = document.getElementById('sos-lng');
@@ -418,6 +437,8 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
             sosLng.value = pos.coords.longitude;
             var sosAccuracy = document.getElementById('sos-accuracy');
             if (sosAccuracy) sosAccuracy.value = pos.coords.accuracy;
+            var sosTimestamp = document.getElementById('sos-timestamp');
+            if (sosTimestamp) sosTimestamp.value = pos.timestamp;
         }
         var now = Date.now();
         var sample = {
@@ -451,25 +472,38 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
             client_mode: decision.mode,
             start: !!isStart
         };
+        if (sessionId) body.session_id = sessionId;
         if (isStart) {
             body.duration_minutes = selectedMinutes;
             if (reportSelect && reportSelect.value) {
                 body.report_id = Number(reportSelect.value);
             }
         }
+        sending = true;
         post(startUrl, body)
             .then(function (r) { return r.json().then(function (d) { return {ok: r.ok, d: d}; }); })
             .then(function (res) {
-                if (!res.ok) { stopLocal(res.d.message || 'Berbagi lokasi ditolak server.'); return; }
+                if (gen !== generation || stopPending) return;
+                if (!res.ok) { stopLocal(res.d.message || 'Berbagi lokasi ditolak server.'); removeSessionValue(sessionKey); sessionId = null; return; }
                 applySession(res.d);
+                needsStart = false;
+                if (res.d.position_accepted === false) { status.textContent = res.d.message || 'Menunggu GPS terbaru…'; return; }
                 lastSentText = new Date().toLocaleTimeString('id-ID');
                 showStatus(pos);
             }).catch(function () {
-                status.textContent = 'Berbagi lokasi nyala tapi kiriman terakhir gagal, mencoba lagi otomatis.'
+                if (gen !== generation || stopPending) return;
+                (active ? status : idleStatus).textContent = 'Posisi belum terkirim. Periksa koneksi; mencoba lagi otomatis.'
                     + accuracyNote(sample.accuracy);
-            });
+            }).finally(function () { sending = false; });
     }
     function begin(isStart) {
+        if (stopPending) return;
+        generation++;
+        if (isStart) {
+            needsStart = true;
+            sessionId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : null;
+            if (sessionId) saveSessionValue(sessionKey, sessionId);
+        }
         if (!navigator.geolocation) {
             idleStatus.textContent = 'HP/browser ini tidak mendukung lokasi.';
             return;
@@ -531,10 +565,10 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
     shareButton.addEventListener('click', function () {
         closeSheet();
         if (sheetMode === 'extend' && extendUrl) {
-            post(extendUrl, {duration_minutes: selectedMinutes, extend_mode: 'set'})
+            post(extendUrl, {duration_minutes: selectedMinutes, extend_mode: 'set', session_id: sessionId})
                 .then(function (r) { return r.json(); })
-                .then(function (d) { if (d.ok) applySession(d); })
-                .catch(function () {});
+                .then(function (d) { if (d.ok && !stopPending) applySession(d); else status.textContent = d.message || 'Durasi belum berubah.'; })
+                .catch(function () { status.textContent = 'Durasi belum dikonfirmasi server.'; });
             return;
         }
         idleStatus.textContent = 'Meminta izin lokasi…';
@@ -543,21 +577,51 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
     extendAddButton.addEventListener('click', function () {
         closeSheet();
         if (!extendUrl) return;
-        post(extendUrl, {duration_minutes: selectedMinutes, extend_mode: 'add'})
+        post(extendUrl, {duration_minutes: selectedMinutes, extend_mode: 'add', session_id: sessionId})
             .then(function (r) { return r.json(); })
-            .then(function (d) { if (d.ok) applySession(d); })
-            .catch(function () {});
+            .then(function (d) { if (d.ok && !stopPending) applySession(d); else status.textContent = d.message || 'Durasi belum berubah.'; })
+            .catch(function () { status.textContent = 'Durasi belum dikonfirmasi server.'; });
     });
+    function retryStop() {
+        if (!stopPending || stopInFlight) return;
+        stopInFlight = true;
+        retryStopButton.disabled = true;
+        idleStatus.textContent = 'GPS berhenti di tab ini; menunggu konfirmasi server…';
+        post(stopUrl, stopPending.session_id ? {session_id: stopPending.session_id} : {})
+            .then(function (r) { return r.json().then(function (d) { return {ok:r.ok, code:r.status, d:d}; }); })
+            .then(function (res) {
+                if (res.ok && res.d.ok === true && res.d.sharing === false) {
+                    stopPending = null; removeSessionValue(pendingStopKey); removeSessionValue(sessionKey); sessionId = null;
+                    stopLocal('Berbagi lokasi telah berhenti di server.');
+                } else if (res.code === 409) {
+                    stopPending = null; removeSessionValue(pendingStopKey); removeSessionValue(sessionKey); sessionId = null;
+                    stopLocal('Sesi berbeda masih aktif di perangkat lain. Muat ulang untuk memeriksa.');
+                } else {
+                    idleStatus.textContent = 'GPS berhenti di tab ini, tetapi server belum mengonfirmasi. Coba hentikan lagi.';
+                }
+            }).catch(function () {
+                idleStatus.textContent = 'GPS berhenti di tab ini, tetapi server belum mengonfirmasi. Periksa koneksi dan coba lagi.';
+            }).finally(function () { stopInFlight = false; retryStopButton.disabled = false; paint(); });
+    }
     stopButton.addEventListener('click', function () {
-        stopLocal('Berbagi lokasi berhenti. Statusmu sekarang mati untuk semua orang.');
-        post(stopUrl);
+        generation++; needsStart = false;
+        stopPending = {session_id: sessionId};
+        saveSessionValue(pendingStopKey, JSON.stringify(stopPending));
+        stopLocal('GPS berhenti di tab ini; menunggu konfirmasi server…');
+        retryStop();
     });
+    retryStopButton.addEventListener('click', retryStop);
+    window.addEventListener('online', function () { if (stopPending && stopPending.session_id) retryStop(); });
+    if (stopPending) {
+        stopLocal('GPS berhenti di tab ini; server belum mengonfirmasi penghentian.');
+        if (stopPending.session_id) retryStop();
+    }
     // Resume only after this browser tab explicitly started/continued sharing.
     var consented = false;
     try { consented = sessionStorage.getItem(consentKey) === '1'; } catch (e) {}
     if (active && (!expiresAt || new Date(expiresAt).getTime() > Date.now())) {
         armCountdown();
-        if (consented) {
+        if (consented && !stopPending) {
             begin(false);
         } else {
             var resume = document.createElement('button');
@@ -586,6 +650,7 @@ pakai aplikasi. Akurasi tergantung GPS HP dan izin lokasi presisi.</p>
         if (!(form instanceof HTMLFormElement) || new URL(form.action, location.origin).pathname !== '/logout') return;
         try { if (sessionStorage.getItem(consentKey) !== '1') return; } catch (e) { return; }
         var field = document.createElement('input');field.type='hidden';field.name='stop_sharelock';field.value='1';form.appendChild(field);
+        if (sessionId) { var sid=document.createElement('input'); sid.type='hidden'; sid.name='sharelock_session_id'; sid.value=sessionId; form.appendChild(sid); }
         stopLocal();
     });
     paint();
