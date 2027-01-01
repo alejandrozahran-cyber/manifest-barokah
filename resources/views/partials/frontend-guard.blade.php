@@ -170,8 +170,20 @@
      berbagi tepi kiri/kanan yang sama (lebar calc(100%-36px),
      max-width per halaman); mode gelap slate pekat pola dock
      v12, lembar .sheet tetap putih seperti kertas. */
-  body.invoice-standalone .mainnav-standalone a.active{
-    background:linear-gradient(145deg,#0077CC,#005E94);color:#fff;font-weight:700}
+  @media screen {
+    body.invoice-standalone{background:#F1F5F9;color:#102C40}
+    body.invoice-standalone :where(.invoice-shell-bar,.mainnav-standalone,.editpanel){
+      background:#FFFFFF;border:1px solid #D5E2EB;border-radius:18px;
+      box-shadow:0 2px 3px #112F4310,0 8px 24px #112F4307}
+    body.invoice-standalone .shell-action{background:#F7FAFC;border:1px solid #D5E2EB;border-radius:11px;box-shadow:none}
+    body.invoice-standalone .mainnav-standalone a{border-radius:10px}
+    body.invoice-standalone .mainnav-standalone a.active{background:#E5F4FC;color:#005A8C;font-weight:700}
+    body.invoice-standalone .topactions h1{font-weight:700;letter-spacing:-.035em}
+    body.invoice-standalone .editpanel :where(input,select,textarea){border-color:#D5E2EB;border-radius:11px}
+    body.invoice-standalone .editpanel .item-row{border-color:#D5E2EB;background:#F7FAFC}
+    body.invoice-standalone .editpanel .totals-box{background:#E5F4FC;border-color:#B9DCEB}
+    body.invoice-standalone :where(.btn){min-height:44px;border-radius:11px}
+  }
   body.invoice-standalone .topactions{width:calc(100% - 36px);box-sizing:border-box;
     padding-left:0;padding-right:0}
   body.invoice-standalone .editwrap{width:calc(100% - 36px);box-sizing:border-box;
@@ -181,37 +193,39 @@
     body.invoice-standalone .topactions,body.invoice-standalone .editwrap,
     body.invoice-standalone .actions{width:calc(100% - 24px)}
   }
+  @media screen {
   html[data-theme="dark"] body.invoice-standalone{
-    background:linear-gradient(165deg,#2A5878,#1E4767 55%,#173A57);color:#F2F8FC}
+    background:#0E2130;color:#F2F8FC}
   html[data-theme="dark"] body.invoice-standalone .invoice-shell-bar,
   html[data-theme="dark"] body.invoice-standalone .mainnav-standalone,
   html[data-theme="dark"] body.invoice-standalone .editpanel{
-    background:linear-gradient(155deg,rgba(30,68,98,.97),rgba(20,52,78,.95));
-    border-color:rgba(190,228,250,.38);color:#F2F8FC}
+    background:#17374D;border-color:#365D74;color:#F2F8FC;box-shadow:0 2px 3px #07192535,0 8px 22px #07192525}
   html[data-theme="dark"] body.invoice-standalone .shell-brand{color:#fff}
   html[data-theme="dark"] body.invoice-standalone .shell-brand small{color:#D9EAF4}
   html[data-theme="dark"] body.invoice-standalone .shell-action{
-    background:rgba(255,255,255,.16);color:#fff;border-color:rgba(190,228,250,.44)}
+    background:#102C40;color:#F2F8FC;border-color:#365D74}
   html[data-theme="dark"] body.invoice-standalone .mainnav-standalone a{color:#EFF7FC}
   html[data-theme="dark"] body.invoice-standalone .mainnav-standalone a:hover{
     background:rgba(255,255,255,.16);color:#fff}
   html[data-theme="dark"] body.invoice-standalone .mainnav-standalone a.active{
-    background:linear-gradient(145deg,#0077CC,#005E94);color:#fff}
+    background:#22506B;color:#D2EEFF}
   html[data-theme="dark"] body.invoice-standalone .editpanel input,
   html[data-theme="dark"] body.invoice-standalone .editpanel select,
   html[data-theme="dark"] body.invoice-standalone .editpanel textarea{
-    background:rgba(15,46,71,.96);border-color:rgba(190,228,250,.42);color:#fff}
+    background:#102C40;border-color:#365D74;color:#F2F8FC}
+  html[data-theme="dark"] body.invoice-standalone .editpanel .item-row{background:#102C40;border-color:#365D74}
   html[data-theme="dark"] body.invoice-standalone .editpanel a{color:#BDE9FF}
   html[data-theme="dark"] body.invoice-standalone .hint,
   html[data-theme="dark"] body.invoice-standalone .topactions h1{color:#EFF7FC}
   html[data-theme="dark"] body.invoice-standalone .totals-box{
-    background:rgba(15,46,71,.85);border-color:rgba(190,228,250,.38);color:#F2F8FC}
+    background:#102C40;border-color:#365D74;color:#F2F8FC}
   html[data-theme="dark"] body.invoice-standalone .btn.ghost{
     background:rgba(255,255,255,.14);color:#fff;border-color:rgba(190,228,250,.48)}
   html[data-theme="dark"] body.invoice-standalone .flash{
     background:rgba(6,80,52,.72)!important;border-color:rgba(74,222,158,.55);color:#A7F3D0}
   html[data-theme="dark"] body.invoice-standalone .errors{
     background:rgba(120,20,45,.72);border-color:rgba(255,143,168,.55);color:#FFC9D4}
+  }
   @media print{.invoice-shell-bar{display:none!important}}
   @page{margin:10mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);
     font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#555}}

@@ -46,11 +46,27 @@
     <a class="btn" href="{{ route('trips.create') }}">+ Trip Baru</a>
 </div>
 
-<div class="grid dash-stats">
-    <div class="stat"><div class="label">Total uang masuk</div><div class="value">{{ Rupiah::format($totalMoneyIn) }}</div></div>
-    <div class="stat"><div class="label">Total belum lunas</div><div class="value">{{ Rupiah::format($totalOutstanding) }}</div></div>
-    <div class="stat"><div class="label">Jumlah trip (total)</div><div class="value">{{ $tripCount }}</div></div>
-    <div class="stat"><div class="label">Notifikasi belum dibaca</div><div class="value">{{ $unreadNotifications }}</div></div>
+<div class="grid dash-stats dashboard-metrics" aria-label="Ringkasan Admin keseluruhan">
+    <div class="stat dashboard-metric">
+        <span class="metric-icon metric-green" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 14h4"/></svg></span>
+        <div class="label">Total uang masuk</div><div class="value">{{ Rupiah::format($totalMoneyIn) }}</div>
+        <p class="metric-note">Pembayaran yang diterima</p>
+    </div>
+    <div class="stat dashboard-metric">
+        <span class="metric-icon metric-amber" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+        <div class="label">Total belum lunas</div><div class="value">{{ Rupiah::format($totalOutstanding) }}</div>
+        <p class="metric-note">Sisa tagihan peserta</p>
+    </div>
+    <div class="stat dashboard-metric">
+        <span class="metric-icon metric-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="17" rx="3"/><path d="M5 11h14M8 20v1m8-1v1M8 15h1m6 0h1"/></svg></span>
+        <div class="label">Jumlah trip (total)</div><div class="value">{{ $tripCount }}</div>
+        <p class="metric-note">Seluruh trip tercatat</p>
+    </div>
+    <div class="stat dashboard-metric">
+        <span class="metric-icon metric-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span>
+        <div class="label">Notifikasi belum dibaca</div><div class="value">{{ $unreadNotifications }}</div>
+        <p class="metric-note">Pemberitahuan baru</p>
+    </div>
 </div>
 
 @php
@@ -96,6 +112,23 @@
     /* Grafik keuangan beranda (DASH-FIN v1): tren bulanan + donut
        terkumpul vs belum lunas + status peserta. Warna teks memakai
        variabel tema agar terbaca di terang & gelap lembut. */
+    .dashboard-metrics .dashboard-metric{padding:18px;display:flex;flex-direction:column;gap:5px;min-width:0}
+    .dashboard-metrics .metric-icon{width:42px;height:42px;display:grid;place-items:center;border-radius:12px;margin-bottom:7px}
+    .dashboard-metrics .metric-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+    .dashboard-metrics .metric-green{background:#E4F6ED;color:#0B7650}
+    .dashboard-metrics .metric-amber{background:#FFF2D5;color:#855C00}
+    .dashboard-metrics .metric-blue{background:#E2F3FC;color:#00629E}
+    .dashboard-metrics .stat .label::before{display:none}
+    .dashboard-metrics .stat .value{margin:0;overflow-wrap:anywhere}
+    .dashboard-metrics .metric-note{font-size:11.5px;color:var(--muted);margin:0;line-height:1.4}
+    html[data-theme="dark"] .dashboard-metrics .metric-green{background:#174D3F;color:#A9EACF}
+    html[data-theme="dark"] .dashboard-metrics .metric-amber{background:#57430D;color:#FFDA80}
+    html[data-theme="dark"] .dashboard-metrics .metric-blue{background:#205272;color:#C6ECFF}
+    @media(max-width:700px){
+        .dashboard-metrics .dashboard-metric{padding:13px;gap:5px}
+        .dashboard-metrics .metric-icon{width:35px;height:35px;margin-bottom:3px}
+        .dashboard-metrics .metric-note{font-size:10px}
+    }
     .dash-fin{padding:22px}
     .dash-fin-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
     .dash-fin-head .muted{margin:4px 0 0}
@@ -116,8 +149,8 @@
     .dash-fin-col:hover .dash-fin-bar,.dash-fin-col:focus-visible .dash-fin-bar{filter:brightness(1.12) saturate(1.1)}
     .dash-fin-bar.neg{bottom:calc(var(--base) - var(--h));border-radius:3px 3px 8px 8px;
         background:linear-gradient(180deg,#FFBC11,#E09A00);box-shadow:0 6px 16px rgba(224,154,0,.30)}
-    .dash-fin-bar.current{background:linear-gradient(180deg,#F6A8C8,#E85D9E 55%,#0077CC);
-        box-shadow:0 8px 20px rgba(232,93,158,.38),inset 0 1px 0 rgba(255,255,255,.6)}
+    .dash-fin-bar.current{background:linear-gradient(180deg,#006BA5,#004D73);
+        box-shadow:0 4px 12px #006BA526}
     .dash-fin-val{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;
         font-size:10.5px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums;
         opacity:0;transition:opacity .18s var(--ease);pointer-events:none}
@@ -134,6 +167,8 @@
     .dash-fin-donut{position:relative;flex:0 0 auto;width:118px;height:118px;border-radius:50%;
         background:conic-gradient(#00AAFF 0 var(--pct),#FFBC11 var(--pct) 100%);
         box-shadow:0 14px 30px rgba(0,105,170,.22),inset 0 1px 0 rgba(255,255,255,.5)}
+    .dash-fin-donut.is-empty{background:#D5E2EB;box-shadow:none}
+    html[data-theme="dark"] .dash-fin-donut.is-empty{background:#365D74}
     .dash-fin-donut::after{content:"";position:absolute;inset:15px;border-radius:50%;background:#EFF8FF;
         box-shadow:inset 0 2px 10px rgba(0,105,170,.16)}
     html[data-theme="dark"] .dash-fin-donut::after{background:#4A7599}
@@ -177,7 +212,7 @@
         border:1px solid rgba(255,255,255,.55);
         box-shadow:0 6px 16px rgba(0,170,255,.45),inset 0 1px 0 rgba(255,255,255,.7)}
     html[data-theme="dark"] .dash-fin-bar.current{
-        background:linear-gradient(180deg,#FFC2D9,#F472B6 55%,#0077CC)}
+        background:linear-gradient(180deg,#BDE9FF,#63CFFF 55%,#008ACD)}
     html[data-theme="dark"] .dash-fin-bar.neg{
         background:linear-gradient(180deg,#FFE29A,#FFBC11);border-color:rgba(255,255,255,.55)}
     html[data-theme="dark"] .dash-fin-gridline{border-top-color:rgba(190,228,250,.38)}
@@ -252,26 +287,28 @@
             </div>
             <div class="dash-fin-legend">
                 <span><span class="dash-fin-swatch" style="background:linear-gradient(180deg,#33BEFF,#0077CC)"></span>Uang masuk bersih</span>
-                <span><span class="dash-fin-swatch" style="background:linear-gradient(180deg,#F6A8C8,#E85D9E)"></span>Bulan ini</span>
+                <span><span class="dash-fin-swatch" style="background:#006BA5"></span>Bulan ini</span>
                 @if ($finMaksNeg > 0)
                     <span><span class="dash-fin-swatch" style="background:linear-gradient(180deg,#FFBC11,#E09A00)"></span>Kuning ke bawah = refund melebihi pembayaran bulan itu</span>
                 @endif
             </div>
             {{-- Data yang sama dalam tabel untuk pembaca layar. --}}
-            <table class="sr-only">
-                <caption>Uang masuk bersih per bulan, 12 bulan terakhir</caption>
-                <thead><tr><th scope="col">Bulan</th><th scope="col">Uang masuk bersih</th></tr></thead>
-                <tbody>
-                    @foreach ($finBulanan as $b)
-                        <tr><th scope="row">{{ $b['label'] }}</th><td>{{ Rupiah::format($b['uang_masuk']) }}</td></tr>
-                    @endforeach
-                </tbody>
-            </table>
+            <div class="sr-only">
+                <table>
+                    <caption>Uang masuk bersih per bulan, 12 bulan terakhir</caption>
+                    <thead><tr><th scope="col">Bulan</th><th scope="col">Uang masuk bersih</th></tr></thead>
+                    <tbody>
+                        @foreach ($finBulanan as $b)
+                            <tr><th scope="row">{{ $b['label'] }}</th><td>{{ Rupiah::format($b['uang_masuk']) }}</td></tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <div class="dash-fin-side">
             <div class="dash-fin-donut-wrap">
-                <div class="dash-fin-donut" style="--pct:{{ $finPersenTerkumpul }}%" role="img"
+                <div class="dash-fin-donut{{ $finTotalTagihan === 0 ? ' is-empty' : '' }}" style="--pct:{{ $finPersenTerkumpul }}%" role="img"
                      aria-label="{{ $finPersenTerkumpul }} persen terkumpul dari total tagihan peserta. Uang masuk {{ Rupiah::format($finMasuk) }}, belum lunas {{ Rupiah::format($finBelum) }}.">
                     <div class="dash-fin-donut-center"><b>{{ $finPersenTerkumpul }}%</b><small>Terkumpul</small></div>
                 </div>
@@ -284,7 +321,7 @@
                 @foreach ($finStatus as $s)
                     <div class="dash-fin-status-row">
                         <span>{{ $s['label'] }}</span>
-                        <span class="dash-fin-track"><span class="dash-fin-fill {{ $s['kelas'] }}" style="display:block;width:{{ max(2, round($s['data']['nama'] / $finStatusMaks * 100)) }}%"></span></span>
+                        <span class="dash-fin-track"><span class="dash-fin-fill {{ $s['kelas'] }}" style="display:block;width:{{ $s['data']['nama'] > 0 ? max(2, round($s['data']['nama'] / $finStatusMaks * 100)) : 0 }}%"></span></span>
                         <b>{{ $s['data']['nama'] }} nama · {{ $s['data']['orang'] }} org</b>
                     </div>
                 @endforeach
