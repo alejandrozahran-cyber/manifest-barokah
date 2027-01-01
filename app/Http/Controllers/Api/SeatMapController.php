@@ -10,6 +10,8 @@ use App\Models\Trip;
 use App\Support\Idempotency;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -248,5 +250,37 @@ class SeatMapController extends Controller
             'filled' => $filled,
             'data' => $this->seatMapArray($seatMap),
         ]);
+    }
+
+    /** Kosongkan penempatan atomik: peserta dan label kursi tetap ada. */
+    public function clearAll(Trip $trip): JsonResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        DB::transaction(function () use ($seatMap, $trip) {
+            $seatMap->clearAllAssignments();
+            AuditLog::record('seat_map.clear_all',
+                'Semua penempatan kursi denah trip "'.$trip->name.'" dikosongkan lewat API.',
+                $seatMap, strict: true);
+        });
+        $seatMap->load('assignments.participant', 'trip');
+
+        return response()->json(['data' => $this->seatMapArray($seatMap)]);
+    }
+
+    /** Rotasi hanya atas aksi eksplisit; link lama langsung tidak berlaku. */
+    public function resetShare(Trip $trip): JsonResponse
+    {
+        $seatMap = SeatMap::forTrip($trip);
+        DB::transaction(function () use ($seatMap, $trip) {
+            $seatMap->update([
+                'share_token' => Str::random(40),
+                'share_expires_at' => now()->addDays(SeatMap::SHARE_DAYS),
+            ]);
+            AuditLog::record('seat_map.share_reset',
+                'Link bagikan denah trip "'.$trip->name.'" diganti lewat API.',
+                $seatMap, strict: true);
+        });
+
+        return response()->json(['data' => $this->seatMapArray($seatMap)]);
     }
 }

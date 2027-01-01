@@ -16,6 +16,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'fcm_sos.dart';
 import 'laporan_tl_page.dart';
+import 'login_view.dart';
 import 'parity_pages.dart';
 import 'sharelock_page.dart';
 import 'sos_darurat.dart';
@@ -2461,22 +2462,12 @@ class LoginScreen extends StatefulWidget {
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
-class _LoginScreenState extends State<LoginScreen>
-    with TickerProviderStateMixin {
+class _LoginScreenState extends State<LoginScreen> {
   final username = TextEditingController(), pass = TextEditingController();
   bool sibuk = false;
-  // Maskot bergerak: melayang idle + pandangannya mengikuti kursor/sentuhan.
-  late final AnimationController _layang = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 3400))
-    ..repeat(reverse: true);
-  Offset _arah = Offset.zero;      // posisi pegas maskot
-  Offset _target = Offset.zero;    // target kursor/jari
-  Offset _vel = Offset.zero;       // kecepatan pegas
-  final _maskotKey = GlobalKey();
-  late final AnimationController _goyang = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 550));
-  String? _overlay; // 'berangkat' | 'terkunci'
   bool _cekSesi = true;
+  bool _loginBerhasil = false;
+  String? _pesanLogin;
   // Generasi login: login manual membatalkan auto-login yang sedang
   // jalan (dan sebaliknya hasil auto-login lama tidak menavigasi
   // setelah admin menekan Masuk sendiri). Audit 45.
@@ -2529,7 +2520,7 @@ class _LoginScreenState extends State<LoginScreen>
       if (!masihBerlaku(token) || await TokenStore.read() != token) return;
       try {
         await muatDataLive();
-      } catch (e) {
+      } catch (_) {
         // Token valid tapi data gagal dimuat: coba cache offline,
         // jangan bilang "login gagal" padahal sesi tersimpan.
         if (!masihBerlaku(token)) return;
@@ -2539,7 +2530,7 @@ class _LoginScreenState extends State<LoginScreen>
         } else if (masihBerlaku(token)) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text('Sesi tersimpan valid, tetapi data gagal '
-                  'dimuat ($e). Tarik koneksi yang stabil lalu buka '
+                  'dimuat. Periksa koneksi yang stabil lalu buka '
                   'ulang aplikasi, atau masuk manual.')));
         }
         return;
@@ -2555,22 +2546,26 @@ class _LoginScreenState extends State<LoginScreen>
     }
   }
   @override
-  void dispose() { _layang.dispose(); _goyang.dispose(); super.dispose(); }
-  void _ikuti(Offset posisi) {
-    final box = _maskotKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null) return;
-    final tengah = box.localToGlobal(Offset(box.size.width / 2, box.size.height * 0.34));
-    final layar = MediaQuery.of(context).size;
-    _target = Offset(
-      ((posisi.dx - tengah.dx) / (layar.width / 2)).clamp(-1, 1),
-      ((posisi.dy - tengah.dy) / (layar.height / 2)).clamp(-1, 1),
-    );
+  void dispose() {
+    username.dispose();
+    pass.dispose();
+    super.dispose();
   }
+
+  void _hapusPesanLogin() {
+    if (_pesanLogin != null) setState(() => _pesanLogin = null);
+  }
+
   Future<void> masuk() async {
-    if (sibuk) return;
-    if (username.text.trim().isEmpty || pass.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Isi username dan password dulu ya.')));
+    if (sibuk || _loginBerhasil) return;
+    final namaPengguna = username.text.trim();
+    final kataSandi = pass.text;
+    if (namaPengguna.isEmpty || kataSandi.isEmpty) {
+      setState(() => _pesanLogin = namaPengguna.isEmpty && kataSandi.isEmpty
+          ? 'Isi nama pengguna dan kata sandi terlebih dahulu.'
+          : namaPengguna.isEmpty
+              ? 'Isi nama pengguna terlebih dahulu.'
+              : 'Isi kata sandi terlebih dahulu.');
       return;
     }
     // Login manual mengambil alih: auto-login yang masih jalan batal.
@@ -2587,16 +2582,18 @@ class _LoginScreenState extends State<LoginScreen>
     setState(() {
       sibuk = true;
       _cekSesi = false;
+      _pesanLogin = null;
     });
-    await TokenStore.clear();
-    await hapusCache();
-    bersihkanStateSesi();
     var tokenTersimpan = false;
     String? pesanKhusus;
     try {
+      await TokenStore.clear();
+      await hapusCache();
+      bersihkanStateSesi();
+      if (!mounted) return;
       final r = await ApiClient.post('/api/login', {
-        'username': username.text.trim(),
-        'password': pass.text,
+        'username': namaPengguna,
+        'password': kataSandi,
         'device_name': 'Barokah Manifest Android',
       });
       final token = (r['token'] ?? '').toString();
@@ -2635,252 +2632,48 @@ class _LoginScreenState extends State<LoginScreen>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text('Login berhasil dan sesi tersimpan, tetapi '
-                  'data gagal dimuat ($e). Periksa koneksi lalu buka '
+                  'data gagal dimuat. Periksa koneksi lalu buka '
                   'ulang aplikasi — tidak perlu login lagi.')));
         }
         return;
       }
       if (!mounted) return;
-      // Animasi Berangkat: maskot berangkat ke pantai/gunung.
-      SystemSound.play(SystemSoundType.click);
-      setState(() => _overlay = 'berangkat');
-      await Future<void>.delayed(const Duration(milliseconds: 1550));
+      // Umpan balik ringkas yang tidak menghalangi form.
+      setState(() => _loginBerhasil = true);
+      await Future<void>.delayed(const Duration(milliseconds: 450));
       if (!mounted) return;
       Navigator.pushReplacement(context, CupertinoPageRoute(builder: (_) => const Shell()));
     } catch (e) {
-      if (!mounted) return;
-      final salahKredensial =
-          e is ApiException && e.unauthorized && !tokenTersimpan;
-      if (salahKredensial) {
-        // Hanya password/username salah yang memicu animasi terkunci.
-        setState(() => _overlay = 'terkunci');
-        _goyang.forward(from: 0);
-        for (var i = 0; i < 3; i++) {
-          SystemSound.play(SystemSoundType.alert);
-          HapticFeedback.heavyImpact();
-          await Future<void>.delayed(const Duration(milliseconds: 260));
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 700));
-        if (!mounted) return;
-        setState(() => _overlay = null);
-      }
       if (!mounted) return;
       final pesan = pesanKhusus ??
           (tokenTersimpan
           ? 'Sesi login ditolak server saat memuat data. Silakan masuk lagi.'
           : (e is ApiException
               ? (e.jaringan
-                  ? 'Login gagal: ${e.message}'
+                  ? 'Tidak bisa terhubung. Periksa internet, lalu coba lagi.'
                   : (e.unauthorized
-                      ? 'Username atau password salah, coba lagi ya.'
-                      : 'Login gagal: ${e.message}'))
-              : 'Login gagal: $e'));
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pesan)));
+                      ? 'Nama pengguna atau kata sandi salah. Coba lagi.'
+                      : e.statusCode == 429
+                          ? 'Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.'
+                          : e.statusCode == 422
+                              ? 'Periksa nama pengguna dan kata sandi Anda.'
+                              : 'Server belum dapat memproses login. Coba lagi nanti.'))
+              : 'Login gagal. Periksa koneksi, lalu coba lagi.'));
+      setState(() => _pesanLogin = pesan);
     } finally {
       if (mounted) setState(() => sibuk = false);
     }
   }
-  Widget _overlayWidget() {
-    if (_overlay == 'terkunci') {
-      return Container(
-        color: const Color(0xFFF2F7FB).withValues(alpha: 0.97),
-        child: Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          SizedBox(width: 210, height: 210, child: Stack(alignment: Alignment.center, children: [
-            Container(width: 208, height: 208,
-              decoration: BoxDecoration(shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFFDEE9F5).withValues(alpha: 0.45), width: 1.4))),
-            Container(width: 172, height: 172,
-              decoration: BoxDecoration(shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFFDEE9F5).withValues(alpha: 0.28), width: 1.2))),
-          AnimatedBuilder(
-            animation: _goyang,
-            builder: (_, child) => Transform.rotate(
-                angle: math.sin(_goyang.value * math.pi * 6) * 0.12, child: child),
-            child: Container(
-              width: 128, height: 128,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(38),
-                color: Colors.white.withValues(alpha: 0.12),
-                border: Border.all(color: const Color(0xFFDEE9F5).withValues(alpha: 0.7)),
-                boxShadow: [BoxShadow(color: const Color(0xFFC5D8EA).withValues(alpha: 0.4), blurRadius: 44)],
-              ),
-              child: const Icon(CupertinoIcons.lock_fill, size: 62, color: azureDeep),
-            ),
-          ),
-          ])),
-          const SizedBox(height: 20),
-          const Text('Terkunci!', style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: ink)),
-          const SizedBox(height: 6),
-          const Text('Username atau password salah, coba lagi ya.',
-              style: TextStyle(fontSize: 13.5, height: 1.45, color: inkSoft)),
-        ])),
-      );
-    }
-    // Berangkat: matahari, gunung, laut, maskot meluncur menyeberang.
-    return Container(
-      decoration: const BoxDecoration(gradient: LinearGradient(
-          begin: Alignment.topCenter, end: Alignment.bottomCenter,
-          colors: [Color(0xFFFFFFFF), Color(0xFFE8F6FF), Color(0xFFD6F0FF), Color(0xFFFFF3D6)])),
-      child: Stack(children: [
-        const Positioned(top: 70, right: 44,
-            child: Icon(CupertinoIcons.sun_max_fill, size: 84, color: Color(0xFFFFD34D))),
-        const Positioned(bottom: 190, right: 10,
-            child: Icon(Icons.landscape, size: 200, color: Color(0x40065A96))),
-        const Positioned(bottom: 150, left: 20,
-            child: Icon(Icons.landscape, size: 170, color: Color(0x6604466E))),
-        for (var i = 0; i < 7; i++)
-          Positioned(
-            left: 24 + i * 48.0,
-            bottom: 150 + math.sin(i / 6 * math.pi) * 120 + (i % 3) * 14,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0, end: 1),
-              duration: Duration(milliseconds: 700 + i * 130),
-              curve: Curves.easeOut,
-              builder: (_, v, child) => Opacity(
-                  opacity: (v * (1 - v) * 4).clamp(0.0, 1.0),
-                  child: Transform.scale(scale: 0.5 + v, child: child)),
-              child: Text('✦', style: TextStyle(color: gold,
-                  fontSize: 13 + (i % 4) * 6,
-                  shadows: const [Shadow(color: Colors.white, blurRadius: 14)])),
-            ),
-          ),
-        const Positioned(bottom: 26, left: 0, right: 0,
-            child: Icon(Icons.waves, size: 90, color: Color(0x6600AAFF))),
-        TweenAnimationBuilder<double>(
-          tween: Tween(begin: -0.25, end: 0.72),
-          duration: const Duration(milliseconds: 1500),
-          curve: Curves.easeInOutCubic,
-          builder: (_, v, child) => Positioned(
-            left: MediaQuery.of(context).size.width * v,
-            bottom: 120 + math.sin(v * math.pi) * 70,
-            child: child!,
-          ),
-          child: Image.asset('assets/maskot-barokah.png', height: 190),
-        ),
-        const Positioned(bottom: 84, left: 0, right: 0,
-            child: Text('Berangkat!', textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 38, fontWeight: FontWeight.w800, color: ink))),
-        Positioned(bottom: 52, left: 0, right: 0,
-            child: const Text('Login berhasil, menuju dashboard…', textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13.5, height: 1.45, color: inkSoft))),
-      ]),
-    );
-  }
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: Stack(children: [
-          GlassBg(
-          child: Stack(children: [
-            Listener(
-            onPointerMove: (e) => _ikuti(e.position),
-            onPointerHover: (e) => _ikuti(e.position),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
-              child: Column(children: [
-                // Panel pembuka: awan + maskot besar bergerak di latar
-                // gradasi bersih — biru Vivid Azure glass premium ringan.
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(34),
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft, end: Alignment.bottomRight,
-                      colors: [Color(0xFFE8F6FF), Color(0xFFFFFFFF), Color(0xFFFFF6DB)]),
-                    boxShadow: [BoxShadow(color: azure.withValues(alpha: 0.06),
-                        blurRadius: 34, offset: const Offset(0, 18))],
-                  ),
-                  child: Stack(children: [
-                    Positioned(top: 6, left: -34, child: _awan(170)),
-                    Positioned(top: 54, right: -44, child: _awan(200)),
-                    const Positioned(top: 34, left: 150,
-                        child: Text('✦', style: TextStyle(color: gold, fontSize: 20))),
-                    const Positioned(top: 118, right: 42,
-                        child: Text('✦', style: TextStyle(color: gold, fontSize: 15))),
-                    // Tanpa logo di dekat maskot (logo kecil hanya di header).
-                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Center(child: AnimatedBuilder(
-                        animation: _layang,
-                        builder: (_, child) {
-                          // Fisika pegas: maskot mengejar kursor dengan
-                          // overshoot lembut, melayang + napas/squash halus.
-                          _vel = (_vel + (_target - _arah) * 0.055) * 0.86;
-                          _arah += _vel;
-                          final layang = math.sin(_layang.value * math.pi) * -11;
-                          final squash = 1 + math.sin(_layang.value * math.pi * 2 + 0.6) * 0.012;
-                          return Transform.translate(
-                            offset: Offset(_arah.dx * 20, _arah.dy * 11 + layang),
-                            child: Transform.rotate(
-                              angle: (_arah.dx * 7 + _vel.dx * 160) * math.pi / 180,
-                              child: Transform.scale(
-                                  scaleX: 2 - squash, scaleY: squash, child: child),
-                            ),
-                          );
-                        },
-                        child: Image.asset('assets/maskot-barokah.png',
-                            key: _maskotKey, height: 252),
-                      )),
-                      const Text('Manifest, kursi, dan invoice dalam satu tempat.',
-                          style: TextStyle(fontSize: 27, height: 1.16,
-                              fontWeight: FontWeight.w800, color: ink,
-                              letterSpacing: -0.6)),
-                      const SizedBox(height: 6),
-                      Text('Geser jarimu — maskotnya ngikutin kamu.',
-                          style: TextStyle(fontSize: 13.5, height: 1.45,
-                              color: inkSoft)),
-                    ]),
-                  ]),
-                ),
-                const SizedBox(height: 20),
-                Text('Barokah Manifest', style: h1),
-                Text('Manifest peserta • DP • Lunas • Tagih WA', style: sub),
-                const SizedBox(height: 18),
-                Glass(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Log in', style: cardTitle),
-                  const SizedBox(height: 4),
-                  Text('Masuk dengan akun Barokah Tour Indonesia Anda.', style: sub),
-                  const SizedBox(height: 14),
-                  _field(username, 'Username', CupertinoIcons.person),
-                  const SizedBox(height: 12),
-                  _field(pass, 'Password', CupertinoIcons.lock, obscure: true),
-                  const SizedBox(height: 18),
-                  SizedBox(width: double.infinity, height: 52,
-                    child: CupertinoButton(
-                      color: azure, borderRadius: BorderRadius.circular(16),
-                      onPressed: sibuk ? null : masuk,
-                      child: Text(sibuk ? 'Memproses…' : 'Masuk',
-                          style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white)),
-                    )),
-                  const SizedBox(height: 10),
-                  Text(_cekSesi
-                          ? 'Terhubung ke manifest.barokahevent.com.\nMemeriksa sesi tersimpan…'
-                          : 'Terhubung ke manifest.barokahevent.com.\nMasuk dengan akun Anda.',
-                      textAlign: TextAlign.center, style: sub),
-                ])),
-              ]),
-            ),
-            ),
-          ]),
-          ),
-          if (_overlay != null) Positioned.fill(child: _overlayWidget()),
-        ]),
-      );
-  Widget _awan(double lebar) => Container(
-        width: lebar, height: lebar * 0.3,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.55),
-          borderRadius: BorderRadius.circular(999)),
-      );
-  Widget _field(TextEditingController c, String label, IconData icon, {bool obscure = false}) =>
-      CupertinoTextField(
-        controller: c, obscureText: obscure, placeholder: label,
-        placeholderStyle: TextStyle(color: ink.withValues(alpha: 0.55)),
-        style: const TextStyle(color: ink),
-        prefix: Padding(padding: const EdgeInsets.only(left: 12), child: Icon(icon, color: inkSoft, size: 19)),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 15),
-        decoration: BoxDecoration(color: azure.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: lineSoft)),
+  Widget build(BuildContext context) => ManifestLoginView(
+        username: username,
+        password: pass,
+        busy: sibuk,
+        checkingSession: _cekSesi,
+        signedIn: _loginBerhasil,
+        errorMessage: _pesanLogin,
+        onSubmit: masuk,
+        onInputChanged: _hapusPesanLogin,
       );
 }
 
@@ -12924,7 +12717,6 @@ class _DenahPageState extends State<DenahPage> {
   // Judul trip + tanggal/kapan + fasilitas: teks bebas, bisa di-custom admin.
   late String judulTrip1, judulTrip2, teksTanggal;
   String fasilitas = ''; // hanya dari server, tidak dikarang
-  String shareUrl = '';
   final isi = <int, KursiIsi>{};
   static const presets = <String, (int, int, int, int)>{
     'Bus Besar 50': (50, 2, 2, 6),
@@ -13010,7 +12802,6 @@ class _DenahPageState extends State<DenahPage> {
         fasilitas = f is List
             ? f.map(_teks).where((e) => e.trim().isNotEmpty).join('\n')
             : _teks(f);
-        shareUrl = _teks(d['share_url'] ?? d['public_url'] ?? d['seat_map_url']);
         tabelKanan = _teks(d['table_position']) == 'right';
         tampilFasilitas = d['show_facilities'] != false;
         labelDashboard = _teks(d['dashboard_label']).isEmpty ? labelDashboard : _teks(d['dashboard_label']);
@@ -13397,76 +13188,95 @@ class _DenahPageState extends State<DenahPage> {
   }
   Future<void> bagikanLinkDenah() async {
     await jagaSekali('share-denah-${widget.trip.id}', () async {
-      var link = shareUrl;
-      if (link.isEmpty && widget.trip.id > 0) {
-        try {
-          // GET /api/trips/{id}/seat-map/share-link -> {data:{url,share_url,...}}.
-          final r = await ApiClient.get(
-              '/api/trips/${widget.trip.id}/seat-map/share-link');
-          final d = _peta(r is Map ? (r['data'] ?? r) : null);
-          link = _teks(d['url'] ?? d['share_url'] ?? d['public_url']);
-          if (link.isNotEmpty && mounted) setState(() => shareUrl = link);
-        } catch (_) {
-          // Link publik belum disediakan server: bagikan teks denah saja
-          // dan katakan jujur, jangan mengarang URL.
-        }
-      }
-      final barisTeks = isi.entries.toList()
-        ..sort((a, b) => a.key.compareTo(b.key));
-      final teks = '*$judul*\n$judulTrip1 $judulTrip2\n$teksTanggal\n'
-          '${link.isEmpty ? '' : '\nLink denah: $link\n'}'
-          '\n${barisTeks.map((e) => 'Kursi ${e.value.label.isEmpty ? e.key : e.value.label}: ${e.value.nama}').join('\n')}'
-          '\n\n— Barokah Tour Indonesia';
-      try {
-        await SharePlus.instance.share(ShareParams(text: teks));
-      } catch (e) {
-        if (mounted) {
-          _info(context, 'Gagal membagikan denah: $e');
-        }
+      if (widget.trip.id <= 0) {
+        if (mounted) _info(context, 'Denah belum terhubung ke trip.');
         return;
       }
-      if (link.isEmpty && mounted) {
-        _info(context, 'Teks denah dibagikan. Link denah publik belum '
-            'disediakan server (share_url kosong), jadi tidak ada URL yang dikarang.');
+      // Selalu tanyakan server: link yang lama dapat dicabut oleh
+      // admin lain atau kedaluwarsa sejak layar dibuka.
+      try {
+        final r = await ApiClient.get(
+            '/api/trips/${widget.trip.id}/seat-map/share-link');
+        final d = _peta(r is Map ? (r['data'] ?? r) : null);
+        final link = _teks(d['url'] ?? d['share_url']);
+        if (!mounted) return;
+        if (link.isEmpty || d['share_expired'] == true) {
+          _info(context, 'Link denah publik tidak aktif. Ketuk Ganti Link Denah untuk membuat link baru.');
+          return;
+        }
+        // Server menyediakan pesan yang sesuai data denah terkini.
+        final teks = _teks(d['share_text']);
+        await SharePlus.instance.share(ShareParams(
+            text: teks.isEmpty ? link : teks));
+      } catch (e) {
+        if (mounted) _info(context, 'Link denah gagal dibagikan: $e');
       }
     });
   }
+
+  Future<void> gantiLinkDenah() async {
+    if (widget.trip.id <= 0) return;
+    final yakin = await konfirmasi(context, 'Ganti link denah?',
+        'Link lama langsung tidak berlaku. Bagikan link baru kepada peserta setelah diganti.',
+        labelYa: 'Ganti Link');
+    if (!yakin || !mounted) return;
+    final scope = 'denah-reset-link-${widget.trip.id}';
+    await jagaSekali(scope, () async {
+      try {
+        final kunci = kunciIdempotencyStabil(scope, 'reset-share');
+        await ApiClient.post(
+            '/api/trips/${widget.trip.id}/seat-map/reset-share',
+            {'idempotency_key': kunci}, idempotencyKey: kunci);
+        lupakanKunciIdempotency(scope, 'reset-share');
+        await _muatDenahServer();
+        if (mounted) _info(context, 'Link lama dicabut. Ketuk Bagikan Link Denah untuk membagikan yang baru.');
+      } catch (e) {
+        if (mounted) _info(context, 'Ganti link gagal: $e');
+      }
+    });
+  }
+
   Future<void> kosongkanSemuaKursi() async {
-    if (isi.isEmpty) {
-      _info(context, 'Semua kursi sudah kosong.');
-      return;
-    }
+    final jumlah = isi.values.where((k) =>
+        k.participantId > 0 || k.nama.trim().isNotEmpty).length;
     final yakin = await konfirmasi(
       context,
       'Kosongkan semua kursi?',
-      '${isi.length} kursi terisi pada trip "${widget.trip.nama}" akan '
-          'dikosongkan. Peserta tidak dihapus, hanya penempatan kursinya.',
+      'Semua penempatan kursi trip "${widget.trip.nama}" akan dikosongkan '
+          '(terakhir terlihat $jumlah terisi). Peserta dan label kursi tidak dihapus.',
       labelYa: 'Kosongkan Semua',
     );
     if (!yakin || !mounted) return;
     await jagaSekali('kosongkan-kursi-${widget.trip.id}', () async {
       try {
         if (widget.trip.id > 0) {
-          // Endpoint per kursi yang sudah ada; asumsi endpoint massal
-          // POST .../seat-map/clear dicatat, tapi loop ini pasti jalan.
-          for (final no in isi.keys.toList()) {
-            await hapusDenganIdempotency(
-                '/api/trips/${widget.trip.id}/seat-map/seats/$no');
-          }
+          final scope = 'denah-clear-all-${widget.trip.id}';
+          final kunci = kunciIdempotencyStabil(scope, 'clear-all');
+          // Satu transaksi server, bukan loop DELETE yang dapat gagal
+          // di tengah dan meninggalkan separuh kursi terisi.
+          await ApiClient.post(
+              '/api/trips/${widget.trip.id}/seat-map/clear-all',
+              {'idempotency_key': kunci}, idempotencyKey: kunci);
+          lupakanKunciIdempotency(scope, 'clear-all');
           await _muatDenahServer();
           if (!mounted) return;
           await segarkanSetelahSimpan(context, hanya: {'peserta'},
               pesanSukses: 'Semua kursi dikosongkan di server');
         } else {
           setState(() {
-            isi.clear();
+            isi.removeWhere((_, k) => k.label.isEmpty);
+            for (final k in isi.values) {
+              k.nama = '';
+              k.participantId = 0;
+              k.warna = Colors.white;
+            }
             terpilih.clear();
           });
         }
-        if (mounted) _info(context, 'Semua kursi sudah dikosongkan.');
+        if (mounted) _info(context, 'Semua penempatan kursi sudah dikosongkan.');
       } catch (e) {
         if (mounted) _info(context, 'Gagal mengosongkan kursi: $e');
-        await _muatDenahServer();
+        if (widget.trip.id > 0) await _muatDenahServer();
       }
     });
   }
@@ -13932,6 +13742,19 @@ class _DenahPageState extends State<DenahPage> {
                 child: const Text('Kosongkan Semua Kursi',
                   style: TextStyle(color: Color(0xFFD63A55), fontWeight: FontWeight.w700, fontSize: 13)))),
             ]),
+            if (widget.trip.id > 0) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: CupertinoButton(
+                  color: azure.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                  onPressed: gantiLinkDenah,
+                  child: const Text('Ganti Link Denah',
+                    style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 13)),
+                ),
+              ),
+            ],
             if (widget.trip.id <= 0)
               Padding(padding: const EdgeInsets.only(top: 10),
                 child: Text('Denah ini belum terhubung ke trip. Buka denah dari '
