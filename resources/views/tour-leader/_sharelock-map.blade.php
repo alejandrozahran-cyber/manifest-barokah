@@ -125,6 +125,62 @@
     padding:11px 16px;text-align:center;font-size:14px;box-shadow:0 10px 28px rgba(2,32,71,.22);
     max-width:calc(100% - 40px)}
 .slmap-credit{margin-top:8px;font-size:12px}
+
+/* Map tiles keep their original colours; every floating overlay follows the theme. */
+html[data-theme="dark"] .slmap-wrap{
+    --slmap-ink:#F2F8FC;--slmap-muted:#C0D7E5;--slmap-panel:#17374D;
+    --slmap-surface:#102C40;--slmap-hover:#244B66;--slmap-line:#365D74;
+    background:var(--slmap-surface)
+}
+html[data-theme="dark"] .slmap-wrap .slmap-map{background:var(--slmap-surface)}
+html[data-theme="dark"] .slmap-wrap .slmap-search,
+html[data-theme="dark"] .slmap-wrap .slmap-results,
+html[data-theme="dark"] .slmap-wrap .slmap-sheet,
+html[data-theme="dark"] .slmap-wrap .slmap-empty,
+html[data-theme="dark"] .slmap-wrap .slmap-fallback{
+    background:var(--slmap-panel);color:var(--slmap-ink);border:1px solid var(--slmap-line)
+}
+html[data-theme="dark"] .slmap-wrap .slmap-search strong,
+html[data-theme="dark"] .slmap-wrap .slmap-sheet-title strong,
+html[data-theme="dark"] .slmap-wrap .slmap-row strong,
+html[data-theme="dark"] .slmap-wrap .slmap-results strong{color:var(--slmap-ink)}
+html[data-theme="dark"] .slmap-wrap .slmap-search input{background:var(--slmap-surface);color:var(--slmap-ink);border:1px solid var(--slmap-line);padding:10px 12px;border-radius:24px}
+html[data-theme="dark"] .slmap-wrap .slmap-search input::placeholder,
+html[data-theme="dark"] .slmap-wrap .slmap-sheet .muted,
+html[data-theme="dark"] .slmap-wrap .slmap-results .muted{color:var(--slmap-muted);opacity:1}
+html[data-theme="dark"] .slmap-wrap .slmap-sheet-handle::before{background:#7396AD}
+html[data-theme="dark"] .slmap-wrap .slmap-row,
+html[data-theme="dark"] .slmap-wrap .slmap-results button{background:var(--slmap-panel);color:var(--slmap-ink)}
+html[data-theme="dark"] .slmap-wrap .slmap-row:hover,
+html[data-theme="dark"] .slmap-wrap .slmap-results button:hover{background:var(--slmap-hover)}
+html[data-theme="dark"] .slmap-wrap .slmap-row.sos-row{background:#54263D;color:#FFE1EA}
+html[data-theme="dark"] .slmap-wrap .slmap-row.sos-row:hover{background:#69324D}
+html[data-theme="dark"] .slmap-wrap .slmap-chip,
+html[data-theme="dark"] .slmap-wrap .slmap-btn{background:var(--slmap-panel);color:#CFEBFF;border:1px solid #52748C}
+html[data-theme="dark"] .slmap-wrap .slmap-chip.active{background:#006CA6;color:#FFF;border-color:#5AAEE1}
+html[data-theme="dark"] .slmap-wrap .slmap-chip.sos-chip{color:#FFB9C9}
+html[data-theme="dark"] .slmap-wrap .slmap-chip.sos-chip.active{background:#A91E44;color:#FFF;border-color:#F283A1}
+html[data-theme="dark"] .slmap-wrap .slmap-row .badge{background:#294A60;color:#D8EAF5;border-color:#52748C}
+html[data-theme="dark"] .slmap-wrap .slmap-row .badge.lunas{background:#164D3C;color:#ACF1CE;border-color:#3DAF81}
+html[data-theme="dark"] .slmap-wrap .slmap-row:not(.sos-row) .badge.belum{background:#58430F;color:#FFDA80;border-color:#C99B35}
+html[data-theme="dark"] .slmap-wrap .slmap-row.sos-row .badge{background:#812A48;color:#FFE1EA;border-color:#E77B9A}
+html[data-theme="dark"] .slmap-wrap .maplibregl-popup-content,
+html[data-theme="dark"] .slmap-wrap .slmap-popup{background:var(--slmap-panel);color:var(--slmap-ink)}
+html[data-theme="dark"] .slmap-wrap .slmap-popup .role{color:#9EDFFF}
+html[data-theme="dark"] .slmap-wrap .slmap-popup .warn{color:#FFDA80}
+html[data-theme="dark"] .slmap-wrap .slmap-popup .sos-text{color:#FFB9C9}
+html[data-theme="dark"] .slmap-wrap .slmap-popup a.wa{background:#087547;color:#FFF}
+html[data-theme="dark"] .slmap-wrap .maplibregl-popup-close-button{color:var(--slmap-ink)}
+html[data-theme="dark"] .slmap-wrap .maplibregl-popup-anchor-top .maplibregl-popup-tip,
+html[data-theme="dark"] .slmap-wrap .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+html[data-theme="dark"] .slmap-wrap .maplibregl-popup-anchor-top-right .maplibregl-popup-tip{border-bottom-color:var(--slmap-panel)}
+html[data-theme="dark"] .slmap-wrap .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+html[data-theme="dark"] .slmap-wrap .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+html[data-theme="dark"] .slmap-wrap .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip{border-top-color:var(--slmap-panel)}
+html[data-theme="dark"] .slmap-wrap .maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--slmap-panel)}
+html[data-theme="dark"] .slmap-wrap .maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:var(--slmap-panel)}
+html[data-theme="dark"] .slmap-wrap .maplibregl-ctrl-attrib{background:#FFFE;color:#12242E}
+html[data-theme="dark"] .slmap-wrap .maplibregl-ctrl-attrib a{color:#12242E}
 </style>
 <div class="slmap-wrap">
     <div id="{{ $mapId }}" class="slmap-map" role="application"
