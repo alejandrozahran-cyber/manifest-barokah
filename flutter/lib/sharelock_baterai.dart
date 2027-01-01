@@ -271,3 +271,11 @@ Duration intervalHeartbeat({
 /// presisi GPS HP jauh di atas itu, digit ekstra hanya sampah.
 double bulatkanKoordinat(double nilai) =>
     double.parse(nilai.toStringAsFixed(7));
+
+/// Kontrak API Sharelock: waktu GPS adalah integer epoch milidetik.
+/// Heartbeat menggunakan waktu pengiriman bila fix berumur >=30 detik.
+int sharelockClientTimestampMs(DateTime fix, DateTime sekarang) =>
+    (sekarang.difference(fix) < const Duration(seconds: 30)
+            ? fix
+            : sekarang)
+        .millisecondsSinceEpoch;
