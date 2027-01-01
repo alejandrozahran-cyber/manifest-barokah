@@ -984,6 +984,157 @@
         html[data-theme="dark"] .live-search-item{color:#EFF7FC}
         html[data-theme="dark"] .live-search-item:hover,
         html[data-theme="dark"] .live-search-item.selected{background:rgba(255,255,255,.16);color:#FFFFFF}
+        /* Visual workspace: satu sistem permukaan, garis, tipografi, dan
+           tindakan untuk seluruh halaman staf. Terisolasi dari halaman
+           publik/login dan semua hasil cetak. Komponen khusus (chat,
+           sharelock, invoice preview, dsb.) tetap mengatur warna sendiri. */
+        @media screen {
+            body.app-shell {
+                --workspace-bg:#F1F5F9;--workspace-surface:#FFFFFF;
+                --workspace-subtle:#F7FAFC;--workspace-line:#D5E2EB;
+                --workspace-accent:#006BA5;--workspace-accent-hover:#005783;
+                --workspace-selected:#E5F4FC;--workspace-selected-ink:#005A8C;
+                --workspace-text:#102C40;--workspace-muted:#496579;
+                --workspace-shadow:0 2px 3px #112F4310,0 8px 24px #112F4307;
+                --workspace-shadow-hover:0 6px 20px #112F4315;
+                --navy:var(--workspace-text);--ink:var(--workspace-text);--muted:var(--workspace-muted);
+                --faint:var(--workspace-muted);--line-soft:var(--workspace-line);
+                background:var(--workspace-bg);color:var(--workspace-text);font-size:15px;
+            }
+            html[data-theme="dark"] body.app-shell {
+                --workspace-bg:#0E2130;--workspace-surface:#17374D;
+                --workspace-subtle:#102C40;--workspace-line:#365D74;
+                --workspace-accent:#006CA6;--workspace-accent-hover:#005A8B;
+                --workspace-selected:#22506B;--workspace-selected-ink:#D2EEFF;
+                --workspace-text:#F2F8FC;--workspace-muted:#C0D7E5;
+                --workspace-shadow:0 2px 3px #07192535,0 8px 22px #07192525;
+                --workspace-shadow-hover:0 6px 20px #07192555;
+                background:var(--workspace-bg);color:var(--workspace-text);
+            }
+            body.app-shell::before,body.app-shell::after{display:none}
+            body.app-shell h1{font-size:clamp(27px,3vw,40px);font-weight:700;letter-spacing:-.04em;line-height:1.16}
+            body.app-shell h2{font-size:21px;font-weight:700;letter-spacing:-.025em}
+            body.app-shell .eyebrow{color:var(--workspace-accent);letter-spacing:.12em;font-size:11px}
+            body.app-shell .eyebrow::before{width:18px;background:#00AAFF}
+            html[data-theme="dark"] body.app-shell .eyebrow{color:#9EDFFF}
+            body.app-shell .page-head{margin:4px 0 24px;gap:16px 22px;align-items:center}
+            body.app-shell .page-head .muted{margin:5px 0 0;line-height:1.6}
+            body.app-shell :where(.card:not(.highlight),.stat,.menu-card),
+            html[data-theme="dark"] body.app-shell :where(.card:not(.highlight),.stat,.menu-card){
+                background:var(--workspace-surface);border:1px solid var(--workspace-line);
+                border-radius:18px;box-shadow:var(--workspace-shadow);
+            }
+            body.app-shell :where(.card,.stat,.menu-card):hover,
+            html[data-theme="dark"] body.app-shell :where(.card,.stat,.menu-card):hover{
+                transform:none;border-color:var(--workspace-line);box-shadow:var(--workspace-shadow);
+            }
+            body.app-shell .menu-card:hover{background:var(--workspace-selected);box-shadow:var(--workspace-shadow-hover)}
+            body.app-shell .menu-icon{width:44px;height:44px;border-radius:12px;
+                background:var(--workspace-selected);color:var(--workspace-selected-ink);box-shadow:none}
+            body.app-shell .menu-icon svg{width:23px;height:23px}
+            body.app-shell .menu-text strong{font-size:14px}
+            body.app-shell .menu-text small{font-size:12.5px}
+            body.app-shell .menu-arrow{color:var(--workspace-accent)}
+            html[data-theme="dark"] body.app-shell .menu-arrow{color:#9EDFFF}
+            body.app-shell .stat .label{font-size:12px;letter-spacing:.02em;text-transform:none;line-height:1.4}
+            body.app-shell .stat .label::before{background:#00AAFF}
+            body.app-shell .stat .value{font-size:clamp(19px,2.25vw,30px);line-height:1.2}
+            body.app-shell :where(.btn):not(.ghost,.danger,.yellow,.wa){
+                background:var(--workspace-accent);color:#fff;border:1px solid transparent;
+                box-shadow:0 2px 4px #07283B20;
+            }
+            body.app-shell :where(.btn):not(.ghost,.danger,.yellow,.wa):hover{
+                background:var(--workspace-accent-hover);transform:none;box-shadow:0 4px 10px #07283B26;
+            }
+            body.app-shell :where(.btn){border-radius:11px;min-height:44px}
+            body.app-shell :where(.btn.ghost){
+                background:var(--workspace-surface);color:var(--workspace-selected-ink);
+                border:1px solid var(--workspace-line);box-shadow:none;
+            }
+            body.app-shell :where(input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),select,textarea){
+                background:var(--workspace-surface);color:var(--workspace-text);
+                border:1px solid var(--workspace-line);border-radius:11px;box-shadow:none;
+            }
+            body.app-shell :where(input,textarea)::placeholder{color:var(--workspace-muted)}
+            html[data-theme="dark"] body.app-shell :where(input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"]),select,textarea){
+                background:var(--workspace-subtle);color:var(--workspace-text);border-color:var(--workspace-line);
+            }
+            body.app-shell .header-search,body.app-shell .theme-toggle,body.app-shell .bell,
+            body.app-shell header .logout,html[data-theme="dark"] body.app-shell .header-search,
+            html[data-theme="dark"] body.app-shell .theme-toggle,html[data-theme="dark"] body.app-shell .bell,
+            html[data-theme="dark"] body.app-shell header .logout{border-radius:12px;background:var(--workspace-subtle);
+                color:var(--workspace-text);border-color:var(--workspace-line);box-shadow:none}
+            html[data-theme="dark"] body.app-shell .header-search.active,
+            body.app-shell .header-search.active{background:var(--workspace-accent);color:white;border-color:transparent}
+            html[data-theme="dark"] body.app-shell header,html[data-theme="dark"] body.app-shell nav.mainnav,
+            body.app-shell header,body.app-shell nav.mainnav{
+                background:var(--workspace-surface);border:1px solid var(--workspace-line);
+                box-shadow:var(--workspace-shadow);backdrop-filter:none;-webkit-backdrop-filter:none;
+            }
+            body.app-shell .nav-icon,html[data-theme="dark"] body.app-shell nav.mainnav .nav-icon{
+                border-radius:10px;background:transparent;color:var(--workspace-muted);
+                border:0;box-shadow:none;
+            }
+            body.app-shell nav.mainnav a.active .nav-icon,
+            body.app-shell nav.mainnav .nav-toggle.active .nav-icon,
+            html[data-theme="dark"] body.app-shell nav.mainnav a.active .nav-icon,
+            html[data-theme="dark"] body.app-shell nav.mainnav .nav-toggle.active .nav-icon{
+                background:var(--workspace-accent);color:white;border-radius:10px;box-shadow:none;
+            }
+            body.app-shell .live-search-results,body.app-shell .live-search-bar,
+            html[data-theme="dark"] body.app-shell .live-search-results,
+            html[data-theme="dark"] body.app-shell .live-search-bar{
+                background:var(--workspace-surface);border-color:var(--workspace-line);
+                border-radius:18px;box-shadow:var(--workspace-shadow-hover);
+            }
+            body.app-shell .live-search-bar input{background:transparent;border:0}
+            body.app-shell :where(table:not(.cal):not(dialog *)) th{background:var(--workspace-subtle);color:var(--workspace-muted);font-weight:700;border-bottom:1px solid var(--workspace-line)}
+            body.app-shell :where(table:not(.cal):not(dialog *)) td{border-bottom-color:var(--workspace-line)}
+            body.app-shell :where(table:not(.cal):not(dialog *)) th:first-child{border-radius:9px 0 0 9px}
+            body.app-shell :where(table:not(.cal):not(dialog *)) th:last-child{border-radius:0 9px 9px 0}
+            @media (min-width:1100px){
+                body.app-shell header{left:16px;top:16px;width:252px;height:156px;border-radius:18px;padding:14px}
+                body.app-shell .header-actions{gap:5px}
+                body.app-shell nav.mainnav{left:16px;top:184px;bottom:16px;width:252px;border-radius:18px;padding:10px}
+                body.app-shell nav.mainnav a,body.app-shell nav.mainnav .nav-toggle{
+                    min-height:46px;padding:5px 11px;gap:11px;border-radius:10px;font-size:13px;
+                }
+                body.app-shell nav.mainnav .nav-icon{width:34px;height:34px}
+                body.app-shell nav.mainnav a:hover,body.app-shell nav.mainnav .nav-toggle:hover,
+                body.app-shell nav.mainnav a.active,body.app-shell nav.mainnav .nav-toggle.active,
+                html[data-theme="dark"] body.app-shell nav.mainnav a.active,
+                html[data-theme="dark"] body.app-shell nav.mainnav .nav-toggle.active{
+                    background:var(--workspace-selected);color:var(--workspace-selected-ink);box-shadow:none;
+                }
+                body.app-shell .nav-sub a.active,html[data-theme="dark"] body.app-shell .nav-sub a.active{
+                    background:var(--workspace-selected);color:var(--workspace-selected-ink);
+                }
+                body.app-shell main{margin-left:284px;padding:34px clamp(24px,3vw,44px) 92px;max-width:1440px}
+            }
+            @media (max-width:1099px){
+                body.app-shell header{border-radius:16px}
+                body.app-shell nav.mainnav,html[data-theme="dark"] body.app-shell nav.mainnav{border-radius:18px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+                body.app-shell nav.mainnav .nav-icon{background:transparent;box-shadow:none}
+                body.app-shell nav.mainnav a.dock-primary.active .nav-icon,
+                body.app-shell nav.mainnav .nav-toggle.dock-primary.active .nav-icon{
+                    background:var(--workspace-accent);box-shadow:none;
+                }
+                body.app-shell .nav-sub#nav-lainnya,html[data-theme="dark"] body.app-shell .nav-sub#nav-lainnya{
+                    background:var(--workspace-surface);border-color:var(--workspace-line);border-radius:18px;
+                    box-shadow:var(--workspace-shadow-hover)
+                }
+                body.app-shell .nav-sub#nav-lainnya .more-item:not(.active){background:var(--workspace-subtle);color:var(--workspace-text);border-color:var(--workspace-line);box-shadow:none}
+            }
+            @media (max-width:700px){
+                body.app-shell h1{font-size:27px}
+                body.app-shell .page-head{gap:12px;margin-bottom:18px}
+                body.app-shell .page-head-text{flex:1 1 100%}
+                body.app-shell .page-head>.btn{flex:1 1 auto}
+                body.app-shell .stat .label{font-size:11px}
+                body.app-shell .stat .value{font-size:clamp(18px,4.8vw,23px)}
+                body.app-shell .grid{gap:10px}
+            }
+        }
         @media print{
             .skip-link{display:none!important}
             html[data-theme="dark"] body{background:#FFFFFF;color:#12303F}

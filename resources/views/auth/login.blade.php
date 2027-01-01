@@ -425,6 +425,23 @@
   html[data-theme="dark"] .eagle-stage:focus-visible{outline-color:#FFBC11}
   html[data-theme="dark"] .login-hero h2{color:#FFFFFF;background:none}
   html[data-theme="dark"] .login-hero p{color:#EFF7FC;background:none}
+  /* Form-first keyboard and mobile flow; keep the Eagle experience
+     alongside it on desktop, below the controls on small screens. */
+  .login-shell{border-radius:24px}
+  .login-form{grid-column:2;grid-row:1;border-radius:18px;
+    background:#FFFFFF;border:1px solid #D5E2EB;box-shadow:0 8px 24px #112F4320}
+  .login-hero{grid-column:1;grid-row:1}
+  .login-form input{border-radius:11px}
+  .login-form .btn{border-radius:12px;background:#006BA5;box-shadow:0 3px 8px #102C4020}
+  .login-form .btn:hover{background:#005783}
+  html[data-theme="dark"] .login-form{background:#17374D;border-color:#365D74;box-shadow:0 8px 24px #07192555}
+  html[data-theme="dark"] .login-form input{background:#102C40;border-color:#365D74}
+  @media(max-width:760px){
+    .login-shell{margin:12px auto;border-radius:18px}
+    .login-form{grid-column:1;grid-row:1;margin:10px;padding:24px 20px;border-radius:16px}
+    .login-hero{grid-column:1;grid-row:2}
+    .login-form h1{font-size:30px}
+  }
 </style>
 
 <div class="login-shell grid" id="login-shell">
@@ -435,6 +452,28 @@
     <span class="bubble"></span><span class="bubble"></span><span class="bubble"></span><span class="bubble"></span>
     <span class="bubble"></span><span class="bubble"></span><span class="bubble"></span><span class="bubble"></span>
   </div>
+  <section class="login-form">
+    <img class="login-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" width="744" height="194" loading="eager" decoding="async" onerror="this.style.display='none'">
+    <span class="eyebrow">Admin Barokah</span>
+    <h1>Log in</h1>
+    <p class="muted">Masuk untuk mengelola manifest peserta Barokah Tour Indonesia.</p>
+    {{-- Action relatif: POST selalu ke /login host yang sama. --}}
+    <form id="login-form" method="POST" action="{{ route('login', [], false) }}">
+        @csrf
+        <label for="username">Username</label>
+        <input id="username" type="text" name="username" value="{{ old('username') }}" placeholder="Username admin" autocomplete="username" required autofocus>
+        <label for="password">Password</label>
+        <input id="password" type="password" name="password" placeholder="Password" required>
+        <div class="login-error" id="login-error" role="alert"></div>
+        <div style="margin-top:22px">
+            <button class="btn" id="login-submit" type="submit">Masuk sebagai Admin</button>
+        </div>
+    </form>
+    <p style="margin-top:14px;font-size:13.5px"><a href="{{ route('password.request') }}">Lupa sandi?</a>
+</p>
+    <p class="muted" style="margin-top:16px;font-size:12.5px">Ingat Liburan, Ingat Barokah Tour Indonesia! Barokah Tour? Barokallah!</p>
+  </section>
+
   <section class="login-hero" id="login-hero" aria-label="Maskot Barokah">
     <div class="cloud c1"></div><div class="cloud c2"></div>
     <div class="landscape" aria-hidden="true">
@@ -456,28 +495,6 @@
     </div>
     <h2>Manifest, kursi, dan invoice <span class="grad">dalam satu tempat.</span></h2>
     <p>Geser kursornya — mata Eagle ngikutin kamu. Klik Eagle-nya, kameranya jepret! Masuk sebagai admin untuk mengelola peserta Barokah Tour Indonesia.</p>
-  </section>
-
-  <section class="login-form">
-    <img class="login-logo" src="{{ asset('images/logo-barokah.png') }}" alt="Barokah tour and travel" width="744" height="194" loading="eager" decoding="async" onerror="this.style.display='none'">
-    <span class="eyebrow">Admin Barokah</span>
-    <h1>Log in</h1>
-    <p class="muted">Masuk untuk mengelola manifest peserta Barokah Tour Indonesia.</p>
-    {{-- Action relatif: POST selalu ke /login host yang sama. --}}
-    <form id="login-form" method="POST" action="{{ route('login', [], false) }}">
-        @csrf
-        <label for="username">Username</label>
-        <input id="username" type="text" name="username" value="{{ old('username') }}" placeholder="Username admin" autocomplete="username" required autofocus>
-        <label for="password">Password</label>
-        <input id="password" type="password" name="password" placeholder="Password" required>
-        <div class="login-error" id="login-error" role="alert"></div>
-        <div style="margin-top:22px">
-            <button class="btn" id="login-submit" type="submit">Masuk sebagai Admin</button>
-        </div>
-    </form>
-    <p style="margin-top:14px;font-size:13.5px"><a href="{{ route('password.request') }}">Lupa sandi?</a>
-</p>
-    <p class="muted" style="margin-top:16px;font-size:12.5px">Ingat Liburan, Ingat Barokah Tour Indonesia! Barokah Tour? Barokallah!</p>
   </section>
 </div>
 

@@ -42,6 +42,19 @@
   .editpanel [data-preview-invalid]{border-color:#B4233F;outline-color:#B4233F}
   .preview-error-summary{margin:10px 0 14px;padding:12px;border:1px solid #f2c9d2;background:#fff4f6;border-radius:10px;color:#92213b;font-size:13px;line-height:1.5}
   .preview-error-summary button{margin-top:6px;min-height:44px}
+  .preview-caption{color:#496579;font-size:13px;margin-bottom:8px}
+  html[data-theme="dark"] body.invoice-standalone .preview-caption{color:#C0D7E5}
+  html[data-theme="dark"] body.invoice-standalone .preview-error-summary{
+    background:#48263A;color:#FFE2EA;border-color:#B96B87
+  }
+  html[data-theme="dark"] body.invoice-standalone .preview-error-summary .btn.ghost{
+    background:#68354C;color:#FFFFFF;border-color:#CA8299
+  }
+  html[data-theme="dark"] body.invoice-standalone .preview-field-error,
+  html[data-theme="dark"] body.invoice-standalone .paid-warning{color:#FFB9C9}
+  html[data-theme="dark"] body.invoice-standalone .editpanel [data-preview-invalid]{
+    border-color:#F283A1;outline-color:#F283A1
+  }
   .item-row>*{min-width:0}
   .item-row label{margin-top:0}
   .item-amount{font-weight:800;text-align:right;padding:10px 2px;font-variant-numeric:tabular-nums}
@@ -225,7 +238,7 @@
     </form>
   </aside>
   <div>
-    <div class="hint" style="color:#5b7a8a;font-size:13px;margin-bottom:8px">Pratinjau Invoice (langsung)</div>
+    <div class="hint preview-caption">Pratinjau Invoice (langsung)</div>
     @php $inv = array_merge($inv, ['draft' => true, 'draft_label' => $isEdit ? 'PRATINJAU — PERUBAHAN BELUM DISIMPAN' : 'DRAFT — BELUM DISIMPAN']); @endphp
     @include('invoices._sheet', ['inv' => $inv])
   </div>
