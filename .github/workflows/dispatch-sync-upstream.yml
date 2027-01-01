@@ -1,0 +1,41 @@
+# Repo utama: alejandrozahran-cyber/manifest-barokah
+# Path: .github/workflows/dispatch-sync.yml
+# Begitu ada push/merge ke main, langsung dispatch sync ke fork.
+# Fork ter-update -> Hostinger auto-deploy dari fork saat itu juga.
+# Butuh secret FORK_SYNC_TOKEN di repo utama (fine-grained PAT milik
+# barokaheventmail, hanya repo fork, Contents read/write).
+name: Dispatch sync ke fork
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dispatch-sync
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    # Jangan jalan di fork (file ini ikut ter-merge ke fork).
+    if: github.repository == 'alejandrozahran-cyber/manifest-barokah'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Kirim repository_dispatch ke fork
+        env:
+          GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::Secret FORK_SYNC_TOKEN belum terpasang; instant sync belum aktif, fork masih mengandalkan cron cadangan 15 menit."
+            echo "### Instant sync belum aktif" >> "$GITHUB_STEP_SUMMARY"
+            echo "Pasang secret FORK_SYNC_TOKEN di repo utama agar push main langsung men-sync fork." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api repos/barokaheventmail/manifest-barokah/dispatches \
+            -f event_type=upstream-main-updated \
+            -F "client_payload[sha]=$GITHUB_SHA"
+          echo "Dispatch terkirim untuk $GITHUB_SHA"
