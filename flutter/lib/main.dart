@@ -1301,7 +1301,7 @@ class ApiClient {
       throw const ApiException('Foto buku panduan melampaui batas atau tidak valid.');
     }
     void pastikanTersimpan(dynamic hasil) {
-      final id = angkaDari(isiParitas(hasil), ['id']);
+      final id = int.tryParse('${isiParitas(hasil)['id'] ?? ''}') ?? 0;
       if (id <= 0 || (edit && path != '/api/guidebooks/$id')) {
         throw const ApiException('Simpan belum terkonfirmasi. Periksa daftar panduan sebelum mencoba lagi.');
       }
