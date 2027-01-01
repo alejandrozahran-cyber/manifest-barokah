@@ -28,9 +28,10 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:label="Barokah Manifest"
+        android:label="My Team Barokah"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_my_team"
+        android:roundIcon="@mipmap/ic_my_team">
         <activity
             android:name=".MainActivity"
             android:exported="true"
