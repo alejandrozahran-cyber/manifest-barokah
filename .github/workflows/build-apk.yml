@@ -85,6 +85,35 @@ jobs:
           REQUIRE_RELEASE_SIGNING: 'false'
         run: flutter build apk --release
 
+      - name: Uji verifier APK dengan debug key CI (bukan signing produksi)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Use the APK verifier bundled in the known Android SDK build tools.
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          jar="$sdk/build-tools/37.0.0/lib/apksigner.jar"
+          if [[ ! -f "$jar" ]]; then
+            echo "::error::Android Build Tools 37.0.0 apksigner.jar tidak ditemukan."
+            exit 1
+          fi
+          # The Gradle-generated Android debug key is test-only; export its public certificate.
+          debug_cert="$(keytool -exportcert -alias androiddebugkey -keystore "$HOME/.android/debug.keystore" -storepass android | sha256sum | awk '{print $1}')"
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          java --class-path "$jar" tool/VerifyApkSigning.java "$apk" "$debug_cert"
+          if java --class-path "$jar" tool/VerifyApkSigning.java "$apk" "$(printf '%064d' 0)"; then
+            echo "::error::Verifier menerima fingerprint salah."
+            exit 1
+          fi
+          truncated="$(mktemp)"
+          trap 'rm -f "$truncated"' EXIT
+          head -c 1024 "$apk" > "$truncated"
+          if java --class-path "$jar" tool/VerifyApkSigning.java "$truncated" "$debug_cert"; then
+            echo "::error::Verifier menerima APK rusak."
+            exit 1
+          fi
+          echo "Verifier lulus untuk APK asli dan menolak fingerprint salah/APK rusak."
+
   release-apk:
     name: Rilis APK staf terverifikasi
     # Tidak pernah berjalan pada PR/push atau dispatch default.
@@ -181,16 +210,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          expected="$(printf '%s' "$EXPECTED_CERT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
-          test -x "$apksigner"
-          info="$("$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)"
-          actual="$(printf '%s\n' "$info" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}')"
-          signers="$(printf '%s\n' "$info" | grep -cE '^Signer #[0-9]+ certificate SHA-256 digest:')"
-          if [[ "$signers" != "1" || "$actual" != "$expected" ]]; then
-            echo "::error::Fingerprint APK tidak cocok dengan sertifikat yang disetujui. Rilis diblokir."
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk"
+          jar="$sdk/build-tools/37.0.0/lib/apksigner.jar"
+          if [[ ! -f "$jar" ]]; then
+            echo "::error::Android Build Tools 37.0.0 apksigner.jar tidak ditemukan."
             exit 1
           fi
+          java --class-path "$jar" tool/VerifyApkSigning.java \
+            build/app/outputs/flutter-apk/app-release.apk "$EXPECTED_CERT"
           echo "Tanda tangan APK terverifikasi terhadap fingerprint rilis."
 
       - name: Bersihkan file signing sementara
