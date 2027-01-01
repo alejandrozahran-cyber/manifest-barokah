@@ -532,7 +532,11 @@ class _IsiApiState extends State<_IsiApi> {
   }
 
   void muatUlang() {
-    if (mounted) setState(() => _future = widget.muat());
+    if (!mounted) return;
+    final next = widget.muat();
+    setState(() {
+      _future = next;
+    });
   }
 
   @override
