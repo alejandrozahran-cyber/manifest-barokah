@@ -417,6 +417,10 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
     Route::delete('/tokens/{token}', [AuthController::class, 'revokeToken'])->whereNumber('token')->name('api.tokens.destroy');
 
     Route::middleware('role:operasional')->group(function () {
+        // Preview is purely read-only and includes personal participant data;
+        // never persist/replay it via the generic idempotency cache.
+        Route::post('/import/preview', [ImportController::class, 'preview'])
+            ->withoutMiddleware('api.idempotency')->middleware('throttle:sensitive-web')->name('api.import.preview');
         Route::post('/import', [ImportController::class, 'store'])->middleware('throttle:sensitive-web')->name('api.import.store');
         Route::post('/backup', [BackupController::class, 'store'])->middleware('throttle:6,60')->name('api.backup.store');
         Route::get('/backups', [BackupController::class, 'index'])->name('api.backups.index');

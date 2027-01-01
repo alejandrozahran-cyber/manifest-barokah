@@ -14,8 +14,12 @@ use Illuminate\View\View;
 
 class TripController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $search = self::searchText($request);
+        $period = $request->query('period');
+        $period = in_array($period, ['upcoming', 'past'], true) ? $period : '';
+        $today = now()->toDateString();
         // Pagination + agregat SQL: tidak lagi memuat semua peserta &
         // pembayaran hanya untuk daftar trip.
         $trips = Trip::query()
@@ -24,11 +28,24 @@ class TripController extends Controller
             ->selectSub(self::seatsTakenSql(), 'seats_taken')
             ->selectSub(self::moneyInSql(), 'money_in')
             ->selectSub(self::moneyOutstandingSql(), 'money_outstanding')
-            ->orderBy('departure_date')
-            ->paginate(20);
+            ->when($search !== '', fn ($query) => $query->where(function ($query) use ($search) {
+                $query->where('name', 'like', '%'.$search.'%')
+                    ->orWhere('destination', 'like', '%'.$search.'%');
+            }))
+            ->when($period === 'upcoming', fn ($query) => $query->whereDate('departure_date', '>=', $today))
+            ->when($period === 'past', fn ($query) => $query->whereDate('departure_date', '<', $today))
+            // Keberangkatan mendatang terdekat dahulu, lalu riwayat terbaru.
+            ->orderByRaw('case when departure_date >= ? then 0 else 1 end', [$today])
+            ->orderByRaw('case when departure_date >= ? then departure_date end asc', [$today])
+            ->orderByDesc('departure_date')
+            ->orderBy('id')
+            ->paginate(20)->appends(['q' => $search, 'period' => $period]);
 
         return view('trips.index', [
             'trips' => $trips,
+            'search' => $search,
+            'period' => $period,
+            'tripCount' => Trip::count(),
             'templates' => config('trip_templates'),
             'totalMoneyIn' => (int) DB::selectOne(
                 'select coalesce((select sum(payments.amount) from payments'
@@ -81,8 +98,12 @@ class TripController extends Controller
             ->with('success', 'Trip berhasil dibuat.');
     }
 
-    public function show(Trip $trip): View
+    public function show(Request $request, Trip $trip): View
     {
+        $search = self::searchText($request);
+        $status = $request->query('status');
+        $status = in_array($status, ['outstanding', 'belum', 'dp', 'lunas', 'refund'], true) ? $status : '';
+
         // Statistik dari agregat SQL; daftar peserta dipaginasi 50/halaman.
         $stats = DB::selectOne(
             'select (select count(*) from participants where trip_id = ? and deleted_at is null) as participants_count,'
@@ -97,20 +118,57 @@ class TripController extends Controller
             'money_in' => (int) $stats->money_in,
             'money_outstanding' => (int) $stats->money_outstanding,
         ]);
-        $participants = $trip->participants()
-            ->with('payments', 'histories.fromTrip', 'histories.toTrip', 'seatAssignments', 'notes')
-            ->orderBy('id')->paginate(50);
+        $query = $trip->participants()
+            ->when($search !== '', fn ($query) => $query->where(function ($query) use ($search) {
+                $query->where('name', 'like', '%'.$search.'%')->orWhere('whatsapp', 'like', '%'.$search.'%');
+                if (ManifestRules::whatsappValid($search)) {
+                    $query->orWhere('whatsapp', ManifestRules::normalizeWhatsapp($search));
+                }
+            }))
+            ->with('payments', 'histories.fromTrip', 'histories.toTrip', 'seatAssignments', 'notes');
+
+        // Status sama dengan Participant::status()/balance(): invoice snapshot,
+        // pembayaran bersih setelah refund, gratis = lunas, refund dipisahkan.
+        $netPaid = '(coalesce((select sum(payments.amount) from payments where payments.participant_id = participants.id),0) - coalesce(participants.refund_amount,0))';
+        $totalDue = '(coalesce(participants.invoice_price_per_person, ?) * participants.pax)';
+        $price = (int) $trip->price_per_person;
+        if ($status === 'refund') {
+            $query->where('booking_status', 'refund');
+        } elseif ($status !== '') {
+            $query->whereRaw("coalesce(booking_status, '') <> 'refund'");
+            if ($status === 'outstanding') {
+                $query->whereRaw("$totalDue > $netPaid", [$price]);
+            } elseif ($status === 'belum') {
+                $query->whereRaw("$totalDue > 0 and $netPaid <= 0", [$price]);
+            } elseif ($status === 'dp') {
+                $query->whereRaw("$netPaid > 0 and $totalDue > $netPaid", [$price]);
+            } else {
+                $query->whereRaw("($totalDue <= 0 or $netPaid >= $totalDue)", [$price, $price]);
+            }
+        }
+
+        $participants = $query->orderBy('id')->paginate(50)
+            ->appends(['q' => $search, 'status' => $status]);
         $participants->each(fn ($p) => $p->setRelation('trip', $trip));
 
         return view('trips.show', [
             'trip' => $trip,
             'participants' => $participants,
+            'search' => $search,
+            'statusFilter' => $status,
             'stats' => $stats,
             'otherTrips' => Trip::where('id', '!=', $trip->id)
                 ->whereDate('departure_date', '>=', now()->toDateString())
                 ->select('id', 'name', 'departure_date')
                 ->orderBy('departure_date')->limit(100)->get(),
         ]);
+    }
+
+    private static function searchText(Request $request): string
+    {
+        $value = $request->query('q');
+
+        return is_string($value) ? mb_substr(trim($value), 0, 100) : '';
     }
 
     private static function seatsTakenSql(): string

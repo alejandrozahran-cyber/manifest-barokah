@@ -142,5 +142,5 @@ jobs:
           SESSION_DRIVER: array
           MAIL_MAILER: array
         run: |
-          php artisan test --filter='BackupRecoverySafetyTest|ApiIdempotencyManifestTest|AuditMoneyInvoiceQuotaTest|TeamChatTest|SharelockSafetyRegressionTest|FcmSessionSafetyTest'
+          php artisan test --filter='BackupRecoverySafetyTest|ApiIdempotencyManifestTest|AuditMoneyInvoiceQuotaTest|TeamChatTest|SharelockSafetyRegressionTest|FcmSessionSafetyTest|OperationalWorkspaceUxTest|InvoiceEditorUsabilityTest|ParticipantXlsxImportTest'
           php tool/test_sharelock_concurrency.php

@@ -93,9 +93,48 @@
     .topactions,.editpanel{display:none}.editwrap{display:block;padding:0;max-width:none}}
 </style>
 @include('partials.frontend-guard')
+<style>
+  .invoice-editor { --editor-line:#D5E2EB; --editor-muted:#496579; --editor-surface:#fff; --editor-soft:#F2F8FC; --editor-accent:#005A8C; }
+  .invoice-editor .editor-intro {margin:14px 0 20px;line-height:1.6;color:var(--editor-muted);font-size:13px}
+  .invoice-editor .editor-step-nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:6px;background:var(--editor-soft);border:1px solid var(--editor-line);border-radius:12px;margin:16px 0}
+  .invoice-editor .editor-step-nav a {display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 8px;border-radius:8px;color:inherit;font-size:12px;font-weight:600;text-decoration:none}
+  .invoice-editor .editor-step-nav a[aria-current="step"], .invoice-editor .editor-step-nav a:hover {background:var(--editor-surface);color:var(--editor-accent);box-shadow:0 1px 3px #0001}
+  .invoice-editor .step-number {display:inline-grid;place-items:center;border:1px solid var(--editor-line);width:26px;height:26px;flex:none;border-radius:8px;font-size:12px;color:var(--editor-accent);background:var(--editor-soft)}
+  .invoice-editor .editor-section {border-top:1px solid var(--editor-line);padding:24px 0 20px;scroll-margin-top:20px;min-width:0}
+  .invoice-editor .section-heading {display:flex;align-items:center;gap:10px;margin:0;font-size:17px;font-weight:700;letter-spacing:-.025em}
+  .invoice-editor .section-description {font-size:13px;line-height:1.5;margin:6px 0 14px;color:var(--editor-muted)}
+  .invoice-editor .editor-section :where(input,select,textarea) {min-height:44px;scroll-margin-block:20px 110px}
+  .invoice-editor :where(input,select,textarea,button,a):focus-visible {outline:3px solid #00aaff;outline-offset:3px}
+  .invoice-editor .editor-savebar {position:sticky;bottom:0;z-index:4;background:var(--editor-surface);border:1px solid var(--editor-line);border-radius:12px;box-shadow:0 -4px 18px #0b2b4012;padding:10px;display:grid;gap:8px;margin-top:12px;align-items:center}
+  .invoice-editor .save-summary {display:flex;justify-content:space-between;gap:8px;color:var(--editor-muted);font-size:12px;align-items:baseline;flex-wrap:wrap}
+  .invoice-editor .save-summary strong {font-size:15px;color:inherit;overflow-wrap:anywhere}
+  .invoice-editor .save-summary .save-amount {color:var(--editor-accent)}
+  .invoice-editor .editor-savebar .btn {width:100%;min-height:44px;margin:0;text-align:center}
+  .invoice-editor .editor-savebar .btn:disabled {cursor:not-allowed;opacity:.6}
+  .invoice-editor .editor-preview-links {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0}
+  .invoice-editor .editor-preview-links a,.invoice-editor .editor-preview-links button {min-height:44px;display:inline-flex;align-items:center}
+  .invoice-editor .preview-caption {padding:12px 14px;background:var(--editor-surface);border:1px solid var(--editor-line);border-radius:12px;line-height:1.5;color:var(--editor-muted)}
+  .invoice-editor .preview-caption strong {display:block;color:var(--editor-accent);font-size:14px}
+  html[data-theme="dark"] body.invoice-editor {--editor-line:#456274;--editor-muted:#c8deeb;--editor-surface:#172c3c;--editor-soft:#203a4e;--editor-accent:#BDE9FF}
+  html[data-theme="dark"] .invoice-editor .editpanel :where(input,select,textarea){color-scheme:dark}
+  html[data-theme="dark"] .invoice-editor .editor-savebar {box-shadow:0 -4px 18px #0005}
+  .invoice-editor .editor-savebar [hidden] {display:none!important}
+  @media(max-width:640px){
+    .invoice-editor .topactions {gap:8px}
+    .invoice-editor .topactions h1 {font-size:22px}
+    .invoice-editor .editwrap {padding:12px 0;gap:16px}
+    .invoice-editor .editor-section {padding:22px 0 18px}
+    .invoice-editor .editor-savebar {bottom:0;padding:10px 10px max(10px,env(safe-area-inset-bottom));margin-bottom:8px}
+    .invoice-editor .editor-step-nav {position:sticky;top:0;z-index:5;grid-template-columns:repeat(2,minmax(0,1fr));box-shadow:0 4px 12px #0001}
+    .invoice-editor .editor-section {scroll-margin-top:120px}
+    .invoice-editor .editor-section :where(input,select,textarea){scroll-margin-block-start:120px}
+  }
+  @media(max-height:450px){ .invoice-editor .editor-savebar,.invoice-editor .editor-step-nav {position:static} }
+  @media print{.invoice-editor .editor-step-nav,.invoice-editor .editor-savebar,.invoice-editor .preview-caption{display:none!important}}
+</style>
 <style>#print-blocked-msg{display:none}@media print{body.print-blocked .sheet,body.print-blocked .hint{display:none!important}body.print-blocked #print-blocked-msg{display:block!important;font-family:Arial,sans-serif;padding:24px}}</style>
 </head>
-<body class="invoice-standalone">
+<body class="invoice-standalone invoice-editor print-blocked">
 @include('invoices._shell-bar', ['shellMax' => '1420px'])
 <nav class="mainnav-standalone no-print" aria-label="Navigasi utama">
   <a href="{{ route('trips.index') }}">Daftar Trip</a>
@@ -114,7 +153,6 @@
   <h1>{{ $isEdit ? 'Edit Invoice Lanjutan' : 'Buat Invoice' }}</h1>
   <a class="btn ghost" href="{{ route('invoices.advance.index') }}">← Invoice Lanjutan</a>
   <a class="btn ghost" href="{{ route('invoices.dashboard') }}">Invoice Peserta</a>
-  <button class="btn yellow" type="button" id="print-btn" onclick="window.print()" data-confirm-link="Pratinjau ini {{ $isEdit ? 'perubahan belum disimpan' : 'draft belum disimpan' }} (ada watermark). Simpan invoice dulu sebelum dikirim ke klien. Tetap cetak / simpan PDF?">Cetak / Simpan PDF</button>
 </div>
 <div id="print-blocked-msg">Periksa kolom yang ditandai sebelum mencetak invoice.</div>
 <div class="editwrap">
@@ -122,13 +160,17 @@
     @if ($errors->any())
       <div class="errors" role="alert">@foreach ($errors->all() as $error)<div>{{ $error }}</div>@endforeach</div>
     @endif
-    <b>{{ $isEdit ? 'Edit invoice ini' : 'Invoice bebas, satu per satu' }}</b>
-    <div class="hint">
-      Untuk apa saja: open trip, sewa bus, gathering, study tour, event, jasa lain.
-      Pratinjau lembar invoice berubah langsung mengikuti isian, sebelum disimpan
-      (di layar lebar tampil di samping form, di layar sempit tampil di bawah form).
-      Nomor invoice acak 11 digit dibuat otomatis{{ $isEdit ? ' (nomor yang sudah ada tidak berubah)' : '' }}.
+    <div class="editor-intro">
+      {{ $isEdit ? 'Ubah data invoice, lalu tinjau dan simpan perubahan.' : 'Buat invoice untuk sewa bus, open trip, event, atau jasa lainnya.' }}
+      Kolom bertanda * wajib diisi. Nomor invoice dibuat otomatis.
     </div>
+    <nav class="editor-step-nav" aria-label="Bagian pengisian invoice">
+      <a href="#invoice-client" aria-current="step"><span class="step-number" aria-hidden="true">1</span>Data klien</a>
+      <a href="#invoice-items"><span class="step-number" aria-hidden="true">2</span>Item</a>
+      <a href="#invoice-payment"><span class="step-number" aria-hidden="true">3</span>Pembayaran</a>
+      <a href="#invoice-review"><span class="step-number" aria-hidden="true">4</span>Tinjau</a>
+    </nav>
+    <noscript><p class="hint">Pratinjau dan ringkasan otomatis memerlukan JavaScript. Anda tetap dapat mengisi dan menyimpan formulir; jumlah akhir dihitung server.</p></noscript>
     <form method="POST" action="{{ $isEdit ? route('invoices.advance.update', $invoice) : route('invoices.advance.store') }}" id="manual-invoice-form" data-confirm-summary="{{ $isEdit ? 'Simpan perubahan Invoice Lanjutan ini?' : 'Simpan Invoice Lanjutan baru ini?' }}" data-confirm-total-selector="[data-sum='total']">
       @csrf <input type="hidden" name="_idem" value="{{ \Illuminate\Support\Str::random(32) }}">
       <div id="preview-errors" class="preview-error-summary" role="status" aria-live="polite" hidden>
@@ -140,6 +182,9 @@
       <input type="hidden" name="expected_paid" value="{{ $invoice->paid_amount }}">
       @endif
 
+      <section id="invoice-client" class="editor-section" aria-labelledby="heading-client">
+        <h2 id="heading-client" class="section-heading"><span class="step-number" aria-hidden="true">1</span> Data klien</h2>
+        <p class="section-description">Siapa penerima invoice dan kapan tagihan jatuh tempo?</p>
       <label>Nama klien / perusahaan *
         <input name="client_name" value="{{ old('client_name', $invoice?->client_name) }}" required maxlength="150" placeholder="cth. PT Maju Bersama / Bu Ani">
       </label>
@@ -163,7 +208,9 @@
         </label></div>
       </div>
 
-      <label style="margin-top:18px">Item invoice *</label>
+      </section>
+      <section id="invoice-items" class="editor-section" aria-labelledby="heading-items">
+        <h2 id="heading-items" class="section-heading"><span class="step-number" aria-hidden="true">2</span> Item invoice *</h2>
       <div class="hint">Keterangan bebas, jumlah × harga = total. Tambah baris sebanyak yang dibutuhkan.</div>
       <div id="items">
         @foreach ($itemsInput as $i => $item)
@@ -178,6 +225,10 @@
       </div>
       <button class="btn ghost small" type="button" id="add-item" style="margin-top:12px">＋ Tambah Item</button>
 
+      </section>
+      <section id="invoice-payment" class="editor-section" aria-labelledby="heading-payment">
+        <h2 id="heading-payment" class="section-heading"><span class="step-number" aria-hidden="true">3</span> Pembayaran</h2>
+        <p class="section-description">Atur diskon, pajak, dan pembayaran yang sudah diterima. Isi Rp0 jika belum dibayar.</p>
       <div class="hint" style="margin-top:14px">Diskon dihitung dari subtotal, pajak dari (subtotal − diskon). Isi persen <em>atau</em> nominal — bila persen diisi, nominalnya dihitung otomatis.</div>
       <div class="grid2">
         <div><label>Diskon (%)<input type="number" name="discount_percent" step="0.01" min="0" max="100" value="{{ old('discount_percent', $invoice?->discountPercent()) }}" placeholder="cth. 10"></label></div>
@@ -197,13 +248,17 @@
         </label></div>
       </div>
 
+      </section>
+      <section id="invoice-review" class="editor-section" aria-labelledby="heading-review">
+        <h2 id="heading-review" class="section-heading"><span class="step-number" aria-hidden="true">4</span> Tinjau sebelum simpan</h2>
+        <p class="section-description">Cocokkan nilai tagihan dan penanda tangan. Invoice resmi tersedia setelah disimpan.</p>
       <div class="totals-box">
         <div class="line"><span>Subtotal</span><span data-sum="subtotal">Rp0</span></div>
         <div class="line" data-sum-line="discount" style="display:none"><span data-sum="discount_label">Diskon</span><span data-sum="discount">-Rp0</span></div>
         <div class="line" data-sum-line="tax" style="display:none"><span data-sum="tax_label">Pajak</span><span data-sum="tax">Rp0</span></div>
         <div class="line grand"><span>Total</span><span data-sum="total">Rp0</span></div>
         <div class="line"><span>Sudah dibayar</span><span data-sum="paid">Rp0</span></div>
-        <div class="line grand"><span>Sisa (Balance Due)</span><span data-sum="balance">Rp0</span></div>
+        <div class="line grand"><span>Sisa tagihan</span><span data-sum="balance">Rp0</span></div>
         <div class="paid-warning" id="discount-warning">Diskon melebihi subtotal — kurangi dulu sebelum disimpan.</div>
         <div class="paid-warning" id="paid-warning">Jumlah dibayar melebihi total invoice — kurangi dulu sebelum disimpan.</div>
         <div class="paid-warning" id="total-warning">Total invoice Rp0 tidak bisa disimpan — isi harga item atau kurangi diskon.</div>
@@ -234,11 +289,23 @@
       </label>
       <div class="hint">Upload profil penanda tangan baru di <a href="{{ route('invoice-settings.edit') }}">Pengaturan Invoice</a>.</div>
 
-      <button class="btn" type="submit" id="submit-btn" style="width:100%;margin-top:16px;text-align:center">{{ $isEdit ? 'Simpan Perubahan Invoice' : 'Simpan Invoice' }}</button>
+      <div class="editor-preview-links">
+        <a class="btn ghost" href="#invoice-preview">Lihat pratinjau</a>
+        <button class="btn ghost" type="button" id="print-btn" onclick="window.print()" data-confirm-link="Pratinjau ini belum disimpan (ada watermark). Simpan invoice dulu sebelum dikirim ke klien. Tetap cetak / simpan PDF?">Cetak draft</button>
+      </div>
+      </section>
+      <div class="editor-savebar">
+        <div class="save-summary" id="save-summary" hidden>
+          <span>Total <strong class="save-amount" id="sticky-total">—</strong></span>
+          <span>Sisa <strong id="sticky-balance">—</strong></span>
+        </div>
+        <button class="btn ghost small" type="button" id="sticky-error" hidden>Buka kolom yang perlu diperbaiki</button>
+        <button class="btn" type="submit" id="submit-btn">{{ $isEdit ? 'Simpan Perubahan Invoice' : 'Simpan Invoice' }}</button>
+      </div>
     </form>
   </aside>
-  <div>
-    <div class="hint preview-caption">Pratinjau Invoice (langsung)</div>
+  <div id="invoice-preview" tabindex="-1">
+    <div class="hint preview-caption"><strong>Pratinjau Invoice (langsung) · Belum disimpan</strong> Tampilan ini mengikuti isian jika JavaScript aktif. Simpan terlebih dahulu untuk memperoleh dokumen resmi tanpa watermark.</div>
     @php $inv = array_merge($inv, ['draft' => true, 'draft_label' => $isEdit ? 'PRATINJAU — PERUBAHAN BELUM DISIMPAN' : 'DRAFT — BELUM DISIMPAN']); @endphp
     @include('invoices._sheet', ['inv' => $inv])
   </div>
@@ -377,8 +444,40 @@
     input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), id].filter(Boolean).join(' '));
     previewErrors.push({input: input, message: message});
   }
-  document.getElementById('preview-first-error').addEventListener('click', function () {
-    if (previewErrors.length) previewErrors[0].input.focus();
+  function focusPreviewError() {
+    if (!previewErrors.length) return;
+    var input = previewErrors[0].input;
+    input.focus({preventScroll: true});
+    input.scrollIntoView({block: 'center'});
+  }
+  document.getElementById('preview-first-error').addEventListener('click', focusPreviewError);
+  document.getElementById('sticky-error').addEventListener('click', focusPreviewError);
+  var stepLinks = document.querySelectorAll('.editor-step-nav a');
+  function activeStep(id) {
+    stepLinks.forEach(function (link) {
+      if (link.getAttribute('href') === '#' + id) link.setAttribute('aria-current', 'step');
+      else link.removeAttribute('aria-current');
+    });
+  }
+  stepLinks.forEach(function (link) {
+    link.addEventListener('click', function () { activeStep(link.hash.substring(1)); });
+  });
+  if ('IntersectionObserver' in window) {
+    var sections = Array.from(form.querySelectorAll('.editor-section'));
+    var sectionObserver = new IntersectionObserver(function () {
+      var nav = document.querySelector('.editor-step-nav');
+      var top = nav ? Math.max(nav.getBoundingClientRect().bottom, 0) : 0;
+      var active = sections[0];
+      sections.forEach(function (section) {
+        if (section.getBoundingClientRect().top <= top + 28) active = section;
+      });
+      if (active) activeStep(active.id);
+    }, {rootMargin: '-18% 0px -70% 0px', threshold: 0});
+    sections.forEach(function (section) {sectionObserver.observe(section);});
+  }
+  form.addEventListener('focusin', function (e) {
+    var section = e.target.closest('.editor-section');
+    if (section) activeStep(section.id);
   });
   function recalc() {
     reindex();
@@ -521,6 +620,10 @@
     document.getElementById('discount-warning').style.display = discount > subtotal ? 'block' : 'none';
     form.querySelector('[data-sum="paid"]').textContent = rp(paid);
     form.querySelector('[data-sum="balance"]').textContent = rp(balance);
+    document.getElementById('save-summary').hidden = false;
+    document.getElementById('sticky-total').textContent = rp(total);
+    document.getElementById('sticky-balance').textContent = rp(balance);
+    document.getElementById('sticky-error').hidden = !invalid;
     document.getElementById('paid-warning').style.display = paid > total ? 'block' : 'none';
     document.getElementById('total-warning').style.display = total <= 0n ? 'block' : 'none';
     document.getElementById('preview-warning').style.display =
@@ -576,6 +679,11 @@
     recalc();
   });
 
+  form.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.isComposing && e.target.tagName === 'INPUT' && e.target.type !== 'submit') {
+      e.preventDefault();
+    }
+  });
   form.addEventListener('submit', function (e) {
     recalc();
     if (!previewValid) {

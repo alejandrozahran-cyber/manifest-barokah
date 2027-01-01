@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Trip;
 use App\Support\ParticipantImport;
+use App\Support\ParticipantImportTemplate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Session;
@@ -12,15 +13,19 @@ use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Import peserta CSV web: preview (validasi ParticipantImport,
+ * Import peserta Excel/CSV web: preview (validasi ParticipantImport,
  * termasuk kuota & duplikat persis; WA keluarga boleh) lalu simpan.
  */
 class ParticipantImportController extends Controller
 {
     public const MAX_ROWS = ParticipantImport::MAX_ROWS;
 
-    public function template(Trip $trip): StreamedResponse
+    public function template(Trip $trip, Request $request): StreamedResponse
     {
+        if ($request->query('format') === 'xlsx') {
+            return ParticipantImportTemplate::xlsxDownload();
+        }
+
         return response()->streamDownload(function () {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
@@ -33,7 +38,7 @@ class ParticipantImportController extends Controller
     public function preview(Request $request, Trip $trip): View
     {
         $request->validate(['file' => ['required', 'file', 'max:5120']]);
-        $rows = ParticipantImport::parseCsv($request->file('file')->getRealPath());
+        $rows = ParticipantImport::parseUpload($request->file('file'));
         if (isset($rows['error'])) {
             // Preview gagal: sisa kunci lama tidak boleh bisa diimpor.
             Session::forget('import_rows_'.$trip->id);
@@ -77,7 +82,7 @@ class ParticipantImportController extends Controller
             $stored = $key !== null ? Session::pull($key) : null;
             if (! is_array($stored)) {
                 return redirect()->route('trips.show', $trip)->with('error',
-                    'Preview import tidak ditemukan atau sudah dipakai. Upload CSV dan preview lagi sebelum menyimpan.');
+                    'Preview import tidak ditemukan atau sudah dipakai. Unggah Excel/CSV dan pratinjau lagi sebelum menyimpan.');
             }
             $rows = array_slice($stored, 0, self::MAX_ROWS);
             [$count, $errors] = ParticipantImport::import($trip, $rows);
@@ -87,7 +92,7 @@ class ParticipantImportController extends Controller
             }
             Session::forget('import_rows_'.$trip->id);
         }
-        $message = $count.' peserta berhasil diimport dari CSV.';
+        $message = $count.' peserta berhasil diimpor dari file.';
         if ($errors !== []) {
             $message .= ' '.count($errors).' baris dilewati (duplikat/kuota/tidak valid).';
         }
