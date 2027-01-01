@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'fcm_sos.dart';
+import 'import_preview.dart';
 import 'laporan_tl_page.dart';
 import 'login_view.dart';
 import 'parity_pages.dart';
@@ -20106,6 +20107,13 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
   final csv = TextEditingController();
   int tripId = liveTrips.isEmpty ? 0 : liveTrips.first.id;
   bool sibuk = false;
+  bool _memuatPreview = false;
+  ParticipantImportPreview? _excelPreview;
+  String? _excelName;
+  int? _excelTripId;
+  String? _excelSessionToken;
+  bool _memilihFile = false;
+  HasilParseCsvPeserta get _detailPreview => _excelPreview ?? parseCsvPesertaDetail(csv.text);
   String? hasil;
   List<String> galat = [];
   String? _kunciImport;
@@ -20122,36 +20130,106 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
   }
 
   Future<void> _pilihFile() async {
+    if (sibuk || _memuatPreview || _importBerjalan || _memilihFile) return;
+    _memilihFile = true;
     try {
       final hasilPilih = await FilePicker.platform.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['csv', 'txt'],
+        allowedExtensions: ['xlsx', 'csv', 'txt'],
         withData: true,
       );
       final berkas = hasilPilih?.files.firstOrNull;
-      if (berkas == null) return;
+      if (berkas == null || !mounted) return;
       final bytes = berkas.bytes;
       if (bytes == null) {
         if (mounted) {
-          _info(context, 'File tidak terbaca. Coba tempel CSV manual.');
+          _info(context, 'File tidak terbaca. Pilih ulang file atau tempel CSV manual.');
         }
         return;
       }
-      if (bytes.length > 2 * 1024 * 1024) {
-        if (mounted) _info(context, 'File CSV maksimal 2 MB.');
+      final isExcel = berkas.name.toLowerCase().endsWith('.xlsx');
+      final maxBytes = (isExcel ? 5 : 2) * 1024 * 1024;
+      if (bytes.length > maxBytes) {
+        _info(context, isExcel ? 'File Excel maksimal 5 MB.' : 'File CSV maksimal 2 MB.');
         return;
       }
-      setState(() => csv.text = utf8.decode(bytes, allowMalformed: true));
-    } catch (e) {
-      if (mounted) {
-        _info(context, 'Pemilih file tidak tersedia di HP ini ($e). '
-            'Tempel CSV manual tetap bisa.');
+      if (!isExcel) {
+        setState(() {
+          _excelPreview = null;
+          _excelName = null;
+          _excelTripId = null;
+          _excelSessionToken = null;
+          csv.text = utf8.decode(bytes, allowMalformed: true);
+          hasil = null;
+          galat = [];
+        });
+        return;
       }
+      if (tripId <= 0) {
+        _info(context, 'Pilih trip tujuan sebelum membuka file Excel.');
+        return;
+      }
+      final previewTrip = tripId;
+      final tokenAwal = await TokenStore.read();
+      if (!mounted || tokenAwal.isEmpty || tripId != previewTrip) return;
+      setState(() {
+        _memuatPreview = true;
+        _excelPreview = null;
+        _excelName = null;
+        _excelTripId = null;
+        _excelSessionToken = null;
+        // File baru tidak boleh secara tidak sengaja mengimpor CSV sebelumnya.
+        csv.clear();
+        hasil = null;
+        galat = [];
+      });
+      try {
+        final response = await ApiClient.uploadMultipart('/api/import/preview',
+          fields: {'trip_id': '$previewTrip'}, fileField: 'file',
+          fileBytes: bytes, filename: berkas.name, rejectRedirects: true);
+        if (!mounted || tripId != previewTrip || await TokenStore.read() != tokenAwal) return;
+        final parsed = parseParticipantImportPreview(response, expectedTripId: previewTrip);
+        if (parsed == null) throw const ApiException('Pratinjau server tidak valid. Tidak ada data yang disimpan.');
+        setState(() {
+          _excelPreview = parsed;
+          _excelName = berkas.name;
+          _excelTripId = previewTrip;
+          _excelSessionToken = tokenAwal;
+        });
+      } catch (e) {
+        if (mounted) _info(context, 'Pratinjau Excel gagal. Tidak ada peserta yang ditambahkan. $e');
+      } finally {
+        if (mounted) setState(() => _memuatPreview = false);
+      }
+    } catch (_) {
+      if (mounted) {
+        _info(context, 'File tidak dapat dibuka. Pilih ulang atau gunakan CSV manual.');
+      }
+    } finally {
+      _memilihFile = false;
+    }
+  }
+
+  Future<void> _templateExcel() async {
+    if (_memuatPreview || _importBerjalan || sibuk || tripId <= 0) return;
+    final awal = await TokenStore.read();
+    if (!mounted || awal.isEmpty) return;
+    try {
+      final bytes = await ApiClient.downloadBytes('/api/trips/$tripId/import/template?format=xlsx');
+      if (!mounted || await TokenStore.read() != awal) return;
+      if (bytes.length < 4 || bytes[0] != 0x50 || bytes[1] != 0x4b ||
+          bytes[2] != 3 || bytes[3] != 4) {
+        throw const ApiException('Template Excel dari server belum tersedia.');
+      }
+      await bagikanBerkasParitas(bytes, 'template-peserta.xlsx',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    } catch (e) {
+      if (mounted) _info(context, 'Template Excel belum bisa diunduh. $e');
     }
   }
 
   Future<void> _import() async {
-    if (sibuk || _importBerjalan) return;
+    if (sibuk || _memuatPreview || _importBerjalan) return;
     _importBerjalan = true;
     if (mounted) setState(() {});
     try {
@@ -20170,7 +20248,12 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
     // Baris invalid disaring + dilaporkan per baris di sini; yang
     // dikirim hanya baris valid, jadi satu baris rusak tidak lagi
     // menggagalkan seluruh import lewat validasi rows.* backend.
-    final detail = parseCsvPesertaDetail(csv.text);
+    if (_excelPreview != null && (_excelTripId != tripId || await TokenStore.read() != _excelSessionToken)) {
+      if (mounted) _info(context, 'Trip atau akun berubah. Pilih ulang file Excel untuk validasi.');
+      return;
+    }
+    if (!mounted) return;
+    final detail = _detailPreview;
     final rows = detail.rows;
     final galatLokal = detail.galatBaris;
     if (rows.isEmpty) {
@@ -20189,12 +20272,16 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
       }
       return;
     }
-    final trip = liveTrips.firstWhere((t) => t.id == tripId);
+    final trip = liveTrips.where((t) => t.id == tripId).firstOrNull;
+    if (trip == null) {
+      _info(context, 'Trip tidak ditemukan. Muat ulang daftar trip.');
+      return;
+    }
     final yakin = await konfirmasi(
       context,
       'Import ${rows.length} peserta?',
-      'Baris valid masuk ke trip "${trip.nama}". Nomor WA yang duplikat '
-          'atau tidak valid dilewati dan dilaporkan, tidak menggandakan data.',
+      'Baris valid masuk ke trip "${trip.nama}". Nama dan nomor WA yang sama persis '
+          'akan dilewati; keluarga dengan nomor WA sama tetapi nama berbeda tetap boleh.',
       labelYa: 'Ya, Import',
       merusak: false,
     );
@@ -20313,28 +20400,31 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
 
   @override
   Widget build(BuildContext context) {
-    final detailPreview = parseCsvPesertaDetail(csv.text);
+    final detailPreview = _detailPreview;
     final rowsPreview = detailPreview.rows;
     final galatPreview = detailPreview.galatBaris;
     final terbaca = rowsPreview.length;
-    final waDiFile = <String>{};
-    final waSudahAda = {
-      for (final p in livePeserta.where((e) => e.tripId == tripId))
-        normalisasiWa(p.wa),
+    String kunciPeserta(String nama, String wa) =>
+        '${nama.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase()}|${normalisasiWa(wa)}';
+    final pesertaDiFile = <String>{};
+    final pesertaSudahAda = {
+      for (final p in livePeserta.where((e) => e.tripId == tripId && !e.refund))
+        kunciPeserta(p.nama, p.wa),
     };
     String statusBaris(Map<String, dynamic> r) {
       final wa = normalisasiWa(_teks(r['whatsapp']));
       if (_teks(r['name']).trim().isEmpty) return '⚠ nama kosong';
       if (wa.length < 9) return '⚠ nomor WA tidak valid';
-      if (!waDiFile.add(wa)) return '⚠ duplikat di file';
-      if (waSudahAda.contains(wa)) return '⚠ WA sudah ada di trip ini';
+      final key = kunciPeserta(_teks(r['name']), wa);
+      if (!pesertaDiFile.add(key)) return '⚠ peserta sama di file';
+      if (pesertaSudahAda.contains(key)) return '⚠ peserta sudah ada';
       return 'siap';
     }
     final statusPreview = [for (final r in rowsPreview) statusBaris(r)];
     return halamanTurunan(
       context,
       'Import Peserta',
-      'Tempel CSV dari Excel/Google Sheets, anti duplikat WA',
+      'Pilih Excel atau CSV, tinjau hasil sebelum menyimpan',
       ListView(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 40),
         children: [
@@ -20356,7 +20446,21 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
                 for (final t in liveTrips)
                   ('${t.nama} • ${t.tanggal}', t.id == tripId)
               ],
-              (i) => setState(() => tripId = liveTrips[i].id),
+              (i) {
+                if (sibuk || _memuatPreview || _importBerjalan) return;
+                final selected = liveTrips[i].id;
+                if (selected == tripId) return;
+                setState(() {
+                  tripId = selected;
+                  // Preview Excel memuat validasi server untuk trip tertentu.
+                  _excelPreview = null;
+                  _excelName = null;
+                  _excelTripId = null;
+                  _excelSessionToken = null;
+                  hasil = null;
+                  galat = [];
+                });
+              },
             ),
           const SizedBox(height: 14),
           Glass(
@@ -20399,8 +20503,14 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
                         color: azure.withValues(alpha: 0.10),
                         borderRadius: BorderRadius.circular(12),
                         padding: const EdgeInsets.symmetric(vertical: 10),
-                        onPressed: () =>
-                            setState(() => csv.text = templateImportCsv),
+                        onPressed: (_memuatPreview || sibuk || _importBerjalan) ? null : () =>
+                            setState(() {
+                              _excelPreview = null;
+                              _excelName = null;
+                              _excelTripId = null;
+                              _excelSessionToken = null;
+                              csv.text = templateImportCsv;
+                            }),
                         child: const Text('Isi Contoh (Tidak Terimport)',
                             style: TextStyle(
                                 color: ink,
@@ -20409,6 +20519,12 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
                       ),
                     ),
                   ]),
+                  if (tripId > 0)
+                    CupertinoButton(
+                      padding: const EdgeInsets.only(top: 8),
+                      onPressed: (_memuatPreview || sibuk || _importBerjalan) ? null : _templateExcel,
+                      child: const Text('Unduh template Excel (.xlsx)'),
+                    ),
                 ]),
           ),
           const SizedBox(height: 14),
@@ -20418,12 +20534,33 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
               color: azure.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(16),
               padding: const EdgeInsets.symmetric(vertical: 12),
-              onPressed: sibuk ? null : _pilihFile,
-              child: const Text('Pilih File CSV dari HP',
-                  style: TextStyle(color: ink, fontWeight: FontWeight.w800)),
+              onPressed: (sibuk || _memuatPreview || _importBerjalan) ? null : _pilihFile,
+              child: Text(_memuatPreview ? 'Memeriksa file Excel…' : 'Pilih File Excel / CSV dari HP',
+                  style: const TextStyle(color: ink, fontWeight: FontWeight.w800)),
             ),
           ),
           const SizedBox(height: 14),
+          if (_excelName != null)
+            Glass(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('File Excel siap ditinjau', style: cardTitle),
+                const SizedBox(height: 6),
+                Text(_excelName!, style: sub),
+                Text('Lembar pertama diperiksa server. Nomor WA harus bertipe Teks. Tidak ada data yang disimpan sebelum kamu mengonfirmasi.', style: sub),
+                CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  onPressed: (sibuk || _importBerjalan) ? null : () => setState(() {
+                    _excelPreview = null;
+                    _excelName = null;
+                    _excelTripId = null;
+                    _excelSessionToken = null;
+                  }),
+                  child: const Text('Ganti ke CSV manual'),
+                ),
+              ],
+            ))
+          else
           Glass(
             child: Column(children: [
               kolomForm('Tempel data CSV peserta di sini', csv,
@@ -20454,8 +20591,7 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
                     Text('Preview Import (${rowsPreview.length} baris)',
                         style: cardTitle),
                     const SizedBox(height: 4),
-                    Text('Periksa dulu sebelum import. Baris contoh template '
-                        'otomatis tidak ikut. Baris bermasalah dilewati server '
+                    Text('Periksa dulu sebelum import. Isi data peserta yang benar. Baris bermasalah dilewati server '
                         'dan dilaporkan.', style: sub),
                     const SizedBox(height: 10),
                     for (var i = 0; i < rowsPreview.length && i < 30; i++)
@@ -20463,7 +20599,7 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
                         padding: const EdgeInsets.only(bottom: 7),
                         child: Row(children: [
                           Expanded(child: Text(
-                              '${i + 1}. ${_teks(rowsPreview[i]['name'])} • '
+                              'Baris ${detailPreview.nomorBaris[i]}. ${_teks(rowsPreview[i]['name'])} • '
                               '${_teks(rowsPreview[i]['whatsapp'])} • '
                               '${_angka(rowsPreview[i]['pax'])} orang • '
                               '${_teks(rowsPreview[i]['lead_source'])}',
@@ -20500,7 +20636,7 @@ class _ImportPesertaPageState extends State<ImportPesertaPage> {
           ],
           const SizedBox(height: 16),
           tombolUtama(sibuk ? 'Mengimport ke server…' : 'Import Sekarang',
-              (sibuk || _importBerjalan) ? null : _import),
+              (sibuk || _memuatPreview || _importBerjalan) ? null : _import),
           if (hasil != null) ...[
             const SizedBox(height: 14),
             Glass(

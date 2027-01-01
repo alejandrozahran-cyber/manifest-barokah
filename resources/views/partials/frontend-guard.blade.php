@@ -27,6 +27,41 @@
   .field-error{color:#B4233F;font-size:13px;font-weight:600;margin-top:5px;line-height:1.4}
   input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="true"]{
     border-color:#C62F4D!important;box-shadow:0 0 0 3px rgba(198,47,77,.16)!important}
+  /* Alur kerja: aksi harian, disclosure ringkas dan kontras status dalam tema gelap. */
+  @media screen {
+    body.app-shell .ops-filter{padding:14px 16px;border-bottom:1px solid var(--workspace-line);margin-bottom:16px}
+    body.app-shell .ops-filter label{margin:0 0 5px}
+    body.app-shell details.ops-disclosure{scroll-margin-top:16px}
+    body.app-shell details.ops-disclosure>summary{cursor:pointer;font-weight:700;gap:8px}
+    body.app-shell details.ops-disclosure>summary::after{content:'+';margin-left:auto;font-size:19px;color:var(--workspace-selected-ink)}
+    body.app-shell details.ops-disclosure[open]>summary::after{content:'−'}
+    body.app-shell details.participant-actions.ops-disclosure[open]>summary::after{content:'−'}
+    body.app-shell details.participant-more{border-top:1px solid var(--workspace-line);margin-top:10px}
+    body.app-shell .ops-risk-zone{border-top:1px solid var(--workspace-line);padding-top:10px;margin-top:18px}
+    body.app-shell .ops-quick h2{margin:0 0 10px}
+    body.app-shell .ops-quick-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;margin-bottom:16px}
+    body.app-shell .ops-quick-grid .btn.ghost,body.app-shell .ops-today .btn.ghost{background:var(--workspace-surface);color:var(--workspace-selected-ink);border:1px solid var(--workspace-line);box-shadow:none}
+    body.app-shell .ops-quick-grid .btn.ghost:hover,body.app-shell .ops-today .btn.ghost:hover{background:var(--workspace-selected);transform:none}
+    body.app-shell .ops-quick-grid .btn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:14px;gap:4px;line-height:1.4}
+    body.app-shell .ops-quick-grid small{font-size:12px;font-weight:500;color:var(--workspace-muted)}
+    body.app-shell .ops-today {margin:0 0 20px}
+    body.app-shell .ops-upcoming-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--workspace-line)}
+    body.app-shell .ops-upcoming-row:first-of-type{margin-top:8px}
+    body.app-shell .ops-upcoming-row>div{min-width:0}
+    body.app-shell .ops-upcoming-row>.btn{flex-shrink:0}
+    html[data-theme="dark"] .field-error{color:#FFB9C9}
+    html[data-theme="dark"] body.app-shell .ops-invoice-overdue{color:#FFB9C9}
+    html[data-theme="dark"] body.app-shell .ops-invoice-unpaid{color:#FFD77C}
+    html[data-theme="dark"] body.app-shell .ops-invoice-paid{color:#A7F3D0}
+    body.app-shell .ops-invoice-overdue{color:#B4233F}
+    body.app-shell .ops-invoice-unpaid{color:#7A5600}
+    body.app-shell .ops-invoice-paid{color:#06663A}
+    @media(max-width:520px){
+      body.app-shell .ops-quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+      body.app-shell .ops-quick-grid .btn{padding:12px;font-size:13px}
+      body.app-shell .ops-upcoming-row{flex-wrap:wrap}
+    }
+  }
   /* Pagination links() Laravel tanpa Tailwind: styling manual.
      Blok mobile (div pertama) & desktop (div kedua) bergantian. */
   nav[aria-label="Pagination Navigation"]{display:flex;flex-wrap:wrap;gap:10px;align-items:center;
@@ -376,7 +411,10 @@
     try { sessionStorage.removeItem('manifest:last-form'); } catch (e) {}
     if (firstInvalid) {
       var box = firstInvalid.closest('details');
-      if (box) box.open = true;
+      while (box) {
+        box.open = true;
+        box = box.parentElement && box.parentElement.closest('details');
+      }
       setTimeout(function () {
         firstInvalid.scrollIntoView({behavior: 'smooth', block: 'center'});
         firstInvalid.focus({preventScroll: true});

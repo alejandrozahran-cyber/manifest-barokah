@@ -6,10 +6,11 @@ use App\Models\AdminNotification;
 use App\Models\AuditLog;
 use App\Models\Participant;
 use App\Models\Trip;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Import peserta CSV/JSON yang sama untuk web + API.
+ * Import peserta Excel/CSV/JSON yang sama untuk web + API.
  * Aturan: nomor WA sama untuk rombongan/keluarga BOLEH (nama beda),
  * duplikat persis (nama + WA sama, peserta aktif) dilewati, peserta
  * refund lama tidak memblokir daftar ulang, nama maks 150, pax
@@ -20,6 +21,80 @@ class ParticipantImport
 {
     public const MAX_ROWS = 1000;
 
+    /** Dispatch by explicit upload type; content is still validated by each parser. */
+    public static function parseUpload(UploadedFile $file): array
+    {
+        $path = $file->getRealPath();
+        if (! is_string($path)) {
+            return ['error' => 'File peserta tidak dapat dibaca.'];
+        }
+
+        return match (strtolower($file->getClientOriginalExtension())) {
+            'xlsx' => self::parseXlsx($path),
+            'csv', 'txt' => self::parseCsv($path),
+            default => ['error' => 'Gunakan workbook Excel .xlsx biasa atau file CSV/TXT. Format Excel lama (.xls) tidak didukung.'],
+        };
+    }
+
+    /** Parse first worksheet; preserve physical Excel row numbers and literal text. */
+    public static function parseXlsx(string $path): array
+    {
+        $data = XlsxParticipantReader::read($path);
+        if (isset($data['error'])) {
+            return $data;
+        }
+        $first = array_shift($data);
+        if ($first === null) {
+            return ['error' => 'Lembar pertama Excel kosong. Isi header sesuai template.'];
+        }
+        $fields = [
+            'name' => ['nama', 'name'],
+            'whatsapp' => ['whatsapp', 'wa', 'no_whatsapp', 'nomor_wa'],
+            'pax' => ['jumlah', 'pax', 'jumlah_orang'],
+            'meeting_point' => ['titik_kumpul', 'meeting_point', 'titik kumpul'],
+            'lead_source' => ['sumber_lead', 'sumber', 'lead_source'],
+        ];
+        $mapping = [];
+        foreach ($first['cells'] as $column => $cell) {
+            $header = strtolower(trim($cell['text']));
+            foreach ($fields as $field => $aliases) {
+                if (in_array($header, $aliases, true)) {
+                    if (array_key_exists($field, $mapping)) {
+                        return ['error' => 'Header Excel memiliki kolom ganda. Gunakan satu kolom untuk setiap judul sesuai template.'];
+                    }
+                    $mapping[$field] = $column;
+                }
+            }
+        }
+        if (! isset($mapping['name'], $mapping['whatsapp'])) {
+            return ['error' => 'Header lembar pertama Excel wajib berisi kolom nama dan whatsapp. Unduh template untuk contoh.'];
+        }
+
+        $rows = [];
+        foreach ($data as $record) {
+            $cells = $record['cells'];
+            $get = fn ($field) => isset($mapping[$field])
+                ? trim($cells[$mapping[$field]]['text'] ?? '') : '';
+            $wa = $get('whatsapp');
+            $pax = $get('pax');
+            $rows[] = [
+                'line' => $record['line'],
+                'name' => $get('name'),
+                'whatsapp' => $wa,
+                'pax' => $pax === '' ? 1 : $pax,
+                'meeting_point' => $get('meeting_point') ?: null,
+                'lead_source' => $get('lead_source') ?: 'Lainnya',
+                // Excel may have removed a leading zero or rounded a long
+                // number. Never try to reconstruct a phone from numeric data.
+                'source_errors' => $wa !== '' && ($cells[$mapping['whatsapp']]['numeric'] ?? false)
+                    ? ['Nomor WhatsApp disimpan sebagai Angka di Excel. Atur kolom sebagai Teks, ketik ulang nomor lengkap (termasuk nol di depan), lalu unggah kembali.']
+                    : [],
+            ];
+        }
+
+        return $rows;
+    }
+
     /** Parse CSV template (nama,whatsapp,jumlah,titik_kumpul,sumber_lead). */
     public static function parseCsv(string $path): array
     {
@@ -27,6 +102,13 @@ class ParticipantImport
         if ($handle === false) {
             return ['error' => 'File CSV tidak bisa dibaca.'];
         }
+        $magic = fread($handle, 8);
+        if (str_starts_with((string) $magic, "PK\x03\x04") || str_contains((string) $magic, "\0")) {
+            fclose($handle);
+
+            return ['error' => 'File bukan CSV/TXT biasa. Unggah Excel sebagai .xlsx tanpa mengubah ekstensi.'];
+        }
+        rewind($handle);
         $first = fgets($handle);
         rewind($handle);
         $delimiter = substr_count((string) $first, ';') > substr_count((string) $first, ',') ? ';' : ',';
@@ -98,7 +180,7 @@ class ParticipantImport
         $seen = [];
 
         foreach ($rows as &$row) {
-            $errors = [];
+            $errors = $row['source_errors'] ?? [];
             $name = trim((string) ($row['name'] ?? ''));
             $whatsapp = trim((string) ($row['whatsapp'] ?? ''));
             $paxRaw = $row['pax'] ?? 1;
@@ -114,8 +196,8 @@ class ParticipantImport
             } elseif (mb_strlen($name) > ManifestRules::MAX_NAME) {
                 $errors[] = 'nama melebihi '.ManifestRules::MAX_NAME.' karakter';
             }
-            if (! ManifestRules::whatsappValid($whatsapp)) {
-                $errors[] = 'nomor WhatsApp tidak valid';
+            if (mb_strlen($whatsapp) > 20 || ! ManifestRules::whatsappValid($whatsapp)) {
+                $errors[] = 'nomor WhatsApp tidak valid (maksimal 20 karakter)';
             }
             if (! $paxValid) {
                 $errors[] = 'jumlah orang harus bilangan bulat (desimal/notasi ilmiah tidak diterima)';

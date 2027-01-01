@@ -19,7 +19,7 @@
     $dashDescriptions = [
         'trips' => 'Peserta, kursi & pembayaran · '.$tripCount.' trip',
         'guidebooks' => 'Panduan peserta siap cetak · '.$guidebookCount.' buku',
-        'pantau' => 'Lihat lokasi tour leader (sharelock live), SOS & biaya lapangan',
+        'pantau' => 'Lihat lokasi tim, SOS & biaya lapangan',
         'packages' => 'Susun paket & hitung harga · '.$packageCount.' paket',
         'keuangan' => 'Uang masuk & belum lunas',
         'notifications' => $unreadNotifications > 0 ? $unreadNotifications.' belum dibaca' : 'Tidak ada yang baru',
@@ -27,7 +27,7 @@
         'invoice-advance' => 'Invoice bebas untuk klien & vendor',
         'penawaran' => 'Estimasi harga untuk calon peserta',
         'trash' => 'Pulihkan data yang terhapus',
-        'settings' => 'Audit, cadangan, sesi, reminder, password',
+        'settings' => 'Audit, cadangan, sesi, pengingat, kata sandi',
         'marketing' => 'Konten & jadwal posting',
         'ideas' => 'Kumpulan ide konten',
         'strategy' => 'Strategi mingguan',
@@ -41,11 +41,48 @@
         <span class="eyebrow">Barokah Tour Indonesia</span>
         <h1>Halo, {{ auth()->user()->name }}</h1>
         {{-- Angka di bawah adalah total keseluruhan, bukan hanya hari ini. --}}
-        <p class="muted">Ringkasan Admin keseluruhan (semua trip). Pilih menu di bawah untuk mulai kerja.</p>
+        <p class="muted">Ringkasan Admin keseluruhan (semua trip). Mulai dari tindakan di bawah untuk pekerjaan hari ini.</p>
     </div>
     <a class="btn" href="{{ route('trips.create') }}">+ Trip Baru</a>
 </div>
 
+<section class="ops-quick" aria-labelledby="ops-quick-title">
+    <h2 id="ops-quick-title">Mulai kerja hari ini</h2>
+    <div class="ops-quick-grid">
+        @if (isset($dashItems['trips']))
+            <a class="btn ghost" href="{{ route('trips.index', ['period' => 'upcoming']) }}"><strong>Kelola trip &amp; peserta</strong><small>Cari perjalanan, tambah peserta, pilih kursi</small></a>
+        @endif
+        @if (isset($dashItems['invoice']))
+            <a class="btn ghost" href="{{ route('invoices.dashboard') }}"><strong>Catat pembayaran</strong><small>Cari nama peserta &amp; sisa tagihan</small></a>
+        @endif
+        @if (isset($dashItems['invoice-advance']))
+            <a class="btn ghost" href="{{ route('invoices.advance.create') }}"><strong>Buat invoice klien</strong><small>Untuk sewa bus, event, dan jasa lain</small></a>
+        @endif
+        @if (isset($dashItems['pantau']))
+            <a class="btn ghost" href="{{ route($dashItems['pantau']['route']) }}"><strong>Pantau lapangan</strong><small>Lokasi tim dan pemberitahuan darurat</small></a>
+        @endif
+    </div>
+</section>
+
+<section class="card ops-today" aria-labelledby="ops-today-title">
+    <div class="row between">
+        <h2 id="ops-today-title" style="margin:0">Keberangkatan Terdekat</h2>
+        <a class="btn ghost small" href="{{ route('trips.index', ['period' => 'upcoming']) }}">Lihat semua</a>
+    </div>
+    @forelse ($upcomingTrips as $trip)
+        <div class="ops-upcoming-row">
+            <div>
+                <strong>{{ $trip->name }}</strong>
+                <div class="muted">{{ $trip->departure_date->translatedFormat('D, d M Y') }} · {{ $trip->seatsTaken() }}/{{ $trip->seat_quota }} kursi terisi · sisa {{ $trip->seatsLeft() }}</div>
+            </div>
+            <a class="btn ghost small" href="{{ route('trips.show', $trip) }}">Buka Manifest</a>
+        </div>
+    @empty
+        <p class="muted">Belum ada keberangkatan terdekat. Tidak ada trip dengan tanggal keberangkatan mulai hari ini.</p>
+    @endforelse
+</section>
+
+<h2>Ringkasan keseluruhan</h2>
 <div class="grid dash-stats dashboard-metrics" aria-label="Ringkasan Admin keseluruhan">
     <div class="stat dashboard-metric">
         <span class="metric-icon metric-green" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 14h4"/></svg></span>
@@ -400,30 +437,5 @@
     <p class="muted">Menu utama bisa diganti di <a href="{{ route('settings.index') }}">Settings</a> (maksimal 4 menu + Lainnya di HP; sidebar desktop menampilkan semua menu).</p>
 @endif
 
-<h2>Keberangkatan Terdekat</h2>
-@forelse ($upcomingTrips as $trip)
-    <div class="card">
-        <div class="row between">
-            <div>
-                <strong style="font-size:16.5px">{{ $trip->name }}</strong>
-                <div class="muted">{{ $trip->departure_date->translatedFormat('l, d F Y') }} • {{ Rupiah::format($trip->price_per_person) }}/orang</div>
-            </div>
-            <a class="btn small ghost" href="{{ route('trips.show', $trip) }}">Buka Manifest</a>
-        </div>
-        @php $seatPct = $trip->seat_quota > 0 ? min(100, (int) round($trip->seatsTaken() / $trip->seat_quota * 100)) : 0; @endphp
-        <div class="seat-progress" role="progressbar" aria-label="Kursi terisi {{ $trip->name }}" aria-valuenow="{{ $seatPct }}" aria-valuemin="0" aria-valuemax="100">
-            <div class="seat-progress-head"><span>Kursi terisi</span><span><b>{{ $trip->seatsTaken() }}/{{ $trip->seat_quota }}</b> · sisa {{ $trip->seatsLeft() }} · {{ $seatPct }}%</span></div>
-            <div class="seat-track"><div class="seat-fill{{ $seatPct >= 85 ? ' nearly-full' : '' }}" style="--seat-pct:{{ $seatPct }}%"></div></div>
-        </div>
-    </div>
-@empty
-    <div class="card empty">
-        <strong>Belum ada keberangkatan terdekat</strong>
-        <p class="muted">Tidak ada trip dengan tanggal keberangkatan mulai hari ini. Buat trip baru, atau lihat daftar trip yang sudah ada.</p>
-        <p class="row" style="justify-content:center">
-            <a class="btn" href="{{ route('trips.create') }}">+ Trip Baru</a>
-            <a class="btn ghost" href="{{ route('trips.index') }}">Daftar Trip</a>
-        </p>
-    </div>
-@endforelse
+
 @endsection

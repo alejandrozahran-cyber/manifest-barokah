@@ -415,7 +415,7 @@ void main() {
                 matching: find.byType(Scrollable))
             .first);
     expect(find.text('Import Sekarang'), findsOneWidget);
-    expect(find.text('Pilih File CSV dari HP'), findsOneWidget);
+    expect(find.text('Pilih File Excel / CSV dari HP'), findsOneWidget);
   });
 
   test('parseCsvPeserta: header, titik koma, petik, tanpa header', () {
@@ -611,7 +611,7 @@ void main() {
     expect(find.text('Export PDF'), findsOneWidget);
   });
 
-  testWidgets('Import: preview baris & status duplikat tampil',
+  testWidgets('Import: WA keluarga valid, hanya nama+WA sama ditandai duplikat',
       (tester) async {
     tester.view.physicalSize = const Size(1080, 3200);
     tester.view.devicePixelRatio = 1.0;
@@ -625,11 +625,13 @@ void main() {
         find.byType(CupertinoTextField).first,
         'nama,whatsapp,jumlah,titik_kumpul,sumber_lead\n'
         'Sari,085900000009,2,Cisaat,instagram\n'
-        'Sari Lagi,085900000009,1,Cisaat,TikTok');
+        'Sari Lagi,085900000009,1,Cisaat,TikTok\n'
+        'Sari,085900000009,2,Cisaat,instagram');
     await tester.pump();
-    expect(find.textContaining('Preview Import (2 baris)'), findsOneWidget);
-    expect(find.text('siap'), findsOneWidget);
-    expect(find.textContaining('duplikat di file'), findsOneWidget);
+    expect(find.textContaining('Preview Import (3 baris)'), findsOneWidget);
+    expect(find.text('siap'), findsNWidgets(2));
+    expect(find.textContaining('peserta sama di file'), findsOneWidget);
+    expect(find.text('Unduh template Excel (.xlsx)'), findsOneWidget);
   });
 
   testWidgets('Log Error Aplikasi tampil kosong jujur', (tester) async {

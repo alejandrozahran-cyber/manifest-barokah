@@ -7,6 +7,7 @@ use App\Models\Trip;
 use App\Support\Idempotency;
 use App\Support\ManifestRules;
 use App\Support\ParticipantImport;
+use App\Support\ParticipantImportTemplate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -14,7 +15,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * POST /api/import (dukung Idempotency-Key)
- * multipart trip_id+file CSV, atau JSON {trip_id, rows:[...]}.
+ * multipart trip_id+file Excel/CSV, atau JSON {trip_id, rows:[...]}.
  * WA sama rombongan/keluarga boleh; duplikat persis, refund lama,
  * batas nama/pax, dan kuota diatur ParticipantImport.
  */
@@ -23,8 +24,12 @@ class ImportController extends Controller
     public const MAX_ROWS = ParticipantImport::MAX_ROWS;
 
     /** GET /api/trips/{trip}/import/template */
-    public function template(Trip $trip): StreamedResponse
+    public function template(Trip $trip, Request $request): StreamedResponse
     {
+        if ($request->query('format') === 'xlsx') {
+            return ParticipantImportTemplate::xlsxDownload();
+        }
+
         return response()->streamDownload(function () {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
@@ -32,6 +37,32 @@ class ImportController extends Controller
             fputcsv($out, ['Contoh Nama', '081234567890', 2, 'Bundaran Sukaraja', 'Instagram']);
             fclose($out);
         }, 'template-import-peserta.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /** Inspect a file without writing participant or preview-session data. */
+    public function preview(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'trip_id' => ['required', 'integer', Rule::exists('trips', 'id')->whereNull('deleted_at')],
+            'file' => ['required', 'file', 'max:5120'],
+        ]);
+        $trip = Trip::findOrFail($data['trip_id']);
+        $rows = ParticipantImport::parseUpload($request->file('file'));
+        if (isset($rows['error'])) {
+            return response()->json(['message' => $rows['error']], 422)
+                ->header('Cache-Control', 'no-store, private');
+        }
+        $rows = ParticipantImport::validateRows($trip, $rows);
+        $valid = count(array_filter($rows, fn ($row) => $row['errors'] === []));
+
+        return response()->json([
+            'data' => [
+                'trip_id' => $trip->id,
+                'rows' => $rows,
+                'valid' => $valid,
+                'invalid' => count($rows) - $valid,
+            ],
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     public function store(Request $request): JsonResponse
@@ -51,13 +82,13 @@ class ImportController extends Controller
 
             if (! $request->hasFile('file') && empty($data['rows'])) {
                 return response()->json([
-                    'message' => 'Kirim file CSV (field "file") atau daftar peserta (field "rows").',
+                    'message' => 'Kirim file Excel/CSV (field "file") atau daftar peserta (field "rows").',
                 ], 422);
             }
 
             $trip = Trip::findOrFail($data['trip_id']);
             $rows = $request->hasFile('file')
-                ? ParticipantImport::parseCsv($request->file('file')->getRealPath())
+                ? ParticipantImport::parseUpload($request->file('file'))
                 : collect($data['rows'])->map(fn (array $row, int $i) => [
                     'line' => $i + 1,
                     'name' => trim($row['name']),
