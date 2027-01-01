@@ -8,7 +8,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.app.Notification
@@ -26,12 +25,24 @@ import org.json.JSONObject
 object ManifestNotif {
     private const val CHANNEL_ID = "manifest_imut_v1"
     // Channel khusus SOS darurat: kepentingan tertinggi, bunyi
-    // alarm sistem, getar panjang. Terpisah dari pengingat biasa
+    // Morse SOS internasional, getar berpola. Terpisah dari pengingat biasa
     // agar pengguna tidak mematikan SOS saat mematikan reminder
     // (dan sebaliknya). Channel yang sudah dibuat tidak bisa
     // dinaikkan kepentingannya dari aplikasi bila pengguna
     // menurunkannya di pengaturan HP — batas Android.
-    private const val CHANNEL_SOS_ID = "manifest_sos_darurat_v1"
+    private const val CHANNEL_SOS_LEGACY_ID = "manifest_sos_darurat_v1"
+    private const val CHANNEL_SOS_ID = "manifest_sos_darurat_v2"
+    private val SOS_VIBRATION = longArrayOf(
+        0, 120, 120, 120, 120, 120, 120, 360, 120, 360,
+        120, 360, 120, 120, 120, 120, 120, 120
+    )
+    private fun bunyiSos(context: Context): Uri =
+        Uri.parse("android.resource://${context.packageName}/raw/" +
+            context.resources.getResourceEntryName(R.raw.sos_morse))
+    private fun atributSos(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
     private const val ID_SOS = 9901
     // Re-bunyi SOS yang sama paling cepat tiap 60 detik: bunyi
     // insistent berulang sendiri, polling Dart 12 detik tidak
@@ -168,7 +179,7 @@ object ManifestNotif {
     /**
      * Nyalakan alarm SOS: notifikasi ongoing + no-clear (tidak
      * bisa digeser/dismiss penerima), autoCancel false, kategori
-     * alarm, fullScreenIntent, bunyi alarm sistem dengan
+     * alarm, fullScreenIntent, bunyi Morse SOS dengan
      * FLAG_INSISTENT (berulang sampai notifikasi dibatalkan
      * aplikasi sesudah server menyatakan SOS selesai), getar
      * pola panjang dari channel. Mengembalikan status izin agar
@@ -219,16 +230,14 @@ object ManifestNotif {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val bunyiAlarm = RingtoneManager.getDefaultUri(
-            RingtoneManager.TYPE_ALARM
-        ) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val bunyiAlarm = bunyiSos(context)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, CHANNEL_SOS_ID)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(context)
-                .setSound(bunyiAlarm)
-                .setVibrate(longArrayOf(0, 700, 300, 700, 300, 1000))
+                .setSound(bunyiAlarm, atributSos())
+                .setVibrate(SOS_VIBRATION)
         }
         @Suppress("DEPRECATION")
         val notif = builder
@@ -282,36 +291,48 @@ object ManifestNotif {
         val manager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (manager.getNotificationChannel(CHANNEL_SOS_ID) != null) return
-        val bunyiAlarm = RingtoneManager.getDefaultUri(
-            RingtoneManager.TYPE_ALARM
-        ) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        // Android tidak mengizinkan mengganti bunyi channel yang telah
+        // dibuat. Migrasi sekali ke v2; jangan menyalakan ulang channel
+        // yang dibisukan dan hormati pilihan bunyi/getar pengguna.
+        val legacy = manager.getNotificationChannel(CHANNEL_SOS_LEGACY_ID)
+        val pertahankanBunyi = legacy != null && (
+            legacy.sound == null ||
+                Build.VERSION.SDK_INT < 30 ||
+                (Build.VERSION.SDK_INT >= 30 && legacy.hasUserSetSound())
+        )
+        val bunyiAlarm = if (pertahankanBunyi) legacy?.sound else bunyiSos(context)
+        val atributAlarm = if (pertahankanBunyi) legacy?.audioAttributes else atributSos()
         val channel = NotificationChannel(
-            CHANNEL_SOS_ID, "SOS Darurat Lapangan",
+            CHANNEL_SOS_ID, "SOS Darurat Lapangan (Morse)",
             // IMPORTANCE_HIGH adalah kepentingan channel tertinggi
             // yang efektif di Android (heads-up + bunyi); builder
             // memakai PRIORITY_MAX untuk Android lama.
-            NotificationManager.IMPORTANCE_HIGH
+            legacy?.importance ?: NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Alarm SOS darurat tim lapangan. Menyala " +
                 "terus sampai ditangani Owner/Admin atau " +
                 "dibatalkan pengirim."
             setSound(
                 bunyiAlarm,
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
+                atributAlarm
             )
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0, 700, 300, 700, 300, 1000)
-            enableLights(true)
-            lightColor = 0xFFC62828.toInt()
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            val polaLama = legacy?.vibrationPattern
+            val polaBawaanLama = longArrayOf(0, 700, 300, 700, 300, 1000)
+            vibrationPattern = if (legacy == null || polaLama?.contentEquals(polaBawaanLama) == true) {
+                SOS_VIBRATION
+            } else {
+                polaLama
+            }
+            enableVibration(legacy?.shouldVibrate() ?: true)
+            enableLights(legacy?.shouldShowLights() ?: true)
+            lightColor = legacy?.lightColor ?: 0xFFC62828.toInt()
+            lockscreenVisibility = legacy?.lockscreenVisibility ?: Notification.VISIBILITY_PUBLIC
+            setShowBadge(legacy?.canShowBadge() ?: true)
             // Tembus mode Jangan Ganggu hanya bila pengguna
             // memberi akses kebijakan DND ke aplikasi; tanpa itu
             // panggilan ini tidak berpengaruh (batas Android).
             try {
-                setBypassDnd(true)
+                setBypassDnd(legacy?.canBypassDnd() ?: true)
             } catch (_: Exception) {
             }
         }

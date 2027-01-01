@@ -103,7 +103,7 @@
              notifikasi alarm native. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="manifest_sos_darurat_v1" />
+            android:value="manifest_sos_darurat_v2" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@mipmap/ic_launcher" />
