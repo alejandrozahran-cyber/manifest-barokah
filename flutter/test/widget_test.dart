@@ -2324,9 +2324,17 @@ void main() {
         const MaterialApp(home: Scaffold(body: LainnyaPage())));
     expect(find.text('Sharelock Lapangan'), findsOneWidget);
     expect(find.text('Sharelock & pengaturan akun'), findsOneWidget);
-    expect(find.text('Pencarian Global'), findsNothing);
+    // Owner now has web-equivalent read-only search and reporting.
+    expect(find.text('Pencarian Global'), findsOneWidget);
+    expect(find.text('Daftar Trip & Peserta'), findsOneWidget);
+    expect(find.text('Invoice Lanjutan'), findsOneWidget);
+    expect(find.text('Digital Marketing'), findsOneWidget);
+    expect(find.text('Lihat kalender konten'), findsOneWidget);
+    // Admin write workflows remain unavailable.
     expect(find.text('Invoice'), findsNothing);
-    expect(find.text('Digital Marketing'), findsNothing);
+    expect(find.text('Import Peserta'), findsNothing);
+    expect(find.text('Penanda Tangan Invoice'), findsNothing);
+    expect(find.text('Refund & Reschedule'), findsNothing);
     await tester.scrollUntilVisible(find.text('Logout'), 300);
     expect(find.text('Ganti Password'), findsOneWidget);
     expect(tester.takeException(), isNull);
