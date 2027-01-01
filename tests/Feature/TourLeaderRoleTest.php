@@ -632,6 +632,54 @@ class TourLeaderRoleTest extends TestCase
             ]);
     }
 
+    public function test_api_sharelock_menerima_timestamp_apk_lama_tanpa_melemahkan_validasi(): void
+    {
+        $leader = User::factory()->tourLeader()->create();
+        [, $token] = ApiToken::issue($leader);
+        $headers = ['Authorization' => 'Bearer '.$token];
+        $client = now()->subSeconds(5)->utc();
+
+        // Flutter versi APK lama: ISO UTC, hingga presisi mikrodetik.
+        foreach (['Y-m-d\\TH:i:s.v\\Z', 'Y-m-d\\TH:i:s.u\\Z'] as $format) {
+            $this->postJson('/api/sharelock/location', [
+                'latitude' => -6.92, 'longitude' => 106.93,
+                'accuracy' => 17, 'client_timestamp' => $client->format($format),
+                'start' => true, 'duration_minutes' => 15,
+            ], $headers)->assertOk()->assertJsonPath('ok', true);
+            $loc = TourLeaderLocation::where('user_id', $leader->id)->firstOrFail();
+            $this->assertEqualsWithDelta(
+                $client->getTimestampMs(), $loc->client_recorded_at->getTimestampMs(), 1000);
+        }
+        $this->getJson('/api/sharelock/status', $headers)->assertOk()
+            ->assertJsonFragment(['user_id' => $leader->id, 'state' => 'nyala', 'accuracy' => 17.0]);
+
+        foreach ([
+            'bukan-angka', '2027-02-30T00:00:00.000Z', '2027-01-01T25:00:00.000Z',
+            '2027-01-01T00:00:00.000+07:00', '2101-01-01T00:00:00.000Z',
+        ] as $bad) {
+            $this->postJson('/api/sharelock/location', [
+                'latitude' => 0, 'longitude' => 0,
+                'client_timestamp' => $bad,
+            ], $headers)->assertUnprocessable()->assertJsonValidationErrors('client_timestamp');
+        }
+        $this->assertEqualsWithDelta(-6.92, $loc->fresh()->latitude, 0.000001);
+
+        // ISO UTC valid namun terlalu jauh di masa depan: sama seperti
+        // epoch lama, posisi boleh diterima, waktu klien tidak dipercaya.
+        $this->postJson('/api/sharelock/location', [
+            'latitude' => -6.92, 'longitude' => 106.93,
+            'client_timestamp' => now()->addDays(2)->utc()->format('Y-m-d\\TH:i:s.v\\Z'),
+        ], $headers)->assertOk();
+        $this->assertNull($loc->fresh()->client_recorded_at);
+
+        // Klien baru dan web mengirim angka epoch milidetik.
+        $this->postJson('/api/sharelock/location', [
+            'latitude' => -6.92, 'longitude' => 106.93,
+            'client_timestamp' => $client->getTimestampMs(),
+        ], $headers)->assertOk();
+        $this->assertNotNull($loc->fresh()->client_recorded_at);
+    }
+
     public function test_api_sharelock_semua_role_valid_tamu_ditolak(): void
     {
         $users = [
