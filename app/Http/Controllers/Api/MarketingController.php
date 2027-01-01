@@ -236,6 +236,9 @@ class MarketingController extends Controller
             'saves' => $r['saves'],
             'engagement' => $r['engagement'],
             'new_followers' => $r['new_followers'],
+            'new_followers_manual' => $r['new_followers_manual'],
+            'new_followers_from_contents' => $r['new_followers_from_contents'],
+            'monthly_notes' => $r['monthly_notes'],
             'total_followers' => $r['total_followers'],
             'followers_by_platform' => MarketingFollowerSnapshot::latestPerPlatform(
                 Carbon::createFromFormat('!Y-m', $month)->endOfMonth()->toDateString()),

@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\TrashController;
 use App\Http\Controllers\Api\TripController;
 use App\Http\Controllers\Api\VendorPriceController;
 use App\Http\Controllers\ExpenseReceiptController;
+use App\Http\Controllers\MarketingReportController;
 use App\Http\Controllers\TourLeaderController;
 use App\Http\Controllers\TourLeaderReportController;
 use Illuminate\Support\Facades\Route;
@@ -243,6 +244,8 @@ Route::middleware(['api.token', 'password.changed', 'api.idempotency', 'throttle
         Route::post('/marketing/ideas/{idea}/convert', [MarketingController::class, 'convertIdea'])->name('api.marketing.ideas.convert');
         Route::get('/marketing/strategy', [MarketingController::class, 'strategy'])->name('api.marketing.strategy');
         Route::get('/marketing/report', [MarketingController::class, 'report'])->name('api.marketing.report');
+        // Same authoritative monthly export as web, under the marketing-only token guard.
+        Route::get('/marketing/report.csv', [MarketingReportController::class, 'csv'])->name('api.marketing.report.csv');
         Route::put('/marketing/monthly-stat', [MarketingController::class, 'updateMonthlyStat'])->name('api.marketing.monthlyStat');
         Route::post('/marketing/followers', [MarketingController::class, 'storeFollowers'])->name('api.marketing.followers.store');
     }); // akhir role marketing

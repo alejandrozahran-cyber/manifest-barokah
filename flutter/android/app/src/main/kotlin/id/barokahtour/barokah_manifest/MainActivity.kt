@@ -11,6 +11,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var htmlPrinter: ManifestHtmlPrint? = null
 
     // Layar SOS boleh tampil di atas kunci layar HANYA saat
     // dibuka dari notifikasi/fullScreenIntent SOS (extra
@@ -28,6 +29,12 @@ class MainActivity : FlutterActivity() {
         terapkanModeSos(intent)
     }
 
+    override fun onDestroy() {
+        htmlPrinter?.cancelPending()
+        htmlPrinter = null
+        super.onDestroy()
+    }
+
     private fun terapkanModeSos(intent: Intent?) {
         if (Build.VERSION.SDK_INT < 27) return
         val sos = intent?.getBooleanExtra("sos_darurat", false) == true
@@ -37,6 +44,23 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val printer = htmlPrinter ?: ManifestHtmlPrint(this).also { htmlPrinter = it }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "id.barokahtour.barokah_manifest/print"
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "html") {
+                val html = call.argument<String>("html")
+                val name = call.argument<String>("name")
+                if (html == null || name == null) {
+                    result.error("PRINT_INVALID", "Dokumen cetak tidak valid.", null)
+                } else {
+                    printer.start(html, name, result)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
         // Flutter meminta widget layar utama menggambar ulang sesudah
         // ringkasan baru ditulis ke SharedPreferences.
         MethodChannel(

@@ -5,11 +5,14 @@
      tata tertib/back cover gambar persis PDF di images/guidebook-fixed.
      Hanya bagian trip yang bisa diganti admin, posisinya mengikuti
      koordinat teks/foto PDF (font Tahoma seperti aslinya). --}}
+@php
+    $nativePrint = $nativePrint ?? false;
+@endphp
 <div class="gb-book" id="gb-preview">
   {{-- 1 COVER --}}
   <section class="gb-page gb-cover">
-    <div class="gb-hex gb-hex1"><img id="gb-cover-photo-1" src="{{ $guidebook->coverPhoto(1) ?? '' }}" alt="" @unless($guidebook->coverPhoto(1)) style="display:none" @endunless></div>
-    <div class="gb-hex gb-hex2"><img id="gb-cover-photo-2" src="{{ $guidebook->coverPhoto(2) ?? '' }}" alt="" @unless($guidebook->coverPhoto(2)) style="display:none" @endunless></div>
+    <div class="gb-hex gb-hex1"><img id="gb-cover-photo-1" src="{{ $nativePrint ? $nativeAssets->image($guidebook->field('cover_photo_1')) : ($guidebook->coverPhoto(1) ?? '') }}" alt="" @unless($guidebook->coverPhoto(1)) style="display:none" @endunless></div>
+    <div class="gb-hex gb-hex2"><img id="gb-cover-photo-2" src="{{ $nativePrint ? $nativeAssets->image($guidebook->field('cover_photo_2')) : ($guidebook->coverPhoto(2) ?? '') }}" alt="" @unless($guidebook->coverPhoto(2)) style="display:none" @endunless></div>
     <h1 class="gb-cover-title" data-bind="cover_title">{{ $guidebook->field('cover_title') }}</h1>
     <div class="gb-cover-sub" data-bind="cover_subtitle">{{ $guidebook->field('cover_subtitle') }}</div>
     <svg class="gb-plane-img" viewBox="0 0 240 160" aria-hidden="true"><path d="M8 138 C60 130 95 105 118 72" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-dasharray="0.1 13"/><path fill="#fff" transform="translate(118 18) rotate(38 55 55)" d="M55 0 L66 42 L110 78 L110 92 L66 72 L66 104 L82 118 L82 128 L55 120 L28 128 L28 118 L44 104 L44 72 L0 92 L0 78 L44 42 Z"/></svg>
@@ -19,20 +22,20 @@
   </section>
 
   {{-- 2 ABOUT / SERVICE (tetap) --}}
-  <section class="gb-page gb-fixed"><img src="{{ asset('images/guidebook-fixed/about.jpg') }}" alt="About Us dan Our Service"></section>
+  <section class="gb-page gb-fixed"><img src="{{ $nativePrint ? $nativeAssets->image('images/guidebook-fixed/about.jpg') : asset('images/guidebook-fixed/about.jpg') }}" alt="About Us dan Our Service"></section>
   {{-- 3 DOA (tetap) --}}
-  <section class="gb-page gb-fixed"><img src="{{ asset('images/guidebook-fixed/doa1.jpg') }}" alt="Doa bepergian jauh dan tata cara shalat jamak"></section>
+  <section class="gb-page gb-fixed"><img src="{{ $nativePrint ? $nativeAssets->image('images/guidebook-fixed/doa1.jpg') : asset('images/guidebook-fixed/doa1.jpg') }}" alt="Doa bepergian jauh dan tata cara shalat jamak"></section>
   {{-- 4 DOA QASHAR (tetap) --}}
-  <section class="gb-page gb-fixed"><img src="{{ asset('images/guidebook-fixed/doa2.jpg') }}" alt="Tata cara shalat jamak takdim dan takhir dengan qashar"></section>
+  <section class="gb-page gb-fixed"><img src="{{ $nativePrint ? $nativeAssets->image('images/guidebook-fixed/doa2.jpg') : asset('images/guidebook-fixed/doa2.jpg') }}" alt="Tata cara shalat jamak takdim dan takhir dengan qashar"></section>
 
   {{-- 5 TATA TERTIB (tetap) + CREW (bisa diganti), satu halaman A4 --}}
   <section class="gb-page gb-tatib">
-    <img class="gb-tatib-img" src="{{ asset('images/guidebook-fixed/tatib.jpg') }}" alt="Tata tertib">
+    <img class="gb-tatib-img" src="{{ $nativePrint ? $nativeAssets->image('images/guidebook-fixed/tatib.jpg') : asset('images/guidebook-fixed/tatib.jpg') }}" alt="Tata tertib">
     <h2 class="gb-crew-h">CREW ON DUTY</h2>
     <div class="gb-crew gb-crew-count-{{ max(1, min(6, count($guidebook->crewRows()))) }}" id="gb-crew">
       @foreach($guidebook->crewRows() as $i => $c)
       <div class="gb-crew-card">
-        @if($guidebook->crewPhoto($i))<img class="gb-crew-img" src="{{ $guidebook->crewPhoto($i) }}" alt="{{ $c[0] }}">@else<div class="gb-crew-photo">👤</div>@endif
+        @if($guidebook->crewPhoto($i))<img class="gb-crew-img" src="{{ $nativePrint ? $nativeAssets->image($guidebook->content['crew_photos'][$i] ?? '') : $guidebook->crewPhoto($i) }}" alt="{{ $c[0] }}">@else<div class="gb-crew-photo">👤</div>@endif
         <div class="gb-crew-name">{{ $c[0] }}</div><div class="gb-crew-phone">{{ $c[1] }}</div><div class="gb-crew-role">{{ $c[2] }}</div>
       </div>
       @endforeach
@@ -65,11 +68,58 @@
     <div class="gb-itin-head gb-seat-head"><span class="gb-itin-dest">DENAH DUDUK</span>
       <span class="gb-itin-sub"><b>Privat Trip</b><br><span class="gb-green" data-bind="destination">{{ $guidebook->field('destination') }}</span></span></div>
     <div class="gb-seat-wrap">
-      <div class="gb-bus-box" id="gb-bus"></div>
+      <div class="gb-bus-box" id="gb-bus">
+        @if($nativePrint)
+          @php
+            // Sama dengan renderSeats JS di form web; HTML statis
+            // diperlukan oleh WebView cetak Android tanpa JavaScript.
+            $seatTotal = $guidebook->totalSeats();
+            $seatCfg = $guidebook->seatConfig();
+            $seatNames = $guidebook->participantNames();
+            $back = $seatCfg['back'] > 0 && $seatTotal > $seatCfg['back'] ? $seatCfg['back'] : 0;
+            $mainTotal = $seatTotal - $back;
+            $n = 1;
+            $rows = [];
+            while ($n <= $mainTotal) {
+                $left = [];
+                $right = [];
+                for ($i = 0; $i < $seatCfg['left'] && $n <= $mainTotal; $i++) {
+                    $left[] = $n++;
+                }
+                for ($i = 0; $i < $seatCfg['right'] && $n <= $mainTotal; $i++) {
+                    $right[] = $n++;
+                }
+                if (!$left && !$right) {
+                    break;
+                }
+                $rows[] = [array_reverse($right), array_reverse($left)];
+            }
+          @endphp
+          <div class="dash">DASHBOARD</div><div class="crewrow"><div>CO DRIVER</div><div>TL</div><div>DRIVER</div></div>
+          @foreach($rows as [$printedRight, $printedLeft])
+            <div class="srow"><div class="blk">@foreach($printedRight as $pos)<div class="seat">{{ $guidebook->seatNumber($pos) }}</div>@endforeach</div><div class="aisle"></div><div class="blk">@foreach($printedLeft as $pos)<div class="seat">{{ $guidebook->seatNumber($pos) }}</div>@endforeach</div></div>
+          @endforeach
+          @if($back)
+            <div class="srow">@foreach(range($seatTotal, $seatTotal - $back + 1) as $pos)<div class="seat">{{ $guidebook->seatNumber($pos) }}</div>@endforeach</div>
+          @endif
+        @endif
+      </div>
       <table class="gb-table gb-names" id="gb-names">
         <colgroup><col style="width:12%"><col style="width:41%"><col style="width:12%"><col style="width:35%"></colgroup>
         <thead><tr><th>NO</th><th>NAMA</th><th>NO</th><th>NAMA</th></tr></thead>
-        <tbody></tbody>
+        <tbody>
+          @if($nativePrint)
+            @php
+                $half = (int) ceil($seatTotal / 2);
+            @endphp
+            @for($pos = 1; $pos <= $half; $pos++)
+              @php
+                    $other = $pos + $half;
+                @endphp
+              <tr><td>{{ $guidebook->seatNumber($pos) }}</td><td>{{ $seatNames[$pos - 1] ?? '' }}</td><td>{{ $other <= $seatTotal ? $guidebook->seatNumber($other) : '' }}</td><td>{{ $other <= $seatTotal ? ($seatNames[$other - 1] ?? '') : '' }}</td></tr>
+            @endfor
+          @endif
+        </tbody>
       </table>
     </div>
     <div class="gb-bus-foot">
@@ -77,7 +127,7 @@
         <div class="gb-fac" data-bind="bus_facilities">@foreach(preg_split('/\r\n|\r|\n/', $guidebook->field('bus_facilities')) as $line)@if(trim($line) !== '')<div>•&nbsp;&nbsp;{{ trim($line) }}</div>@endif @endforeach</div>
       </div>
       <div class="gb-bus-right">
-        <img id="gb-bus-photo" class="gb-bus-photo" src="{{ $guidebook->busPhoto() ?? '' }}" alt="Foto bus" @unless($guidebook->busPhoto()) style="display:none" @endunless>
+        <img id="gb-bus-photo" class="gb-bus-photo" src="{{ $nativePrint ? $nativeAssets->image($guidebook->field('bus_photo')) : ($guidebook->busPhoto() ?? '') }}" alt="Foto bus" @unless($guidebook->busPhoto()) style="display:none" @endunless>
         <div class="gb-bus-name" data-bind="bus_name">{{ $guidebook->field('bus_name') }}</div>
       </div>
     </div>
@@ -90,7 +140,7 @@
     <div class="gb-itin-body">
       <div class="gb-ribbon">K A M A R</div>
       <div class="gb-itin-date" data-bind="date_text">{{ $guidebook->field('date_text') }}</div>
-      <img id="gb-hotel-photo" class="gb-hotel-photo" src="{{ $guidebook->hotelPhoto() ?? '' }}" alt="Foto hotel" @unless($guidebook->hotelPhoto()) style="display:none" @endunless>
+      <img id="gb-hotel-photo" class="gb-hotel-photo" src="{{ $nativePrint ? $nativeAssets->image($guidebook->field('hotel_photo')) : ($guidebook->hotelPhoto() ?? '') }}" alt="Foto hotel" @unless($guidebook->hotelPhoto()) style="display:none" @endunless>
       <table class="gb-table gb-rooms" id="gb-rooms">
         <colgroup><col style="width:28%"><col style="width:72%"></colgroup>
         <thead><tr><th>KAMAR</th><th>PENGHUNI</th></tr></thead>
@@ -105,7 +155,7 @@
   </section>
 
   {{-- 8 BACK COVER (tetap) --}}
-  <section class="gb-page gb-fixed"><img src="{{ asset('images/guidebook-fixed/back.jpg') }}" alt="Contact us"></section>
+  <section class="gb-page gb-fixed"><img src="{{ $nativePrint ? $nativeAssets->image('images/guidebook-fixed/back.jpg') : asset('images/guidebook-fixed/back.jpg') }}" alt="Contact us"></section>
 </div>
 <style>
 .gb-book{font-family:Tahoma,Verdana,Arial,sans-serif;container-type:inline-size;width:100%}
@@ -183,6 +233,9 @@
 .gb-rooms td{padding:1.1cqw 1.5cqw;font-size:2cqw}
 @media print{.gb-page{border-radius:0;margin:0;width:210mm;height:296mm;aspect-ratio:auto}.gb-page.gb-white{height:auto;min-height:296mm;overflow:visible}@page{size:A4 portrait;margin:0}body{margin:0}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 </style>
+@if($nativePrint)
+<style>{!! $nativeAssets->css() !!}</style>
+@else
 <link rel="stylesheet" href="{{ asset('css/guidebook-bg.css') }}">
 <script>
 (function(){
@@ -223,3 +276,5 @@
   renderSeats();
 })();
 </script>
+
+@endif
