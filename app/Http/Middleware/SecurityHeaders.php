@@ -93,6 +93,13 @@ class SecurityHeaders
             $headers->set('Cache-Control', 'no-store');
         }
 
+        // Distribusi APK privat: juga jangan cache halaman/redirect/error.
+        if ($request->is('aplikasi-android', 'aplikasi-android/*')) {
+            $headers->set('Cache-Control', 'private, no-store, max-age=0');
+            $headers->set('Pragma', 'no-cache');
+            $headers->set('Expires', '0');
+        }
+
         if (function_exists('header_remove')) {
             @header_remove('X-Powered-By');
         }
