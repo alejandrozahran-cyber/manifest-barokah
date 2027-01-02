@@ -10,6 +10,16 @@
     </div>
 </div>
 
+@if (auth()->user()->hasValidRole())
+<div class="menu-grid" style="margin-bottom:16px">
+    <a class="menu-card flex items-center" href="{{ route('staff-android.index') }}">
+        <span class="menu-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M12 6v7m-3-3 3 3 3-3M10 18.4h4"/></svg></span>
+        <span class="menu-text"><strong>Download Aplikasi Android</strong><small>Unduh &amp; update resmi My Team Barokah</small></span>
+        <span class="menu-arrow">›</span>
+    </a>
+</div>
+@endif
+
 <div class="card menu-editor">
     <h2>Menu Utama</h2>
     <p class="muted">Pilih maksimal {{ $maxMainMenu }} menu untuk dock bawah (HP) &amp; sidebar (desktop).

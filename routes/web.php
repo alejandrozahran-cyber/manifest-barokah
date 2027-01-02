@@ -27,6 +27,7 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SeatMapController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\StaffAndroidController;
 use App\Http\Controllers\TeamChatController;
 use App\Http\Controllers\TempleController;
 use App\Http\Controllers\TourLeaderController;
@@ -104,6 +105,10 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     // H-5, Ganti Password dikumpulkan di sini (item operasional
     // hanya tampil untuk role operasional).
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+    Route::get('/aplikasi-android', [StaffAndroidController::class, 'index'])
+        ->middleware('throttle:staff-app-page')->name('staff-android.index');
+    Route::get('/aplikasi-android/unduh', [StaffAndroidController::class, 'download'])
+        ->middleware('throttle:staff-app-download')->name('staff-android.download');
     // Menu utama per user (dock + sidebar), pilihan dibatasi role.
     Route::post('/settings/menu', [SettingsController::class, 'updateMenu'])->name('settings.menu.update');
     Route::post('/settings/menu/reset', [SettingsController::class, 'resetMenu'])->name('settings.menu.reset');

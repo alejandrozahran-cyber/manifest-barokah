@@ -67,5 +67,12 @@ class AppServiceProvider extends ServiceProvider
 
         // Unduh backup = eksfiltrasi database utuh: jauh lebih ketat.
         RateLimiter::for('backup-download', fn (Request $request) => Limit::perHour(10)->by($byUser($request)));
+
+        // Verifikasi APK membaca file besar; unduh dibatasi per akun.
+        RateLimiter::for('staff-app-page', fn (Request $request) => Limit::perMinute(5)->by($byUser($request)));
+        RateLimiter::for('staff-app-download', fn (Request $request) => [
+            Limit::perMinute(2)->by($byUser($request)),
+            Limit::perHour(6)->by($byUser($request)),
+        ]);
     }
 }

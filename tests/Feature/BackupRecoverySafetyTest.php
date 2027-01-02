@@ -139,6 +139,41 @@ class BackupRecoverySafetyTest extends TestCase
         $this->artisan('backup:health')->assertFailed();
     }
 
+    public function test_evening_health_check_notifies_managers_only_and_deduplicates(): void
+    {
+        [$admin, $owner, $marketing, $expense] = $this->fixture();
+        $path = DatabaseBackup::createScheduled()['path'];
+        $this->artisan('backup:health', ['--notify' => true])->assertSuccessful();
+        $this->assertSame(0, AdminNotification::where('type', 'backup_attention')->count());
+
+        touch($path, now()->subHours(40)->timestamp);
+        clearstatcache(true, $path);
+        $this->artisan('backup:health')->assertFailed();
+        $this->assertSame(0, AdminNotification::where('type', 'backup_attention')->count());
+        $this->artisan('backup:health', ['--notify' => true])->assertFailed();
+        $this->artisan('backup:health', ['--notify' => true])->assertFailed();
+        foreach ([$admin, $owner] as $user) {
+            $this->assertSame(1, AdminNotification::where('user_id', $user->id)->where('type', 'backup_attention')->count());
+        }
+        $this->assertSame(2, AdminNotification::where('type', 'backup_attention')->count());
+        $this->assertSame(0, AdminNotification::where('user_id', $marketing->id)->where('type', 'backup_attention')->count());
+        $this->assertSame(10000, $expense->fresh()->amount);
+        $this->assertFileExists($path);
+    }
+
+    public function test_evening_health_check_fails_closed_if_archive_cannot_be_decrypted(): void
+    {
+        [$admin, , , $expense] = $this->fixture();
+        $path = DatabaseBackup::createScheduled()['path'];
+        // Archive checksum is still valid, but dry-run cannot authenticate it under a new key.
+        $this->assertTrue(DatabaseBackup::verify($path));
+        config(['app.key' => 'base64:'.base64_encode(random_bytes(32))]);
+        $this->artisan('backup:health', ['--notify' => true])->assertFailed();
+        $this->assertSame(1, AdminNotification::where('user_id', $admin->id)->where('type', 'backup_attention')->count());
+        $this->assertSame(10000, $expense->fresh()->amount);
+        $this->assertFileExists($path);
+    }
+
     public function test_invalid_media_is_recovery_only_never_complete(): void
     {
         [, , , $expense, $file] = $this->fixture();

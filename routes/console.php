@@ -51,22 +51,33 @@ Artisan::command('backup:scheduled', function () {
     }
 })->purpose('Cadangan harian lengkap, atau snapshot pemulihan parsial yang ditandai gagal');
 
-Artisan::command('backup:health', function () {
-    $path = DatabaseBackup::latestComplete();
-    if ($path === null || filemtime($path) < now()->subHours(36)->timestamp) {
-        $this->error('Belum ada cadangan tercatat lengkap dengan checksum valid yang lebih baru dari 36 jam.');
+Artisan::command('backup:health {--notify : Beri notifikasi Admin/Owner jika validasi gagal}', function () {
+    try {
+        $path = DatabaseBackup::latestComplete();
+        if ($path === null || filemtime($path) < now()->subHours(36)->timestamp) {
+            $this->error('Belum ada cadangan tercatat lengkap dengan checksum valid yang lebih baru dari 36 jam.');
+        } elseif (! DatabaseBackup::inspect($path)['complete']) {
+            $this->error('Cadangan tidak lengkap.');
+        } else {
+            $this->info('Cadangan terbaru lolos dry-run; uji restore pada sistem terpisah tetap diperlukan.');
 
-        return self::FAILURE;
+            return self::SUCCESS;
+        }
+    } catch (Throwable $e) {
+        report($e);
+        $this->error('Validasi cadangan gagal. Periksa log privat server dan penyimpanan cadangan.');
     }
-    $check = DatabaseBackup::inspect($path);
-    if (! $check['complete']) {
-        $this->error('Cadangan tidak lengkap.');
-
-        return self::FAILURE;
+    // Pemeriksaan manual hanya diagnostik secara default. Mode terjadwal
+    // memberi peringatan generik harian walau pekerjaan backup terlewat.
+    if ($this->option('notify')) {
+        try {
+            AdminNotification::backupNeedsAttention();
+        } catch (Throwable $notificationError) {
+            report($notificationError);
+        }
     }
-    $this->info('Cadangan terbaru lolos dry-run; uji restore pada sistem terpisah tetap diperlukan.');
 
-    return self::SUCCESS;
+    return self::FAILURE;
 })->purpose('Validasi kesegaran dan kelengkapan cadangan tanpa restore');
 
 Artisan::command('backup:restore {path? : Path file backup (kosong = backup lengkap terbaru)} {--force : Tanpa konfirmasi} {--dry-run : Validasi backup tanpa mengubah data} {--allow-incomplete : Izinkan cadangan parsial yang dipilih eksplisit untuk pemulihan darurat}',
@@ -126,8 +137,10 @@ Artisan::command('audit:prune', function () {
 })->purpose('Pruning audit log (>365 hari), notifikasi terbaca lama, kunci idempotency');
 
 // Jadwal (butuh cron `php artisan schedule:run` tiap menit di server):
-// cadangan harian 02.00, reminder H-5 tiap pagi, pruning mingguan.
+// cadangan harian 02.00, pemeriksaan cadangan 18.00, reminder H-5, pruning mingguan.
 Schedule::command('backup:scheduled')->dailyAt('02:00')->withoutOverlapping();
+// Bila jadwal 02.00 terlewat, cadangan kemarin berusia 40 jam pada 18.00.
+Schedule::command('backup:health --notify')->dailyAt('18:00')->withoutOverlapping();
 Schedule::command('reminders:sync')->dailyAt('07:00')->withoutOverlapping();
 Schedule::command('audit:prune')->weeklyOn(1, '03:00')->withoutOverlapping();
 
